@@ -6701,7 +6701,7 @@ if(typeof document!=='undefined') (function UI(){
  document.querySelectorAll('[data-open-nvm]').forEach(el=>el.addEventListener('click',openNvmCalculator));
  // V2 opt-in only, independent of original calculator.
  let bridgeV2Expected=null;
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported())throw Error('Echter Sensor mit unterstütztem NVM-Lesezugriff erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   if(measure&&(st.calpoints.length&&!st.nvmDone||st.calStaged&&!st.nvmDone||storedCalibrationCheckpoint(st.uid?.hex)||st.temperatureBaseline||window.ELMOS_ARCHIVE?.active))throw Error('Laufenden Abgleich oder Prüfprotokoll zuerst abschliessen. NVM-Analyse allein bleibt verfügbar.');
@@ -6734,7 +6734,7 @@ if(typeof document!=='undefined') (function UI(){
     },
     unconfirmed:async m=>{failed=true;logging(m);}
    };
-   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:ELMOS_BRIDGE_V2.restartSupported({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:i2cNvmSupported(),cold:bridgeColdStartVerified()}),expectedOhm,verified,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,progress});
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:ELMOS_BRIDGE_V2.restartSupported({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:i2cNvmSupported(),cold:bridgeColdStartVerified()}),expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,progress});
   }finally{
    try{if(current())await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;

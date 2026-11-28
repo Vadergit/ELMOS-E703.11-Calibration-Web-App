@@ -1,3 +1,9 @@
+## v0.7.238 – Brückenrechner V2 Beta 8
+
+- V2-Nennwiderstand standardmässig 10 kΩ ±30 %, Toleranz editierbar. Nominalwert muss innerhalb der Spezifikation liegen; ungültige Rohschätzungen nicht als Messwerte anzeigen.
+- RPGA-Auslegung nominal und mit SVDD-Toleranz getrennt, tatsächliche ADC_T-Quelle und Factory-G01/G2OFF sichtbar. Brückenprofil verlangt Shunt-Kompensation (CFG_EN.t_cor_en=2).
+- Read-only Hardwareinterlock unverändert. Messabweichung 1.934 kΩ bei erwarteten 7–13 kΩ physikalisch noch ungeklärt; kein erfundener Korrekturfaktor.
+
 ## v0.7.237 – Temperaturquellenwechsel beim vollständigen Neuabgleich
 
 - Interne Chipdiode bei bewusst bestätigtem vollständigem Temperatur-Neuabgleich aus Bridge-/EOC-NVM-Profil, ohne RPGA-/SVDD-Änderung. RAM-Readback, Original-NVM, vollständiger neuer Fit und NVM-Diff-Prüfung bleiben Pflicht. Druck-only bleibt unverändert.

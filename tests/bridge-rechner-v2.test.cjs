@@ -47,6 +47,16 @@ async function test(V){
  check(r.restored===null&&r.diagnostic.ramDifferences.some(x=>!x.allowed),"release rejects unexpected RAM");
  io=fake();r=await V.analyze(io,cal,A,{measure:true,allowRestart:true,readOnly:true});
  check(!r.measurement&&io.stats().writes===0&&io.stats().restarts===0,"release blocks temperature change");
- return "28 mock/range/transport checks passed";
+ const wide=V.rangeSelection(AReal,0,10000,false,30);
+ check(wide.lo===7000&&wide.hi===13000&&wide.nominalCodes.includes(11)&&wide.validCodes.length===0,"30 percent range nominal vs full");
+ check(wide.currentCodes.includes(10)&&wide.currentCodes.includes(11)&&!wide.currentCodes.includes(12),"full tolerance current selection");
+ check(!V.isPlausible({...user,adc:4471},wide,3,{minOhm:1463,maxOhm:2522}),"field trace rejected");
+ check(!V.isPlausible({...user,adc:4471},null,3,{minOhm:1463,maxOhm:2522}),"no spec cannot mark plausible");
+ check(!V.isPlausible({resistanceOhm:6999,adc:1000},wide,11,{minOhm:6500,maxOhm:8000}),"out of spec despite overlapping error interval");
+ check(V.isPlausible({...recovered,adc:signal.adc},wide,11,{minOhm:7000,maxOhm:13000}),"known nominal model");
+ check((V.plan(0x1154,0x13d6).cfg&12)===8,"bridge shunt compensation selected");
+ io=makeReal(false,"plc");r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:10000,tolerance:30,iface:"plc",readOnly:true});
+ check(r.measurement&&!r.measurement.plausible&&r.diagnostic.factoryTrimMatches&&io.stats().writes.length===0&&io.stats().restarts===0,"field read-only rejects 1.935k");
+ return "36 mock/range/transport checks passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
