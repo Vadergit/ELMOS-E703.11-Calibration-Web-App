@@ -1,3 +1,9 @@
+## v0.7.239 – Brückenrechner V2 Beta 9
+
+- Separater experimenteller Prüfplatztest gemäss Datenblatt 25DS0170E.04 Kap. 6.5/6.7: bestätigtes Idle, temporäre AFE-Konfiguration, Start, neue ADC_T-Messung, Fehlerüberwachung, Idle/Originalprofil/Start mit vollständigem RAM-/NVM-Vergleich. Kaltstart nur als Rückfall bei fehlgeschlagener Wiederherstellung.
+- RPGA-Kandidat muss nominal den spezifizierten Widerstandsbereich und inklusive SVDD-Toleranz den gesamten Strombereich abdecken. Kein blindes Durchschalten, keine SVDD- oder NVM-Änderung. Für 7–13 kΩ bei 2.4 V: RPGA 11, MUX-Abdeckung nicht über alle Toleranzen garantiert.
+- Reale Hardwarevalidierung offen; vorheriger Versorgungsfehler und genaue Widerstandsabweichung noch nicht abschliessend geklärt.
+
 ## v0.7.238 – Brückenrechner V2 Beta 8
 
 - V2-Nennwiderstand standardmässig 10 kΩ ±30 %, Toleranz editierbar. Nominalwert muss innerhalb der Spezifikation liegen; ungültige Rohschätzungen nicht als Messwerte anzeigen.

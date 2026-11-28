@@ -8,7 +8,7 @@ Separates Diagnosefenster im klassischen und geführten Brückenrechner. NVM-Ana
 
 **Ein geführter Kalibrierassistent für den ELMOS E703.11 mit SSP3-Eval-Board, ESP32-C3 SuperMini oder Arduino Pro Micro.** Ziel ist ein verständlicher Abgleich, der auch ohne tiefere Vorkenntnisse Schritt für Schritt funktioniert. Wer mehr benötigt, kann zusätzliche Messpunkte, DSP-Parameter und einen geschützten Expertenmodus verwenden.
 
-**Version: v0.7.238 · Brückenrechner V2 Beta 8** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
+**Version: v0.7.239 · Brückenrechner V2 Beta 9** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
 
 Die SSC-Temperatur wird auch ohne Temperaturabgleich aus dem internen ADC_T oder, bei bestätigtem PTC-Modus mit aktiver interner Diodenmessung und Standardgains, aus ADC_TC anhand der typischen Elmos-Beispielkennlinie geschätzt. Der reine Druckfit bleibt temperaturunabhängig. Ein reiner Druckabgleich kann die gemessene Temperaturreferenz zur Einpunkt-Offsetkorrektur verwenden. Die Referenz wird nach erfolgreicher NVM-Programmierung pro Chip-UID im Browser gespeichert; bestehende Temperaturregister bleiben unverändert. Ein erkannter vollständiger Temperaturabgleich hat Vorrang. Näherungen sind keine individuell validierte Temperaturmessung.
 
