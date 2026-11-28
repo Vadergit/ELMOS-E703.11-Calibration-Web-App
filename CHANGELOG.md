@@ -1,3 +1,8 @@
+## v0.7.237 – Temperaturquellenwechsel beim vollständigen Neuabgleich
+
+- Interne Chipdiode bei bewusst bestätigtem vollständigem Temperatur-Neuabgleich aus Bridge-/EOC-NVM-Profil, ohne RPGA-/SVDD-Änderung. RAM-Readback, Original-NVM, vollständiger neuer Fit und NVM-Diff-Prüfung bleiben Pflicht. Druck-only bleibt unverändert.
+- V2: Abweichende Strom-/Leistungs-Rohschätzungen klar als nicht bestätigt markiert; erwarteter ADC/MUX/Strom in Diagnose. Experimentelle AFE-Schreibsperre bleibt bis zur Hardwarevalidierung aktiv.
+
 ## v0.7.236 – Brückenrechner V2 Beta 6: Sicherheitsmodus
 
 - Hardwarebefund: RPGA 3 → 12 bestätigt, ADC_T=32767, HW_DIAG=0x8C00, PLC_NO_VALID_FRAME beim Neustart. Temporäre AFE-/RPGA-Änderungen bis zur Hardwarevalidierung auf UI-, Modul- und Registerebene deaktiviert.

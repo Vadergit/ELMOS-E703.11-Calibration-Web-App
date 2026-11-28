@@ -1419,7 +1419,11 @@ if(typeof document!=='undefined') (function UI(){
  // internal-source EEPROM. Never invent internal trim or silently convert NVM.
  function internalTemperatureRestorePlan(original,ram){
   const actual=CAL.temperatureSourceFromAfe2(ram[0x1E]),stored=CAL.temperatureSourceFromAfe2(original[29]);
-  if(stored!=='internal')throw Error('Im EEPROM ist '+temperatureSourceLabels[stored]+' gespeichert. Ein Wechsel auf intern benötigt eine separate vollständige Neukalibrierung des Temperaturprofils; EEPROM bleibt unverändert.');
+  if(stored!=='internal'){
+   const t=CAL.internalTemperatureConversion(original);
+   if(!['bridge','external','internal'].includes(actual)||((ram[0x1A]^original[27])&0xf0)!==0)throw Error('Temperatur-/RPGA-Profil vor Neuabgleich nicht bestätigt.');
+   return {26:ram[26],30:t.afterAfe,4:(ram[4]&~0x100c)|t.afterMode};
+  }
   if(actual==='internal')return null;
   if(!['bridge','external'].includes(actual))throw Error('CFG_AFE2: reservierte Temperaturquelle im RAM. Keine automatische Änderung.');
   if(![0,4].includes(original[16]&12))throw Error('EEPROM: interner Temperaturmodus und CFG_EN.t_cor_en passen nicht zusammen.');
@@ -1436,12 +1440,18 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Temperaturquelle: zuerst freien, verbundenen Sensor sicherstellen.');
   const actual=await readReg(0x1E);
   st.regs[0x1E]=actual;
+  if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
+  if(!hasCurrentNvmBackup())throw Error('Temperaturquelle: Original-NVM mit UID und CRC nicht bestätigt.');
+  const storedSource=CAL.temperatureSourceFromAfe2(st.nvmBackup[29]),conversion=storedSource!=='internal';
   if(CAL.temperatureSourceFromAfe2(actual)==='internal'){
-   if(hasCurrentNvmBackup()&&CAL.temperatureSourceFromAfe2(st.nvmBackup[29])!=='internal')throw Error('RAM ist intern, EEPROM enthält ein anderes Temperaturprofil. Keine automatische NVM-Umstellung.');
-   return;
+   if(!conversion)return;
+   const b=st.temperatureBaseline,t=CAL.internalTemperatureConversion(st.nvmBackup);
+   if(b?.internalConversion&&b.port===st.port&&b.session===st.sessionIndex&&b.uid===st.uid.hex&&CAL.sameNvmImage(b.nvm,st.nvmBackup)&&actual===t.afterAfe&&(await readReg(4)&0x100c)===t.afterMode)return;
+   throw Error('RAM ist intern, NVM enthält eine andere Temperaturquelle. Bitte Sensor neu starten und vollständigen Neuabgleich beginnen.');
   }
   if(st.calpoints.length||st.calStaged)throw Error('Temperaturquelle im Chip geändert. Aktive Messpunkte zuerst sichern und neuen Abgleich starten.');
-  if(st.iface!=='plc'||!(st.adapterKind==='ssp3'||(st.adapterKind==='bridge'&&st.bridgeGenericRam&&st.bridgeUserNvm)))throw Error('Interne Temperaturquelle: RAM-Wiederherstellung nur mit unterstütztem One-Wire-Programmer. Sensor neu starten, falls EEPROM bereits intern ist.');
+  if(!(st.iface==='plc'&&(st.adapterKind==='ssp3'||(st.adapterKind==='bridge'&&st.bridgeGenericRam&&st.bridgeUserNvm))||st.iface==='i2c'&&st.adapterKind==='bridge'&&st.bridgeGenericRam&&i2cNvmSupported()))throw Error('Interne Temperaturquelle benötigt unterstützten RAM-/User-NVM-Zugriff.');
+  if(conversion&&!window.confirm('Vollständiger neuer Temperaturabgleich: '+temperatureSourceLabels[storedSource]+' → interne Chipdiode. Bisheriger DSP-Ausgang ist bis zum neuen Fit nicht gültig. NVM bleibt bis zur abschliessenden Prüfung unverändert. Fortfahren?'))throw Error('Temperatur-Neuabgleich abgebrochen.');
   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
   if(!hasCurrentNvmBackup())throw Error('Interne Temperaturquelle: Original-EEPROM mit UID und CRC nicht bestätigt.');
   const uid=st.uid.hex,port=st.port,session=st.sessionIndex,original=st.nvmBackup.slice();
@@ -1459,15 +1469,16 @@ if(typeof document!=='undefined') (function UI(){
    if(selectedTemperatureSource()!=='internal'||!sameChip())throw Error('Temperaturquelle oder Sensor gewechselt.');
    st.devTemperatureWrite=target;await ramGrant();
    for(const addr of [0x1A,0x1E,...CAL_REGS,4]){
+    if(!Object.hasOwn(target,addr))continue;
     if(!sameChip()||selectedTemperatureSource()!=='internal')throw Error('Sensor oder Temperaturquelle gewechselt.');
     if(saved[addr]!==target[addr]){started=true;await maintWrite(addr,target[addr]);}
     if(await readReg(addr)!==target[addr])throw Error('Rücklesen fehlgeschlagen: 0x'+h(addr));
    }
    const verifiedBoot=await bootSnapshot();
    if(!sameBoot({...boot,4:target[4]},verifiedBoot)||await readCalibrationUid()!==uid)throw Error('Bootregister oder Chip-UID geändert.');
-   st.boot=verifiedBoot;Object.assign(st.regs,target);st.afe0=target[26];st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;
+   st.boot=verifiedBoot;Object.assign(st.regs,target);st.afe0=target[26];st.ptcHardware=null;st.temperatureBaseline=conversion?{port,session,uid,nvm:original.slice(),registers:saved,internalConversion:true}:null;st.calibrationPreflight=null;
    st.trend=[];st.history=[];
-   logging('Interne Temperaturquelle aus verifiziertem Original-EEPROM ins RAM zurückgesetzt. Kein NVM-Schreiben.');
+   logging(conversion?'Interne Chipdiode für vollständigen Temperatur-Neuabgleich im RAM konfiguriert. Kein NVM-Schreiben.':'Interne Temperaturquelle aus verifiziertem Original-EEPROM ins RAM zurückgesetzt. Kein NVM-Schreiben.');
    await readADC();
   }catch(e){
    if(started){
@@ -1631,7 +1642,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function confirmedOperatingProfile(){
   const p=activePreflight();
-  return p?.allowOperatingChanges?p.plan:null;
+  return p&&(p.allowOperatingChanges||p.plan.internalConversion)?p.plan:null;
  }
  async function calibrationPreflight({restoringDraft=false}={}){
   if(demoEnabled)return null;
@@ -1676,7 +1687,7 @@ if(typeof document!=='undefined') (function UI(){
     if(source==='internal'&&(ram[0x1e]&3)!==0)throw Error('Interne Temperaturquelle ausgewählt, RAM verwendet '+temperatureSourceLabels[CAL.temperatureSourceFromAfe2(ram[0x1e])]+'. Im AFE-Schritt zurücksetzen oder Messpunkt erneut starten.');
     if(source!=='internal'&&!temperature)throw Error('DEV: Temperatur-AFE vor erster Messung einstellen.');
    }
-   const plan=CAL.planCalibrationProfile(words,ram,{orderT:Number($('calTOrder').value),recovery,allowOperatingChanges,allowBridgeSupplyChange,allowSingleMeasurement:st.iface==='i2c'&&st.adapterKind==='bridge',filterCatalog:filterProfiles.map(f=>f[1]),devTemperature:temperature});
+   const plan=CAL.planCalibrationProfile(words,ram,{orderT:Number($('calTOrder').value),recovery,allowOperatingChanges,allowBridgeSupplyChange,allowSingleMeasurement:st.iface==='i2c'&&st.adapterKind==='bridge',filterCatalog:filterProfiles.map(f=>f[1]),devTemperature:temperature,allowInternalConversion:!pressureOnly&&source==='internal'&&st.temperatureBaseline?.internalConversion===true&&st.temperatureBaseline.uid===uid&&st.temperatureBaseline.session===session&&st.temperatureBaseline.port===port&&CAL.sameNvmImage(st.temperatureBaseline.nvm,words)});
    const previous=activePreflight();
    const same=previous&&CAL.sameMeasurementProfile(previous.ram,ram)&&
     previous.allowOperatingChanges===allowOperatingChanges&&JSON.stringify(previous.plan)===JSON.stringify(plan)&&
@@ -2154,7 +2165,7 @@ if(typeof document!=='undefined') (function UI(){
      const timed=!restoring&&!alarmOnly&&!outputOnly&&st.expertOutputPlan?.timedOneWire===true;
      if(timed&&!timedOneWireReady(st.nvmBackup))
       return 'ESP32-C3: 4-ms-Umstellung nicht freigegeben. '+timedBridgeBlockReason(st.nvmBackup);
-     try{validateDevRecoveryDiff(initial,modified,{allowAnalogScaling:true,allowTimedOneWire:timed})}
+     try{validateDevRecoveryDiff(initial,modified,{allowAnalogScaling:true,allowTimedOneWire:timed,operatingProfile:confirmedOperatingProfile()})}
      catch(error){return 'ESP32-C3 Kombi-NVM-Schutz: '+error.message}
     }
    }
@@ -5350,7 +5361,7 @@ if(typeof document!=='undefined') (function UI(){
    const recoveryBlock=psscNvmBlock(image.before,image.after,false,false,false,recoveryCombined);
    if(recoveryBlock)throw Error(recoveryBlock);
    if(st.calfit.orderT===0)CAL.assertPressureOnlyTemperatureUnchanged(image.before,image.after);
-   if(image.changes.some(c=>(c.index<28&&![16,22,CAL.SVDD_INDEX,...(operatingProfile?CAL.PROFILE_WORDS:[]),...(includeAlarms?[18]:[]),...(timedOneWire?[17,18]:[])].includes(c.index))||(c.index===29&&!devPtcFit())))throw Error('Unzulässiges NVM-Register im Änderungsplan');
+   if(image.changes.some(c=>(c.index<28&&![16,22,CAL.SVDD_INDEX,...(operatingProfile?CAL.PROFILE_WORDS:[]),...(includeAlarms?[18]:[]),...(timedOneWire?[17,18]:[])].includes(c.index))||(c.index===29&&!devPtcFit()&&!CAL.conversionMatches(image.before,image.after,operatingProfile))))throw Error('Unzulässiges NVM-Register im Änderungsplan');
    if(!image.changes.length)throw Error('Keine NVM-Änderungen nötig');
    if(st.coldStartAfeRestored||(!demoEnabled&&!!activePreflight())){
     const port=st.port,session=st.sessionIndex,uid=st.uid.hex;
@@ -5595,8 +5606,9 @@ if(typeof document!=='undefined') (function UI(){
    if(!restoring&&!outputOnly&&!alarmOnly&&modified[30]!==(requestedNvmUserId()??initial[30]))
     throw Error('USER-ID wurde geändert. Änderungsliste erneut vorbereiten.');
    const allowDevTemperature=allowSvdd&&devPtcFit();
+   const allowInternalConversion=allowSvdd&&CAL.conversionMatches(initial,modified,operatingProfile);
    if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT===0)CAL.assertPressureOnlyTemperatureUnchanged(initial,modified);
-   const allowedNormal=new Set([16,22,CAL.SVDD_INDEX,...(allowDevTemperature?[29]:[]),...(operatingProfile?CAL.PROFILE_WORDS:[]),28,30,31,32,33,34,...Array.from({length:16},(_,i)=>35+i),51,52,53,54,57,58,59,60,63,...(timedOneWire?[17,18]:[]),...(alarmIntegrated?[18,55,56,61,62]:[])]);
+   const allowedNormal=new Set([16,22,CAL.SVDD_INDEX,...(allowDevTemperature||allowInternalConversion?[29]:[]),...(operatingProfile?CAL.PROFILE_WORDS:[]),28,30,31,32,33,34,...Array.from({length:16},(_,i)=>35+i),51,52,53,54,57,58,59,60,63,...(timedOneWire?[17,18]:[]),...(alarmIntegrated?[18,55,56,61,62]:[])]);
    const forbidden=st.calImage.changes.find(c=>restoring?(c.index<28||c.index>63):alarmOnly?![16,18,55,56,61,62,63].includes(c.index):outputOnly?![16,22,57,58,59,60,63,...(timedOneWire?[17,18]:[])].includes(c.index):!allowedNormal.has(c.index));
    if(forbidden)throw Error('Unzulässige NVM-Änderung: Wort '+forbidden.index+' (Adresse 0x'+h(forbidden.index*2)+')');
    if(alarmIntegrated){
@@ -5620,7 +5632,7 @@ if(typeof document!=='undefined') (function UI(){
     if(!st.expertOutputPlan)throw Error('AODO-NVM-Änderung ohne geprüften Expertenvorschlag');
     const expected=CAL.prepareOutputConfig(initial,st.expertOutputPlan,outputOnly?st.outputOnlyPlan.limit:st.calfit.outputLimit,{interfaceMode:st.iface});
     for(const i of [16,22,57,58,59,60,...(timedOneWire?[17,18]:[])]){
-     const ignoreMask=i===16?((alarmIntegrated?((1<<5)|(1<<8)):0)|(allowPressureCorrection?3:0)|(allowDevTemperature?0x100c:operatingProfile?.temperatureEnable?12:0)):0;
+     const ignoreMask=i===16?((alarmIntegrated?((1<<5)|(1<<8)):0)|(allowPressureCorrection?3:0)|(allowDevTemperature||allowInternalConversion?0x100c:operatingProfile?.temperatureEnable?12:0)):0;
       const mismatch=((modified[i]^expected[i])&~ignoreMask)!==0;
      if(mismatch)throw Error('Ausgangsregister entspricht nicht dem geprüften Vorschlag');
     }
@@ -5714,7 +5726,10 @@ if(typeof document!=='undefined') (function UI(){
       }
      }
     }
-    if(allowDevTemperature){
+    if(allowInternalConversion){
+    if(await readReg(0x1e)!==modified[29]||((await readReg(4)^modified[16])&0x100c)!==0)throw Error('Interne Temperaturquelle seit DSP-Prüfung verändert.');
+   }
+   if(allowDevTemperature){
     const actualAfe2=await readReg(0x1E),actualAfe0=await readReg(0x1A),actualEn=await readReg(0x04);
     if(actualAfe2!==modified[29]||((actualAfe0^modified[27])&0x00f3)!==0||((actualEn^modified[16])&0x100c)!==0)
      throw Error('DEV Temperaturprofil im RAM stimmt nicht mit dem NVM-Plan überein. AFE und DSP erneut prüfen.');
@@ -6014,7 +6029,7 @@ if(typeof document!=='undefined') (function UI(){
   temperatureSwitchBusy=true;select.disabled=true;
   try{
    if(demoEnabled&&demoPort.ptcConfigured()){demoPort.clearPtcProfile();for(const addr of [4,0x1A,0x1E])st.regs[addr]=await readReg(addr);st.afe0=st.regs[0x1A];}
-   else if(previous!=='internal'&&st.temperatureBaseline&&st.chip)await restoreTemperatureRam();
+   else if(st.temperatureBaseline&&st.chip)await restoreTemperatureRam();
    st.ptcHardware=null;st.calibrationPreflight=null;
    if(hasPoints){erasePoints();if(st.uid?.hex)lsSet(checkpointKey(st.uid.hex),'');}
    acceptedTemperatureSource=wanted;

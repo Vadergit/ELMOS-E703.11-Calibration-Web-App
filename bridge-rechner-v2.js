@@ -76,6 +76,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    if(!m.valid)throw Error("ADC_T instabil oder ausserhalb des zulässigen Messbereichs.");
    const bounds=A.resistanceBounds({adc:m.adc,svddCode,afe0:actual0,afe2:actual2});
    const plausible=!range||(range.validCodes.includes(code)&&bounds.minOhm<=range.hi&&bounds.maxOhm>=range.lo);
+   if(range){const predicted=A.signal({resistanceOhm:range.expectedOhm,svdd:A.SUPPLIES[svddCode],code});r.diagnostic.predicted=predicted;r.diagnostic.mux=m.mux;r.diagnostic.nominalCurrent=m.current;}
    r.measurement={...m,bounds,svdd:A.SUPPLIES[svddCode],powerMw:A.SUPPLIES[svddCode]*m.current,plausible,referenceProvided:!!range};
    if(!plausible)err="Widerstandsschätzung passt nicht zum erwarteten Gesamtwiderstand oder RPGA-Messbereich. Nicht als gültigen Messwert verwenden. Unabhängige Widerstandsmessung und Beschaltung prüfen.";
   }catch(e){err=e.message;}
@@ -126,7 +127,7 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(!m.plausible)result.append(node("p","Unplausible Schätzung – kein bestätigter Widerstandsmesswert.","bv2-warning"));
      group("Elektrische Brückenmessung",[
       ["Gesamtwiderstand",m.plausible?f(m.resistanceOhm/1000,3):"Nicht plausibel",m.plausible?"kΩ · nominale Schätzung":"Rohschätzung: "+f(m.resistanceOhm/1000,3)+" kΩ"],
-      ["Brückenstrom",f(m.current*1000,1),"µA · Rückrechnung"],["Brückenspannung",f(m.svdd,2),"V · nominal"],["Verlustleistung",f(m.powerMw,3),"mW · Rückrechnung"]]);
+      ["Brückenstrom",m.plausible?f(m.current*1000,1):"Nicht bestätigt",m.plausible?"µA · Rückrechnung":"Rohschätzung: "+f(m.current*1000,1)+" µA"],["Brückenspannung",f(m.svdd,2),"V · nominal"],["Verlustleistung",m.plausible?f(m.powerMw,3):"Nicht bestätigt",m.plausible?"mW · Rückrechnung":"Rohschätzung: "+f(m.powerMw,3)+" mW"]]);
      result.append(node("p","Rechnerisches Toleranzband: "+f(m.bounds.minOhm/1000,3)+"–"+f(m.bounds.maxOhm/1000,3)+" kΩ. Keine garantierte absolute Genauigkeit.","bv2-meta"));
     }
     group("NVM-Rückrechnung · 25 °C",[
@@ -137,6 +138,7 @@ const ELMOS_BRIDGE_V2=(()=>{
      const lines=["CFG_AFE0: "+hex(x.afe0)+" → "+hex(x.actual0),"CFG_AFE2: "+hex(x.afe2)+" → "+hex(x.actual2),"CFG_EN: "+hex(x.cfg)+" → "+hex(x.actualCfg),"RPGA: "+x.originalCode+" → "+(x.targetCode??"—"),"ADC_T: "+(x.samples?.join(", ")??"—"),"ADC_TC: "+(x.adcTc??"—"),"HW_DIAG: "+hex(x.diag),"STATUS_SYNC: "+hex(x.status)];
      if(range)lines.push("Erwartet: "+f(range.expectedOhm/1000,3)+" kΩ","Unabhängig bestätigt: "+(range.verified?"Ja":"Nein"),"Geeignete RPGA-Codes: "+(range.validCodes.join(", ")||"keine"));
      if(x.restartAvailable!==undefined)lines.push("Kaltstart bestätigt: "+(x.restartAvailable?"Ja":"Nein"));
+     if(x.predicted)lines.push("Erwarteter Strom: "+f(x.predicted.current*1000,1)+" µA","Erwarteter ADC_T (ideales Modell): "+x.predicted.adc,"Erwarteter MUX: "+f(x.predicted.mux*1000,1)+" mV","MUX aus ADC_T (nominal): "+f(x.mux*1000,1)+" mV","Modell-Messbereich: "+(x.predicted.valid?"gültig":"ausserhalb"));
      for(const diff of x.ramDifferences||[])lines.push("RAM/NVM "+hex(diff.addr)+": "+hex(diff.ram)+" / "+hex(diff.nvm)+(diff.allowed?" · erlaubte Startabweichung":" · blockiert"));
      for(const diff of x.postRestartDifferences||[])lines.push("RAM vor/nach Neustart "+hex(diff.addr)+": "+hex(diff.before)+" / "+hex(diff.after));
      details("Messdetails und Register",lines.join("\n"));
