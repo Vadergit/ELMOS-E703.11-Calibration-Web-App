@@ -1,3 +1,9 @@
+## v0.7.235 – Brückenrechner V2 Beta 5
+
+- Bekannte Kommunikationsabweichungen im RAM (0x06 und 0x0A bei One-Wire, 0x06 bei I²C) über vorhandene CAL-Bootprüfer zulassen, nur mit bestätigtem Kaltstart. Keine pauschale Registerausnahme.
+- Reproduziert Feldfall 0x6C00 → 0x6C04 und 0x081F → 0x099F. Andere Abweichungen bleiben gesperrt.
+- Nach Neustart weiterhin exakter Vergleich aller 62 ursprünglichen RAM-Register und 64 NVM-Wörter. Rückleseabweichungen werden protokolliert. Hardwarevalidierung offen.
+
 ## v0.7.234 – Brückenrechner V2 Beta 4
 
 - Separate Messaktion «RPGA-Test mit Referenz» mit ausdrücklicher Bestätigung statt versteckter Checkbox; keine automatische Umstellung bei unbekannter Last.
