@@ -45,7 +45,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    note("Kontrolltest: CMD idle/start mit unverändertem Originalprofil");phase="Original Kontrolltest";
    await command(0x7bba);await io.read(0x28);await command(0x8b93);await fault();await io.fresh();await fault();
    note("CMD idle – AFE ausschalten");await command(0x7bba);
-   note("Messprofil im Idle konfigurieren");await configure(target);
+   note("Messprofil im Idle konfigurieren");await configure(target);d.targetIdleReadback=await readProfile();
    await io.read(0x28); // clear any pre-start conversion event
    note("CMD start – neue Brückenmessung");phase="Messprofil nach START";await command(0x8b93);
    await fault();d.targetReadback=await readProfile();
@@ -58,7 +58,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    const bounds=A.resistanceBounds({adc:m.adc,svddCode,afe0:target[26],afe2:target[30]}),plausible=isPlausible(m,range,(target[26]>>4)&15,bounds);
    r.measurement={...m,bounds,svdd:A.SUPPLIES[svddCode],powerMw:A.SUPPLIES[svddCode]*m.current,plausible,referenceProvided:true};
    if(!plausible)error="Rohschätzung ausserhalb der Brückenspezifikation.";
-  }catch(e){error=e.message;d.benchError=error;if(phase==="Messprofil nach START"){try{await guard();d.targetReadback=await readProfile();}catch(re){d.targetReadbackError=re.message;}}}
+  }catch(e){error=e.message;d.benchError=error;}
   finally{
    if(touched){
     try{
@@ -240,8 +240,8 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(x.benchSteps)lines.push("Prüfplatzablauf:",...x.benchSteps);
      if(x.benchError)lines.push("Messfehler: "+x.benchError);
      if(x.firstFault)lines.push("Erster Fehler: "+x.firstFault.phase+" · HW_DIAG "+hex(x.firstFault.hw)+" · STATUS "+hex(x.firstFault.status));
-     if(x.targetReadback)lines.push("Tatsächliche Zielregister: "+hex(x.targetReadback.afe0)+" / "+hex(x.targetReadback.afe2)+" / "+hex(x.targetReadback.cfg));
-     if(x.targetReadbackError)lines.push("Zielregister nicht lesbar: "+x.targetReadbackError);
+     if(x.targetIdleReadback)lines.push("Zielregister im Idle rückgelesen: "+hex(x.targetIdleReadback.afe0)+" / "+hex(x.targetIdleReadback.afe2)+" / "+hex(x.targetIdleReadback.cfg));
+     if(x.targetReadback)lines.push("Zielregister nach störungsfreiem START: "+hex(x.targetReadback.afe0)+" / "+hex(x.targetReadback.afe2)+" / "+hex(x.targetReadback.cfg));
      if(x.benchTrace)lines.push("Diagnosephasen:",...x.benchTrace.map(t=>t.phase+" · HW_DIAG "+hex(t.hw)+" · STATUS "+hex(t.status)));
      if(x.restoreError)lines.push("RAM-Wiederherstellung: "+x.restoreError);
      if(x.restartError)lines.push("Kaltstartfehler: "+x.restartError);
