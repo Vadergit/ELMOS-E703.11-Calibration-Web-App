@@ -36,11 +36,15 @@ const ELMOS_BRIDGE_V2=(()=>{
   }
   const targetAfe0=(afe0&~0xf0)|(code<<4),changed=p.changed||targetAfe0!==afe0;
   r.diagnostic.targetCode=code;
-  if(changed&&(!allowRestart||!map.every(([,i],j)=>ram[j]===words[i]))){r.notice="Umschaltung nicht freigegeben: bestätigter DIY-Kaltstart (One-Wire oder I²C) und NVM-identisches RAM erforderlich.";return r;}
+  if(changed){
+   const differences=map.flatMap(([addr,i],j)=>ram[j]===words[i]?[]:[{addr,ram:ram[j],nvm:words[i]}]);
+   r.diagnostic.restartAvailable=allowRestart;r.diagnostic.ramDifferences=differences;
+   if(!allowRestart||differences.length){r.notice=!allowRestart?"RPGA-/Messpfad-Umschaltung nicht freigegeben: kein bestätigter DIY-Kaltstart.":"RPGA-/Messpfad-Umschaltung nicht freigegeben: "+differences.length+" RAM-Register weichen vom NVM ab. Siehe Messdetails.";return r;}
+  }
   if((await io.read(0x34))&0x8000){r.notice="Brückenversorgung meldet einen Fehler (HW_DIAG.bs_fil). Keine Umstellung.";return r;}
   let dirty=false,err=null;
   try{
-   if(changed){await guard();await io.grant();for(const [a,w] of [[0x1a,targetAfe0],[0x1e,p.afe],[4,p.cfg]])if(w!==get(a)){await guard();dirty=true;await io.write(a,w);if(await io.read(a)!==w)throw Error("RAM-Rücklesen fehlgeschlagen.");}}
+   if(changed){progress("Temporäre Messkonfiguration: RPGA "+originalCode+" → "+code+" …");await guard();await io.grant();for(const [a,w] of [[0x1a,targetAfe0],[0x1e,p.afe],[4,p.cfg]])if(w!==get(a)){await guard();dirty=true;await io.write(a,w);if(await io.read(a)!==w)throw Error("RAM-Rücklesen fehlgeschlagen.");}}
    progress("Brückenstrom wird gemessen …");await io.pause(300);await io.read(0x28);
    const samples=[];for(let i=0;i<7;i++){await guard();samples.push(await io.fresh());}
    const actual0=await io.read(0x1a),actual2=await io.read(0x1e),actualCfg=await io.read(4);
@@ -67,9 +71,9 @@ const ELMOS_BRIDGE_V2=(()=>{
   const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
   const f=(v,d=2)=>Number.isFinite(v)?v.toLocaleString("de-CH",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
   const hex=v=>Number.isInteger(v)?"0x"+v.toString(16).toUpperCase().padStart(4,"0"):"—";
-  const result=$("bridgeV2Result"),expected=$("bridgeV2Expected"),verified=$("bridgeV2Verified");
+  const result=$("bridgeV2Result"),expected=$("bridgeV2Expected");
   document.querySelectorAll("[data-open-bridge-v2]").forEach(b=>b.addEventListener("click",()=>{if(!d.open)d.showModal();}));
-  expected.addEventListener("input",()=>{verified.checked=false;});
+  expected.addEventListener("input",()=>{if(!busy){result.replaceChildren();$("bridgeV2Status").textContent="Referenz geändert – neue Messung erforderlich.";}});
   let busy=false;d.addEventListener("cancel",e=>{if(busy)e.preventDefault();});$("bridgeV2Close").onclick=()=>{if(!busy)d.close();};
   function group(title,items){
    const section=node("section",null,"bv2-section");section.append(node("h3",title));
@@ -80,15 +84,22 @@ const ELMOS_BRIDGE_V2=(()=>{
   function details(title,body){
    const el=node("details",null,"bv2-details");el.append(node("summary",title),node("pre",body));result.append(el);
   }
-  for(const [id,measure] of [["bridgeV2Read",false],["bridgeV2Measure",true]])$(id).onclick=async()=>{
-   if(busy)return;const value=expected.value.trim(),expectedOhm=value?Number(value)*1000:null,confirmed=measure&&verified.checked;
+  for(const [id,measure,rangeTest] of [["bridgeV2Read",false,false],["bridgeV2Measure",true,false],["bridgeV2RangeTest",true,true]])$(id).onclick=async()=>{
+   if(busy)return;const value=expected.value.trim(),expectedOhm=value?Number(value)*1000:null;
    if(measure&&value&&(!Number.isFinite(expectedOhm)||expectedOhm<=0)){ $("bridgeV2Status").textContent="Erwarteten Gesamtwiderstand positiv eingeben.";return;}
-   if(confirmed&&!expectedOhm){$("bridgeV2Status").textContent="Zuerst unabhängig gemessenen Gesamtwiderstand eingeben.";return;}
-   busy=true;const controls=["bridgeV2Read","bridgeV2Measure","bridgeV2Close","bridgeV2Expected","bridgeV2Verified"];controls.forEach(id=>$(id).disabled=true);
+   if(rangeTest&&!expectedOhm){$("bridgeV2Status").textContent="Zuerst unabhängig bekannten Gesamtwiderstand eingeben.";return;}
+   const confirmed=rangeTest&&window.confirm("Ist der tatsächliche Gesamtwiderstand von "+f(expectedOhm/1000,3)+" kΩ unabhängig bestätigt (inkl. aller Parallelpfade)? Nur dann darf RPGA temporär geändert werden. Bei Unsicherheit abbrechen.");
+   if(rangeTest&&!confirmed){result.replaceChildren();$("bridgeV2Status").textContent="RPGA-Test abgebrochen – keine Registeränderung.";return;}
+   busy=true;const controls=["bridgeV2Read","bridgeV2Measure","bridgeV2RangeTest","bridgeV2Close","bridgeV2Expected"];controls.forEach(id=>$(id).disabled=true);
    const status=m=>{$("bridgeV2Status").textContent=m;};status("Prüfung startet …");result.replaceChildren();
    try{const r=await run(measure,status,{expectedOhm,verified:confirmed});if(!r){status("Abgebrochen.");return;}status(r.notice);
     const model=ELMOS_NVM_RECON.calculate(r.words,{pmin:0,pmax:100,pressureUnit:"%"}),row=model.rows?.[0],m=r.measurement;
     const meta=node("p","Chip-UID: "+r.uid+" · NVM CRC8/CRC16 gültig","bv2-meta");result.append(meta);
+    if(r.diagnostic){
+     const x=r.diagnostic,actual=Number.isInteger(x.actual0)?(x.actual0>>4)&15:null;
+     result.append(node("p","RPGA: Original "+x.originalCode+" · Ziel "+(x.targetCode??"—")+" · gemessen "+(actual??"—")+(actual!==null&&actual!==x.originalCode?" · temporär umgeschaltet":actual!==null?" · unverändert":""),"bv2-meta"));
+     if(x.range&&!x.range.verified&&!x.range.validCodes.includes(x.originalCode))result.append(node("p","Aktuelle RPGA-Stufe passt nicht zur Referenz. Für den gezielten Bereichswechsel «RPGA-Test mit Referenz» verwenden.","bv2-warning"));
+    }
     if(m){
      if(!m.plausible)result.append(node("p","Unplausible Schätzung – kein bestätigter Widerstandsmesswert.","bv2-warning"));
      group("Elektrische Brückenmessung",[
@@ -103,6 +114,8 @@ const ELMOS_BRIDGE_V2=(()=>{
      const x=r.diagnostic,range=x.range;
      const lines=["CFG_AFE0: "+hex(x.afe0)+" → "+hex(x.actual0),"CFG_AFE2: "+hex(x.afe2)+" → "+hex(x.actual2),"CFG_EN: "+hex(x.cfg)+" → "+hex(x.actualCfg),"RPGA: "+x.originalCode+" → "+(x.targetCode??"—"),"ADC_T: "+(x.samples?.join(", ")??"—"),"ADC_TC: "+(x.adcTc??"—"),"HW_DIAG: "+hex(x.diag),"STATUS_SYNC: "+hex(x.status)];
      if(range)lines.push("Erwartet: "+f(range.expectedOhm/1000,3)+" kΩ","Unabhängig bestätigt: "+(range.verified?"Ja":"Nein"),"Geeignete RPGA-Codes: "+(range.validCodes.join(", ")||"keine"));
+     if(x.restartAvailable!==undefined)lines.push("Kaltstart bestätigt: "+(x.restartAvailable?"Ja":"Nein"));
+     for(const diff of x.ramDifferences||[])lines.push("RAM/NVM "+hex(diff.addr)+": "+hex(diff.ram)+" / "+hex(diff.nvm));
      details("Messdetails und Register",lines.join("\n"));
     }
     if(model.warnings?.length)details("Hinweise zur NVM-Rückrechnung",model.warnings.join("\n\n"));

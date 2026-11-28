@@ -1,3 +1,9 @@
+## v0.7.234 – Brückenrechner V2 Beta 4
+
+- Separate Messaktion «RPGA-Test mit Referenz» mit ausdrücklicher Bestätigung statt versteckter Checkbox; keine automatische Umstellung bei unbekannter Last.
+- Original-, Ziel- und tatsächlicher RPGA-Code direkt sichtbar. Abweichende RAM/NVM-Register und fehlender Kaltstartnachweis werden angezeigt.
+- Bestehende Schutzlogik und NVM-Schreibverbot unverändert. Reale Hardwarevalidierung offen.
+
 ## v0.7.233 – Brückenrechner V2 Beta 3
 
 - Separate Ergebnis-Kacheln und aufklappbare Rohregister-/Modellhinweise.
