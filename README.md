@@ -1,13 +1,14 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
-## Brückenrechner V2 (Beta 5)
+## Brückenrechner V2 (Beta 6)
+**Aktiver Sicherheitsmodus:** Nach dem Hardwarebefund ADC_T=32767, HW_DIAG.bs_fil und fehlgeschlagenem PLC-Kaltstart sind temporäre AFE-/RPGA-Änderungen in der veröffentlichten App gesperrt. Nur NVM-/RAM-Vergleich und vorhandener kompatibler Messpfad sind verfügbar. Die folgenden Beschreibungen früherer Betas gelten nicht als aktuelle Schreibfreigabe.
 Dokumentierte, durch den bestehenden Boot-Prüfer bestätigte One-Wire-/I²C-Startabweichungen werden vor der Messung toleriert. Alle 64 NVM-Wörter und der exakte ursprüngliche RAM-Zustand (62 Register) müssen nach dem Neustart weiterhin übereinstimmen.
 Zwei separate Messaktionen: «Aktuelle Stufe messen» und «RPGA-Test mit Referenz». Der RPGA-Test benötigt eine ausdrückliche Bestätigung des tatsächlichen Gesamtwiderstands. Original-, Ziel- und rückgelesener RPGA-Code werden angezeigt; blockierende RAM/NVM-Abweichungen werden einzeln aufgelistet.
 Separates Diagnosefenster im klassischen und geführten Brückenrechner. NVM-Analyse mit CRC8/CRC16; nominale ADC_T-Widerstandsschätzung. Temporäre Umschaltung nur bei NVM-identischem Konfigurations-RAM, kontinuierlicher Messung und bestätigtem DIY-Kaltstart über One-Wire oder I²C. RPGA bleibt ohne unabhängige Referenzmessung unverändert. Mit unabhängig gemessenem Gesamtwiderstand ist eine temporäre, datenblattgeprüfte RPGA-Auswahl möglich; SVDD bleibt unverändert. Kein NVM-Schreiben. Rückprüfung aller 64 NVM-Wörter und 62 gemappter RAM-Register. Noch nicht hardwarevalidiert; SSP3 zunächst nur lesende Analyse oder bereits kompatibler ADC_T-Pfad; DIY-I²C nutzt I2C COLD START mit RAM_ENABLE=0 und COLD_START=1. Nur am Prüfplatz verwenden.
 
 **Ein geführter Kalibrierassistent für den ELMOS E703.11 mit SSP3-Eval-Board, ESP32-C3 SuperMini oder Arduino Pro Micro.** Ziel ist ein verständlicher Abgleich, der auch ohne tiefere Vorkenntnisse Schritt für Schritt funktioniert. Wer mehr benötigt, kann zusätzliche Messpunkte, DSP-Parameter und einen geschützten Expertenmodus verwenden.
 
-**Version: v0.7.235 · Brückenrechner V2 Beta 5** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
+**Version: v0.7.236 · Brückenrechner V2 Beta 6** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
 
 Die SSC-Temperatur wird auch ohne Temperaturabgleich aus dem internen ADC_T oder, bei bestätigtem PTC-Modus mit aktiver interner Diodenmessung und Standardgains, aus ADC_TC anhand der typischen Elmos-Beispielkennlinie geschätzt. Der reine Druckfit bleibt temperaturunabhängig. Ein reiner Druckabgleich kann die gemessene Temperaturreferenz zur Einpunkt-Offsetkorrektur verwenden. Die Referenz wird nach erfolgreicher NVM-Programmierung pro Chip-UID im Browser gespeichert; bestehende Temperaturregister bleiben unverändert. Ein erkannter vollständiger Temperaturabgleich hat Vorrang. Näherungen sind keine individuell validierte Temperaturmessung.
 

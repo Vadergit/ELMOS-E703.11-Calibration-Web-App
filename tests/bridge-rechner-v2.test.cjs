@@ -39,6 +39,14 @@ async function test(V){
  check(r.restored===false&&!r.measurement&&r.diagnostic.postRestartDifferences.some(x=>x.addr===0x1a),"post restart AFE mismatch blocked");
  io=makeReal(false,"plc");r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:false,expectedOhm:10000,verified:true,iface:"plc"});
  check(!r.measurement&&io.stats().writes.length===0,"no verified cold start blocked");
- return "24 mock/range/transport checks passed";
+ io=makeReal(false,"plc");r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:10000,verified:true,iface:"plc",readOnly:true});
+ check(!r.measurement&&io.stats().writes.length===0&&io.stats().restarts===0,"release blocks verified RPGA");
+ io=makeReal(false,"plc");r=await V.analyze(io,bootCal,AReal,{measure:false,allowRestart:true,iface:"plc",readOnly:true});
+ check(r.restored===true&&r.diagnostic.ramDifferences.length===2&&io.stats().writes.length===0,"release checks NVM and RAM");
+ io=makeReal(true,"plc");r=await V.analyze(io,bootCal,AReal,{measure:false,allowRestart:true,iface:"plc",readOnly:true});
+ check(r.restored===null&&r.diagnostic.ramDifferences.some(x=>!x.allowed),"release rejects unexpected RAM");
+ io=fake();r=await V.analyze(io,cal,A,{measure:true,allowRestart:true,readOnly:true});
+ check(!r.measurement&&io.stats().writes===0&&io.stats().restarts===0,"release blocks temperature change");
+ return "28 mock/range/transport checks passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

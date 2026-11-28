@@ -1,3 +1,9 @@
+## v0.7.236 – Brückenrechner V2 Beta 6: Sicherheitsmodus
+
+- Hardwarebefund: RPGA 3 → 12 bestätigt, ADC_T=32767, HW_DIAG=0x8C00, PLC_NO_VALID_FRAME beim Neustart. Temporäre AFE-/RPGA-Änderungen bis zur Hardwarevalidierung auf UI-, Modul- und Registerebene deaktiviert.
+- Lesende NVM/RAM-Prüfung zeigt bestätigte Kommunikationsabweichungen sowie sonstige Differenzen und den Brückenversorgungsstatus. Keine neue RPGA-Messung bei aktiver Störung.
+- V1 und normaler Kalibrierablauf unverändert. Hardwareursache und Wiederherstellung noch nicht validiert.
+
 ## v0.7.235 – Brückenrechner V2 Beta 5
 
 - Bekannte Kommunikationsabweichungen im RAM (0x06 und 0x0A bei One-Wire, 0x06 bei I²C) über vorhandene CAL-Bootprüfer zulassen, nur mit bestätigtem Kaltstart. Keine pauschale Registerausnahme.
