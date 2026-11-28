@@ -57,12 +57,12 @@ async function test(V){
  check((V.plan(0x1154,0x13d6).cfg&12)===8,"bridge shunt compensation selected");
  io=makeReal(false,"plc");r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:10000,tolerance:30,iface:"plc",readOnly:true});
  check(r.measurement&&!r.measurement.plausible&&r.diagnostic.factoryTrimMatches&&io.stats().writes.length===0&&io.stats().restarts===0,"field read-only rejects 1.935k");
- const benchFake=(fault=false,restoreFail=false)=>{
+ const benchFake=(fault=false,restoreFail=false,baselineFault=false)=>{
   const original=words.slice();original[16]=0x13d6;original[27]=0xd30;original[29]=0x1154;
-  const ram=new Map(V.map.map(([a,i])=>[a,original[i]])),trace=[];let idle=false,authorized=false,failed=false;
-  return {uid:async()=>"uid",nvm:async a=>original[a/2],read:async a=>a===0x36?(idle?1:4):a===0x34?(!idle&&ram.get(26)!==0xd30&&fault?0x8000:0):(ram.get(a)??0),
+  const ram=new Map(V.map.map(([a,i])=>[a,original[i]])),trace=[];let idle=false,authorized=false,failed=false,starts=0;
+  return {uid:async()=>"uid",nvm:async a=>original[a/2],read:async a=>a===0x36?(idle?1:4):a===0x34?(!idle&&((ram.get(26)!==0xd30&&fault)||(starts===1&&baselineFault))?0x8c00:0x0c00):(ram.get(a)??0),
   authorize:async(o,t)=>{authorized=true;check(t[26]===0xdb0&&t[30]===0x114a&&t[4]===0x13da,"actual bench profile");},grant:async()=>{},
-  write:async(a,w)=>{check(authorized,"authorized");trace.push([a,w]);if(a===0x22){idle=w===0x7bba;return;}check(idle,"writes only idle");if(restoreFail&&a===26&&w===0xd30)throw Error("restore error");ram.set(a,w);},
+  write:async(a,w)=>{check(authorized,"authorized");trace.push([a,w]);if(a===0x22){idle=w===0x7bba;if(!idle)starts++;return;}check(idle,"writes only idle");if(restoreFail&&a===26&&w===0xd30)throw Error("restore error");ram.set(a,w);},
   pause:async()=>{},fresh:async()=>ram.get(30)===0x114a?AReal.signal({resistanceOhm:10000,svdd:2.4,code:11}).adc:2413,
   restart:async()=>{throw Error("restart failure");},unconfirmed:async()=>{failed=true;},trace,failed:()=>failed};
  };
@@ -71,7 +71,11 @@ async function test(V){
   check(io.trace[0]?.[0]===0x22&&io.trace[0]?.[1]===0x7bba,"idle first");
   check(r.restored===!restoreFail,"restore outcome");
   check(restoreFail?io.failed()&&!r.measurement:fault?!r.measurement:r.measurement?.plausible,"bench outcome");
+  check(r.diagnostic.targetPrediction.nominal.valid&&!r.diagnostic.targetPrediction.full.valid,"nominal and full-tolerance target separated");
+  if(fault&&!restoreFail)check(r.diagnostic.firstFault.hw===0x8c00&&r.diagnostic.firstFault.phase==="Messprofil nach START"&&r.diagnostic.diag===0x0c00&&r.diagnostic.targetIdleReadback.afe0===0xdb0,"target fault retained after successful restoration");
  }
- return "36 earlier checks plus 3 bench scenarios passed";
+ io=benchFake(false,false,true);r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:10000,tolerance:30,iface:"plc",readOnly:true,bench:true});
+ check(r.restored&&!r.measurement&&r.diagnostic.firstFault.phase==="Original Kontrolltest"&&!io.trace.some(([a,w])=>a===26&&w===0xdb0),"baseline fault blocks target configuration");
+ return "Bridge regression including target fault retention and unchanged-profile control passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
