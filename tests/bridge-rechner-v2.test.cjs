@@ -359,6 +359,12 @@ async function test(V){
  check(V.referenceConsistency(AReal,8,0,[row35],null)===null,"no reference inference on other UID");
  const focusedCalls=[];const focus35=await V.diagnosticSuite(async(measure,progress,options)=>{focusedCalls.push({measure,options});return {uid:"002000FDF6F5",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,matrixRows:[row35],matrixSummary:V.matrixResult(AReal,[row35])}:{})}};},AReal,{identity:()=>({...ident,uid:"002000FDF6F5"})});
  check(focusedCalls.length===3&&focusedCalls[1].options.pressureIsolation===true&&focus35.stages.some(x=>x.id==="afe-offset-pga"&&x.status==="skipped")&&focus35.finalCheck.ramIdentical&&focus35.status==="completed","known UID focuses on current path and preserves final checks");
- return "Beta 35 regression and focused physical consistency passed";
+  const rows36=[row35,{...row35,g1:2,median:17416,profile:{...row35.profile,30:0x114a},samples:row35.samples.map(x=>({adc:x.adc*2}))}].map(x=>({...x,actualStart:x.profile,actualEnd:x.profile,samples:x.samples.map(y=>({...y,freshStatus:4}))}));
+ const c36=[];const out36=await V.diagnosticSuite(async(measure,progress,options)=>{c36.push({measure,options});return {uid:"other",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,finalStatus:0,matrixRows:rows36,matrixSummary:V.matrixResult(AReal,rows36)}:{})}};},AReal,{identity:()=>({...ident,uid:"other"}),comparisonMode:true,comparisonReferenceOhm:11160,declaredVdd:3.3});
+ const exp36=out36.experimentalComparison;
+ check(c36.length===3&&c36[1].options.expectedOhm===null&&!c36[1].options.afeDiagnostic&&!c36[1].options.pressureIsolation&&exp36.available&&exp36.factor===2.83&&Math.abs(exp36.experimentalOhm-exp36.rawOhm*2.83)<1e-8&&!exp36.absoluteVerified&&!exp36.usedForHardware&&out36.declaredVdd.volts===3.3,"comparison is separate, optional reference never passed to hardware");
+ check(!V.experimentalComparison({...out36,finalCheck:{...out36.finalCheck,ramIdentical:false}}).available,"restore failure blocks experimental value");
+ check(!V.experimentalComparison({...out36,finalCheck:{...out36.finalCheck,finalStatus:128}}).available,"supply fault blocks experimental value");
+ return "Beta 36 regression and isolated experimental comparison passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

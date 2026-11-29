@@ -1,3 +1,7 @@
+## v0.7.272 – Brückenrechner V2 Beta 36
+
+- Beta 36: Kurze Vergleichsmessung mit separatem experimentellem Faktor 2.83, unverändertem Rohwert, optionaler Referenz pro Lauf und VDD-Angabe. Keine Verwendung für Hardwarefreigabe, RPGA-Empfehlungen, Kalibrierung oder NVM. Vergleich nur bei bestätigter Wiederherstellung und mindestens zwei konsistenten, frisch belegten Profilen. Erweiterte Diagnose weiterhin optional.
+
 ## v0.7.271 – Brückenrechner V2 Beta 35
 
 - Beta 35: Bekannte UID 002000FDF6F5: gezielter Strompfadtest zuerst; wiederholte Druck-AFE-Matrix nach Beta 33/34 ausgelassen. Physikalischer Konsistenzvergleich der Referenz mit nominaler MUX-Spannung, konservativen Intervallen, erforderlicher Versorgung und virtuellem Messwiderstand als Hypothesen; keine Korrektur. Keine Wiederholung unbestätigter START-Schreibbefehle, RPGA2/SVDD unverändert.
