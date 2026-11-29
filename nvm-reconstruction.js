@@ -412,8 +412,9 @@ function chooseDisplayReference(profile,standard){
   const steps=dom('ol',undefined,'nvmrecon-formula-steps');
   for(const item of trace.steps){
    const li=dom('li');
-   li.append(dom('h3',item.title),dom('code',item.formula,'nvmrecon-formula-equation'));
-   li.appendChild(dom('div',item.substitution,'nvmrecon-formula-values'));
+   li.append(dom('h3',item.title));
+   if(typeof ELMOS_FORMULA_VIEW!=='undefined')li.appendChild(ELMOS_FORMULA_VIEW.comparison(item.formula,item.substitution));
+   else li.append(dom('code',item.formula,'nvmrecon-formula-equation'),dom('div',item.substitution,'nvmrecon-formula-values'));
    if(item.description)li.appendChild(dom('p',item.description,'nvmrecon-formula-description'));
    steps.appendChild(li);
   }

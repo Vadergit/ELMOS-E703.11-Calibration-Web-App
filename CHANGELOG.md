@@ -1,3 +1,7 @@
+## Darstellung der Formeln – UI-Update zu v0.7.257
+
+- Einheitliche Formeltabellen nach SensorBridge Emulator: allgemeine Formel links, konkrete Werte rechts, auf schmalen Bildschirmen untereinander. MathML für Brüche, Indizes und Potenzen; unveränderte Rechenwerte und Hinweise. NVM-Infofenster, Temperatur-AFE-Hilfe und Formelübersicht. Keine USB-, AFE-, DSP- oder NVM-Logik geändert.
+
 ## v0.7.257 – Vollständiger Rückbau der USB-Änderungen seit v0.7.253
 
 - Gesamten Funktions- und Teststand von v0.7.252 (Commit 93a5432b) wiederhergestellt. Alle fünf nachfolgenden USB-/Auto-Connect-Commits funktional rückgängig gemacht, inklusive zusätzlicher Tests und CI-Schritte. Beta 22 des Sensorbrücken-Rechners bleibt unverändert.

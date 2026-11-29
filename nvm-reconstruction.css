@@ -190,3 +190,6 @@ html[data-theme="dark"] #nvmReconstruction .nvmrecon-import-feedback.is-error{ba
 #ptcHelpDialog .nvmrecon-formula-equation{font:600 15px/1.7 Georgia,"Times New Roman",serif;white-space:pre-wrap}
 #ptcHelpDialog .nvmrecon-formula-values{white-space:pre-wrap;font-variant-numeric:tabular-nums;padding:8px 0}
 @media(max-width:630px){#ptcHelpDialog .ptc-help-comparison{grid-template-columns:1fr}}
+
+/* More room for mathematical formula + actual numeric values. */
+:is(#nvmReconstruction .nvmrecon-formula-dialog,#ptcHelpDialog.nvmrecon-formula-dialog){max-width:min(1040px,calc(100vw - 24px))}

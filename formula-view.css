@@ -1,0 +1,12 @@
+/* Shared formula presentation, based on SensorBridge Emulator. */
+.formula-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:8px 0;background:var(--paper)}
+.formula-comparison.formula-only{grid-template-columns:minmax(0,1fr)}
+.formula-comparison>div{min-width:0;padding:10px 12px}
+.formula-comparison .formula-numeric{border-inline-start:1px solid var(--line);background:var(--soft,var(--nv-soft,var(--paper)))}
+.formula-column-label{display:block;color:var(--blue);font-size:11px;font-weight:750;line-height:1.4;margin-bottom:8px}
+.formula-math-host{min-width:0;overflow-x:auto;padding:2px 0 5px}
+.formula-math{display:block;font-family:"Cambria Math","STIX Two Math","Latin Modern Math",serif;font-size:17px;color:var(--ink);white-space:nowrap;margin:3px 0;text-align:left}
+.formula-current{font-size:12px;font-weight:650;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;color:var(--ink)}
+.formula-equation{min-height:36px}
+@media(max-width:680px){.formula-comparison{grid-template-columns:minmax(0,1fr)}.formula-comparison .formula-numeric{border-inline-start:0;border-top:1px dashed var(--line)}.formula-math{font-size:16px}}
+@media print{.formula-comparison{break-inside:avoid}.formula-math-host{overflow:visible}}

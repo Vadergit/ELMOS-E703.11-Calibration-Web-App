@@ -35,6 +35,8 @@ table{border-collapse:collapse;width:100%;font-size:12px;margin:12px 0}th,td{bor
 @media(max-width:540px){.layout{padding:0 10px;margin-top:10px}.header-inner{padding:10px}.hero,.chapter{padding:14px}.info-grid{grid-template-columns:1fr}h1{font-size:24px}}
 @media(prefers-color-scheme:dark){:root{--bg:#111b27;--paper:#1c2d3d;--soft:#22394e;--ink:#e6f0f8;--muted:#b8c9d8;--line:#425b70;--blue:#8fd1ff;--blue-soft:#203e55}.mark{color:#142738}.note{color:var(--ink)}}@media print{.header,.toc,.chips,.back{display:none!important}.layout{display:block;max-width:none;padding:0}.hero,.chapter{break-inside:avoid;border-color:#bbb;box-shadow:none}.chapter{page-break-inside:avoid}body{background:white;color:black}}
 </style>
+<link rel="stylesheet" href="formula-view.css?v=1">
+<script defer src="formula-view.js?v=1"></script>
 </head>
 <body>
 <header class="header"><div class="header-inner"><div class="brand"><span class="mark">E</span><div><strong>Sensorbrücken-Rechner · Formelübersicht</strong><small>ELMOS E703.11 · vom Register zum Ergebnis</small></div></div><a class="back" href="index.html#nvm-rechner">← Zurück zum Sensorbrücken-Rechner</a></div></header>
@@ -137,11 +139,12 @@ Vout,ideal = VDD × (DSP_AODO + 1) / 2</code>
 
 <section class="chapter" id="beispiel"><h2>Kleines Rechenbeispiel</h2><p>Ein vereinfachter, frei gewählter linearer Datensatz ohne Temperaturkompensation oder Nachskalierung:</p>
 <div class="info-grid"><div class="mini"><strong>Eingaben</strong><span>DSP_S,Ziel = 0,4 · S0 = 0 · S4 = 0,8 · S_F = 1 · S_O = 0</span></div><div class="mini"><strong>Nominales AFE</strong><span>SVDD = 2,4 V · PGA1 = 11 · PGA2 = 10 · DAC = 0 · AADC = 0,953854 · Vorzeichen = +1</span></div></div>
-<code class="formula">0,4 = 0 + 0,8 × S       → S = 0,5
-ADC_S = (0,5 − 0) / 1   → ADC_S = 0,5
-ADC_S [Digits] = 0,5 × 32768 = 16’384
-B = (0,5 × 1000 / (0,953854 × 10 × 2,4)) / 11
-  ≈ 1,985565 mV/V</code>
+<div class="example-pairs">
+<div data-example-formula="S = (DSP_S,Ziel − S0) / S4"><h3>1. Druckpolynom umkehren</h3><code class="formula">0,4 = 0 + 0,8 × S → S = 0,5</code></div>
+<div data-example-formula="ADC_S = (S − S_O) / S_F"><h3>2. ADC normieren</h3><code class="formula">ADC_S = (0,5 − 0) / 1 → ADC_S = 0,5</code></div>
+<div data-example-formula="ADC_S,Digits = ADC_S × 32768"><h3>3. ADC in Digits</h3><code class="formula">ADC_S [Digits] = 0,5 × 32768 = 16’384</code></div>
+<div data-example-formula="B = (ADC_S × 1000 / (AADC × PGA2 × SVDD)) / PGA1"><h3>4. Nominelles Brückensignal (DAC = 0, Vorzeichen = +1)</h3><code class="formula">B = (0,5 × 1000 / (0,953854 × 10 × 2,4)) / 11 ≈ 1,985565 mV/V</code></div>
+</div>
 <p class="muted">Beispielwerte, keine Daten eines angeschlossenen Sensors. Im Rechner stehen an derselben Stelle die NVM-Werte deiner ausgewählten Datei.</p></section>
 
 <section class="chapter" id="grenzen"><h2>Was lässt sich nicht immer herauslesen?</h2><p>Ein NVM-Abbild speichert Kalibrierkoeffizienten, aber nicht zwangsläufig die Rohmessungen, mit denen sie berechnet wurden.</p>
@@ -156,4 +159,17 @@ B = (0,5 × 1000 / (0,953854 × 10 × 2,4)) / 11
 <p class="muted">Der Trace in der Web-App beschreibt die implementierte Modellrückrechnung. Er ersetzt keine Prüfung der echten Sensorkennlinie oder des physikalischen Ausgangs.</p></section>
 <p class="footer">NVM-Formelübersicht · ELMOS E703.11 · Nur lesende Berechnungen. <a href="index.html#nvm-rechner">Zurück zum Sensorbrücken-Rechner</a></p>
 </main></div>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ if(typeof ELMOS_FORMULA_VIEW==='undefined')return;
+ for(const block of document.querySelectorAll('[data-example-formula]')){
+  const old=block.querySelector('code.formula');
+  if(old)old.replaceWith(ELMOS_FORMULA_VIEW.comparison(block.dataset.exampleFormula,old.textContent,'Rechenbeispiel · Modellwerte'));
+ }
+ for(const code of document.querySelectorAll('code.formula')){
+  const host=document.createElement('div');host.className='formula';
+  ELMOS_FORMULA_VIEW.render(host,code.textContent);code.replaceWith(host);
+ }
+});
+</script>
 </body></html>

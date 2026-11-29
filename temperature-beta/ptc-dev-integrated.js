@@ -157,11 +157,14 @@
   for(const item of sections){
    const li=el('li');li.append(el('h3',item.title));
    if(item.formula){
+    if(typeof ELMOS_FORMULA_VIEW!=='undefined')li.append(ELMOS_FORMULA_VIEW.comparison(item.formula,item.example,'Rechenbeispiel · Modellwerte'));
+    else{
     const grid=el('div','','ptc-help-comparison'),left=el('div'),right=el('div');
     left.append(el('strong','Formel','ptc-formula-label'));
     const formula=el('div','','nvmrecon-formula-equation');formulaText(formula,item.formula);left.append(formula);grid.append(left);
     if(item.example){right.append(el('strong','Rechenbeispiel','ptc-formula-label'));const example=el('div','','nvmrecon-formula-values');formulaText(example,item.example);right.append(example);grid.append(right);}
     li.append(grid);
+    }
    }
    li.append(el('p',item.body,'nvmrecon-formula-description'));list.append(li);
   }
