@@ -11,7 +11,10 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
-## Brückenrechner V2 (Beta 26 · Brücke ausmessen)
+## Brückenrechner V2 (Beta 27 · Brücke ausmessen)
+
+Beta 27: Der Hauptbutton behält RPGA2/SVDD unverändert. Bei Widerspruch zu einer unabhängigen Referenz wird die nominelle Schätzung als nicht plausibel verworfen. Nur die separate Referenzdiagnose mit bestätigter vollständiger angeschlossener Last darf einen einzelnen konservativ berechneten RPGA2-Kandidaten im Idle prüfen (Unity, danach bedingt TPGA1=2). SVDD, Factory-NVM, Adapterfirmware und USB unverändert; Abbruch bei HW-Diagnose, Original-RAM/NVM-Rückprüfung. Kein Korrekturfaktor und keine absolute Hardwarevalidierung.
+
 
 Beta 26: Feldbefund bei deaktivierter Druckkonversion (CFG_EN 0x1218): ADC_T=ADC_TC=32767, ADC_S-Update aus. Kein gültiger Stromwert. Dieser Zustand wird nicht mehr angefahren. Hauptbutton prüft stattdessen ADC_T normal/invertiert/normal (CFG_AFE2 0x1142 / 0x1542 / 0x1142) bei unveränderter Druckkonversion und Versorgung. Rohdaten, Kontrollreferenz, Halbsumme/Halbdifferenz nur diagnostisch; keine absolute Stromkorrektur. Kein NVM-Schreiben. Hardwarevalidierung ausstehend.
 

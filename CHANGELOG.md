@@ -1,3 +1,7 @@
+## v0.7.263 – Brückenrechner V2 Beta 27
+
+- Beta 27: Der Hauptbutton behält RPGA2/SVDD unverändert. Bei Widerspruch zu einer unabhängigen Referenz wird die nominelle Schätzung als nicht plausibel verworfen. Nur die separate Referenzdiagnose mit bestätigter vollständiger angeschlossener Last darf einen einzelnen konservativ berechneten RPGA2-Kandidaten im Idle prüfen (Unity, danach bedingt TPGA1=2). SVDD, Factory-NVM, Adapterfirmware und USB unverändert; Abbruch bei HW-Diagnose, Original-RAM/NVM-Rückprüfung. Kein Korrekturfaktor und keine absolute Hardwarevalidierung.
+
 ## v0.7.262 – Brückenrechner V2 Beta 26
 
 - Feldbefund: Druck-ADC-AUS führte zu ADC_T=ADC_TC=32767; kein gültiger Messwert. Deaktivierung aus Hauptmesslauf entfernt. Stattdessen begrenzter ADC_T-Polaritätstest normal/invertiert/normal bei aktiviertem Druckpfad, Rücklesung, ADC_S/T/TC und diagnostische Halbsumme/Halbdifferenz; kein Korrekturfaktor. Keine RPGA2-/SVDD-, USB-, Firmware- oder NVM-Schreibänderung. Hardwarevalidierung ausstehend.
