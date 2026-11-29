@@ -54,21 +54,23 @@ test('release workflow compiles ESP32-C3 and both Pro Micro frequencies and publ
  const yml=source('.github/workflows/esp32-c3-release.yml');
  for(const needle of ['firmware/esp32c3_supermini','firmware/pro_micro','arduino-cli compile',
   '16MHzatmega32U4','8MHzatmega32U4','github.ref == \'refs/heads/main\'',
-  'firmware/releases/esp32-c3/v0.16','firmware/releases/pro-micro/v0.29']){
+  'firmware/releases/esp32-c3/v0.17','firmware/releases/pro-micro/v0.29']){
   assert.ok(yml.includes(needle),needle);
  }
 });
 
-test('ESP32 cold-start tuning is bounded and leaves NVM arm unchanged',()=>{
+test('ESP32 v0.17 restores the exact v0.14 firmware source except version and keeps I2C',()=>{
+ const crypto=require('node:crypto');
+ const gitBlob=text=>crypto.createHash('sha1').update('blob '+Buffer.byteLength(text)+'\0').update(text).digest('hex');
  const header=source('firmware/esp32c3_supermini/plc_read.h');
- const retry=esp.slice(esp.indexOf('static const char *retryTimedPlcStart()'),esp.indexOf('static const char *openPlcAccess('));
- assert.match(retry,/profiles\[\] = \{\{100000, 250\}, \{100000, 1000\}, \{187500, 500\}\}/);
- assert.match(retry,/constexpr unsigned offMs = 500/);
- assert.match(retry,/enableAccess\(profile.baud, true, false, slave/);
- assert.doesNotMatch(retry,/NVM ARM|PsscRamAccess|0xA300|writeWord/);
- assert.match(esp,/openPlcAccess\(powerCycle, recover, powerCycle && !recover\)/);
- assert.match(esp,/tuneStartup && powerCycle && plcBaud == 100000/);
- assert.match(esp,/PLC_START_TIMING_V1/);
- assert.match(header,/gpio_set_pull_mode\(Tx, GPIO_FLOATING\)/);
+ const i2c=source('firmware/libraries/ElmosI2c/src/ElmosI2c.h');
+ assert.match(esp,/bridge v0\.17"/);
+ assert.equal(gitBlob(esp.replace('bridge v0.17','bridge v0.14')),'54800ff7d773e48172b4b64bab2c96a596eb3d1a');
+ assert.equal(gitBlob(header),'c30a028ecefcd438230e595ee52540911136f75f');
+ assert.equal(gitBlob(i2c),'be4d6e907ca434ce0952e8b3a6316c65ed1968ce');
+ assert.match(esp,/BRIDGE_I2C_NVM_V1/);
+ assert.match(esp,/COLD START/);
+ assert.match(esp,/elmosI2c::coldStartMatches\(\)/);
+ assert.doesNotMatch(esp,/PLC_START_TIMING_V1|retryTimedPlcStart/);
  assert.match(app,/power&&!recover&&st.bridgeStartupTiming\?12000:3500/);
 });

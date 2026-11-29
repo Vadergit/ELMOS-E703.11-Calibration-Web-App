@@ -1,3 +1,7 @@
+## ESP32 v0.17 – One-Wire zurück auf v0.14, I²C unverändert
+
+Die ESP32-Quelle aus dem späteren v0.14-Release-Commit `33f9d8612f85dd28542d71aadd055e9f967ba328` wird bytegleich übernommen, abgesehen von der Versionskennung v0.17. Der PLC-Header ist unverändert aus diesem Commit; die gemeinsame I²C-Bibliothek entspricht weiterhin v0.16. Die späteren experimentellen PLC-Startvarianten und Timing-Ausgaben entfallen. Direkter I²C-Kaltstart, UID-/CRC-Prüfung, geschütztes User-NVM und bestehende PLC-NVM-Schutzregeln bleiben erhalten. Der Build veröffentlicht v0.17 separat; v0.14 und v0.16 bleiben als Vergleich verfügbar. Hardware-Retest offen. Keine Änderung an App-Kalibrierlogik oder Pro-Micro-Quellcode.
+
 ## One-Wire-Kaltstartvarianten v0.16 (experimentell)
 
 Bei ausbleibender Antwort nach normalem PLC START bei 100000 Host-Timing folgen maximal sechs zusätzliche Kaltstarts (500 ms AUS, 250/1000 µs Einschaltwartezeit bei 100000 sowie 500 µs bei 187500, je zwei Adressen). GPIO4 wird während der Entladung hochohmig geschaltet. Kein zusätzlicher NVM-Befehl. # PLC_START_TIMING protokolliert Beginn/Ende beider Magic-Cookie-Telegramme relativ zum GPIO10-Schaltbefehl, nicht zur tatsächlichen VDD-Flanke. Hardwareprüfung am 4-ms-Sensor steht aus. Bei weiterem Fehler SSP3-Gegenprobe und VDD/AODO am Oszilloskop prüfen. Vorheriges v0.14-Image bleibt separat verfügbar.
