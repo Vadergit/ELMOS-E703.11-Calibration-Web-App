@@ -613,7 +613,7 @@ const ELMOS_BRIDGE_V2=(()=>{
     }
     if(active){
      const hasRows=!!x?.matrixRows?.length;
-     item.status=r.restored!==true||x?.benchError||x?.firstFault||!hasRows?"aborted":"completed";
+     item.status=r.restored!==true||x?.benchError||x?.firstFault||!hasRows||(x?.finalStatus&0x80)?"aborted":"completed";
      if(r.restored!==true||x?.benchError||x?.firstFault||!hasRows||(x?.finalStatus&0x80))blocked=r.restored!==true?"Originalzustand nicht bestätigt.":x?.benchError||"Hardwareereignis / Prüfplatzfreigabe nicht bestätigt.";
     }else item.status=r.restored===true?"completed":"unconfirmed";
     return r;
@@ -630,7 +630,7 @@ const ELMOS_BRIDGE_V2=(()=>{
   skip("pressure-off","Druck-ADC AUS führte bereits zu Sättigung von ADC_T und ADC_TC.");
   const final=await phase("postflight","4/4 Original-NVM und RAM abschliessend prüfen",false);
   report.finalCheck={sameSensor:same(),nvmIdentical:!!before?.words&&!!final?.words&&eq(before.words,final.words),ramIdentical:!!before?.diagnostic?.originalRam&&!!final?.diagnostic?.originalRam&&eq(before.diagnostic.originalRam,final.diagnostic.originalRam),finalStatus:final?.diagnostic?.status??null,originalConfigurationConfirmed:final?.restored===true,blockedReason:blocked};
-  report.finishedAt=now();report.status=!blocked&&report.finalCheck.sameSensor&&report.finalCheck.nvmIdentical&&report.finalCheck.originalConfigurationConfirmed?"completed":"partial";
+  report.finishedAt=now();report.status=!blocked&&report.finalCheck.sameSensor&&report.finalCheck.nvmIdentical&&report.finalCheck.originalConfigurationConfirmed&&!(report.finalCheck.finalStatus&0x80)?"completed":"partial";
   return report;
  }
  function mount(run,identity){
@@ -656,7 +656,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    }catch(e){report={schema:"bridge-v2-diagnostic-suite-28",version:"0.7.264",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Diagnosefehler – JSON herunterladen.";}
    finally{busy=false;start.disabled=false;download.disabled=!report;}
   };
-  download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Brueckendiagnose_Beta28_"+(report.uid||"unbekannt")+"_"+report.startedAt?.replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Brueckendiagnose_Beta28_"+(report.uid||"unbekannt")+"_"+(report.startedAt||report.finishedAt||new Date().toISOString()).replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  }
  // Local checkpoint alone is not an active hardware calibration.
  function measurementBlock({points,staged,nvmDone,baseline,port,session,uid,archive}){
