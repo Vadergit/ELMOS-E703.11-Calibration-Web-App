@@ -221,6 +221,12 @@ async function test(V){
  check(!V.i2cStartReport(directReply+directReply).direct,"ambiguous I2C responses");
  check(!V.i2cStartReport("# I2C ACCESS ADDR=6C RAM_ENABLE=0 COLD_START=1").direct,"non-CRC address rejected");
  check(!V.i2cStartReport("!BRIDGE I2C_SENSOR_NOT_FOUND").direct,"I2C no sensor");
- return "Beta 20 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ const oldFirmware={board:"ESP32-C3 SuperMini",versionReply:"# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.14\r\n:",i2cNvm:false,genericRam:true,i2cCrc:true};
+ check(V.legacyI2cStartSupported(oldFirmware),"original v0.14 recognized");
+ for(const change of [{i2cNvm:true},{versionReply:oldFirmware.versionReply.replace("0.14","0.16")},{versionReply:""},{genericRam:false},{i2cCrc:false},{board:"Arduino Pro Micro"}])check(!V.legacyI2cStartSupported({...oldFirmware,...change}),"legacy route restricted to inspected version and caps");
+ const oldReply="# I2C ACCESS ADDR=6D RAM_ENABLE=0\r\n:\r\n";
+ check(V.legacyI2cStartReport(oldReply).direct&&!V.i2cStartReport(oldReply).direct,"legacy host proof separate from firmware cold proof");
+ for(const reply of [oldReply.replace("ENABLE=0","ENABLE=1"),oldReply.replace("6D","6C"),oldReply+oldReply,directReply,"!BRIDGE I2C_COMMAND_OR_ACCESS_REQUIRED",""])check(!V.legacyI2cStartReport(reply).direct,"invalid legacy reply rejected");
+ return "Beta 21 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,6 +1,6 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
-## Brückenrechner V2 (Beta 20 · automatische Widerstandsschätzung)
+## Brückenrechner V2 (Beta 21 · automatische Widerstandsschätzung)
 «Widerstand automatisch messen» benötigt keinen Sollwert. Die störungsfrei laufende RPGA2-/SVDD-Stufe bleibt unverändert; niedrigster RPGA1-/TPGA-Gain zuerst, weitere Profile nur mit gemessener Reserve. Nominaler Median, Modell-Toleranzband und Profilabweichung. Kein Ergebnis bei >2 % Profilabweichung, Hardwarefehler oder unbestätigter Wiederherstellung. Einzelprofil wird gekennzeichnet. Optionale Referenz nur für erweiterte Diagnose. Absolute Genauigkeit und weitere Lasten noch nicht hardwarevalidiert; keine automatische Umschaltung der Versorgungsstufe.
 
 Ein gespeicherter Messpunktentwurf allein sperrt die Brückenmessung nicht; fremde Temperatur-Baselines werden nicht als aktuelle RAM-Änderung gewertet. Offene ruhende Abgleichprotokolle können nach Bestätigung abgeschlossen werden (kein fremder Sensor-Snapshot). Aktive Messungen, ungespeicherte Abgleichpunkte und aktuelle temporäre AFE-Änderungen bleiben geschützt. Die vollständige RAM/NVM-Prüfung bleibt unverändert.
@@ -17,6 +17,8 @@ I²C: V2-Lese-/RAM-Transport getrennt von NVM-Programmierung. DIY mit CRC und BR
 
 I²C-Prüfplatzstart nutzt bei fehlendem Nachweis gezielt den vorhandenen Firmwarebefehl I2C COLD START statt I2C START mit möglichem One-Wire-Fallback. Adapterantwort, RAM_ENABLE, COLD_START und UID-Rücklesung werden diagnostiziert; keine Freigabe ohne direkten Nachweis. Keine Firmware- oder NVM-Schreibänderung.
 
+Kompatibilität mit ursprünglichem ESP32 v0.14 (Versionsantwort und Fähigkeiten geprüft): gezielter I2C START statt nicht vorhandenem I2C COLD START. Nur eindeutige RAM_ENABLE=0-Antwort, zweimalige UID-Rücklesung, identische vorherige UID/Sitzung und vollständige RAM/NVM-Prüfung erlauben den V2-RAM-Test. Host-Nachweis, VDD nicht gemessen, keine NVM-Schreibfreigabe. Neuere Firmware nutzt unverändert den expliziten Kaltstart.
+
 ### Bisheriger Referenzmodus (Beta 12)
 Die neue separate Messmatrix protokolliert bis zu acht dokumentierte RPGA1/TPGA-Profile, bei unverändertem RPGA2 und SVDD. Zuerst Unity-Gain messen; höhere Gains nur bei ausreichender Reserve. Erfasst erste/frische und verzögerte ADC_T/ADC_TC-Rohwerte (benachbarte Lesezugriffe), Register, Status, Zeitstempel und nominale Modellwerte. Originalprofil nach jeder Stufe, vollständige RAM-/NVM-Prüfung am Ende, JSON-Export. Keine absolute Ohm-Messung aus Matrixdaten; keine Factory- oder NVM-Änderung.
 **Aktiver Sicherheitsmodus:** Experimenteller Referenztest nur mit unabhängig gemessenem Brückenwiderstand, bestätigtem Kaltstart und vollständiger Bereichsabdeckung. RPGA2 bleibt unverändert; zuerst Originalprofil Idle/Start prüfen. Kein NVM-Schreiben. Bei fehlendem Kaltstartnachweis liest der Prüfplatztest zunächst NVM/RAM vollständig und verlangt dann eine separate Bestätigung für die bestehende Adapter-Neuinitialisierung. SSP3 benötigt seinen eigenen UID-/Sitzungsgebundenen Power-Start-Nachweis; im Notfall manuell stromlos machen. Hardwarevalidierung offen.
@@ -26,7 +28,7 @@ Separates Diagnosefenster im klassischen und geführten Brückenrechner. NVM-Ana
 
 **Ein geführter Kalibrierassistent für den ELMOS E703.11 mit SSP3-Eval-Board, ESP32-C3 SuperMini oder Arduino Pro Micro.** Ziel ist ein verständlicher Abgleich, der auch ohne tiefere Vorkenntnisse Schritt für Schritt funktioniert. Wer mehr benötigt, kann zusätzliche Messpunkte, DSP-Parameter und einen geschützten Expertenmodus verwenden.
 
-**Version: v0.7.250 · Brückenrechner V2 Beta 20** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
+**Version: v0.7.251 · Brückenrechner V2 Beta 21** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
 
 Die SSC-Temperatur wird auch ohne Temperaturabgleich aus dem internen ADC_T oder, bei bestätigtem PTC-Modus mit aktiver interner Diodenmessung und Standardgains, aus ADC_TC anhand der typischen Elmos-Beispielkennlinie geschätzt. Der reine Druckfit bleibt temperaturunabhängig. Ein reiner Druckabgleich kann die gemessene Temperaturreferenz zur Einpunkt-Offsetkorrektur verwenden. Die Referenz wird nach erfolgreicher NVM-Programmierung pro Chip-UID im Browser gespeichert; bestehende Temperaturregister bleiben unverändert. Ein erkannter vollständiger Temperaturabgleich hat Vorrang. Näherungen sind keine individuell validierte Temperaturmessung.
 

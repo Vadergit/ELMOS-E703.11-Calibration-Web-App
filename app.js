@@ -2780,6 +2780,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   return true;
  }
+ const bridgeV2LegacyI2c=()=>ELMOS_BRIDGE_V2.legacyI2cStartSupported({board:st.bridgeBoard,versionReply:debugTrace.versionReply?.raw,i2cNvm:!!st.bridgeI2cNvm,genericRam:st.bridgeGenericRam,i2cCrc:st.bridgeI2c});
  function i2cColdStartReply(reply){
   return /^# I2C ACCESS ADDR=[0-9A-F]{2} RAM_ENABLE=0 COLD_START=1$/m.test(reply.trim());
  }
@@ -2800,13 +2801,14 @@ if(typeof document!=='undefined') (function UI(){
     await exchange('PLC_BAUD '+$('plcBaud').value);
    }
    if(directI2c&&!power)throw Error('Direkter I²C-Kaltstart benötigt aktivierten Lastschalter.');
-   const command=directI2c?'I2C COLD START':power?'I2C START':'I2C ACCESS';
-   const attempt={command,port,session,report:null,error:null};
+   const legacy=directI2c&&bridgeV2LegacyI2c();
+   const command=directI2c&&!legacy?'I2C COLD START':power?'I2C START':'I2C ACCESS';
+   const attempt={command,port,session,report:null,error:null,legacy};
    st.bridgeV2I2cAttempt=attempt;
    let reply;
    try{reply=await exchange(command,10000);}
    catch(e){attempt.error=e.message;attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(e.adapterReply||'');throw e;}
-   attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(reply);
+   attempt.report=legacy?ELMOS_BRIDGE_V2.legacyI2cStartReport(reply):ELMOS_BRIDGE_V2.i2cStartReport(reply);
    logging('I²C-Startnachweis '+command+': '+JSON.stringify(attempt.report));
    if(directI2c&&!attempt.report.direct){
     // Access can still be usable. Do not fabricate a proof; complete normal
@@ -2821,10 +2823,10 @@ if(typeof document!=='undefined') (function UI(){
     const uid=st.uid.hex;
     if(st.bridgeGenericRam&&st.bridgeI2c){
      try{
-      const liveUid=await readCalibrationUid();
+      const liveUid=await readCalibrationUid(),repeatUid=legacy?await readCalibrationUid():liveUid;
       attempt.uid=liveUid;
-      if(liveUid===uid&&st.uid?.hex===uid&&st.port===port&&st.sessionIndex===session)
-       st.bridgeV2I2cStart={port,session,uid,direct:true};
+      if(liveUid===uid&&repeatUid===uid&&st.uid?.hex===uid&&st.port===port&&st.sessionIndex===session)
+       st.bridgeV2I2cStart={port,session,uid,direct:true,legacy};
       else attempt.error='UID oder USB-Sitzung nach direktem I²C-Start nicht bestätigt.';
      }catch(e){attempt.error='UID-Rücklesung: '+e.message;}
     }
@@ -6745,7 +6747,7 @@ if(typeof document!=='undefined') (function UI(){
   const gate=ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:st.iface==='i2c'&&bridgeV2Transport().bench,cold:bridgeColdStartVerified()||blank||i2c,ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
   const attempt=st.bridgeV2I2cAttempt;
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
-  return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cAttempt};
+  return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
@@ -6844,8 +6846,9 @@ if(typeof document!=='undefined') (function UI(){
      guard();
      if(st.adapterKind==='ssp3')throw Error('SSP3: automatische Notfall-Wiederherstellung in V2 nicht verfügbar; Sensor stromlos machen und neu verbinden.');
      if(st.iface==='i2c'){
-      const reply=await exchange('I2C COLD START',6000);
-      if(!i2cColdStartReply(reply))throw Error('Direkter I²C-Kaltstart ohne RAM-Recovery nicht bestätigt.');
+      const legacy=bridgeV2LegacyI2c();
+      const reply=await exchange(legacy?'I2C START':'I2C COLD START',10000);
+      if(!(legacy?ELMOS_BRIDGE_V2.legacyI2cStartReport(reply).direct:i2cColdStartReply(reply))||await readCalibrationUid()!==uid||await readCalibrationUid()!==uid)throw Error('Direkter I²C-Kaltstart ohne RAM-Recovery / UID nicht bestätigt.');
      }else if(await bridgeAccess({power:true})!==false)throw Error('Kaltstart ohne RAM-Recovery nicht bestätigt.');
     },
     unconfirmed:async m=>{failed=true;logging(m);}

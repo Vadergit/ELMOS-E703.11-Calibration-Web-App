@@ -420,7 +420,7 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(m)lines.push("Rohschätzung Widerstand: "+f(m.resistanceOhm/1000,3)+" kΩ","Rohschätzung Strom: "+f(m.current*1000,1)+" µA","Rohschätzung Leistung: "+f(m.powerMw,3)+" mW");
      if(Number.isFinite(x.correctedAdc))lines.push("Werkskorrekturmodell: "+f(x.correctedAdc,1)+" Digits (DSP-Temperatur, keine validierte Ohm-Korrektur)");
      if(x.restartAvailable!==undefined)lines.push("Kaltstart / Prüfplatzfreigabe bestätigt: "+(x.restartAvailable?"Ja":"Nein"));
-     if(x.startGate)lines.push("Adapter: "+x.startGate.adapter+" · "+x.startGate.iface,"Kaltstartbeleg: "+(x.startGate.cold?"Ja":"Nein"),"Prüfplatzfreigabe: "+(x.startGate.ready?"Ja":x.startGate.reason),"Automatischer Neustart möglich: "+(x.startGate.canPrepare?"Ja":"Nein"),"Lastschalter DIY: "+(x.startGate.power?"Ja":"Nein"),"RAM-Transport: "+(x.startGate.genericRam?"Ja":"Nein"),"ESP32 Druck-Blank-RAM-Start (nur V2): "+(x.startGate.blankRamStart?"Ja":"Nein"),"Direkter I²C-RAM-Start (nur V2): "+(x.startGate.i2cRamStart?"Ja":"Nein"));
+     if(x.startGate)lines.push("Adapter: "+x.startGate.adapter+" · "+x.startGate.iface,"Kaltstartbeleg: "+(x.startGate.cold?"Ja":"Nein"),"Prüfplatzfreigabe: "+(x.startGate.ready?"Ja":x.startGate.reason),"Automatischer Neustart möglich: "+(x.startGate.canPrepare?"Ja":"Nein"),"Lastschalter DIY: "+(x.startGate.power?"Ja":"Nein"),"RAM-Transport: "+(x.startGate.genericRam?"Ja":"Nein"),"ESP32 Druck-Blank-RAM-Start (nur V2): "+(x.startGate.blankRamStart?"Ja":"Nein"),"Direkter I²C-RAM-Start (nur V2): "+(x.startGate.i2cRamStart?"Ja":"Nein"),"I²C v0.14 Host-Startnachweis (nur V2, VDD ungemessen): "+(x.startGate.i2cLegacyStart?"Ja":"Nein"));
      if(x.predicted)lines.push("Erwarteter Strom: "+f(x.predicted.current*1000,1)+" µA","Erwarteter ADC_T (ideales Modell): "+x.predicted.adc,"Erwarteter MUX: "+f(x.predicted.mux*1000,1)+" mV","MUX aus ADC_T (nominal): "+f(x.mux*1000,1)+" mV","Modell-Messbereich: "+(x.predicted.valid?"gültig":"ausserhalb"));
      if(x.startGate?.i2cAttempt){
      const attempt=x.startGate.i2cAttempt;
@@ -491,6 +491,21 @@ const ELMOS_BRIDGE_V2=(()=>{
   if(address<9||address>127||!(address&1))return {direct:false,reason:"I²C-CRC-Adresse nicht plausibel.",raw,address};
   return {direct:!ramEnable&&cold,address,ramEnable,cold,raw,reason:ramEnable?"I²C nur temporär über One-Wire im RAM aktiviert.":!cold?"Adapter meldet COLD_START=0 (UID-Kaltstartnachweis fehlt).":""};
  }
+ // ESP32 v0.14 originally shipped without the later I2C NVM capability.
+ // Its I2C START performs a power cycle before CRC/UID probing. RAM_ENABLE=0
+ // identifies the direct path. This is host evidence for V2 RAM only, NOT
+ // the firmware's newer UID-bound NVM authorization or a measured VDD.
+ function legacyI2cStartSupported({board,versionReply,i2cNvm,genericRam,i2cCrc}){
+  return board==="ESP32-C3 SuperMini"&&genericRam===true&&i2cCrc===true&&i2cNvm===false&&typeof versionReply==="string"&&versionReply.split(/\r?\n/).some(l=>l.trim()==="# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.14");
+ }
+ function legacyI2cStartReport(reply){
+  const raw=typeof reply==="string"?reply:"";
+  const lines=raw.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&l!==":");
+  const m=lines.length===1?lines[0].match(/^# I2C ACCESS ADDR=([0-9A-F]{2}) RAM_ENABLE=([01])$/):null;
+  const address=m?parseInt(m[1],16):null,ramEnable=m?m[2]==="1":null;
+  const direct=!!m&&address>=9&&address<=127&&(address&1)===1&&!ramEnable;
+  return {direct,address,ramEnable,cold:null,legacy:true,raw,reason:direct?"Host-Nachweis: v0.14 I2C START ohne RAM-Fallback; VDD nicht gemessen.":ramEnable?"I²C nur temporär über One-Wire aktiviert; keine V2-Freigabe.":"Keine eindeutige direkte v0.14-Startantwort."};
+ }
  function i2cRamStartMatches(proof,{port,session,uid,adapter,iface,power,chip,genericRam,i2cCrc}){
   return adapter==="bridge"&&iface==="i2c"&&power===true&&chip===true&&genericRam===true&&i2cCrc===true&&!!uid&&!!port&&proof?.port===port&&proof.session===session&&proof.uid===uid&&proof.direct===true;
  }
@@ -506,6 +521,6 @@ const ELMOS_BRIDGE_V2=(()=>{
   const reason=ready?"":!canPrepare?(isSsp3?"SSP3-Prüfplatztest benötigt One-Wire.":"DIY-Lastschalter oder unterstützter RAM-Transport fehlt."):"UID-/Sitzungsgebundener Kaltstartnachweis fehlt.";
   return {adapter,iface,power:power===true,genericRam:genericRam===true,cold:actualCold,canPrepare,ready,reason};
  }
- return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,matrixGainAllowed,matrixEstimate,matrixResult,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport});
+ return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,matrixGainAllowed,matrixEstimate,matrixResult,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport,legacyI2cStartSupported,legacyI2cStartReport});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_BRIDGE_V2;
