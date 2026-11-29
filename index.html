@@ -1083,7 +1083,7 @@ html.guided-task-open #guidedHomeTop{display:inline-flex}
 <p id="configImportEffect" class="muted small" hidden></p>
 <div id="configPreview" class="callout" hidden></div>
 </section><div class="nav"><span class="muted small">Daten bleiben lokal im Browser.</span><button class="primary" data-next="1">Weiter zur AFE</button></div></section>
-<section class="card panel" data-panel="1" hidden><div class="eyebrow">Schritt 2 · Frontend</div><h2>AFE einstellen</h2><div class="triple" hidden aria-hidden="true"><div class="stat"><small>ADC_S <span class="help" data-help="adcs">?</span></small><strong id="adc">—</strong><em>Digits · 16 Bit signed</em></div><div class="stat"><small>ADC_T</small><strong id="adct">—</strong><em>Temperaturpfad</em></div><div class="stat"><small>ADC_TC</small><strong id="adctc">—</strong><em>Chiptemperaturpfad</em></div></div><div id="adcMsg" class="callout">Chipwerte werden nach erfolgreicher Verbindung angezeigt.</div>
+<section class="card panel" data-panel="1" hidden><div class="eyebrow">Schritt 2 · Frontend</div><h2>AFE einstellen</h2><p class="muted small wiki-context-link"><a href="wiki.html#afe" target="_blank" rel="noopener noreferrer">Technische Erklärung im Wiki ↗</a></p><div class="triple" hidden aria-hidden="true"><div class="stat"><small>ADC_S <span class="help" data-help="adcs">?</span></small><strong id="adc">—</strong><em>Digits · 16 Bit signed</em></div><div class="stat"><small>ADC_T</small><strong id="adct">—</strong><em>Temperaturpfad</em></div><div class="stat"><small>ADC_TC</small><strong id="adctc">—</strong><em>Chiptemperaturpfad</em></div></div><div id="adcMsg" class="callout">Chipwerte werden nach erfolgreicher Verbindung angezeigt.</div>
 <div class="dsp-live" hidden aria-hidden="true">
 <div class="dsp-head"><strong>Kalibrierter Sensorausgang · DSP_S live <span class="help" data-help="dsp_live">?</span></strong><span class="dsp-mode" id="afeDspMode">Warten auf Sensor</span></div>
 <div class="dsp-main"><span class="dsp-number" id="afeDspValue">—</span><span class="dsp-unit" id="afeDspUnit">%</span></div>
@@ -1150,7 +1150,7 @@ html.guided-task-open #guidedHomeTop{display:inline-flex}
 </section>
 <section class="card panel" data-panel="2" hidden>
 <div class="eyebrow">Schritt 3 · Kalibrierwerte aufnehmen</div>
-<h2>Kalibrier-Messpunkte festlegen und aufnehmen</h2>
+<h2>Kalibrier-Messpunkte festlegen und aufnehmen</h2><p class="muted small wiki-context-link"><a href="wiki.html#messkonzept" target="_blank" rel="noopener noreferrer">Technische Erklärung im Wiki ↗</a></p>
 <p class="muted cal-intro">Kalibrierpunkte und Sample-Anzahl festlegen, dann die Referenzwerte aufnehmen. Standard: 2 Punkte für linearen Abgleich. Die DSP-Prüfpunkte folgen separat in Schritt 5.</p>
 <div class="fieldrow cal-setup-grid">
 <label>Kalibrierpunkte
@@ -1365,7 +1365,7 @@ html.guided-task-open #guidedHomeTop{display:inline-flex}
 </section>
 
 <section class="card panel" data-panel="5" hidden>
-<div class="eyebrow">Schritt 6 · Ausgabe</div><h2>Ausgang konfigurieren</h2>
+<div class="eyebrow">Schritt 6 · Ausgabe</div><h2>Ausgang konfigurieren</h2><p class="muted small wiki-context-link"><a href="wiki.html#ausgang" target="_blank" rel="noopener noreferrer">Technische Erklärung im Wiki ↗</a></p>
 <p class="muted">Erst die DSP-Kennlinie prüfen, dann Ausgangsmodus und Skalierung wählen. Bei bereits kalibrierten Sensoren kann der Ausgang ohne neue Druckkalibrierung geändert werden – nur mit vollständigem Original-NVM und bestätigter Chip-UID.</p>
 <div class="callout warn"><b>Startschutz:</b> Die App schützt die Kommunikations- und Boot-Einstellungen. Über I²C brauchen DIY-Programmer eine aktuelle Firmware und einen bestätigten Sensor-Kaltstart.</div>
 <div id="outputOneWireStatus" class="callout">1-Wire-Status wird bei Verbindung geprüft.</div>
@@ -1546,7 +1546,7 @@ html.guided-task-open #guidedHomeTop{display:inline-flex}
 
 <section class="card panel" data-panel="7" hidden>
 <div class="eyebrow">DIAGNOSE · Jederzeit erreichbar</div>
-<h2>EEPROM Viewer</h2>
+<h2>EEPROM Viewer</h2><p class="muted small wiki-context-link"><a href="wiki.html#config" target="_blank" rel="noopener noreferrer">Technische Erklärung im Wiki ↗</a></p>
 <p class="muted">Alle 64 EEPROM-Wörter mit Bedeutung und Registerdetails anzeigen. Über die Adresse lassen sich zusätzliche Erklärungen öffnen. Der Viewer ist <b>nur lesend</b> und unabhängig vom Kalibrierablauf.</p>
 <div class="flex"><button class="primary" id="eepromRead" type="button">EEPROM lesen (64 Wörter)</button><button id="eepromExport" type="button" disabled>EEPROM-Backup exportieren (mit Chip-ID)</button></div>
 <div id="eepromStatus" class="callout">Noch kein EEPROM aus dem Sensor gelesen. Das Lesen benötigt eine echte Sensorverbindung und prüft die CRC.</div>
@@ -1607,10 +1607,10 @@ html.guided-task-open #guidedHomeTop{display:inline-flex}
 <button type="button" data-open-bridge-v2>Brückenrechner V2 · Beta 22</button><div id="nvmReconstruction" aria-label="Sensorbrücken-Rechner direkt in der App"></div>
 <div class="nav"><button type="button" data-next="7">Zum EEPROM Viewer</button></div>
 </section>
-<section class="card panel" data-panel="8" hidden><div class="eyebrow">Werkzeuge · Sensorprotokoll</div><h2>Test / Logging</h2><p class="muted small">Messdaten, Rohwerte und Notizen jederzeit in einem lokalen Archiv protokollieren. Ohne NVM-Schreibvorgang.</p><div id="classicLoggerHost"></div></section>
+<section class="card panel" data-panel="8" hidden><div class="eyebrow">Werkzeuge · Sensorprotokoll</div><h2>Test / Logging</h2><p class="muted small wiki-context-link"><a href="wiki.html#logging" target="_blank" rel="noopener noreferrer">Technische Erklärung im Wiki ↗</a></p><p class="muted small">Messdaten, Rohwerte und Notizen jederzeit in einem lokalen Archiv protokollieren. Ohne NVM-Schreibvorgang.</p><div id="classicLoggerHost"></div></section>
 <section class="card panel" data-panel="9" hidden>
 <div class="eyebrow">Schritt 7 · Optional nach Ausgang</div>
-<h2>Alarme &amp; Fehler · optional</h2>
+<h2>Alarme &amp; Fehler · optional</h2><p class="muted small wiki-context-link"><a href="wiki.html#alarm" target="_blank" rel="noopener noreferrer">Technische Erklärung im Wiki ↗</a></p>
 <p class="muted">Eigenständiger Einstellbereich für die Alarmverarbeitung des E703.11. Die Logikprüfung erklärt, welche Funktionen miteinander kombiniert werden dürfen. One-Wire-Startfenster, Werksdaten und Pinbelegung bleiben unverändert.</p>
 <div class="flex" style="margin:12px 0">
 <button type="button" class="primary" id="alarmReadEeprom">EEPROM für Alarmkonfiguration lesen</button>

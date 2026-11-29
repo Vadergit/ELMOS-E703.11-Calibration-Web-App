@@ -1,3 +1,5 @@
+- Wiki v4.1: alle 81 Formelpaare mit mathematischer Darstellung bzw. explizit gekennzeichneten Modellparametern rechts; einheitliche Einstiegsübersichten für die Hauptfunktionen, zusätzliche Wiki-Links an sechs bestehenden App-Bereichsüberschriften, Scrollabstand bei Register-/Formeltreffern. Keine Änderung der Rechen- oder Hardwarelogik.
+
 - Wiki v4: dreispaltige Dokumentation mit Artikelbaum, mitlaufender Kapitelnavigation, Suche nach Artikeln/Kapiteln/Registern/Formeln, Filter, ähnliche Treffer, lokale Favoriten und Verlauf, Druck/PDF, sieben interaktive Modelle, mathematisch aufbereitete eindeutige Zahlenbeispiele, UI-Schemata, Kontextlinks aus V2/NVM/Temperaturhilfe und englischer Kurzleitfaden (Teilübersetzung). Keine Änderung an Hardware- oder Kalibrierberechnungen.
 
 - Wiki-Redesign: vertiefte technische Praxisartikel (32 erweitert), zusätzliche Modellrechnungen und Abbildungen, direkt verlinkbare Artikelabschnitte, Inhaltsverzeichnisse, Praxisbeispiele, lesbarere Tabellen und kompaktere mobile Darstellung. Keine Änderung an Hardware- oder Kalibrierlogik.
