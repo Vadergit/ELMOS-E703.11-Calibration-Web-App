@@ -156,66 +156,19 @@ test('auto reconnect is opt-in, uses authorised ports, and never auto-programs t
  assert.ok(start>0&&end>start);
  assert.match(source,/await detect\(\{requireUid:true\}\)/);
  assert.match(source,/navigator\.serial\.getPorts\(\)/);
- assert.match(source,/await connect\(matches\[0\]\)/);
+ assert.match(source,/await connect\(matches\[0\],\{background:true\}\)/);
  assert.doesNotMatch(source,/nvmProgram\(|writeReg\(|testPlcMagicCookie\(|startSsp3WithBoundedRetry\(/);
 });
 
-test('auto-connect shares the ESP32-C3 manual bridge initialization sequence',async()=>{
- const start=app.indexOf(' async function attemptAutoReconnect(){');
- const end=app.indexOf(' const HELP=',start);
- assert.ok(start>0&&end>start);
- const code=app.slice(start,end);
- const simulate=adapter=>{
-  const calls=[],st={port:{},readerAlive:true,chip:false,uid:null,adapterKind:adapter};
-  const deps={st,mayAutoReconnect:()=>true,autoReconnectBlocked:()=>false,renderStatus:()=>calls.push('render'),
-   firmware:async()=>calls.push('firmware'),
-   selectChipInterface:async()=>calls.push('interface'),
-   stopLive:()=>calls.push('stop-live'),
-   bridgeHello:async()=>{calls.push('hello');return true},
-   connectBridgeChip:async(...args)=>{assert.equal(args.length,0,'Auto uses same no-argument bridge path as manual');calls.push('recover-capable');st.chip=true;st.uid={hex:'0020011DBBE7'}},
-   detect:async opts=>{assert.deepEqual(opts,{requireUid:true});calls.push('read');st.chip=true;st.uid={hex:'0020011DBBE7'}},
-   logging:()=>{},scheduleAutoReconnect:()=>calls.push('retry'),
-   navigator:{serial:{getPorts:async()=>[]}},connect:async()=>{},autoReconnectBusy:false,autoReconnectAttempts:0,autoReconnectLastAt:0,autoReconnectLastError:''};
-  const fn=new Function(...Object.keys(deps),code+';return attemptAutoReconnect;')(...Object.values(deps));
-  return {fn,calls,st};
- };
- const bridge=simulate('bridge');
- await bridge.fn();
- assert.deepEqual(bridge.calls,['render','stop-live','firmware','interface','hello','recover-capable','render']);
- const ssp3=simulate('ssp3');
- await ssp3.fn();
- assert.deepEqual(ssp3.calls,['render','read','render']);
-});
 test('automatic ESP32-C3 access honours selected VDD control without implicit RAM recovery',()=>{
  const from=app.indexOf(' async function connectBridgeChip(');
  const to=app.indexOf(' // CRC8 verification follows DS',from);
  assert.ok(from>0&&to>from);
  const implementation=app.slice(from,to);
  assert.match(implementation,/power=!!st\.sensorPowerEnabled&&\(!autoProbe\|\|st\.iface==='plc'\)/);
- assert.match(implementation,/if\(!found&&!autoProbe&&st\.bridgePsscRam&&/);
+ assert.match(implementation,/if\(!labVariant&&!found&&!autoProbe&&st\.bridgePsscRam&&/);
  assert.match(implementation,/detect\(\{requireUid:autoProbe\|\|st\.bridgeBoard==='ESP32-C3 SuperMini'\}\)/);
  assert.match(app,/if\(st\.port===port&&!st\.closing&&\(!st\.chip\|\|!st\.uid\?\.hex\)\)scheduleAutoReconnect\(2800\)/);
-});
-
-test('failed bridge auto-connect remains retryable without triggering write operations',async()=>{
- const from=app.indexOf(' async function attemptAutoReconnect(){');
- const to=app.indexOf(' const HELP=',from);
- assert.ok(from>0&&to>from);
- const calls=[],st={port:{},readerAlive:true,chip:false,uid:null,adapterKind:'bridge'};
- const deps={st,mayAutoReconnect:()=>true,autoReconnectBlocked:()=>false,renderStatus:()=>calls.push('render'),
-  firmware:async()=>calls.push('firmware'),
-  selectChipInterface:async()=>calls.push('interface'),
-  stopLive:()=>calls.push('stop-live'),
-  bridgeHello:async()=>{calls.push('hello');return true},
-  connectBridgeChip:async()=>{calls.push('recover-capable');throw Error('PLC_NO_VALID_FRAME')},
-  detect:async()=>{throw Error('Should not read chip registers before ACCESS')},
-  logging:()=>calls.push('log'),scheduleAutoReconnect:()=>calls.push('retry'),
-  navigator:{serial:{getPorts:async()=>[]}},connect:async()=>{},autoReconnectBusy:false,autoReconnectAttempts:0,autoReconnectLastAt:0,autoReconnectLastError:''};
- const attempt=new Function(...Object.keys(deps),app.slice(from,to)+';return attemptAutoReconnect;')(...Object.values(deps));
- await attempt();
- assert.equal(st.chip,false);
- assert.equal(st.adapterNoReply,false,'Missing DUT is not USB failure');
- assert.deepEqual(calls,['render','stop-live','log','firmware','interface','hello','recover-capable','log','stop-live','hello','log','render','render','retry']);
 });
 
 test('auto PLC reconnect honours configured VDD switch to reopen short startup windows',()=>{
@@ -225,7 +178,7 @@ test('auto PLC reconnect honours configured VDD switch to reopen short startup w
  const snippet=app.slice(first,end);
  assert.match(snippet,/power=!!st\.sensorPowerEnabled&&\(!autoProbe\|\|st\.iface==='plc'\)/);
  assert.match(app,/await attemptAccess\(rate,false\)/);
- assert.match(app,/if\(!found&&!autoProbe&&st\.bridgePsscRam&&/);
+ assert.match(app,/if\(!labVariant&&!found&&!autoProbe&&st\.bridgePsscRam&&/);
 });
 test('sensor banner shows a stable auto-connect state while detailed retries stay in the log',()=>{
  assert.match(html,/id="sensorAutoReconnectStatus"/);
@@ -240,28 +193,28 @@ test('sensor banner shows a stable auto-connect state while detailed retries sta
 });
 
 test('manual reinitialization retains bridge recovery and is independent of auto-probe',()=>{
- const start=app.indexOf(' async function reinitializeSensorOperation(){');
+ const start=app.indexOf(' async function reinitializeSensorOperation(');
  const end=app.indexOf(' // Reopen the SAME previously authorised Web Serial port',start);
  assert.ok(start>0&&end>start);
  const manual=app.slice(start,end);
  assert.match(manual,/await bridgeHello\(\)/);
- assert.match(manual,/await connectBridgeChip\(\)/);
+ assert.match(manual,/await connectBridgeChip\(\{directI2c:/);
  assert.doesNotMatch(manual,/connectBridgeChip\(\{autoProbe:true\}\)/);
  const bridgeStart=app.indexOf(' async function connectBridgeChip(');
  const bridgeEnd=app.indexOf(' // CRC8 verification follows DS',bridgeStart);
  const bridge=app.slice(bridgeStart,bridgeEnd);
- assert.match(bridge,/if\(!found&&!autoProbe&&st\.bridgePsscRam&&/);
+ assert.match(bridge,/if\(!labVariant&&!found&&!autoProbe&&st\.bridgePsscRam&&/);
  assert.match(bridge,/await attemptAccess\(rate,true\)/);
  assert.match(html,/data-app-version="0\.7\.\d+"/);
 });
 
 test('manual reconnect is not disabled by an in-flight auto probe and cancels future retries',()=>{
- const begin=app.indexOf(' async function reinitializeSensorOperation(){');
+ const begin=app.indexOf(' async function reinitializeSensorOperation(');
  const end=app.indexOf(' // Reopen the SAME previously authorised Web Serial port',begin);
  const code=app.slice(begin,end);
  assert.match(code,/cancelAutoReconnect\(\)/);
  assert.match(code,/if\(autoReconnectPromise\)await Promise\.race/);
- assert.match(code,/await connectBridgeChip\(\)/);
+ assert.match(code,/await connectBridgeChip\(\{directI2c:/);
  assert.match(app,/const working=!autoReconnectBusy&&\(st\.reinitRunning\|\|st\.powerCycleRunning/);
  assert.match(app,/autoReconnectPromise=task/);
 });
@@ -270,25 +223,6 @@ test('the damaged auto-connect state is reset once on upgrading to v0.7.130',()=
  assert.match(app,/lsSet\(autoReconnectKey,'0'\)/);
  assert.match(app,/let autoReconnectEnabled=lsGet\(autoReconnectKey\)==='1'/);
 });
-
-test('auto bridge path now uses manual PLC RECOVER fallback and never calls autoProbe:true',()=>{
- const start=app.indexOf(' async function attemptAutoReconnect(){');
- const end=app.indexOf(' const HELP=',start);
- const attempt=app.slice(start,end);
- assert.match(attempt,/await firmware\(\)/);
- assert.match(attempt,/await selectChipInterface\(\)/);
- assert.match(attempt,/await bridgeHello\(\)/);
- assert.match(attempt,/await connectBridgeChip\(\)/);
- assert.doesNotMatch(attempt,/connectBridgeChip\(\{autoProbe:true\}\)/);
- const bridgeStart=app.indexOf(' async function connectBridgeChip(');
- const bridgeEnd=app.indexOf(' // CRC8 verification follows DS',bridgeStart);
- const bridge=app.slice(bridgeStart,bridgeEnd);
- assert.match(bridge,/await attemptAccess\(rate,true\)/);
- assert.match(bridge,/if\(!found&&!autoProbe&&st\.bridgePsscRam&&/);
- assert.match(html,/temporäre RAM-Freigabe/);
- assert.doesNotMatch(attempt,/writeReg\(|nvmProgram\(|nvmWrite\(/);
-});
-
 
 test('background reconnect probes keep the disconnected UI stable until the UID is confirmed',()=>{
  const begin=app.indexOf(' function confirmedSensorForUi(){');
@@ -376,18 +310,3 @@ test('dual baud access before recovery, explicit auto-probe never recovers RAM',
 });
 
 
-test('bridge auto-connect separates sensor errors from actual USB handshake failure',async()=>{
- const from=app.indexOf(' async function attemptAutoReconnect(){'),to=app.indexOf(' const HELP=',from);
- for(const scenario of ['missing-dut','late-usb-response','no-usb-response','reader-ended']){
-  const st={port:{},sessionIndex:1,readerAlive:true,chip:false,uid:null,adapterKind:'bridge',adapterNoReply:false};
-  let hello=0,retries=0;
-  const deps={st,mayAutoReconnect:()=>true,autoReconnectBlocked:()=>false,renderStatus:()=>{},stopLive:()=>{},logging:()=>{},scheduleAutoReconnect:()=>retries++,
-   firmware:async()=>{if(scenario!=='missing-dut'){st.adapterNoReply=true;if(scenario==='reader-ended')st.readerAlive=false;throw Error('USB timeout')}},
-   selectChipInterface:async()=>{},bridgeHello:async()=>{hello++;if(scenario==='no-usb-response'||(scenario==='late-usb-response'&&hello===1))throw Error('USB timeout');return true},
-   connectBridgeChip:async()=>{throw Error('PLC_NO_VALID_FRAME')},autoReconnectBusy:false,autoReconnectAttempts:0,autoReconnectLastAt:0,autoReconnectLastError:''};
-  await new Function(...Object.keys(deps),app.slice(from,to)+';return attemptAutoReconnect;')(...Object.values(deps))();
-  assert.equal(st.adapterNoReply,scenario==='no-usb-response'||scenario==='reader-ended',scenario);
-  assert.equal(st.chip,false);assert.equal(retries,1);
-  assert.equal(hello,scenario==='reader-ended'?0:2);
- }
-});

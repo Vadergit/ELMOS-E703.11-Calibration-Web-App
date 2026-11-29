@@ -198,6 +198,7 @@ if(typeof document!=='undefined') (function UI(){
  function scheduleAutoReconnect(ms=5000){
   cancelAutoReconnect();
   if(!mayAutoReconnect()||(st.chip&&st.uid?.hex)||st.readOnlySensor)return;
+  if(st.port&&st.adapterKind==='bridge'&&!st.readerAlive&&st.adapterNoReply)return;
   autoReconnectTimer=setTimeout(()=>{
    autoReconnectTimer=null;
    const task=attemptAutoReconnect();
@@ -207,72 +208,65 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function attemptAutoReconnect(){
   if(!mayAutoReconnect()||(st.chip&&st.uid?.hex)||st.readOnlySensor||autoReconnectBusy)return;
+  if(st.port&&st.adapterKind==='bridge'&&!st.readerAlive)return;
   if(autoReconnectBlocked()){scheduleAutoReconnect();return}
   autoReconnectBusy=true;autoReconnectAttempts++;
   const retryPort=st.port,retrySession=st.sessionIndex;
-  autoReconnectLastAt=Date.now();autoReconnectLastError='';renderStatus();
+  const same=()=>st.port===retryPort&&st.sessionIndex===retrySession&&!st.closing;
+  autoReconnectLastAt=Date.now();autoReconnectLastError='';
   try{
-   if(st.port&&st.adapterKind==='bridge'&&(!st.readerAlive||st.adapterNoReply)){
-    // An open Web Serial port is not necessarily a live reader. Recover the
-    // same previously authorised adapter; do not open an arbitrary port.
-    // Back off after a failed reopen and never interrupt a chip operation.
-    if(Date.now()-(st.autoUsbReopenAt||0)>=30000){
-     st.autoUsbReopenAt=Date.now();
-     await recoverAutoBridgePort(st.port,st.sessionIndex);
-    }
-   }else if(st.port&&st.readerAlive){
-    // Reuse the proven MANUAL bridge initialization sequence, including
-    // optional PLC RECOVER (volatile sensor RAM only) when normal access fails.
-    // Auto reconnect is opt-in; NVM writes are NEVER invoked on this path.
+   if(st.port&&st.readerAlive){
     if(st.adapterKind==='bridge'){
-     const port=st.port;
+     // USB health is checked independently, never by reopening the port.
+     if(st.adapterNoReply||st.bridgeWaitHealthFailures){
+      if(!await bridgeHello())throw Error('USB-Bridge nicht bereit.');
+      if(!same())return;
+      st.bridgeWaitHealthFailures=0;st.adapterNoReply=false;
+      return;
+     }
+     if(st.bridgeWaitSession!==retrySession||st.bridgeWaitIface!==st.iface||!st.bridgeBoard){
+      if(!await bridgeHello())throw Error('USB-Bridge nicht bereit.');
+      await firmware();await selectChipInterface();
+      if(!same())return;
+      st.bridgeWaitSession=retrySession;st.bridgeWaitIface=st.iface;
+     }
      st.psscRamRecovery=false;st.plcAddressVerified=false;st.plcAddressProbes=[];
      st.readOnlySensor=null;st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;st.uid=null;
      stopLive();
-     logging('Auto-Connect: vollständige Bridge-Neuinitialisierung wie manuell; bei Bedarf temporäre PLC-RAM-Freigabe.');
-     await firmware();
-     await selectChipInterface();
-     if(st.port!==port||st.closing)throw Error('USB-Verbindung während Auto-Connect unterbrochen.');
-     if(!await bridgeHello())throw Error('USB-Bridge nicht bereit.');
-     await connectBridgeChip();
+     await connectBridgeChip({autoProbe:true});
     }else await detect({requireUid:true});
+    if(!same())return;
     if(!st.chip||!st.uid?.hex)throw Error('Chipkennung beim Auto-Connect nicht bestätigt.');
+    st.bridgeWaitHealthFailures=0;
     logging('Auto-Connect: Sensor-UID '+st.uid.hex+' über USB bestätigt.');
    }else if(!st.port){
     const ports=await navigator.serial.getPorts();
     const matches=ports.filter(port=>{
      const info=port.getInfo?.()||{};
      if(autoPortInfo?.usbVendorId!=null)
-      return info.usbVendorId===autoPortInfo.usbVendorId&&
-       info.usbProductId===autoPortInfo.usbProductId;
+      return info.usbVendorId===autoPortInfo.usbVendorId&&info.usbProductId===autoPortInfo.usbProductId;
      return st.adapterKind==='ssp3'?info.usbVendorId===0x0403:true;
     });
-    // Never guess when multiple devices have the same VID/PID.
-    if(matches.length===1)await connect(matches[0]);
+    if(matches.length===1)await connect(matches[0],{background:true});
    }
   }catch(error){
    autoReconnectLastError=String(error.message||error);
-   logging('Auto-Connect: Noch kein Sensor erkannt: '+autoReconnectLastError);
+   if(!same())return;
    st.chip=false;st.sensorLost=true;st.uid=null;stopLive();
-   // Sensor-side timeouts and missing DUTs do not establish USB failure.
-   // Verify an adapter-only response on the same live port, independently.
-   if(st.adapterKind==='bridge'&&retryPort&&st.port===retryPort&&st.sessionIndex===retrySession&&!st.closing){
-    let reachable=false;
-    if(st.readerAlive)for(let attempt=0;attempt<2;attempt++){
-     if(st.port!==retryPort||st.sessionIndex!==retrySession||st.closing||!st.readerAlive)break;
-     try{await bridgeHello();reachable=true;break;}
-     catch(e){logging('Auto-Connect: unabhängige USB-Prüfung '+(attempt+1)+'/2: '+e.message);}
+   if(st.adapterKind==='bridge'&&retryPort){
+    if(error.sensorWait===true&&st.readerAlive){
+     st.bridgeWaitHealthFailures=0;st.adapterNoReply=false;
+     logging('Auto-Connect: USB erreichbar, warte auf Sensor.');
+    }else{
+     st.bridgeWaitHealthFailures=(st.bridgeWaitHealthFailures||0)+1;
+     if(!st.readerAlive||st.bridgeWaitHealthFailures>=2){st.adapterNoReply=true;st.bridgeWaitSession=null;}
+     logging('Auto-Connect: Sensor-/USB-Prüfung nicht bestätigt: '+autoReconnectLastError);
     }
-    if(st.port===retryPort&&st.sessionIndex===retrySession&&!st.closing){
-     st.adapterNoReply=!reachable;
-     logging(reachable?'USB-Bridge erreichbar – warte auf E703.11.':'USB-Bridge nicht bestätigt – unabhängiger Handshake fehlgeschlagen.');
-    }
-   }
-   renderStatus();
+   }else logging('Auto-Connect: Noch kein Sensor erkannt: '+autoReconnectLastError);
   }finally{
    autoReconnectBusy=false;
    renderStatus();
-   if(!st.chip||!st.uid?.hex)scheduleAutoReconnect(6000);
+   if(!st.chip||!st.uid?.hex)scheduleAutoReconnect(st.adapterKind==='bridge'?12000:6000);
   }
  }
  const HELP={interface:'Schnittstelle zwischen Programmieradapter und Sensorchip. 1-Wire nutzt AODO (VDD, GND und AODO). Die Einstellung IF_CFG ändert die Programmer-Pins, nicht die NVM-Konfiguration des Sensors.',baud:'Baudrate des USB-UART zwischen Chrome und dem SSP3. Die Herstellersoftware verwendet 115200 Baud als Standard.',adcs:'ADC_S ist der unkompensierte 16-Bit-Druck-ADC. Der digitale Darstellungsbereich ist −32’768 bis +32’767 Digits. Der analoge Linearbereich ist davon unabhängig; die nötige Reserve hängt vom Sensor ab.',dsp_live:'DSP_S (Register 0x30) ist der skalierte DSP-Sensorausgang. Die Anzeige liest den Chipwert wiederholt und rechnet ihn mit dem konfigurierten DSP-Endwert (standardmässig ±32’000 Digits) in den gewählten Anzeigebereich um. Ein DSP-Wert allein belegt keine gültige Kalibrierung.',pga1:'Erste Druckverstärkungsstufe: 3.5×, 6×, 8.5× oder 11× (typische Werte laut Datenblatt 2023). Für gutes SNR möglichst hoch ohne Übersteuerung.',pga2:'Zweite Verstärkungsstufe: typische Faktoren 2× bis 10×. Der Gesamtfaktor ist PGA1 × PGA2.',offset:'17 DAC-Stufen von −400 bis +400 mV/V bezogen auf die Brückenspannung. Die Verschiebung liegt zwischen PGA1 und PGA2.',bridgePolarity:'Normal: SIP/SIN unverändert. Invertiert: SIP und SIN werden vor PGA1 intern vertauscht (CFG_AFE1 Bit 12). Änderungen werden erst nach bestätigter RAM-Rücklesung angezeigt und erfordern einen neuen Abgleich.',bridgeSupply:'Interne Brückenversorgung SVDD gemäss E703.11 CFG_AFE0 (0x1A), Bits 1:0: 2,4 V (Standard), 1,6 V oder 2,0 V. Die externe Sensorversorgung VDD muss bei 2,4 V mindestens 3,0 V, sonst mindestens 2,7 V betragen. Beim Wechsel bleiben die übrigen AFE0-Bits inklusive Brückengain unverändert. Nur nach Klick wird ins RAM geschrieben; EEPROM bleibt unverändert.',tempsource:'Die aktive Chipquelle CFG_AFE2.t_adc_src wird vor der Messung geprüft. Die Auswahl verändert keine Sensorregister. Für die Brückentemperatur sind zusätzliche Herstellerkoeffizienten erforderlich.',pressureunit:'Einheit für die Referenz- und Prüfdruckwerte. Für relative Kalibrierungen kann beispielsweise % mit 0 bis 100 gewählt werden. Referenzwerte müssen zum tatsächlichen Prüfstand passen. Einheitenwechsel erfordert neue Messpunkte.',dsp_limit:'Symmetrischer DSP-Endwert für die neue Kalibrierung. Standard ±32’000 Digits. ±30’000 lässt zusätzlich Reserve. Der Wert verändert die berechneten Koeffizienten sowie DSP-Soll und Fehlerumrechnung; er ist keine Hardware-Clipping-Grenze.',ram:'PGA1, Offset und PGA2 werden mit jeder Pfeiltaste sofort ausschliesslich in CFG_AFE1 0x1C im RAM geändert und rückgelesen. Kein NVM-/EEPROM-Schreiben. Boot-/Kommunikationsregister werden kontrolliert.',};
@@ -423,6 +417,8 @@ if(typeof document!=='undefined') (function UI(){
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
    const autoText=!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+    st.adapterNoReply&&st.adapterKind==='bridge'&&!st.readerAlive?'Auto-Connect: pausiert · USB-Port manuell neu öffnen.':
+    st.adapterNoReply&&st.adapterKind==='bridge'?'Auto-Connect: USB-Erreichbarkeit wird geprüft · kein automatischer Port-Neustart.':
     'Auto-Connect: Aktiv · Sensorerkennung läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
@@ -2668,6 +2664,7 @@ if(typeof document!=='undefined') (function UI(){
    await exchange('PLC_CFG 020A 0');
    await exchange('PLC_CFG 1 0007');
   }
+  if(st.adapterKind==='bridge'){st.bridgeWaitSession=st.sessionIndex;st.bridgeWaitIface=st.iface;}
   logging('Programmieradapter-Schnittstellenmodus '+st.iface+' gesetzt (nicht NVM).');
  }
  async function bridgeHello(){
@@ -2684,7 +2681,7 @@ if(typeof document!=='undefined') (function UI(){
    throw Error('DIY-Programmer nicht unterstützt. Nur ESP32-C3 SuperMini (v0.10) und Arduino Pro Micro (v0.27) auswählen.');
   st.bridgeBoard=isProMicro?'Arduino Pro Micro':'ESP32-C3 SuperMini';
   // A valid adapter-only response supersedes a previous USB timeout.
-  st.adapterNoReply=false;
+  st.adapterNoReply=false;st.bridgeWaitHealthFailures=0;
   st.bridgeCalibrationNvm=caps.includes('PRO_MICRO_NVM')||caps.includes('BRIDGE_CAL_NVM');
   // V1 unified bridge capabilities: firmware moves CRC-checked frames,
   // browser owns all chip-specific calibration and NVM register policy.
@@ -2839,7 +2836,7 @@ if(typeof document!=='undefined') (function UI(){
    st.bridgeV2I2cAttempt=attempt;
    let reply;
    try{reply=await exchange(command,20000);}
-   catch(e){attempt.error=e.message;attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(e.adapterReply||'');throw e;}
+   catch(e){attempt.error=e.message;attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(e.adapterReply||'');if(autoProbe&&typeof e.adapterReply==='string'&&/^!BRIDGE I2C_SENSOR_NOT_FOUND\s*$/m.test(e.adapterReply))e.sensorWait=true;throw e;}
    attempt.report=legacy?ELMOS_BRIDGE_V2.legacyI2cStartReport(reply):ELMOS_BRIDGE_V2.i2cStartReport(reply);
    logging('I²C-Startnachweis '+command+': '+JSON.stringify(attempt.report));
    if(directI2c&&!attempt.report.direct){
@@ -2892,7 +2889,7 @@ if(typeof document!=='undefined') (function UI(){
     return true;
    }catch(e){
     attempt.result='failed';attempt.error=e.message;
-    if(attempt.command==='PLC START'&&typeof e.adapterReply==='string')attempt.startReply=e.adapterReply;
+    if(typeof e.adapterReply==='string')attempt.startReply=e.adapterReply;
     if(!(retryable(e)||retryable({message:e.adapterReply||''}))||st.closing||st.port!==port)throw e;
     await noteBridgeRx(attempt);
     return false;
@@ -2906,7 +2903,7 @@ if(typeof document!=='undefined') (function UI(){
   }else for(const rate of rates){
    if(await attemptAccess(rate,false)){found=true;break}
    const last=st.bridgePlcAttempts.at(-1);
-   if(!labVariant&&!autoProbe&&await startEsp32BlankSensor(last))return;
+   if(!labVariant&&(!autoProbe||last?.addressProbes?.some(p=>p.result==='CRC_OK'&&p.word==='0x0000'))&&await startEsp32BlankSensor(last))return;
    // Hardware matrix: on ESP32 v0.14 a normal no-frame start was 0/6,
    // while RAM recovery was 6/6 on the 4-ms sensor. Keep normal start
    // first for an unknown DUT and never recover automatically on background probes.
@@ -2933,7 +2930,9 @@ if(typeof document!=='undefined') (function UI(){
    const hint=zero?'CFG_AFE1=0x0000 mit gültiger CRC; Pflichtbit 11 fehlt. Keine Schreibfreigabe.':
      'Keine bestätigte Chipantwort. Baudrate, AODO, GPIO10-Lastschalter und One-Wire-Startfenster prüfen.';
    st.bridgeRxNote=hint+' Details für jede Baudrate/Adresse im USB-Protokoll.';
-   throw Error('PLC-Erkennung fehlgeschlagen: '+hint+' '+(attempts.at(-1)?.error||''));
+   const error=Error('PLC-Erkennung fehlgeschlagen: '+hint+' '+(attempts.at(-1)?.error||''));
+   error.sensorWait=autoProbe&&attempts.length>0&&attempts.every(a=>typeof a.startReply==='string'&&/^!BRIDGE PLC_NO_VALID_FRAME\s*$/m.test(a.startReply));
+   throw error;
   }
   if(st.bridgePsscRam){
    // The bridge has already verified address and CRC on AFE, ADC and CFG.
@@ -4042,23 +4041,6 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Reopen the SAME previously authorised Web Serial port, without F5
  // or requesting fresh permissions. Only invoked by a deliberate click.
- async function recoverAutoBridgePort(port,session){
-  if(!mayAutoReconnect()||st.adapterKind!=='bridge'||st.port!==port||st.sessionIndex!==session||st.chip||st.readOnlySensor||st.closing||autoReconnectBlocked())return false;
-  const previous=debugValue(debugTrace),previousSession=st.sessionIndex;
-  logging('Auto-Connect: USB-Lesekanal/Handshake ausgefallen. Gleicher Port wird im Hintergrund neu geöffnet.');
-  cancelAutoReconnect();
-  if(!await disconnect())return false;
-  // A deliberate disconnect or disabled Auto-Connect must win.
-  if(!mayAutoReconnect()||st.port)return false;
-  try{await connect(port,{background:true});return st.port===port&&st.readerAlive&&!st.adapterNoReply;}
-  finally{
-   if(st.sessionIndex!==previousSession)for(const kind of ['usb','events','errors']){
-    const limit=kind==='usb'?debugLimit:debugEventLimit;
-    const combined=(previous[kind]||[]).map(x=>({...x,usbRetrySession:x.usbRetrySession??previousSession})).concat(debugTrace[kind]);
-    debugTrace.dropped[kind]+=Math.max(0,combined.length-limit);debugTrace[kind]=combined.slice(-limit);
-   }
-  }
- }
  async function reopenSsp3Port(){
   const port=st.port;
   if(!port||!st.adapterNoReply||st.closing)return;
@@ -4152,7 +4134,7 @@ if(typeof document!=='undefined') (function UI(){
   progress?.update('USB-Port offen · Adapter und Firmware werden geprüft');
   liveSecondaryIndex=0;
   reconnectSsp3OnUsb=true;
-  st.port=port;st.mode='usb';st.sensorLost=false;st.adapterNoReply=false;
+  st.port=port;st.mode='usb';st.sensorLost=false;st.adapterNoReply=false;st.bridgeWaitHealthFailures=0;st.bridgeWaitSession=null;st.bridgeWaitIface=null;
   autoReconnectSuppressed=false;cancelAutoReconnect();
   autoPortInfo=port?.getInfo?.()||null;
   st.liveUserIdProof=null;
@@ -6963,7 +6945,7 @@ if(typeof document!=='undefined') (function UI(){
 
  $('settingsAutoReconnect').checked=autoReconnectEnabled;
  $('settingsAutoReconnectInfo').textContent=autoReconnectEnabled?
-  'Aktiv: Die automatische Initialisierung verwendet den manuellen Bridge-Ablauf. Bei PLC_NO_VALID_FRAME kann die 1-Wire-Schnittstelle temporär im Sensor-RAM freigegeben werden; Analogausgang beachten. Kein NVM-Schreiben.':
+  'Aktiv: Begrenzte Sensorerkennung am offenen USB-Port. Kein automatischer Port-Neustart. Für Sensoren mit spezieller RAM-Freigabe manuell initialisieren. Kein NVM-Schreiben.':
   'Aus: Sensor manuell neu initialisieren. Keine automatischen NVM-Schreibzugriffe.';
  $('settingsAutoReconnect').addEventListener('change',()=>{
   autoReconnectEnabled=$('settingsAutoReconnect').checked;
@@ -6973,7 +6955,7 @@ if(typeof document!=='undefined') (function UI(){
    if(!st.chip||!st.uid?.hex)scheduleAutoReconnect(1200);
   }else cancelAutoReconnect();
   $('settingsAutoReconnectInfo').textContent=autoReconnectEnabled?
-   'Aktiv: Auto-Connect verwendet dieselbe Chipinitialisierung wie «Sensor neu initialisieren», einschliesslich nötiger temporärer 1-Wire-Freigabe im RAM (kann den Analogausgang beeinflussen). Kein NVM-Schreiben.':
+   'Aktiv: Begrenzte Sensorerkennung am offenen USB-Port. Kein automatischer Port-Neustart. Für spezielle RAM-Freigabe manuell initialisieren. Kein NVM-Schreiben.':
    'Aus: Nach einem Unterbruch bitte den Sensor manuell neu initialisieren.';
   renderStatus();
  });

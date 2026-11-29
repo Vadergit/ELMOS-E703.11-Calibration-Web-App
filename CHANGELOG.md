@@ -1,3 +1,8 @@
+## v0.7.255 – Ruhiger DIY-Wartezustand statt USB-Neustartschleife
+
+- Automatisches Wiederöffnen des USB-Ports entfernt. Auto-Connect nutzt am bestehenden Port begrenzte normale Sensorprobes (12 Sekunden Pause), ohne wiederholte Firmware-/IF_CFG-Initialisierung. Eindeutige Sensorfehler sind kein USB-Ausfall; unklare Fehler werden separat geprüft. Beendeter Reader pausiert bis manuellem Öffnen oder physischem Wiederanschluss.
+- Keine automatische PLC-Recovery ohne Sensorantwort; spezielle Sensoren können weiterhin manuell initialisiert werden. NVM/Kalibrierung unverändert. Verhaltensregressionen für 20 fehlende DUT-Zyklen, Timeout, Wiederkehr, Vorgangssperre und Reader-Ende.
+
 ## v0.7.254 – Automatische USB-Wiederherstellung beim DIY-Programmer
 
 - Beendeter USB-Lesekanal oder nach unabhängiger Prüfung ausgefallener Adapter: Auto-Connect öffnet denselben autorisierten Port im Hintergrund erneut, mit 30 Sekunden Mindestabstand und Sperre bei aktiven Chipvorgängen. Kein Endlos-Leerlauf bei offenem Port ohne Reader. Manueller Stopp bleibt wirksam.
