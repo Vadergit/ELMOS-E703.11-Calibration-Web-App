@@ -132,7 +132,7 @@ const ELMOS_BRIDGE_V2=(()=>{
   const restore=async()=>{phase="Original nach Teiltest";await activate(original);await io.fresh();await fault();dirty=false;};
   try{
    await guard();await io.grant();await io.authorize(original,profiles[0].profile);authorized=true;
-   phase="Original Kontrolltest";note("Originalprofil: Idle/Start und Dioden-/ADC_TC-Referenz");await activate(original);
+   await fault();phase="Original Kontrolltest";note("Originalprofil: Idle/Start und Dioden-/ADC_TC-Referenz");await activate(original);
    d.matrixBaseline=[];for(let i=0;i<3;i++)d.matrixBaseline.push(await sample());dirty=false;
    const bases=new Map();
    for(const p of profiles){
@@ -319,7 +319,7 @@ const ELMOS_BRIDGE_V2=(()=>{
      }
     }
     if(r.diagnostic?.matrixRows){const x=r.diagnostic;const lines=["Original ADC_T / ADC_TC: "+(x.matrixBaseline||[]).map(v=>v.adc+" / "+v.tc).join(", "),...x.matrixRows.map(v=>"RPGA "+v.code+" · TPGA "+v.g1+" × "+v.g2+" · "+v.status+" · Modell "+v.expected+" · Ist Median "+(v.median??"—")+" · Streuung "+(v.spread??"—")+" · Register "+hex(v.profile[26])+"/"+hex(v.profile[30])+"/"+hex(v.profile[4])+" · ADC_T/TC "+v.samples.map(z=>z.adc+"/"+z.tc).join(", "))];
-     details("Messmatrix – alle Rohdaten",lines.join("\\n"));result.lastElementChild.open=true;
+     details("Messmatrix – alle Rohdaten",lines.join("\n"));result.lastElementChild.open=true;
      const b=node("button","Messmatrix JSON herunterladen");b.type="button";b.onclick=()=>{const blob=new Blob([JSON.stringify({uid:r.uid,version:document.body.dataset.appVersion,restored:r.restored,notice:r.notice,diagnostic:x},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Messmatrix_"+r.uid+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};result.append(b);
     }
     if(m){
