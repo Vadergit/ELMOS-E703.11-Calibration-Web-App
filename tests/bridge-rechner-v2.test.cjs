@@ -338,6 +338,16 @@ async function test(V){
  const io32={uid:async()=>"0020018B39FA",nvm:async a=>fixture32[a/2],read:async a=>a===0x36||a===0x32?(idle32?1:6):a===0x34?0:a===0x26?2600:mem32.get(a)??0,grant:async()=>{},authorize:async(o,p)=>{check([4,26,28,30].every(a=>mem32.get(a)===o[a]),"field original before authorization");auth32={o,p};},write:async(a,w)=>{if(a===0x22){idle32=w===0x7bba;return;}check(idle32&&[auth32.o[a],auth32.p[a]].includes(w),"field exact idle write");mem32.set(a,w);},fresh:async()=>adc32(),freshEvidence:async()=>({value:adc32(),status:6}),freshPressure:async()=>mem32.get(28)===0x1c4b?1000:3,pause:async()=>{},restart:async()=>{throw Error("unexpected restart");},unconfirmed:async()=>{}};
  const e32=await V.analyze(io32,realCal,AReal,{measure:true,readOnly:true,iface:"plc",allowRestart:true,bench:true,matrix:true,afeDiagnostic:true,exhaustive:true});
  check(e32.restored&&e32.diagnostic.matrixRows?.length===2&&e32.diagnostic.matrixRows[0].code===2&&JSON.stringify([...mem32])===JSON.stringify(init32),"calibrated field fixture reaches active test and restores: "+e32.notice);
- return "Beta 32 regression, calibrated field fixture, reference isolation and restoration passed";
+  const events33=[];let reads33=0,ident33=0;
+ const options33={guard:async()=>{},pause:async()=>{},identityCheck:async()=>{ident33++;},events:events33};
+ check(await V.diagnosticStatusRead(async()=>{if(++reads33===1)throw Error("ESP32 antwortet nicht auf PLC 026D3605.");return 0xc01e;},0x36,options33)===0xc01e&&reads33===2&&ident33===1&&events33[0].result==="recovered","single STATUS timeout recovers after UID");
+ let failed33=false;reads33=0;try{await V.diagnosticStatusRead(async()=>{reads33++;throw Error("ESP32 antwortet nicht auf PLC 026D3605.");},0x36,options33);}catch(e){failed33=true;}
+ check(failed33&&reads33===2&&events33.at(-1).result==="failed","persistent failure propagates");
+ reads33=0;failed33=false;try{await V.diagnosticStatusRead(async()=>{reads33++;throw Error("ESP32 antwortet nicht auf PLC ADC.");},0x28,options33);}catch(e){failed33=true;}
+ check(failed33&&reads33===1,"ADC never retried");
+ reads33=0;failed33=false;try{await V.diagnosticStatusRead(async()=>{reads33++;throw Error("CRC8-Prüfung fehlgeschlagen");},0x36,options33);}catch(e){failed33=true;}
+ check(failed33&&reads33===1,"CRC error not retried");
+ check(e32.diagnostic.benchSteps.some(x=>x.includes("ohne zusätzlichen Idle/Start")),"calibrated sensor original baseline skips initial Idle/Start");
+ return "Beta 33 regression, calibrated baseline and bounded status read recovery passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

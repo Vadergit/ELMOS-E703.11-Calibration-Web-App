@@ -1290,10 +1290,10 @@ if(typeof document!=='undefined') (function UI(){
  }
  function devTemperatureReady(source){return ptcDev&&(demoEnabled?!!demoPort?.ptcConfigured(source):!!hardwareTemperature(source));}
  function devTemperatureWords(){return demoEnabled?demoPort.ptcWords():hardwareTemperature();}
- async function readFreshDevTemperature(addr,bit){
+ async function readFreshDevTemperature(addr,bit,read=readReg){
   for(let attempt=0;attempt<20;attempt++){
-   if((await readReg(0x36))&bit){
-    const value=P.sign16(await readReg(addr)),status=await readReg(0x32);
+   if((await read(0x36))&bit){
+    const value=P.sign16(await read(addr)),status=await read(0x32);
     if(status&bit)return {value,status};
    }
    await sleep(80);
@@ -6825,8 +6825,10 @@ if(typeof document!=='undefined') (function UI(){
     if(first!==second||!bridgeV2Transport(first).read||await readCalibrationUid()!==uid)throw Error('SSP3-I²C: Registertransport oder Sensoridentität nicht bestätigt. Keine RAM-Freigabe.');
    }
    grantAttempted=true;await ramGrant();
+   const statusReadRecovery=[];
+   const localRead=async a=>{guard();return bench&&st.iface==="plc"?ELMOS_BRIDGE_V2.diagnosticStatusRead(readReg,a,{guard,pause:sleep,events:statusReadRecovery,identityCheck:async()=>{if(await readCalibrationUid()!==uid)throw Error("V2: UID nach Lese-Timeout nicht bestätigt.");}}):readReg(a);};
    const io={
-    uid:async()=>{guard();return readCalibrationUid();},read:async a=>{guard();return readReg(a);},
+    statusReadRecovery,uid:async()=>{guard();return readCalibrationUid();},read:localRead,
     nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
     authorize:async(original,target,diagnosticProof=null)=>{
      guard();if(!bench||(!matrix&&authorization)||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
@@ -6848,9 +6850,9 @@ if(typeof document!=='undefined') (function UI(){
      if(!bench||!authorization||!(a===0x22&&[0x7bba,0x8b93].includes(w)||(afeDiagnostic?[4,26,28,30]:[4,26,30]).includes(a)&&[authorization.original[a],authorization.target[a]].includes(w)))throw Error('V2: Registerwort nicht freigegeben.');
      bridgeV2Expected={a,w};try{await maintWrite(a,w);}finally{bridgeV2Expected=null;}},
 
-    fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004)).value;},
-    freshEvidence:async()=>{guard();return readFreshDevTemperature(0x28,0x0004);},
-    freshPressure:async()=>{for(let attempt=0;attempt<20;attempt++){guard();if((await readReg(0x36))&2){const value=P.sign16(await readReg(0x2a));if((await readReg(0x32))&2)return value;}await sleep(80);}throw Error('Keine neue ADC_S-Konversion bestätigt.');},pause:sleep,
+    fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004,localRead)).value;},
+    freshEvidence:async()=>{guard();return readFreshDevTemperature(0x28,0x0004,localRead);},
+    freshPressure:async()=>{for(let attempt=0;attempt<20;attempt++){guard();if((await localRead(0x36))&2){const value=P.sign16(await readReg(0x2a));if((await readReg(0x32))&2)return value;}await sleep(80);}throw Error('Keine neue ADC_S-Konversion bestätigt.');},pause:sleep,
     restart:async()=>{
      guard();
      if(st.adapterKind==='ssp3')throw Error('SSP3: automatische Notfall-Wiederherstellung in V2 nicht verfügbar; Sensor stromlos machen und neu verbinden.');

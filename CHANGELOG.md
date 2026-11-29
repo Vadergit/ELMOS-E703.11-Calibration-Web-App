@@ -1,3 +1,7 @@
+## v0.7.269 – Brückenrechner V2 Beta 33
+
+- Beta 33: Kalibrierte Originalprofile werden zunächst im laufenden Zustand geprüft; überflüssiger initialer Idle/Start entfällt. Bei PLC-Timeout ausschliesslich STATUS/HW_DIAG einmal nach Wartezeit und erneuter UID-Prüfung lesen, mit Ereignisprotokoll. Keine Schreibbefehle oder ADC-/STATUS_SYNC-Datenregister wiederholen, keine Änderungen an USB-Verbindungssteuerung/Firmware, SVDD/RPGA2 oder NVM.
+
 ## v0.7.268 – Brückenrechner V2 Beta 32
 
 - Beta 32: Kein globaler Abbruch bei kalibriertem Druckprofil. Brückenstrommatrix mit unverändertem Druck-AFE; bei ungeradem RPGA-Code zuerst kleinere RPGA1-Stufe. Das beobachtete kalibrierte Profil 0x1C4B/0x13D6 erhält bei stabiler Unity-Referenz den internen Nullsignaltest mit Offset 0 und sichere PGA-/Offset-Variationen; kein unkompensiertes Sensorsignal erzwingen. Filter 190 Hz mit AADC 0.953854 unterstützt. Referenz 11.16 kΩ nur für bisherige UID. Keine NVM-Schreibbefehle oder RPGA2-/SVDD-Wechsel.
