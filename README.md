@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 56 Artikel, alle 64 NVM-Wörter, 36 Formelpaare, Glossar und interaktive Modellrechner.
+
 ## Brückenrechner V2 (Beta 22 · Brücke ausmessen)
 «Widerstand automatisch messen» benötigt keinen Sollwert. Die störungsfrei laufende RPGA2-/SVDD-Stufe bleibt unverändert; niedrigster RPGA1-/TPGA-Gain zuerst, weitere Profile nur mit gemessener Reserve. Nominaler Median, Modell-Toleranzband und Profilabweichung. Kein Ergebnis bei >2 % Profilabweichung, Hardwarefehler oder unbestätigter Wiederherstellung. Einzelprofil wird gekennzeichnet. Optionale Referenz nur für erweiterte Diagnose. Absolute Genauigkeit und weitere Lasten noch nicht hardwarevalidiert; keine automatische Umschaltung der Versorgungsstufe.
 
