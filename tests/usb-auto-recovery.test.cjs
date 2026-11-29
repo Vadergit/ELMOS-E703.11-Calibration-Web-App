@@ -32,3 +32,39 @@ test('reader end rejects orphan command; manual reopen remains',()=>{
  assert.match(app,/if\(st.port&&st.adapterKind==='bridge'&&!st.readerAlive&&st.adapterNoReply\)return;/);
  assert.match(app,/sensorReconnectButton'\)\.addEventListener\('click',\(\)=>st.adapterNoReply\?reopenSsp3Port\(\)/);
 });
+
+
+test('page startup and USB connect events use silent automatic connection, not manual retry dialogs',()=>{
+ assert.match(app,/setTimeout\(\(\)=>auto\(\{background:true\}\)\.catch/);
+ assert.match(app,/if\(!st.port&&reconnectSsp3OnUsb\)await auto\(\{background:true\}\)/);
+ const begin=app.indexOf(' async function auto('),end=app.indexOf(' function updateADC',begin);
+ const source=app.slice(begin,end);
+ return (async()=>{
+  for(const scenario of ['startup','manual','already-open','busy','attempted','stopped']){
+   const port={},st={port:scenario==='already-open'?port:null,adapterKind:'bridge'},calls=[];
+   const deps={st,uiReady:true,usbConnectBusy:scenario==='busy',demoEnabled:false,autoReconnectSuppressed:scenario==='stopped',autoOpenAttemptedPort:scenario==='attempted'?port:null,webSerialAvailable:()=>true,navigator:{serial:{getPorts:async()=>[port]}},connect:async(p,o)=>{assert.equal(p,port);calls.push(o.background)},logging:()=>{},show:()=>{}};
+   const fn=new Function(...Object.keys(deps),source+';return auto;')(...Object.values(deps));
+   await fn({background:scenario!=='manual'});
+   assert.deepEqual(calls,scenario==='startup'?[true]:scenario==='manual'?[false]:[],scenario);
+  }
+ })();
+});
+test('DIY manual and automatic opening never close and reopen repeatedly on failed handshake',async()=>{
+ const begin=app.indexOf(' async function connect(port,'),end=app.indexOf(' async function connectOperation(',begin);
+ const source=app.slice(begin,end);
+ for(const background of [true,false]){
+  const port={},st={port:null,adapterNoReply:false,chip:false},calls=[];
+  const deps={st,usbConnectBusy:false,uiReady:true,demoEnabled:false,$:()=>({value:'bridge'}),initialProfilePort:null,autoOpenAttemptedPort:null,connectOperation:async p=>{calls.push('open');st.port=p;st.adapterNoReply=true;},withProgress:async(label,fn,blocking)=>{calls.push('modal');return fn()},disconnect:async()=>{calls.push('close');return true;},owLabBusy:false};
+  await new Function(...Object.keys(deps),source+';return connect;')(...Object.values(deps))(port,{background});
+  assert.deepEqual(calls,background?['open']:['modal','open']);
+ }
+});
+test('open USB port without confirmed bridge does not claim programmer is connected',()=>{
+ const begin=app.indexOf(' function confirmedSensorForUi'),end=app.indexOf(' const runningOperations=',begin);
+ const elements=Object.fromEntries(['sensorReconnectBanner','sensorReconnectButton','sensorReconnectMessage','sensorReconnectTitle','sensorAutoReconnectStatus'].map(id=>[id,{}]));
+ const st={port:{},adapterKind:'bridge',bridgeBoard:null,chip:false,adapterNoReply:false,readerAlive:true};
+ const fn=new Function('st','demoEnabled','autoReconnectEnabled','autoReconnectSuppressed','autoReconnectBusy','$',app.slice(begin,end)+';return renderSensorReconnect;')(st,false,true,false,false,id=>elements[id]);
+ fn();assert.equal(elements.sensorReconnectTitle.textContent,'Programmer wird geprüft');assert.match(elements.sensorReconnectMessage.textContent,/noch nicht bestätigt/);
+ st.adapterNoReply=true;fn();assert.equal(elements.sensorReconnectTitle.textContent,'USB-Kommunikation nicht bestätigt');
+ st.adapterNoReply=false;st.bridgeBoard='ESP32-C3 SuperMini';fn();assert.match(elements.sensorReconnectMessage.textContent,/Warte auf E703.11/);
+});

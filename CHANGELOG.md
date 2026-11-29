@@ -1,3 +1,9 @@
+## v0.7.256 – Nicht blockierender Seitenstart und eindeutiger USB-Status
+
+- Automatischer Seitenstart und USB-Ereignisse verwenden den Hintergrund-Verbindungsweg ohne Fortschrittsdialog. Kein mehrfaches automatisches Öffnen desselben Ports; DIY auch bei manueller Portwahl nur ein Öffnungsversuch. Automatisches erneutes Öffnen nach manueller Sensorinitialisierung nur noch beim unveränderten SSP3-Pfad.
+- USB-Port offen, Programmer nicht bestätigt und bestätigter Programmer ohne Sensor werden getrennt dargestellt. Hardwareursache eines fehlenden ESP32-Handshakes bleibt ohne USB-Protokoll offen.
+- Verhaltensregressionen für Seitenstart, bereits offenen Port, manuelle Auswahl, fehlgeschlagenen Handshake und Statusdarstellung.
+
 ## v0.7.255 – Ruhiger DIY-Wartezustand statt USB-Neustartschleife
 
 - Automatisches Wiederöffnen des USB-Ports entfernt. Auto-Connect nutzt am bestehenden Port begrenzte normale Sensorprobes (12 Sekunden Pause), ohne wiederholte Firmware-/IF_CFG-Initialisierung. Eindeutige Sensorfehler sind kein USB-Ausfall; unklare Fehler werden separat geprüft. Beendeter Reader pausiert bis manuellem Öffnen oder physischem Wiederanschluss.

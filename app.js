@@ -183,6 +183,7 @@ if(typeof document!=='undefined') (function UI(){
  let autoReconnectEnabled=lsGet(autoReconnectKey)==='1';
  let autoReconnectTimer=null,autoReconnectBusy=false,autoReconnectSuppressed=false;
  let autoReconnectPromise=null;
+ let autoOpenAttemptedPort=null;
  let autoReconnectAttempts=0,autoReconnectLastAt=0,autoReconnectLastError='';
  let autoPortInfo=null;
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
@@ -247,7 +248,7 @@ if(typeof document!=='undefined') (function UI(){
       return info.usbVendorId===autoPortInfo.usbVendorId&&info.usbProductId===autoPortInfo.usbProductId;
      return st.adapterKind==='ssp3'?info.usbVendorId===0x0403:true;
     });
-    if(matches.length===1)await connect(matches[0],{background:true});
+    if(matches.length===1&&autoOpenAttemptedPort!==matches[0])await connect(matches[0],{background:true});
    }
   }catch(error){
    autoReconnectLastError=String(error.message||error);
@@ -406,12 +407,13 @@ if(typeof document!=='undefined') (function UI(){
  // Background probes must not publish a provisional chip connection before UID verification.
  function confirmedSensorForUi(){return !!st.chip&&(!autoReconnectBusy||!!st.uid?.hex)}
  function renderSensorReconnect(){
-  const banner=$('sensorReconnectBanner'),button=$('sensorReconnectButton'),message=$('sensorReconnectMessage');
+  const banner=$('sensorReconnectBanner'),button=$('sensorReconnectButton'),message=$('sensorReconnectMessage'),heading=$('sensorReconnectTitle');
   if(!banner||!button||!message)return;
   const autoInfo=$('sensorAutoReconnectStatus');
   const visible=!demoEnabled&&!!st.port&&!confirmedSensorForUi()&&!st.readOnlySensor&&!st.closing;
   banner.hidden=!visible;
   if(!visible)return;
+  if(heading)heading.textContent=st.adapterNoReply?'USB-Kommunikation nicht bestätigt':st.adapterKind==='bridge'&&!st.bridgeBoard?'Programmer wird geprüft':'Sensor nicht verbunden';
   if(autoInfo){
    const active=autoReconnectEnabled&&!autoReconnectSuppressed;
    // Attempts, timestamps and transient errors stay in the diagnosis log.
@@ -432,7 +434,8 @@ if(typeof document!=='undefined') (function UI(){
    st.magicRunning||st.startupRunning||st.diagRunning);
   const adapter=st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3';
   const statusText=working?'Verbindung wird geprüft und initialisiert …':
-   st.adapterNoReply?`Der ${adapter} antwortet nicht auf USB-Befehle. USB-Port neu öffnen und prüfen, ob ein anderes Programm den Port verwendet.`:
+   st.adapterNoReply?`Der USB-Port ist geöffnet, aber die Kommunikation mit dem ${adapter} konnte nicht bestätigt werden. Diagnose exportieren oder USB-Port manuell neu öffnen.`:
+   st.adapterKind==='bridge'&&!st.bridgeBoard?'USB-Port geöffnet. Die Identität des Programmers ist noch nicht bestätigt.':
    st.adapterKind==='bridge'&&st.bridgeBoard?`${adapter} über USB verbunden. Warte auf E703.11. Sensor anschliessen; bei aktivem Auto-Connect wird er automatisch erkannt.`:
    st.sensorLost?`Sensor-Kommunikation unterbrochen. Der ${adapter} bleibt über USB erreichbar. Bei Bedarf neu initialisieren.`:
    `Noch keine bestätigte Sensorantwort. Der ${adapter} ist über USB verbunden. Sensoranschluss prüfen.`;
@@ -490,7 +493,7 @@ if(typeof document!=='undefined') (function UI(){
   if(addrRow)addrRow.hidden=st.iface!=='plc'||!$('expertMode').checked;
   if($('plcAddressLabel'))$('plcAddressLabel').textContent=(st.chip||st.readOnlySensor)&&st.plcAddressVerified?
    '0x'+h(st.plcAddress)+' (Sensorregister bestätigt)':
-   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?'Sensor verbunden':st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?'USB-Adapter antwortet nicht':st.adapterKind==='bridge'&&st.bridgeBoard?'USB verbunden · Warte auf Sensor':st.sensorLost?'Sensor nicht verbunden':'USB verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?'USB / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
+   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?'Sensor verbunden':st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?'USB-Kommunikation nicht bestätigt':st.adapterKind==='bridge'&&!st.bridgeBoard?'USB-Port offen · Programmer nicht bestätigt':st.adapterKind==='bridge'&&st.bridgeBoard?'USB verbunden · Warte auf Sensor':st.sensorLost?'Sensor nicht verbunden':'USB verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?'USB / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
  $('connectionBaudOptions').hidden=!$('expertMode').checked;
  $('iface').querySelector('option[value=spi]').disabled=st.adapterKind==='bridge';
  $('plcBaud').closest('label').hidden=st.iface!=='plc';
@@ -4037,7 +4040,7 @@ if(typeof document!=='undefined') (function UI(){
    st.reinitRunning=false;renderStatus();
    if(!st.chip&&!st.adapterNoReply)scheduleAutoReconnect();
   }
-  if(!newCalibrationStart&&st.port===port&&st.adapterNoReply&&!st.closing)await reopenSsp3Port();
+  if(!newCalibrationStart&&st.adapterKind==='ssp3'&&st.port===port&&st.adapterNoReply&&!st.closing)await reopenSsp3Port();
  }
  // Reopen the SAME previously authorised Web Serial port, without F5
  // or requesting fresh permissions. Only invoked by a deliberate click.
@@ -4089,19 +4092,23 @@ if(typeof document!=='undefined') (function UI(){
  }
  let usbConnectBusy=false;
  async function connect(port,{background=false}={}){
+  if(st.port){if(background&&st.port===port)return;throw Error('Es ist bereits ein USB-Port offen.');}
   if(usbConnectBusy)throw Error('USB-Verbindungsaufbau läuft bereits.');
   if(!uiReady)throw Error('Softwareinitialisierung nicht abgeschlossen. Seite vollständig neu laden.');
   // Defer polling during initial discovery and the automatic read-only profile check.
   // Preserve the existing SSP3 compatibility exception until hardware-tested.
   const deferProfile=!demoEnabled&&$('adapterType').value==='bridge';
+  if(background)autoOpenAttemptedPort=port;
+  // DIY USB ports must not be reopened repeatedly even for manual selection.
+  const maxAttempts=background||deferProfile?1:3;
   if(deferProfile)initialProfilePort=port;
   usbConnectBusy=true;
   const prior=[];
   try{
    let result;
-   for(let n=1;n<=(background?1:3);n++){
-    result=background?await connectOperation(port):await withProgress('Verbindung wird aufgebaut · USB '+n+'/3',progress=>connectOperation(port,progress),true);
-    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||background||n===3)break;
+   for(let n=1;n<=maxAttempts;n++){
+    result=background?await connectOperation(port):await withProgress('Verbindung wird aufgebaut · USB '+n+'/'+maxAttempts,progress=>connectOperation(port,progress),true);
+    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===maxAttempts)break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
     cancelAutoReconnect();
@@ -4294,8 +4301,8 @@ if(typeof document!=='undefined') (function UI(){
   catch(e){show('connMsg',serialOpenError(e,null),e?.name==='NotFoundError'?'warn':'error');return}
   try{await connect(port)}catch(e){logging('USB öffnen: '+String(e));show('connMsg',serialOpenError(e,port),'error')}
  }
- async function auto(){
-  if(!uiReady)return;
+ async function auto({background=false}={}){
+  if(!uiReady||st.port||usbConnectBusy||(background&&autoReconnectSuppressed))return;
   if(demoEnabled)return;
   if(!webSerialAvailable())return show('connMsg',webSerialMessage(),'warn');
   let port;
@@ -4305,7 +4312,8 @@ if(typeof document!=='undefined') (function UI(){
    const ports=st.adapterKind==='ssp3'?list.filter(x=>x.getInfo?.().usbVendorId===0x0403):[];
    port=ports.length===1?ports[0]:list.length===1?list[0]:null;
    if(!port)return show('connMsg','Mehrere freigegebene Ports erkannt. Bitte USB-Port manuell auswählen.','warn');
-   await connect(port)
+   if(st.port||usbConnectBusy||(background&&(autoReconnectSuppressed||autoOpenAttemptedPort===port)))return;
+   await connect(port,{background});
   }catch(e){logging('Bekannten USB-Port öffnen: '+String(e));show('connMsg',serialOpenError(e,port),'error')}
  }
  function updateADC(a,source){st.adc={...a,source,time:Date.now()};st.trend.push({x:Date.now(),y:a.s});st.trend=st.trend.filter(v=>Date.now()-v.x<60000);st.history.push({time:new Date().toISOString(),adc_s:a.s,adc_t:a.t,adc_tc:a.tc,source:demoEnabled?'Demo':source,gains:{...st.staged}});if(st.history.length>5000)st.history.shift();$('adc').textContent=fmt(a.s);$('adct').textContent=fmt(a.t);$('adctc').textContent=fmt(a.tc);show('adcMsg',(a.s<=-32768||a.s>=32767)?'ADC_S an der digitalen Darstellungsgrenze. Mögliche Sättigung; Gain, Offset und analogen Linearbereich prüfen.':`ADC_S ${fmt(a.s)} Digits · USB / E703.11 · ${new Date().toLocaleTimeString('de-CH')}`,(a.s<=-32768||a.s>=32767)?'warn':'success');renderStatus();draw();return a.s}
@@ -7115,6 +7123,7 @@ if(typeof document!=='undefined') (function UI(){
    scheduleAutoReconnect(1600);
   });
   navigator.serial.addEventListener('connect',async event=>{
+   if(event.target===autoOpenAttemptedPort)autoOpenAttemptedPort=null;
    if(autoReconnectEnabled&&!autoReconnectSuppressed){
     scheduleAutoReconnect(750);
     return;
@@ -7124,7 +7133,7 @@ if(typeof document!=='undefined') (function UI(){
     if(st.readerAlive||st.closing||!st.adapterNoReply)return;
     if(!await disconnect())return;
    }
-   if(!st.port&&reconnectSsp3OnUsb)await auto();
+   if(!st.port&&reconnectSsp3OnUsb)await auto({background:true});
   });
  }
  try{
@@ -8401,5 +8410,5 @@ if(typeof document!=='undefined') (function UI(){
   return;
  }
  // Start automatic USB access only after all modules and the initial UI are ready.
- if(!demoEnabled&&webSerialAvailable())setTimeout(()=>auto().catch(()=>{}),350);
+ if(!demoEnabled&&webSerialAvailable())setTimeout(()=>auto({background:true}).catch(()=>{}),350);
 })();
