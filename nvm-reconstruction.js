@@ -199,12 +199,16 @@ function chooseDisplayReference(profile,standard){
    ta=Number(opts.ta??25),tb=Number(opts.tb??75),
    vdd=Number(opts.vdd??5),limit=Number(opts.limit??resolveReference(words,null).limit),
     pressureUnit=['bar','mbar','kPa','psi','%'].includes(opts.pressureUnit)?opts.pressureUnit:'bar';
-  const rawInputs=[opts.adcT1,opts.adcT2].map(v=>v===null||v===undefined||v===''?null:Number(v));
+  const explicitDsp=opts.dspMin!=null||opts.dspMax!=null;
+   const dspMin=explicitDsp?opts.dspMin:-limit,dspMax=explicitDsp?opts.dspMax:limit;
+   if(explicitDsp&&(!Number.isInteger(dspMin)||!Number.isInteger(dspMax)||dspMin< -32768||dspMax>32767||dspMin>=dspMax))
+    return {ok:false,error:'DSP-Bereich: ganze Digits von −32’768 bis +32’767, Minimum kleiner als Maximum.'};
+   const rawInputs=[opts.adcT1,opts.adcT2].map(v=>v===null||v===undefined||v===''?null:Number(v));
   if(rawInputs.some(v=>v!==null&&(!Number.isInteger(v*2)||v< -32768||v>32767)))
    return {ok:false,error:'Optionale ADC_T-Messwerte müssen Digits in Schritten von 0,5 zwischen −32’768 und 32’767 sein.'};
   if(![pmin,pmax,ta,tb,vdd,limit].every(Number.isFinite)||!(pmin<pmax)||
      !(ta<tb)||ta< -40||tb>125||vdd<2.7||vdd>5.5||
-     !Number.isInteger(limit)||limit<1000||limit>32000)
+     (!explicitDsp&&(!Number.isInteger(limit)||limit<1000||limit>32000)))
    return {ok:false,error:'Bereich prüfen: Druck max > min, Temperatur −40…125 °C mit T2 > T1, VDD 2,7…5,5 V und DSP-Endwert 1’000…32’000.'};
   const w=words, warnings=[], cfg=w[16], afe=w[28],
    adcPreset=adcGainPreset(w),
@@ -293,7 +297,7 @@ function chooseDisplayReference(profile,standard){
     tempNorm===null||!tF?null:(tempNorm-tO)/tF;
    const pressureTemp=pressureTempIndependent?0:tempNorm;
    const row={tempC,tempNorm,adcT,pressureTempIndependent, endpoints:[]};
-   for(const [name,dsp] of [['Nullpunkt',-limit/32768],['Endpunkt',limit/32768]]){
+   for(const [name,dsp] of [['Nullpunkt',dspMin/32768],['Endpunkt',dspMax/32768]]){
     const beforePost=postGain?(dsp-postOffset)/postGain:null;
     const sNorm=pressureTemp!==null&&beforePost!==null&&pressureBounds?
       uniquePoly(pressureCoeffs(pressureTemp),beforePost,name+' bei '+fmt(tempC,1)+' °C',warnings,pressureBounds):null;
@@ -325,7 +329,7 @@ function chooseDisplayReference(profile,standard){
    const q=scaleEnabled?target*aoF+aoO:target;
    return {digital:q*32768, volts:vdd*(q+1)/2, percent:(q+1)*50};
   };
-  const analog=ain ? {low:out(-limit/32768),high:out(limit/32768),mode:(cfg>>>9)&7,scaleEnabled,aoF,aoO}:null;
+  const analog=ain ? {low:out(dspMin/32768),high:out(dspMax/32768),mode:(cfg>>>9)&7,scaleEnabled,aoF,aoO}:null;
   if(ain&&scaleEnabled&&Math.abs(aoF)<1e-12)
    warnings.push('AODO: scale_en ist aktiv, aber AODO_F=0x0000. Der ideale Analogausgang bleibt bei jedem Druck konstant auf '+fmt(analog.low.volts,4)+' V. Sensorstart, Fehlerreaktionen und tatsächliche Spannung separat prüfen.');
   if(post)warnings.push('DSP-Post-Scaling aktiv: ALARM_LO/HI werden vor der inversen Druckrechnung berücksichtigt.');
@@ -335,7 +339,7 @@ function chooseDisplayReference(profile,standard){
   if(scoeff.slice(8).some(v=>v!==0))warnings.push('Druck-Nichtlinearitätsanteile 2./3. Ordnung vorhanden: Angaben gelten für die eingestellten Endpunkte.');
   if(tempCorrectionConstant)warnings.push('DSP_T enthält nur T0 (konstante Temperatur). Absolute Temperaturen lassen sich daraus nicht zurückrechnen.'+
    (manualBoth?' Die manuell angegebenen ADC_T-Werte werden stattdessen für den Druckvergleich verwendet.':' TK0/TKE sind ohne zwei gemessene ADC_T-Werte nicht bestimmbar.'));
-  return {ok:true,settings:{pmin,pmax,ta,tb,vdd,limit,pressureUnit,pga1,pga2,supply,offsetSteps,offsetStage,
+  return {ok:true,settings:{pmin,pmax,ta,tb,vdd,limit:explicitDsp?Math.max(Math.abs(dspMin),Math.abs(dspMax)):limit,dspMin,dspMax,pressureUnit,pga1,pga2,supply,offsetSteps,offsetStage,
     adcGain,adcGainSource,adcGainProfile,adcConfig,
     sign1,sign2,signAdc,sF,sO,tF,tO,post,postGain,postOffset,
     temperatureActive:!!(cfg&0x1000),temperatureModel:tempModel,factoryTemp,scoeff,tcoeff,

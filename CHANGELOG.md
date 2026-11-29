@@ -1,3 +1,7 @@
+## v0.7.277 – Brückenrechner V2 Beta 41
+
+- I²C: frei definierbare DSP-Endpunkte vor der Brückenmessung, 10–90 %-Standard −26’214/+26’214, auch asymmetrische Bereiche. Passende Referenz optional bevorzugen, manuelle Eingabe überschreibt sie. Validierung im UI und Rechenkern, Angabe des tatsächlich verwendeten Bereichs im Resultat/JSON. Keine Änderung des One-Wire-Ablaufs, der Firmware, der NVM-Programmierung oder Impedanzmessung.
+
 ## v0.7.276 – Brückenrechner V2 Beta 40
 
 - I²C-Feldfall: fehlender DSP-Endwert blockiert nicht mehr die ausdrücklich als Annahme gekennzeichnete Rückrechnung eines programmierten Druckpolynoms mit ±25’000 Digits. Gespeicherte Referenz hat Vorrang, fehlende TK bleiben offen. Stabile Widerstandsschätzung mit vollständigem Register-, Freshness- und Wiederherstellungsnachweis auch ausserhalb des empfohlenen Bereichs sichtbar. Keine Hardwaregrenzen-, USB-, Firmware- oder NVM-Änderung.

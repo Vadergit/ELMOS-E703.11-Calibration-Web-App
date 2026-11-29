@@ -11,6 +11,10 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
+## Brückenrechner V2 (Beta 41 · digitaler DSP-Bereich)
+
+I²C: vor der Rückrechnung frei wählbare DSP-Endpunkte (signed 16 Bit), Standard −26’214 bis +26’214 entsprechend 10–90 % des Digitalbereichs. Passende gespeicherte Referenz optional bevorzugt; manuelle Eingabe hat nach Bearbeitung Vorrang. Nur Rückrechnung, kein Eingriff in den Abgleich oder die Impedanzmessung.
+
 ## Brückenrechner V2 (Beta 40 · I²C-Auswertung)
 
 Beta 40: Bei abgeglichenem Sensor ohne bestätigten DSP-Endwert können Druckkennwerte mit ausdrücklich angenommenen ±25’000 Digits angezeigt werden. Passende gespeicherte Referenzen haben Vorrang. Vollständig zurückgeprüfte stabile Widerstands-Rohschätzungen werden separat gekennzeichnet angezeigt. Keine Änderung der Hardwaregrenzen oder NVM-Schreibrechte.

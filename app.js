@@ -6874,7 +6874,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }
  }
- if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run,()=>({uid:st.uid?.hex,port:st.port,session:st.sessionIndex}));
+ if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run,()=>({uid:st.uid?.hex,port:st.port,session:st.sessionIndex,iface:st.iface}));
 
  document.addEventListener('click',async event=>{
   const button=event.target.closest?.('#nvmReconReadSensor');

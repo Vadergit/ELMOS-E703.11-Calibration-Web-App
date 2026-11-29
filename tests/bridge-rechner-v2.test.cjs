@@ -390,6 +390,16 @@ async function test(V){
  check(!raw40.experimentalComparison.available&&Math.abs(raw40.diagnosticResistance.ohm-11899.77)<.1&&!raw40.diagnosticResistance.absoluteVerified&&!raw40.diagnosticResistance.withinRecommended,"field raw estimate available");
  check(V.diagnosticResistance({...raw40,finalCheck:{...raw40.finalCheck,ramIdentical:false}})===null,"restore failure blocks fallback");
  check(V.diagnosticResistance({...raw40,finalCheck:{...raw40.finalCheck,finalStatus:128}})===null,"fault blocks fallback");
- return "Beta 40 regression and I2C field replay passed";
+ const default41=V.reconstructBridge(pre40,engine38,{digitalRange:{...V.DEFAULT_DIGITAL_RANGE,preferSaved:true}});
+ check(default41.ok&&default41.hasPhysical&&default41.settings.dspMin===-26214&&default41.settings.dspMax===26214&&default41.referenceAssumed,"digital 10-90 default");
+ const asym41=V.reconstructBridge(pre40,engine38,{digitalRange:{min:-20000,max:24000,preferSaved:false}});
+ check(asym41.ok&&asym41.hasPhysical&&asym41.settings.dspMin===-20000&&asym41.settings.dspMax===24000&&asym41.rows[0].endpoints[0].dsp===-20000/32768&&asym41.rows[0].endpoints[1].dsp===24000/32768,"asymmetric signed endpoints");
+ check(!V.reconstructBridge(pre40,engine38,{digitalRange:{min:3,max:2}}).ok&&!V.validDigitalRange(-32769,32767)&&!V.validDigitalRange(NaN,100),"invalid ranges rejected");
+ const read41=key=>key.startsWith("elmos-dsp-display-by-uid")?JSON.stringify({uid:pre40.uid,crc:i2c40[63],nvmWords:i2c40,limit:24000}):null;
+ const saved41=V.reconstructBridge(pre40,engine38,{readLocal:read41,digitalRange:{...V.DEFAULT_DIGITAL_RANGE,preferSaved:true}});
+ check(saved41.ok&&!saved41.referenceAssumed&&saved41.settings.dspMax===24000,"verified stored target preferred");
+ const override41=V.reconstructBridge(pre40,engine38,{readLocal:read41,digitalRange:{min:0,max:20000,preferSaved:false}});
+ check(override41.ok&&override41.referenceAssumed&&override41.settings.dspMin===0&&override41.settings.dspMax===20000,"explicit positive range overrides saved");
+ return "Beta 41 regression and digital endpoint tests passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

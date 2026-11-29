@@ -743,7 +743,9 @@ const ELMOS_BRIDGE_V2=(()=>{
   return {ohm:raw.resistanceOhm,bounds:raw.bounds,profileCount:raw.profileCount,absoluteVerified:false,withinRecommended:raw.plausible===true,issues:raw.issues??[]};
  }
  // Use exactly the same inverse calibration engine as the regular bridge calculator.
- function reconstructBridge(pre,engine,{state=null,readLocal=()=>null}={}){
+ const DEFAULT_DIGITAL_RANGE=Object.freeze({min:-26214,max:26214});
+ function validDigitalRange(min,max){return Number.isInteger(min)&&Number.isInteger(max)&&min>=-32768&&max<=32767&&min<max;}
+ function reconstructBridge(pre,engine,{state=null,readLocal=()=>null,digitalRange=null}={}){
   if(!pre?.restored||!engine?.validWords(pre.words))return {ok:false,error:"Kein bestätigtes Sensor-NVM."};
   const words=pre.words,meta=engine.referenceMetadata(words,pre.uid,readLocal),same=state?.preferred==="eeprom"&&state.liveMeta?.uid===pre.uid&&Array.isArray(state.live)&&eq(state.live,words);
   const opts={pmin:0,pmax:100,pressureUnit:"%",ta:25,tb:75,vdd:5,tempModel:"auto",limit:meta?.limit??null};
@@ -755,14 +757,22 @@ const ELMOS_BRIDGE_V2=(()=>{
    source="NVM · gespeichertes Kalibrierprofil";
   }
   let referenceAssumed=false;
-  if(!validLimit(opts.limit)){
+  if(digitalRange){
+   if(!validDigitalRange(digitalRange.min,digitalRange.max))return {ok:false,error:"Ungültiger digitaler DSP-Bereich.",source,settings:opts};
+   if(!digitalRange.preferSaved||!validLimit(opts.limit)){
+    opts.dspMin=digitalRange.min;opts.dspMax=digitalRange.max;referenceAssumed=true;
+    source="NVM · vorgegebener digitaler DSP-Bereich";
+   }
+  }
+  if(!validLimit(opts.limit)&&opts.dspMin==null){
    if(words[34]===0||!words.slice(35,51).some(w=>w!==0))return {ok:false,error:"Kein auswertbarer Druckabgleich im NVM.",source,settings:opts};
    opts.limit=25000;referenceAssumed=true;source="NVM · DSP-Endwert ±25’000 Digits angenommen";
   }
-  const r=engine.calculate(words,opts);return {...r,source,referenceAssumed,warnings:[...(r.warnings??[]),...(referenceAssumed?["DSP-Endwert nicht bestätigt. Nullpunkt und Hub sind Modellwerte für ±25’000 Digits. Tatsächlichen Endwert im normalen Brückenrechner für dieselbe UID und dasselbe NVM eingeben, falls abweichend."]:[])]};
+  if(words[34]===0||!words.slice(35,51).some(w=>w!==0))return {ok:false,error:"Kein auswertbarer Druckabgleich im NVM.",source,settings:opts};
+  const r=engine.calculate(words,opts);return {...r,source,referenceAssumed,warnings:[...(r.warnings??[]),...(referenceAssumed?["DSP-Bereich ist eine Vorgabe, kein Nachweis des ursprünglichen Abgleichs. Nullpunkt und Hub sind auf diesen Bereich bezogene Modellwerte."]:[])]};
  }
  async function diagnosticSuite(run,A,{identity,progress=()=>{},now=()=>new Date().toISOString(),comparisonMode=false,comparisonReferenceOhm=null,declaredVdd=null,reconstruct=null,onReconstruction=()=>{}}={}){
-  const initial=identity(),manualRef=comparisonMode&&Number.isFinite(comparisonReferenceOhm)&&comparisonReferenceOhm>0?comparisonReferenceOhm:null,ref=manualRef??(initial?.uid==="002000FDF6F5"?SUITE_REF:null),report={schema:"bridge-v2-diagnostic-suite-40",version:"0.7.276",startedAt:now(),uid:initial?.uid??null,reference:{ohm:ref,tolerancePercent:ref===null?null:SUITE_TOL,source:manualRef!==null?"Anwenderwert für diesen Prüflauf; nicht als Messwert verwendet":ref===null?"Keine Referenz für diese UID bestätigt":"Anwenderwert für UID 002000FDF6F5, nicht als Messwert verwendet",completeConnectedLoadVerified:false},stages:[],events:[],absoluteVerified:false,priorFieldEvidence:{version:"0.7.263",uid:"002000FDF6F5",rpga:12,tpga:1,expectedAdc:-159,observedAdc:30364,statusBefore:0xc01e,statusDuring:0xc09e,interpretation:"STATUS.bs_fail; keine Wiederholung der RPGA2-Umschaltung"},limitations:["Keine physikalische SVDD-/VDD- oder unabhängige Strommessung.","Keine automatische Änderung RPGA2/SVDD, keine NVM-Programmierung.","Referenz 11.16 kΩ ist eine Vergleichsannahme; keine Absolutkalibrierung."]};
+  const initial=identity(),manualRef=comparisonMode&&Number.isFinite(comparisonReferenceOhm)&&comparisonReferenceOhm>0?comparisonReferenceOhm:null,ref=manualRef??(initial?.uid==="002000FDF6F5"?SUITE_REF:null),report={schema:"bridge-v2-diagnostic-suite-41",version:"0.7.277",startedAt:now(),uid:initial?.uid??null,reference:{ohm:ref,tolerancePercent:ref===null?null:SUITE_TOL,source:manualRef!==null?"Anwenderwert für diesen Prüflauf; nicht als Messwert verwendet":ref===null?"Keine Referenz für diese UID bestätigt":"Anwenderwert für UID 002000FDF6F5, nicht als Messwert verwendet",completeConnectedLoadVerified:false},stages:[],events:[],absoluteVerified:false,priorFieldEvidence:{version:"0.7.263",uid:"002000FDF6F5",rpga:12,tpga:1,expectedAdc:-159,observedAdc:30364,statusBefore:0xc01e,statusDuring:0xc09e,interpretation:"STATUS.bs_fail; keine Wiederholung der RPGA2-Umschaltung"},limitations:["Keine physikalische SVDD-/VDD- oder unabhängige Strommessung.","Keine automatische Änderung RPGA2/SVDD, keine NVM-Programmierung.","Referenz 11.16 kΩ ist eine Vergleichsannahme; keine Absolutkalibrierung."]};
   report.declaredVdd=Number.isFinite(declaredVdd)&&declaredVdd>0?{volts:declaredVdd,source:"Anwenderangabe; nicht vom Chip gemessen"}:null;
   const same=()=>{const q=identity();return !!initial?.uid&&q?.uid===initial.uid&&q?.port===initial.port&&q?.session===initial.session;};
   let blocked=null;
@@ -833,7 +843,12 @@ const ELMOS_BRIDGE_V2=(()=>{
  function mount(run,identity){
   const $=id=>document.getElementById(id),dialog=$("bridgeV2Dialog");if(!dialog)return;
   const start=$("bridgeV2Bench"),download=$("bridgeV2Download"),status=$("bridgeV2Status"),result=$("bridgeV2Result"),indicator=$("bridgeV2Progress"),indicatorText=$("bridgeV2ProgressText");
+  const rangeBox=$("bridgeV2DigitalRange"),rangeMin=$("bridgeV2DspMin"),rangeMax=$("bridgeV2DspMax"),preferSaved=$("bridgeV2PreferSaved"),rangeSpan=$("bridgeV2DspSpan");
   let busy=false,report=null;
+  const digital=()=>identity()?.iface==="i2c";
+  const rangeValues=()=>({min:rangeMin.value.trim()===""?NaN:Number(rangeMin.value),max:rangeMax.value.trim()===""?NaN:Number(rangeMax.value),preferSaved:preferSaved.checked});
+  const updateRange=()=>{const r=rangeValues();rangeSpan.textContent=validDigitalRange(r.min,r.max)?(r.max-r.min).toLocaleString("de-CH")+" Digits Hub":"Ungültiger Bereich";};
+  for(const input of [rangeMin,rangeMax])input.addEventListener("input",()=>{preferSaved.checked=false;updateRange();});
   const node=(tag,value,cls)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;};
   const fmt=(v,n=3)=>Number.isFinite(v)?v.toLocaleString("de-CH",{minimumFractionDigits:n,maximumFractionDigits:n}):"—";
   const section=(heading)=>{const e=node("section",undefined,"bv2-section");e.append(node("h3",heading));result.append(e);return e;};
@@ -843,21 +858,24 @@ const ELMOS_BRIDGE_V2=(()=>{
    result.replaceChildren();const box=section("1 · Brückenkennwerte");
    const a=r?.rows?.[0],k=r?.settings??{};
    box.append(node("p",r?.source??"Rückrechnung aus geprüftem NVM","bv2-meta"));
+   if(Number.isInteger(k.dspMin)&&Number.isInteger(k.dspMax))box.append(node("p","DSP-Bereich: "+fmt(k.dspMin,0)+" bis "+fmt(k.dspMax,0)+" Digits · Hub "+fmt(k.dspMax-k.dspMin,0)+" Digits","bv2-meta"));
    metrics(box,[["Nullpunkt",a?.zero,"mV/V","Bei "+(k.ta??25)+" °C"],["Signalhub",a?.span,"mV/V","Zwischen Druck min./max."],["TK0",r?.tk0PercentFsoPerK,"% FSO/K","Nullpunktänderung bezogen auf Referenzhub",4],["TKE",r?.tkePpmPerK,"ppm/K","Relative Empfindlichkeitsänderung",1],["TK0 druckbezogen",Number.isFinite(r?.tk0Bar)?r.tk0Bar*100:null,(k.pressureUnit??"%")+" / 100 K","Druckoffset"],["ADC-Hub",r?.adcSpan,"Digits","Bei Temperatur 1",0]]);
    if(r?.referenceAssumed)box.append(node("p","DSP-Endwert angenommen: Kennwerte sind nicht als tatsächlicher Kalibrierbereich bestätigt.","bv2-warning"));
    if(!r?.ok||!r.hasPhysical)box.append(node("p",r?.error??"Kein vollständiger Druckabgleich im NVM rekonstruierbar.","bv2-meta"));
    if(r?.ok){box.append(node("p","PGA1 "+fmt(k.pga1,2)+" · PGA2 "+fmt(k.pga2,2)+" · Offset-DAC "+fmt(k.offsetStage,0)+" mV/V · SVDD "+fmt(k.supply,1)+" V nominal","bv2-meta"));}
    if(r?.warnings?.length){const d=node("details",undefined,"bv2-details");d.append(node("summary","Hinweise zur Rückrechnung"));for(const w of r.warnings)d.append(node("p",w));box.append(d);}
   };
-  document.querySelectorAll("[data-open-bridge-v2]").forEach(b=>b.addEventListener("click",()=>{if(!dialog.open){if(!busy){report=null;result.replaceChildren();download.disabled=true;status.textContent="Bereit.";}dialog.showModal();}}));
+  document.querySelectorAll("[data-open-bridge-v2]").forEach(b=>b.addEventListener("click",()=>{if(!dialog.open){if(!busy){report=null;result.replaceChildren();download.disabled=true;status.textContent="Bereit.";rangeBox.hidden=!digital();rangeMin.value=DEFAULT_DIGITAL_RANGE.min;rangeMax.value=DEFAULT_DIGITAL_RANGE.max;preferSaved.checked=true;updateRange();}dialog.showModal();}}));
   dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
   dialog.addEventListener("click",e=>{if(e.target===dialog&&!busy){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
   start.onclick=async()=>{
    if(busy)return;
+   const digitalRange=digital()?rangeValues():null;
+   if(digitalRange&&!validDigitalRange(digitalRange.min,digitalRange.max)){status.textContent="Bitte gültigen DSP-Minimal- und Maximalwert eingeben (−32’768 bis +32’767).";return;}
    if(!window.confirm("Brücke ausmessen? Nur am Prüfplatz: Analogausgang vorübergehend ungültig. Originalprofil wird wiederhergestellt und geprüft. Kein NVM-Schreiben."))return;
-   busy=true;start.disabled=true;download.disabled=true;report=null;result.replaceChildren();start.textContent="Messung läuft …";setProgress(true,"Brückenkennwerte werden berechnet …");
+   busy=true;start.disabled=true;download.disabled=true;rangeBox.disabled=true;report=null;result.replaceChildren();start.textContent="Messung läuft …";setProgress(true,"Brückenkennwerte werden berechnet …");
    try{
-    report=await diagnosticSuite(run,ELMOS_TEMPERATURE_AFE,{identity,comparisonMode:true,reconstruct:pre=>reconstructBridge(pre,ELMOS_NVM_RECON,{state:$("nvmReconstruction")?._nvmState,readLocal:k=>{try{return localStorage.getItem(k)}catch{return null}}}),onReconstruction:r=>{renderReconstruction(r);setProgress(true,"Brückenimpedanz wird ermittelt … bitte warten.");},progress:(m,stage)=>{status.textContent=m;if(stage==="postflight"||stage==="bridge-comparison"&&m.includes("Original-RAM und NVM prüfen"))setProgress(true,"Originalkonfiguration wird abschliessend geprüft … bitte warten.");else if(stage==="bridge-comparison")setProgress(true,"Brückenimpedanz wird ermittelt … bitte warten.");}});
+    report=await diagnosticSuite(run,ELMOS_TEMPERATURE_AFE,{identity,comparisonMode:true,reconstruct:pre=>reconstructBridge(pre,ELMOS_NVM_RECON,{digitalRange,state:$("nvmReconstruction")?._nvmState,readLocal:k=>{try{return localStorage.getItem(k)}catch{return null}}}),onReconstruction:r=>{renderReconstruction(r);setProgress(true,"Brückenimpedanz wird ermittelt … bitte warten.");},progress:(m,stage)=>{status.textContent=m;if(stage==="postflight"||stage==="bridge-comparison"&&m.includes("Original-RAM und NVM prüfen"))setProgress(true,"Originalkonfiguration wird abschliessend geprüft … bitte warten.");else if(stage==="bridge-comparison")setProgress(true,"Brückenimpedanz wird ermittelt … bitte warten.");}});
     renderReconstruction(report.bridgeReconstruction);
     const e=report.experimentalComparison,box=section("2 · Brückenimpedanz");
     const raw=report.diagnosticResistance;
@@ -872,10 +890,10 @@ const ELMOS_BRIDGE_V2=(()=>{
     for(const x of report.stages)detail.append(node("p",(x.status==="completed"?"✓ ":x.status==="skipped"?"– ":"! ")+(x.label||x.id)+" · "+(x.status==="completed"?"ausgeführt":x.reason||x.error||x.result?.notice||x.status),"bv2-meta"));
     detail.append(node("p","JSON enthält Rohdaten, Auswertung und Wiederherstellungsprüfung.","bv2-meta"));result.append(detail);
     status.textContent=report.status==="completed"?"Messung abgeschlossen.":"Messung teilweise abgeschlossen.";
-   }catch(e){report={schema:"bridge-v2-diagnostic-suite-40",version:"0.7.276",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Messung fehlgeschlagen – Messprotokoll prüfen.";result.append(node("p",report.error,"bv2-warning"));}
-   finally{busy=false;start.disabled=false;download.disabled=!report;start.textContent="Brücke ausmessen";setProgress(false);}
+   }catch(e){report={schema:"bridge-v2-diagnostic-suite-41",version:"0.7.277",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Messung fehlgeschlagen – Messprotokoll prüfen.";result.append(node("p",report.error,"bv2-warning"));}
+   finally{busy=false;start.disabled=false;rangeBox.disabled=false;download.disabled=!report;start.textContent="Brücke ausmessen";setProgress(false);}
   };
-  download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Brueckendiagnose_Beta40_"+(report.uid||"unbekannt")+"_"+(report.startedAt||report.finishedAt||new Date().toISOString()).replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Brueckendiagnose_Beta41_"+(report.uid||"unbekannt")+"_"+(report.startedAt||report.finishedAt||new Date().toISOString()).replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  }
  // Local checkpoint alone is not an active hardware calibration.
  function measurementBlock({points,staged,nvmDone,baseline,port,session,uid,archive}){
@@ -955,6 +973,6 @@ const ELMOS_BRIDGE_V2=(()=>{
   const reason=ready?"":!canPrepare?(isSsp3?"SSP3-Prüfplatztest benötigt One-Wire.":"DIY-Lastschalter oder unterstützter RAM-Transport fehlt."):"UID-/Sitzungsgebundener Kaltstartnachweis fehlt.";
   return {adapter,iface,power:power===true,genericRam:genericRam===true,cold:actualCold,canPrepare,ready,reason};
  }
- return Object.freeze({map,plan,analyze,mount,diagnosticSuite,restartSupported,benchStartGate,rangeSelection,referenceProbePlan,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,fastComparisonReady,temperatureGainPairs,fullModelSweep,matrixGainAllowed,matrixEstimate,matrixResult,matrixEvidence,afeDiagnosticProfiles,summarizeAfeRun,diagnosticStatusRead,calibratedZeroProfiles,pressureSweepProfiles,pressureSweepGuard,pressureFilterGain,afeDiagnosticSummary,isolationProfiles,isolationSummary,polarityProfiles,polaritySummary,currentPathReview,referenceConsistency,reconstructBridge,experimentalComparison,diagnosticResistance,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport,legacyI2cStartSupported,legacyI2cStartReport,recommendRpga,pressureSummary});
+ return Object.freeze({map,plan,analyze,mount,diagnosticSuite,restartSupported,benchStartGate,rangeSelection,referenceProbePlan,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,fastComparisonReady,temperatureGainPairs,fullModelSweep,matrixGainAllowed,matrixEstimate,matrixResult,matrixEvidence,afeDiagnosticProfiles,summarizeAfeRun,diagnosticStatusRead,calibratedZeroProfiles,pressureSweepProfiles,pressureSweepGuard,pressureFilterGain,afeDiagnosticSummary,isolationProfiles,isolationSummary,polarityProfiles,polaritySummary,currentPathReview,referenceConsistency,reconstructBridge,DEFAULT_DIGITAL_RANGE,validDigitalRange,experimentalComparison,diagnosticResistance,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport,legacyI2cStartSupported,legacyI2cStartReport,recommendRpga,pressureSummary});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_BRIDGE_V2;
