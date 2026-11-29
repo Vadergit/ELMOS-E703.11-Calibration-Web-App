@@ -6749,7 +6749,7 @@ if(typeof document!=='undefined') (function UI(){
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
   return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
@@ -6790,7 +6790,7 @@ if(typeof document!=='undefined') (function UI(){
     return pre;
    }
    if(!gate.canPrepare){pre.notice='Prüfplatztest gesperrt: '+gate.reason;return pre;}
-   if(!window.confirm('Kaltstartnachweis fehlt. Sensor '+beforeUid+' jetzt über den bestehenden '+(beforeAdapter==='ssp3'?'SSP3-Power-Start':'DIY-Lastschalter')+' neu initialisieren? Keine NVM-Programmierung. Der Analogausgang wird kurz unterbrochen.')){pre.notice='Prüfplatztest abgebrochen – keine Messprofiländerung.';return pre;}
+   if(!restartConsent&&!window.confirm('Kaltstartnachweis fehlt. Sensor '+beforeUid+' jetzt über den bestehenden '+(beforeAdapter==='ssp3'?'SSP3-Power-Start':'DIY-Lastschalter')+' neu initialisieren? Keine NVM-Programmierung. Der Analogausgang wird kurz unterbrochen.')){pre.notice='Prüfplatztest abgebrochen – keine Messprofiländerung.';return pre;}
    status('Kaltstartnachweis wird über die bestehende Sensorinitialisierung nachgeholt …');
    await reinitializeSensorOperation({newCalibrationStart:beforeAdapter==='ssp3'?'ssp3-power':beforeIface==='i2c'?'bridge-v2-i2c-power':'bridge-power'});
    if(!same()){
@@ -6841,7 +6841,8 @@ if(typeof document!=='undefined') (function UI(){
      if(!bench||!authorization||!(a===0x22&&[0x7bba,0x8b93].includes(w)||[4,26,30].includes(a)&&[authorization.original[a],authorization.target[a]].includes(w)))throw Error('V2: Registerwort nicht freigegeben.');
      bridgeV2Expected={a,w};try{await maintWrite(a,w);}finally{bridgeV2Expected=null;}},
 
-    fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004)).value;},pause:sleep,
+    fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004)).value;},
+    freshPressure:async()=>{for(let attempt=0;attempt<20;attempt++){guard();if((await readReg(0x36))&2){const value=P.sign16(await readReg(0x2a));if((await readReg(0x32))&2)return value;}await sleep(80);}throw Error('Keine neue ADC_S-Konversion bestätigt.');},pause:sleep,
     restart:async()=>{
      guard();
      if(st.adapterKind==='ssp3')throw Error('SSP3: automatische Notfall-Wiederherstellung in V2 nicht verfügbar; Sensor stromlos machen und neu verbinden.');

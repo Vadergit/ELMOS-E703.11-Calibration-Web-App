@@ -185,6 +185,14 @@ function chooseDisplayReference(profile,standard){
   }
   return r[0];
  };
+ function bridgeSignal(words,adcDigits,manualADC=null){
+  if(!validWords(words)||!finite(adcDigits)||adcDigits< -32768||adcDigits>32767)return null;
+  const afe=words[28],adcGain=manualADC??adcGainPreset(words)?.[3],pga1=pg1[afe&3],pga2=pg2[(afe>>>7)&15],supply=[2.4,1.6,2.0,null][words[27]&3];
+  const code=(afe>>>2)&31,steps=code===0?0:code>=1&&code<=8?code:code>=17&&code<=24?16-code:null;
+  if(!supply||!pga2||steps===null||!finite(adcGain)||adcGain<=0)return null;
+  const stage=adcDigits/32768*1000/(adcGain*pga2*supply)*((afe&0x4000)?-1:1)*((afe&0x8000)?-1:1);
+  return (stage-steps*50)/(pga1*((afe&0x1000)?-1:1));
+ }
  function calculate(words, opts={}) {
   if(!validWords(words))return {ok:false, error:'Es werden 64 vollständige NVM-Wörter benötigt.'};
   const pmin=Number(opts.pmin??0),pmax=Number(opts.pmax??6),
@@ -241,15 +249,7 @@ function chooseDisplayReference(profile,standard){
   const post=!!(cfg&0x4000),postFine=!!(cfg&0x20),
    postGain=post?(postFine?1+q15(w[56]):q12(w[56])):1,
    postOffset=post?(postFine?q15(w[55]):q12(w[55])):0;
-  const physical=adc=>{
-   if(!supply||pga2===null||offsetStage===null||!adcGain)return null;
-   // 25DS0170E.04 §6.2.1.10: ADC_S[digits]=V_ADC[V]*32768*AADC.
-   // This adc is normalized ADC_S/32768 (not ±700 mV full scale).
-   // §6.2.1.7: V_ADC=(bridge[mV/V]/1000*SVDD*PGA1
-   //               + DAC[mV/V]/1000*SVDD)*PGA2 with inversion flags.
-   const stage=(adc*1000/(adcGain*pga2*supply))*(sign2*signAdc);
-   return (stage-offsetStage)/(pga1*sign1);
-  };
+  const physical=adc=>bridgeSignal(words,adc*32768,adcGain);
   // The normalized intermediate S (or T) can be outside ±1 even when the
   // originating 16-bit ADC sample is valid. Derive inverse bounds from the
   // real ADC domain via the NVM Q3.12 gain and offset (e.g. S_O = -2.371).
@@ -987,6 +987,6 @@ function chooseDisplayReference(profile,standard){
   draw(root);
   return true;
  }
- return {calculate,render,parseNvmImport,validWords,chooseSource,referenceMetadata,standardPressureReference,chooseDisplayReference,resolveReference,missingExplanations,setReadFeedback,preferLive};
+ return {calculate,bridgeSignal,render,parseNvmImport,validWords,chooseSource,referenceMetadata,standardPressureReference,chooseDisplayReference,resolveReference,missingExplanations,setReadFeedback,preferLive};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_NVM_RECON;

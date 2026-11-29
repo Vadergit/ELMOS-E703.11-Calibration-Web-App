@@ -227,6 +227,21 @@ async function test(V){
  const oldReply="# I2C ACCESS ADDR=6D RAM_ENABLE=0\r\n:\r\n";
  check(V.legacyI2cStartReport(oldReply).direct&&!V.i2cStartReport(oldReply).direct,"legacy host proof separate from firmware cold proof");
  for(const reply of [oldReply.replace("ENABLE=0","ENABLE=1"),oldReply.replace("6D","6C"),oldReply+oldReply,directReply,"!BRIDGE I2C_COMMAND_OR_ACCESS_REQUIRED",""])check(!V.legacyI2cStartReport(reply).direct,"invalid legacy reply rejected");
- return "Beta 21 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ // Single measurement summary: field traces and original ADC_S sample.
+ const recTen=V.recommendRpga(AReal,fieldTen,8);
+ check(recTen.best&&recTen.best.code>=10&&recTen.applied===false,"10k recommendation never applies a supply switch");
+ const fieldTwelve=[{...unknownProfiles[0],status:"OK",median:-11380,spread:2,samples:Array.from({length:6},()=>({adc:-11380}))}];
+ const recTwelve=V.recommendRpga(AReal,fieldTwelve,8);
+ check(recTwelve.best&&recTwelve.best.g2===3&&recTwelve.best.currentOK&&!recTwelve.applied,"12k current interval candidate");
+ check(!V.recommendRpga(AReal,[],8),"no recommendation without raw data");
+ const pressure=V.pressureSummary([100,101,100,102,99],blank,0x0800,{26:0xc80});
+ check(pressure.adc===100&&pressure.spread===3&&pressure.stable&&pressure.profile[28]===0x0800,"live pressure median and original RAM AFE");
+ check(!V.pressureSummary([32767,32767,32767,32767,32767],blank,0x0800,{26:0xc80}).stable,"pressure saturation");
+ check(V.pressureSummary([1,2],blank,0x0800,{26:0xc80}).adc===null,"no short pressure sample");
+ const recon=require("../nvm-reconstruction.js"),signalWords=blank.slice();
+ signalWords[24]=18643;signalWords[25]=10910;signalWords[26]=1042;signalWords[28]=0x0800;signalWords[27]=0xc80;
+ check(Math.abs(recon.bridgeSignal(signalWords,100)-100/32768*1000/(.78125*2*2.4*3.5))<1e-12,"same datasheet pressure inversion");
+ signalWords[24]=0;check(recon.bridgeSignal(signalWords,100)===null,"unknown ADC filter must not invent mV/V");
+ return "Beta 22 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,3 +1,8 @@
+## v0.7.252 – Brückenrechner V2 Beta 22 · Brücke ausmessen
+
+- Ein Hauptbutton ohne Sollwert; NVM, Widerstand, Brückenstrom, Leistung, aktuelles ADC_S-/Brückensignal und rekonstruierbare Nullpunkt-/Hub-/TK-Kennwerte. Fünf frische ADC_S-Werte im Originalprofil; dieselbe nominale AFE-Inversion wie NVM-Modell. Keine vorgetäuschte Nullpunkt- oder Hubmessung ohne Druckreferenz.
+- Automatische RPGA-Empfehlung mit konservativem Stromintervall, keine Änderung der Brückenversorgung. Erweiterte Diagnose und Rohdaten eingeklappt, Neustart mit Hauptbestätigung. Vollständige Wiederherstellung bleibt Pflicht.
+
 ## v0.7.251 – Brückenrechner V2 Beta 21 · ESP32 v0.14 I²C-Kompatibilität
 
 - Originale v0.14 ohne I²C-NVM-Capability anhand .VERSION und CAPS erkennen. V2 nutzt I2C START, wertet ausschliesslich direkte RAM_ENABLE=0-Antwort als separaten Host-Nachweis aus, doppelte UID-Rücklesung und vollständige RAM/NVM-Prüfung erforderlich. Keine Firmware-/NVM-Schreibfreigabe. Kein Fallback bei unbekannten Firmwareständen.
