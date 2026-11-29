@@ -443,7 +443,7 @@ const ELMOS_BRIDGE_V2=(()=>{
     for(const v of variants){
      const row={...v,samples:[],status:"offen",i2u:A.rpga(d.originalCode).i2u};x.rows.push(row);
      phase="AFE-Diagnose: "+v.label;
-     if(v.g1*v.g2>1&&!matrixGainAllowed(v,zeroBase)){row.status="übersprungen – internes Nullsignal / Gain-Reserve";continue;}
+     if(v.g1*v.g2>1&&(!zeroBase||Math.abs(zeroBase.adcS)>350||!matrixGainAllowed(v,zeroBase))){row.status="übersprungen – internes Nullsignal / Gain-Reserve";continue;}
      note(phase);
      await io.authorize(original,v.profile,{pressureAdc:d.pressure.adc});
      try{
@@ -464,12 +464,12 @@ const ELMOS_BRIDGE_V2=(()=>{
       }
      }catch(e){row.status="Abbruch: "+e.message;throw e;}
      await restore();
-     if(v.id==="internal-zero-0-0")zeroBase={...row,median:row.adcT};
+     if(v.id==="internal-zero-0-0"){zeroBase={...row,median:row.adcT};if(row.status==="OK"&&Math.abs(row.adcS)>350){row.zeroSignalConfirmed=false;x.skipped.push({id:"internal-zero-higher",reason:"Interner Nullpunkt nicht ausreichend bestätigt (ADC_S > ±350 Digits)."});}else row.zeroSignalConfirmed=row.status==="OK";}
      if(v.id==="control-before"&&row.status!=="OK"){x.skipped.push({id:"remaining",reason:"AFE-Kontrollprofil nicht stabil."});break;}
      if(row.status!=="OK"&&v.id!=="control-after"){if(v.id.startsWith("internal-zero-")){zeroBase=null;continue;}x.skipped.push({id:"remaining",reason:"ADC-Grenze oder Instabilität; weitere AFE-Variationen nicht ausgeführt."});break;}
     }
     x.summary=afeDiagnosticSummary(x.rows.filter(v=>!v.id.startsWith("internal-zero-")||v.id==="internal-zero-0-0"));
-    x.internalZero={rows:x.rows.filter(v=>v.id.startsWith("internal-zero-")).map(v=>({id:v.id,status:v.status,g1:v.g1,g2:v.g2,adcS:v.adcS??null,adcT:v.adcT??null,normalizedAdc:Number.isFinite(v.adcT)?v.adcT/((v.g1??1)*(v.g2??1)):null,nominalResistanceOhm:v.resistanceOhm??null})),baselineAdcS:d.pressure?.adc??null,interpretation:"PGA1-Eingang auf internen Gleichtakt; keine physische Trennung der Brücke oder des Strompfads."};
+    x.internalZero={rows:x.rows.filter(v=>v.id.startsWith("internal-zero-")).map(v=>({id:v.id,status:v.status,g1:v.g1,g2:v.g2,adcS:v.adcS??null,adcT:v.adcT??null,normalizedAdc:Number.isFinite(v.adcT)?v.adcT/((v.g1??1)*(v.g2??1)):null,nominalResistanceOhm:v.resistanceOhm??null})),baselineAdcS:d.pressure?.adc??null,zeroSignalConfirmed:x.rows.find(v=>v.id==="internal-zero-0-0")?.zeroSignalConfirmed===true,interpretation:"PGA1-Eingang auf internen Gleichtakt; keine physische Trennung der Brücke oder des Strompfads."};
    }
   }catch(e){error=e.message;d.benchError=error;}
   finally{
@@ -543,7 +543,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    if(blocking.length)return r;
    if(bench){
     if(!allowRestart||get(0x0e)!==1||svddCode===3||!r.diagnostic.factoryTrimMatches||((await io.read(0x36))&1)||(r.diagnostic.diag&0x80aa)){r.notice="Prüfplatztest nicht freigegeben: Kaltstart, RUN, Factory- und störungsfreies Profil erforderlich.";return r;}
-    if(matrix){let profiles;try{profiles=matrixProfiles(A,afe0,get(0x1e),get(4),r.diagnostic.range,!!r.diagnostic.range,exhaustive);}catch(e){r.notice=e.message;return r;}const extended=afeDiagnostic&&!r.diagnostic.range;const original={26:afe0,30:get(0x1e),4:get(4),...(extended?{28:get(0x1c)}:{})};if(extended)profiles=profiles.map(p=>({...p,profile:{...p.profile,28:original[28]}}));return matrixCycle(io,A,{original,profiles,range:r.diagnostic.range,guard,snap,ram,nvm,words,r,progress,afeDiagnostic:extended,pressureIsolation:extended&&pressureIsolation,exhaustive:extended&&exhaustive});}
+    if(matrix){if(exhaustive&&get(0x1c)!==0x0800){r.notice="Erweiterter Test benötigt bestätigtes Minimum-Druckprofil 0x0800; keine automatische Änderung eines unbekannten Sensorabgleichs.";return r;}let profiles;try{profiles=matrixProfiles(A,afe0,get(0x1e),get(4),r.diagnostic.range,!!r.diagnostic.range,exhaustive);}catch(e){r.notice=e.message;return r;}const extended=afeDiagnostic&&!r.diagnostic.range;const original={26:afe0,30:get(0x1e),4:get(4),...(extended?{28:get(0x1c)}:{})};if(extended)profiles=profiles.map(p=>({...p,profile:{...p.profile,28:original[28]}}));return matrixCycle(io,A,{original,profiles,range:r.diagnostic.range,guard,snap,ram,nvm,words,r,progress,afeDiagnostic:extended,pressureIsolation:extended&&pressureIsolation,exhaustive:extended&&exhaustive});}
     let target;try{target=benchTarget(A,afe0,get(0x1e),get(4),r.diagnostic.range);}catch(e){r.notice=e.message;return r;}
     const original={26:afe0,30:get(0x1e),4:get(4)};r.diagnostic.targetCode=(target[26]>>4)&15;r.diagnostic.targetAfe0=target[26];r.diagnostic.targetAfe2=target[30];r.diagnostic.targetCfg=target[4];
     const rr=r.diagnostic.range,code=r.diagnostic.targetCode; r.diagnostic.targetPrediction={nominal:A.plan({minOhm:rr.lo,maxOhm:rr.hi,svddCode,fullSupplyTolerance:false}).candidates.find(c=>c.code===code),full:A.plan({minOhm:rr.lo,maxOhm:rr.hi,svddCode,fullSupplyTolerance:true}).candidates.find(c=>c.code===code)};

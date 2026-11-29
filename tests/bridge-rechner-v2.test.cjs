@@ -296,6 +296,26 @@ async function test(V){
  check(!V.matrixGainAllowed({g1:3,g2:5},{status:"OK",median:8687,samples:[{adc:8687}]}),"unsafe high gain denied");
  check(V.matrixEvidence(AReal,[{...fieldRows[0],profile:{...fieldRows[0].profile,30:0x1142}}],{g01:0xd5fc,g2off:0x2a00}).profileEvidence[0].factoryCorrectionApplicable===false,"non-factory gain not compensated");
  check(okCalls[1].exhaustive&&okCalls[2].exhaustive,"combined suite selects exhaustive mode");
- return "Beta 29 bridge regression and exhaustive diagnostic plan passed";
+ // End-to-end blank-start fixture uses the exact documented RAM differences.
+ const e2e29=async({badZero=false,supplyFault=false}={})=>{
+  const mem=new Map(V.map.map(([a,i])=>[a,blank[i]]));for(const [a,v] of differences)mem.set(a,v);
+  const initial=[...mem];let idle=false,auth=null,latched=false,zeroWrites=0;
+  const temp=()=>{const w=mem.get(30),g1=[1,1.5,2,3][(w>>2)&3],g2=[1,2,3,5][(w>>4)&3];return (w&3)===2?Math.round(8687*g1*g2):2600;};
+  const status=()=>{if(supplyFault&&!idle&&mem.get(28)===0x2800)latched=true;return (idle?1:6)|(latched?0x80:0);};
+  const io={uid:async()=>"uid",nvm:async a=>blank[a/2],read:async a=>a===0x36||a===0x32?status():a===0x34?0:a===0x26?2600:mem.get(a)??0,grant:async()=>{},
+   authorize:async(o,p)=>{check([4,26,28,30].every(a=>mem.get(a)===o[a]),"only original profile before authorization");check((p[26]&~0x10)===0xc80&&p[4]===0x121a,"no power or ADC disable");auth={o,p};},
+   write:async(a,w)=>{if(a===0x22){idle=w===0x7bba;return;}check(idle&&[auth.o[a],auth.p[a]].includes(w),"exact profile idle write");if(a===28&&w===0x2800)zeroWrites++;mem.set(a,w);},
+   fresh:async()=>temp(),freshEvidence:async()=>({value:temp(),status:6}),freshPressure:async()=>mem.get(28)===0x2800?(badZero?1000:3):mem.get(28)===0x1800?-7726:7726,pause:async()=>{},restart:async()=>{throw Error("unexpected restart");},unconfirmed:async()=>{}};
+  const r=await V.analyze(io,realCal,AReal,{measure:true,readOnly:true,iface:"plc",allowRestart:true,bench:true,matrix:true,afeDiagnostic:true,exhaustive:true});
+  check(r.restored&&JSON.stringify([...mem])===JSON.stringify(initial),"full diagnostic restores all RAM words");
+  return {r,zeroWrites};
+ };
+ const eok=await e2e29();
+ check(eok.r.diagnostic.matrixRows.length===32&&eok.r.diagnostic.afeDiagnostic.internalZero.zeroSignalConfirmed&&eok.zeroWrites>2&&eok.r.diagnostic.afeDiagnostic.internalZero.rows.some(x=>x.status.includes("Gain-Reserve")),"actual internal zero sequence with adaptive skips");
+ const eBad=await e2e29({badZero:true});
+ check(!eBad.r.diagnostic.afeDiagnostic.internalZero.zeroSignalConfirmed&&eBad.zeroWrites===2,"nonzero pressure result blocks all elevated internal-zero gains");
+ const eFault=await e2e29({supplyFault:true});
+ check(eFault.r.diagnostic.firstFault.bridgeSupplyEvent&&eFault.zeroWrites===1&&eFault.r.diagnostic.finalStatus&0x80,"internal-zero supply fault abort and restore");
+ return "Beta 29 bridge regression and full internal-zero simulation passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
