@@ -145,6 +145,25 @@ async function test(V){
  check(!V.measurementBlock({...idleState,archive:{active:true,current:{type:"calibration",chipUID:"old"}}}),"idle old calibration record can be closed by confirmation");
  check(!!V.measurementBlock({...idleState,archive:{active:true,current:{type:"verification"}}}),"verification protected");
  check(!!V.measurementBlock({...idleState,archive:{active:true,isMeasuring:true,current:{type:"calibration"}}}),"active archive measurement protected");
- return "Beta 14 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ // Reported blank test board: exact RAM startup changes, not user AFE edits.
+ const blank=Array(64).fill(0);
+ Object.assign(blank,{16:0x1214,17:0x6c06,18:0x4000,21:0,27:0xc80,28:0,29:0x1154,32:0x1000,51:0x0f4d,52:0xbc8e,53:0xfc54});
+ blank[15]=(realCal.crc8(blank)<<8)|(blank[15]&255);blank[63]=realCal.crc16(blank);
+ check(realCal.uncalibratedPressureBlank(blank),"CRC-valid factory blank fixture");
+ const differences=[[4,0x1216],[6,0x6c05],[14,1],[28,0x0800]];
+ for(const [addr,actual] of differences){
+  check(V.startupDifferenceAllowed(realCal,blank,addr,actual,{iface:"plc",confirmed:true}),"exact blank startup change "+addr);
+  check(!V.startupDifferenceAllowed(realCal,blank,addr,actual,{iface:"plc",confirmed:false}),"cold proof still required "+addr);
+ }
+ for(const [addr,actual] of [[4,0x121a],[14,2],[28,0x0801],[26,0xca0],[30,0x114a]])check(!V.startupDifferenceAllowed(realCal,blank,addr,actual,{iface:"plc",confirmed:true}),"reject unrelated change "+addr);
+ const nonblank=blank.slice();nonblank[33]=1;nonblank[15]=realCal.crc8(nonblank)<<8;nonblank[63]=realCal.crc16(nonblank);
+ check(!V.startupDifferenceAllowed(realCal,nonblank,4,0x1216,{iface:"plc",confirmed:true}),"nonblank denied");
+ const blankRam=new Map(V.map.map(([a,i])=>[a,blank[i]]));for(const [addr,value] of differences)blankRam.set(addr,value);
+ const blankIo={uid:async()=>"uid",nvm:async a=>blank[a/2],read:async a=>blankRam.get(a)??0};
+ let blankResult=await V.analyze(blankIo,realCal,AReal,{readOnly:true,iface:"plc",allowRestart:false});
+ check(blankResult.diagnostic.ramDifferences.length===4&&blankResult.diagnostic.ramDifferences.every(x=>x.knownStartup&&!x.allowed),"field preflight permits obtaining cold proof only");
+ blankResult=await V.analyze(blankIo,realCal,AReal,{readOnly:true,iface:"plc",allowRestart:true});
+ check(blankResult.restored&&blankResult.diagnostic.ramDifferences.every(x=>x.allowed),"field blank RAM accepted after proof");
+ return "Beta 15 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

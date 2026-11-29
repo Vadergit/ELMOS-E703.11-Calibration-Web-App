@@ -1,3 +1,8 @@
+## v0.7.245 – Brückenrechner V2 Beta 15 · Erstabgleich-Testprint
+
+- Exakte RAM-Startabweichungen des vorhandenen CRC-geprüften Druck-Blank-Profils erkennen: CFG_EN ADC_S, CFG_PERIOD=1, CFG_AFE1 Pflichtbit 11. Vorprüfung kann Kaltstartnachweis nachholen; vollständige Prüfung danach bleibt obligatorisch.
+- Regression für Feldregister 0x1216/0x6C05/0x0001/0x0800 sowie unzulässige Änderungen. Kein NVM-Schreiben.
+
 ## v0.7.244 – Brückenrechner V2 Beta 14 · gezielte Abgleichsperren
 
 - Gesicherte Entwürfe bleiben erhalten und blockieren allein nicht; Temperatur-Baseline nur bei übereinstimmender UID/Port/Sitzung. Konkrete Sperrgründe statt Sammelmeldung.

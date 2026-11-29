@@ -213,6 +213,14 @@ const ELMOS_BRIDGE_V2=(()=>{
   if(!confirmed)return false;
   if(iface==="plc"&&(addr===6||addr===10))return cal.oneWireBootRegisterMatches?.(words,actual,addr,{startupAccess:true,psscRecovery})===true;
   if(iface==="i2c"&&addr===6)return cal.i2cBootRegisterMatches?.(words,actual)===true;
+  // The existing SSP3 blank-pressure initialization activates ADC_S,
+  // continuous conversion and mandatory AFE bit 11 in RAM only. Accept
+  // only the exact words on a manufacturer-profile/CRC checked blank.
+  if(iface==="plc"&&cal.uncalibratedPressureBlank?.(words)===true){
+   if(addr===4)return actual===(words[16]|2);
+   if(addr===14)return words[21]===0&&actual===1;
+   if(addr===28)return actual===(words[28]|0x0800);
+  }
   return false;
  }
  async function analyze(io,cal,A,{measure=false,allowRestart=false,expectedOhm=null,verified=false,tolerance=10,iface=null,psscRecovery=false,readOnly=false,bench=false,matrix=false,startGate=null,progress=()=>{}}={}){
@@ -228,7 +236,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    const blocking=differences.filter(x=>!x.allowed);
    r.diagnostic={originalCode:(afe0>>4)&15,targetCode:(afe0>>4)&15,afe0,afe2:get(0x1e),cfg:get(4),actual0:afe0,actual2:get(0x1e),actualCfg:get(4),ramDifferences:differences,restartAvailable:allowRestart,startGate,diag:await io.read(0x34),status:await io.read(0x32)};
    r.restored=blocking.length===0?true:null;
-   r.notice=blocking.length?(blocking.every(x=>x.knownStartup)?"RAM/NVM: bekannte One-Wire-/Startabweichungen, aber Kaltstart nicht bestätigt. Sensor neu initialisieren (Lastschalter aktiv). Messung gesperrt.":"RAM/NVM: "+blocking.length+" nicht freigegebene Abweichungen. Sensorzustand nicht bestätigt.") :"NVM gültig; Konfigurations-RAM entspricht dem NVM inklusive bestätigter Startabweichungen.";
+   r.notice=blocking.length?(blocking.every(x=>x.knownStartup)?"RAM/NVM: bekannte Schnittstellen-/Erstabgleich-Startabweichungen, aber Kaltstart nicht bestätigt. Sensor neu initialisieren (Lastschalter aktiv). Messung gesperrt.":"RAM/NVM: "+blocking.length+" nicht freigegebene Abweichungen. Sensorzustand nicht bestätigt.") :"NVM gültig; Konfigurations-RAM entspricht dem NVM inklusive bestätigter Startabweichungen.";
    // In the published read-only path, collect the source and factory evidence
    // even if the configured temperature path cannot measure bridge current.
    if(svddCode!==3&&expectedOhm!=null){
