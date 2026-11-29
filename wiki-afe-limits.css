@@ -30,3 +30,7 @@
 @media(min-width:1350px){.al-modes{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:570px){.afe-limits{padding:10px!important}.al-flow{grid-template-columns:1fr;gap:15px}.al-stage:not(:nth-child(3n)):after,.al-stage:not(:last-child):after{content:'↓';top:auto;bottom:-17px;right:50%;font-size:16px}.al-stage:last-child:after{content:none}.afe-limits .al-formula{grid-template-columns:1fr}.al-modes button strong{font-size:13px}.al-modes button span{font-size:11px}.al-chart{padding:10px}}
 @media print{.al-modes button:not([aria-pressed=true]),.al-top button{display:none!important}.al-chart,.al-step,.al-stage{break-inside:avoid}.al-flow{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.al-profile-summary{font-size:11px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+@media(min-width:1000px) and (min-height:750px){.afe-limits .al-status{position:sticky;top:90px;z-index:2;box-shadow:0 4px 12px #0000000d}}
+@media print{.afe-limits .al-status{position:static;box-shadow:none}}
