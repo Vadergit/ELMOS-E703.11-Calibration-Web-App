@@ -34,3 +34,5 @@
 .al-profile-summary{font-size:11px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
 @media(min-width:1000px) and (min-height:750px){.afe-limits .al-status{position:sticky;top:90px;z-index:2;box-shadow:0 4px 12px #0000000d}}
 @media print{.afe-limits .al-status{position:static;box-shadow:none}}
+
+.al-min-bars{display:grid;gap:10px;margin:15px 0}.al-min-bars>div{display:grid;grid-template-columns:minmax(100px,1fr) minmax(70px,1.5fr) minmax(75px,auto);gap:9px;align-items:center;font-size:12px}.al-min-track{height:12px;border-radius:4px;background:var(--soft);overflow:hidden;border:1px solid var(--line)}.al-min-track i{height:100%;display:block;background:var(--al-signal);border-radius:3px}.al-min-track i.al-max{background:var(--al-zone)}.al-min-track i.al-current{background:var(--al-end)}.al-min-track i.al-over{background:var(--al-error)}.al-min-bars strong{text-align:right;font-variant-numeric:tabular-nums}.afe-limits .al-modes{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}
