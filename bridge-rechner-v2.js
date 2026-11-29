@@ -104,8 +104,10 @@ const ELMOS_BRIDGE_V2=(()=>{
   const p=plan(afe2,cfg),original=(afe0>>4)&15,svdd=afe0&3;
   if(svdd===3)throw Error("Reservierte Brückenversorgung.");
   const out=[];
-  const selected=referenceProbe&&range?.verified?referenceProbePlan(A,afe0,range):null;
-  if(referenceProbe&&!selected)throw Error("Referenztest nicht freigegeben: vollständig bestätigte elektrische Last und konservative Strom-/MUX-Abdeckung erforderlich.");
+  if(referenceProbe&&!range?.verified)throw Error("Referenztest nicht freigegeben: vollständige elektrische Last nicht bestätigt.");
+  const crossGroup=referenceProbe&&!range.validCodes.some(code=>(code>>1)===(original>>1));
+  const selected=crossGroup?referenceProbePlan(A,afe0,range):null;
+  if(crossGroup&&!selected)throw Error("Referenztest nicht freigegeben: keine konservative Strom-/MUX-Abdeckung.");
   for(const code of selected?[selected.code]:range?[original,original^1]:[original&~1,(original&~1)|1]){
    if(range&&!range.currentCodes.includes(code))continue;
    const g=A.rpga(code),limits=A.SUPPLY_LIMITS[svdd];
@@ -360,7 +362,7 @@ const ELMOS_BRIDGE_V2=(()=>{
     phase="RPGA "+p.code+" / TPGA "+p.g1+" × "+p.g2;
     if(!range&&(p.code&1)&&!unknownSiblingAllowed(A,p,bases.get(p.code&~1))){row.status="übersprungen – RPGA1-Reserve";continue;}
     if(!matrixGainAllowed(p,bases.get(p.code))){row.status="übersprungen – Gain-Reserve";continue;}
-    if(range&&p.g1*p.g2>1){const b=bases.get(p.code),d0=b.median/32768;const lo=Math.min(...[.6,.7].flatMap(ref=>[.96*.96,1.04*1.04].map(k=>ref+d0/k))),hi=Math.max(...[.6,.7].flatMap(ref=>[.96*.96,1.04*1.04].map(k=>ref+d0/k)));if(hi<p.min||lo>p.max){row.status="übersprungen – Unity-Referenz widerspricht der Last";continue;}}
+    if(range&&(p.code>>1)!==(d.originalCode>>1)&&p.g1*p.g2>1){const b=bases.get(p.code),d0=b.median/32768;const lo=Math.min(...[.6,.7].flatMap(ref=>[.96*.96,1.04*1.04].map(k=>ref+d0/k))),hi=Math.max(...[.6,.7].flatMap(ref=>[.96*.96,1.04*1.04].map(k=>ref+d0/k)));if(hi<p.min||lo>p.max){row.status="übersprungen – Unity-Referenz widerspricht der Last";continue;}}
     await io.authorize(original,p.profile);note(phase);
     try{
      row.actualStart=await activate(p.profile);
@@ -461,11 +463,11 @@ const ELMOS_BRIDGE_V2=(()=>{
    }
   }
   if(r.restored===true&&!error){
-   const summary=matrixResult(A,rows);d.matrixSummary=summary;r.measurement=summary.measurement??null;
+   const summary=matrixResult(A,rows);d.matrixSummary=summary;r.measurement=range?null:summary.measurement??null;
    d.evidence=matrixEvidence(A,rows,d,range?.expectedOhm??null,range?.tolerance??10);
    if(!range&&(summary.measurement||summary.diagnosticEstimate))d.rpgaRecommendation=recommendRpga(A,rows,d.originalCode);
    r.notice=r.measurement?"Nominale Widerstandsschätzung · "+r.measurement.profileCount+" Messprofile · Absolutwert nicht bestätigt · Original-RAM/NVM bestätigt.":summary.reason+" · Original-RAM/NVM bestätigt.";
-   if(range){d.referenceProbe={selected:referenceProbePlan(A,original[26],range),completeLoadConfirmed:range.verified,matched:!!summary.measurement&&!d.evidence.referenceMismatch};r.notice="Referenztest: "+(d.referenceProbe.matched?"Nominalmodell innerhalb Referenztoleranz (keine Absolutfreigabe).":"Referenz nicht bestätigt; Rohdaten prüfen.")+" · Original-RAM/NVM bestätigt.";}
+   if(range){d.referenceProbe={selected:rows.some(x=>(x.code>>1)!==(d.originalCode>>1))?referenceProbePlan(A,original[26],range):null,completeLoadConfirmed:range.verified,matched:!!summary.measurement&&!d.evidence.referenceMismatch};r.notice="Referenztest: "+(d.referenceProbe.matched?"Nominalmodell innerhalb Referenztoleranz (keine Absolutfreigabe).":"Referenz nicht bestätigt; Rohdaten prüfen.")+" · Original-RAM/NVM bestätigt.";}
    return r;
   }
   r.notice=r.restored===false?"Wiederherstellung NICHT bestätigt – Sensor stromlos machen und neu verbinden.":error?"Messmatrix abgebrochen: "+error+(r.restored?" · Originalprofil bestätigt.":""):"Messmatrix beendet · "+rows.filter(x=>x.status==="OK").length+" von "+profiles.length+" Profilen im empfohlenen Bereich · Original-RAM/NVM bestätigt.";
@@ -613,7 +615,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    try{const r=await run(measure,status,{expectedOhm:automatic?null:expectedOhm,verified:false,tolerance:!value?10:tolerance,bench:confirmed,matrix:matrix&&confirmed,restartConsent:confirmed&&automatic,afeDiagnostic:id==="bridgeV2Bench"||id==="bridgeV2Afe",pressureIsolation:id==="bridgeV2Bench"});if(!r){status("Abgebrochen.");return;}if(r.diagnostic?.matrixRows){
      const x=r.diagnostic;
      x.evidence=matrixEvidence(ELMOS_TEMPERATURE_AFE,x.matrixRows,x,expectedOhm,tolerance);
-     x.currentPathReview=currentPathReview(ELMOS_TEMPERATURE_AFE,x.originalCode,x.afe0&3,r.measurement??x.matrixSummary?.diagnosticEstimate,expectedOhm,tolerance);if(x.evidence.referenceMismatch){delete x.rpgaRecommendation;if(r.measurement)r.measurement={...r.measurement,plausible:false,rejectedByReference:true};r.notice+=" Externe Referenz widerspricht dem Modell; kein gültiger Widerstand.";}
+     x.currentPathReview=currentPathReview(ELMOS_TEMPERATURE_AFE,x.originalCode,x.afe0&3,r.measurement??x.matrixSummary?.measurement??x.matrixSummary?.diagnosticEstimate,expectedOhm,tolerance);if(x.evidence.referenceMismatch){delete x.rpgaRecommendation;if(r.measurement)r.measurement={...r.measurement,plausible:false,rejectedByReference:true};r.notice+=" Externe Referenz widerspricht dem Modell; kein gültiger Widerstand.";}
     }
     status(r.notice);
     const model=ELMOS_NVM_RECON.calculate(r.words,{pmin:0,pmax:100,pressureUnit:"%"}),row=model.rows?.[0],m=r.measurement;
@@ -686,6 +688,8 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(summary?.effects?.some(z=>z.significant))result.append(node("p","AFE-Wechselwirkung im ADC_T beobachtet. Keine automatische Widerstandskorrektur.","bv2-warning"));
      result.append(node("p",afe.skipped.map(z=>z.reason).join(" · "),"bv2-meta"));
     }
+    const referenceProbe=r.diagnostic?.referenceProbe;
+    if(referenceProbe){const q=r.diagnostic.matrixSummary?.measurement;group("Referenztest · Modellvergleich",[["Ergebnis",referenceProbe.matched?"Innerhalb Toleranz":"Nicht bestätigt","Keine Absolutfreigabe"],["Rohschätzung",f(q?q.resistanceOhm/1000:null,3),"kΩ · nur Modellvergleich"],["RPGA-Teststufe",referenceProbe.selected?String(referenceProbe.selected.code):"Originalgruppe","Nur temporär im Idle"]]);}
     const diagnosticEstimate=r.diagnostic?.matrixSummary?.diagnosticEstimate;
     if(diagnosticEstimate){
      const q=diagnosticEstimate;
