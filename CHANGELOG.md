@@ -1,3 +1,7 @@
+## v0.7.270 – Brückenrechner V2 Beta 34
+
+- Beta 34: STATUS_SYNC 0x32 bei PLC-Lese-Timeout einmal nach UID-Prüfung erneut lesen (kein ADC/DSP-Zugriff dazwischen, keine Schreibwiederholung). AFE-Teilresultate und PGA2-2.86-Vergleich auch nach Abbruch zusammenfassen; unvollständige Kontrollreihe kennzeichnen. Keine Änderung an Widerstandsformel, Versorgung, NVM oder allgemeiner USB-Steuerung.
+
 ## v0.7.269 – Brückenrechner V2 Beta 33
 
 - Beta 33: Kalibrierte Originalprofile werden zunächst im laufenden Zustand geprüft; überflüssiger initialer Idle/Start entfällt. Bei PLC-Timeout ausschliesslich STATUS/HW_DIAG einmal nach Wartezeit und erneuter UID-Prüfung lesen, mit Ereignisprotokoll. Keine Schreibbefehle oder ADC-/STATUS_SYNC-Datenregister wiederholen, keine Änderungen an USB-Verbindungssteuerung/Firmware, SVDD/RPGA2 oder NVM.

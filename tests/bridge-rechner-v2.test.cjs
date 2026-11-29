@@ -348,6 +348,11 @@ async function test(V){
  reads33=0;failed33=false;try{await V.diagnosticStatusRead(async()=>{reads33++;throw Error("CRC8-Prüfung fehlgeschlagen");},0x36,options33);}catch(e){failed33=true;}
  check(failed33&&reads33===1,"CRC error not retried");
  check(e32.diagnostic.benchSteps.some(x=>x.includes("ohne zusätzlichen Idle/Start")),"calibrated sensor original baseline skips initial Idle/Start");
- return "Beta 33 regression, calibrated baseline and bounded status read recovery passed";
+  reads33=0;check(await V.diagnosticStatusRead(async()=>{if(++reads33===1)throw Error("ESP32 antwortet nicht auf PLC 026D3202.");return 0xc01e;},0x32,options33)===0xc01e&&reads33===2,"STATUS_SYNC read timeout recovers");
+ const partial34={rows:[{id:"control-before",status:"OK",adcT:8713,adcS:7724,spreadT:2,i2u:1500,resistanceOhm:3930.56},{id:"pressure-sweep-signal-0-3",sweep:true,pga1:3.5,pga2:2.86,offsetStep:0,adcS:11037,adcT:8714,status:"OK",i2u:1500,resistanceOhm:3930.43},{id:"pressure-offset-zero--1",sweep:true,zero:true,status:"Abbruch"}],pressureSweep:{planned:102}};
+ V.summarizeAfeRun(partial34,"002000FDF6F5",7724);
+ check(partial34.partialEvidence.successfulRows===2&&!partial34.partialEvidence.complete&&partial34.pressureSweep.factor286.length===1&&partial34.pressureSweep.measured===1,"partial AFE summary survives timeout, no absolute validation");
+ check(eFault.r.diagnostic.afeDiagnostic.partialEvidence.complete===false,"actual interrupted run preserves AFE summary");
+ return "Beta 34 regression, STATUS_SYNC recovery and partial AFE export passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

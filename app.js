@@ -6852,7 +6852,7 @@ if(typeof document!=='undefined') (function UI(){
 
     fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004,localRead)).value;},
     freshEvidence:async()=>{guard();return readFreshDevTemperature(0x28,0x0004,localRead);},
-    freshPressure:async()=>{for(let attempt=0;attempt<20;attempt++){guard();if((await localRead(0x36))&2){const value=P.sign16(await readReg(0x2a));if((await readReg(0x32))&2)return value;}await sleep(80);}throw Error('Keine neue ADC_S-Konversion bestätigt.');},pause:sleep,
+    freshPressure:async()=>{for(let attempt=0;attempt<20;attempt++){guard();if((await localRead(0x36))&2){const value=P.sign16(await readReg(0x2a));if((await localRead(0x32))&2)return value;}await sleep(80);}throw Error('Keine neue ADC_S-Konversion bestätigt.');},pause:sleep,
     restart:async()=>{
      guard();
      if(st.adapterKind==='ssp3')throw Error('SSP3: automatische Notfall-Wiederherstellung in V2 nicht verfügbar; Sensor stromlos machen und neu verbinden.');
