@@ -201,6 +201,18 @@ async function test(V){
  check(!V.matrixEstimate(AReal,fieldTen[1])&&!!V.matrixEstimate(AReal,fieldTen[1],{diagnostic:true}),"normal validity unchanged");
  check(!V.matrixResult(AReal,[{...fieldTen[1],status:"instabil"}]).diagnosticEstimate,"unstable diagnostic rejected");
  check(!V.matrixResult(AReal,[fieldTen[1],{...fieldTen[2],median:-12000,samples:Array.from({length:6},()=>({adc:-12000}))}]).diagnosticEstimate,"contradictory raw values rejected");
- return "Beta 18 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ // I2C read capability is deliberately independent of NVM program capability.
+ check(V.transportAccess({adapter:"bridge",iface:"i2c",genericRam:true,i2cCrc:true}).bench,"DIY I2C RAM/CRC supports V2");
+ check(!V.transportAccess({adapter:"bridge",iface:"i2c",genericRam:false,i2cCrc:true}).read,"unsupported DIY transport blocked");
+ check(!V.transportAccess({adapter:"bridge",iface:"i2c",genericRam:true,i2cCrc:false}).read,"missing CRC transport blocked");
+ const sspI2c=V.transportAccess({adapter:"ssp3",iface:"i2c",spiI2c:0x6c01});
+ check(sspI2c.read&&!sspI2c.bench,"SSP3 plain I2C read only");
+ check(!V.transportAccess({adapter:"ssp3",iface:"i2c",spiI2c:0xec01}).read,"SSP3 CRC mode blocked");
+ check(!V.transportAccess({adapter:"ssp3",iface:"i2c"}).read,"unknown SSP3 CRC mode blocked");
+ const i2cProof={port,session,uid,direct:true},i2cContext={port,session,uid,adapter:"bridge",iface:"i2c",power:true,chip:true,genericRam:true,i2cCrc:true};
+ check(V.i2cRamStartMatches(i2cProof,i2cContext),"direct I2C same UID start");
+ check(!V.i2cRamStartMatches({...i2cProof,direct:false},i2cContext),"I2C RAM recovery not direct proof");
+ for(const change of [{uid:"other"},{port:{}},{session:3},{power:false},{genericRam:false},{i2cCrc:false},{iface:"plc"}])check(!V.i2cRamStartMatches(i2cProof,{...i2cContext,...change}),"I2C stale proof blocked");
+ return "Beta 19 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

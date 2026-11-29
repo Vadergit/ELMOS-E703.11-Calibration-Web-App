@@ -218,7 +218,7 @@ if(typeof document!=='undefined') (function UI(){
     if(st.adapterKind==='bridge'){
      const port=st.port;
      st.psscRamRecovery=false;st.plcAddressVerified=false;st.plcAddressProbes=[];
-     st.readOnlySensor=null;st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.uid=null;
+     st.readOnlySensor=null;st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;st.uid=null;
      stopLive();
      logging('Auto-Connect: vollständige Bridge-Neuinitialisierung wie manuell; bei Bedarf temporäre PLC-RAM-Freigabe.');
      await firmware();
@@ -2785,7 +2785,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function connectBridgeChip({autoProbe=false}={}){
   st.bridgeRxNote='';
-  st.bridgeColdStart=null;st.bridgeV2BlankStart=null;
+  st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
   st.bridgePlcAttempts=[];st.bridgeEffectiveBaud=null;
   const port=st.port,session=st.sessionIndex;
   // PLC START opens the short NVM startup window on a physically wired
@@ -2803,9 +2803,11 @@ if(typeof document!=='undefined') (function UI(){
    if(reply.includes('RAM_ENABLE=1'))logging('I²C für diese Sitzung über One-Wire im RAM aktiviert.');
    st.measurementPeriod=await readReg(0x0E);
    await detect({requireUid:autoProbe||st.bridgeI2cNvm});
-   if(power&&i2cNvmSupported()&&i2cColdStartReply(reply)&&st.chip&&st.uid?.hex&&
+   if(power&&i2cColdStartReply(reply)&&st.chip&&st.uid?.hex&&
       st.port===port&&st.sessionIndex===session){
-    st.bridgeColdStart={port,session,uid:st.uid.hex,iface:'i2c'};
+    if(st.bridgeGenericRam&&st.bridgeI2c&&await readCalibrationUid()===st.uid.hex&&st.port===port&&st.sessionIndex===session)
+     st.bridgeV2I2cStart={port,session,uid:st.uid.hex,direct:true};
+    if(i2cNvmSupported())st.bridgeColdStart={port,session,uid:st.uid.hex,iface:'i2c'};
     renderStatus();
    }
    return;
@@ -3930,7 +3932,7 @@ if(typeof document!=='undefined') (function UI(){
   st.reinitRunning=true;st.ramRecoveryAttempted=false;st.ramRecoveryRetryable=false;
   st.psscRamRecovery=false;st.coldStartAfeRestored=false;st.calibrationPreflight=null;
   st.startupTrials=[];
-  if(newCalibrationStart){st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.magicResult=null;st.ptcHardware=null;st.temperatureBaseline=null;st.nvmBackupProof=null;}
+  if(newCalibrationStart){st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;st.magicResult=null;st.ptcHardware=null;st.temperatureBaseline=null;st.nvmBackupProof=null;}
   st.chip=false;st.readOnlySensor=null;st.plcAddressVerified=false;st.plcAddressProbes=[];stopLive();
   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
   st.adc=null;st.dsp=null;st.dspError=null;st.dspT=null;st.dspTError=null;st.afe=null;st.afe0=null;st.boot=null;st.regs={};
@@ -5908,12 +5910,12 @@ if(typeof document!=='undefined') (function UI(){
      if(st.uid?.hex!==expected.id)throw Error('Anderer Chip angeschlossen');
      if(demoEnabled)demoPort.reboot();
      else if(i2cNvmSupported()){
-      st.bridgeColdStart=null;st.bridgeV2BlankStart=null;
+      st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
       const reply=await exchange('I2C COLD START',6000);
       if(!i2cColdStartReply(reply))throw Error('Sensor antwortet nach dem Kaltstart nicht direkt über I²C');
       st.measurementPeriod=await readReg(0x0E);
      }else if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
-      st.bridgeColdStart=null;st.bridgeV2BlankStart=null;
+      st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
       try{recoveredAfterBoot=await bridgeAccess({power:true})}
       catch(e){
        if(!e.message.includes('PLC_NO_VALID_FRAME'))throw e;
@@ -6715,13 +6717,21 @@ if(typeof document!=='undefined') (function UI(){
  // V2 opt-in only, independent of original calculator.
  let bridgeV2Expected=null;
  const bridgeV2BlankStartVerified=()=>ELMOS_BRIDGE_V2.blankStartMatches(st.bridgeV2BlankStart,{port:st.port,session:st.sessionIndex,uid:st.uid?.hex,adapter:st.adapterKind,iface:st.iface,board:st.bridgeBoard,power:st.sensorPowerEnabled,chip:st.chip,addressVerified:st.plcAddressVerified,attempt:st.bridgePlcAttempts?.at(-1),timingRequired:st.bridgeStartupTiming===true});
+ const bridgeV2Transport=spiI2c=>ELMOS_BRIDGE_V2.transportAccess({adapter:st.adapterKind,iface:st.iface,genericRam:st.bridgeGenericRam,i2cCrc:st.bridgeI2c,spiI2c});
  const bridgeV2StartGate=()=>{
-  const blank=bridgeV2BlankStartVerified(),gate=ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:i2cNvmSupported(),cold:bridgeColdStartVerified()||blank,ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
-  return {...gate,blankRamStart:blank};
+  const blank=bridgeV2BlankStartVerified(),i2c=ELMOS_BRIDGE_V2.i2cRamStartMatches(st.bridgeV2I2cStart,{port:st.port,session:st.sessionIndex,uid:st.uid?.hex,adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,chip:st.chip,genericRam:st.bridgeGenericRam,i2cCrc:st.bridgeI2c});
+  const gate=ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:st.iface==='i2c'&&bridgeV2Transport().bench,cold:bridgeColdStartVerified()||blank||i2c,ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
+  return {...gate,blankRamStart:blank,i2cRamStart:i2c};
  };
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false}={}){
-  if(demoEnabled||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported())throw Error('Echter Sensor mit unterstütztem NVM-Lesezugriff erforderlich.');
+  if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
+  // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
+  // word for early UI guidance; re-read twice under the task lock before
+  // any RAM cookie or EEPROM read command.
+  const transport=bridgeV2Transport(st.regs[6]??st.boot?.[6]);
+  if(!transport.read)throw Error(transport.reason+' Adapter: '+(st.bridgeBoard||st.adapterKind)+' · Schnittstelle: '+st.iface);
+  if(bench&&!transport.bench)throw Error(transport.reason+' «NVM analysieren» bleibt verfügbar.');
   if(measure){
    const archive=window.ELMOS_ARCHIVE;
    const block=()=>ELMOS_BRIDGE_V2.measurementBlock({points:st.calpoints.length,staged:st.calStaged,nvmDone:st.nvmDone,baseline:st.temperatureBaseline,port:st.port,session:st.sessionIndex,uid:st.uid?.hex,archive});
@@ -6767,10 +6777,15 @@ if(typeof document!=='undefined') (function UI(){
   const current=()=>!!uid&&st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing;
   const guard=()=>{if(!current())throw Error('Sensor oder Sitzung gewechselt.');};
   const progress=m=>{status(m);logging('Brückenrechner V2: '+m);};
-  st.calTask=true;st.writing=true;st.ramWriteScope='bridge-v2';stopLive();let failed=false,authorization=null;
+  st.calTask=true;st.writing=true;st.ramWriteScope='bridge-v2';stopLive();let failed=false,authorization=null,grantAttempted=false;
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-   guard();await ramGrant();
+   guard();
+   if(st.iface==='i2c'&&st.adapterKind==='ssp3'){
+    const first=await readReg(6),second=await readReg(6);guard();
+    if(first!==second||!bridgeV2Transport(first).read||await readCalibrationUid()!==uid)throw Error('SSP3-I²C: Registertransport oder Sensoridentität nicht bestätigt. Keine RAM-Freigabe.');
+   }
+   grantAttempted=true;await ramGrant();
    const io={
     uid:async()=>{guard();return readCalibrationUid();},read:async a=>{guard();return readReg(a);},
     nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
@@ -6801,7 +6816,7 @@ if(typeof document!=='undefined') (function UI(){
    const startGate=bridgeV2StartGate();
    return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,progress});
   }finally{
-   try{if(current())await ramLock();}finally{
+   try{if(current()&&grantAttempted)await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;
     if(failed&&current())markSensorUnavailable('V2-Rückprüfung nicht bestätigt');
     renderStatus();if(resume&&current()&&!failed)startLive();
@@ -7758,7 +7773,7 @@ if(typeof document!=='undefined') (function UI(){
   await owLabDisconnect();
   await sleep(1000);
   // Clear stale diagnostics only for this dedicated lab connection.
-  st.bridgePlcAttempts=[];st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeEffectiveBaud=null;st.replyBuffer='';
+  st.bridgePlcAttempts=[];st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;st.bridgeEffectiveBaud=null;st.replyBuffer='';
   await owLabConnect(port,adapter);
   owLabSnapshot('Nach Verbindung: '+label);
   await owLabCheckpoint('Verbindungsversuch abgeschlossen: '+label);

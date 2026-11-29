@@ -1,3 +1,8 @@
+## v0.7.249 – Brückenrechner V2 Beta 19 · I²C-Transport
+
+- V2 prüft NVM-Lese-/RAM-Fähigkeit separat von NVM-Programmierfähigkeit. DIY-I²C mit CRC und generischem RAM-Transport; separater direkter I²C-Kaltstartnachweis, kein RAM-Enable, UID/Port/Sitzung. SSP3 ohne I²C-CRC nur lesende Diagnose; konkrete Adapter-/Schnittstellenmeldung.
+- Normale NVM-Schreibfreigabe unverändert. Transport- und Startnachweis-Regressionen ergänzt; Hardwarevalidierung offen.
+
 ## v0.7.248 – Brückenrechner V2 Beta 18 · diagnostischer Widerstand ausserhalb Spezifikation
 
 - Reale stabile ADC-Messprofile auch bei unterschrittenem RPGA2-Mindeststrom auswerten und ausdrücklich als nicht freigegebene Rohschätzung anzeigen. MUX-/Stromgrenzen separat, bevorzugt Profile im empfohlenen MUX-Fenster; keine Lockerung der normalen Messwertfreigabe oder Versorgungsschaltung.
