@@ -32,6 +32,8 @@ function afeModel(p){
  return {lim,lo,hi,intervals,best,count:good.length,maxSpan:maxBy("maxSpan"),maxDrift:maxBy("maxDrift"),profiles};
 }
 
+if(typeof module!=='undefined'&&module.exports)module.exports={afeModel};
+if(typeof document==='undefined')return;
 const root=document.querySelector('[data-afe-limits]');if(!root)return;
 const en=document.documentElement.lang==='en', tr=(de,eng)=>en?eng:de;
 const fmt=(x,d=2)=>Number.isFinite(x)?x.toLocaleString(en?'en-GB':'de-CH',{maximumFractionDigits:d,minimumFractionDigits:0}):'–';
