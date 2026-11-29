@@ -1,6 +1,6 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
-**Wiki v4.11:** dreispaltige Dokumentation, 56 Artikel, 81 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 56 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.
+**Wiki v4.12:** dreispaltige Dokumentation, 56 Artikel, 81 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 56 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.
 
 
 **[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 56 Artikel, alle 64 NVM-Wörter, 81 Formelpaare, Glossar und interaktive Modellrechner.
