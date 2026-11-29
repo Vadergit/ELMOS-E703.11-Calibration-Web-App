@@ -1,3 +1,7 @@
+## v0.7.262 – Brückenrechner V2 Beta 26
+
+- Feldbefund: Druck-ADC-AUS führte zu ADC_T=ADC_TC=32767; kein gültiger Messwert. Deaktivierung aus Hauptmesslauf entfernt. Stattdessen begrenzter ADC_T-Polaritätstest normal/invertiert/normal bei aktiviertem Druckpfad, Rücklesung, ADC_S/T/TC und diagnostische Halbsumme/Halbdifferenz; kein Korrekturfaktor. Keine RPGA2-/SVDD-, USB-, Firmware- oder NVM-Schreibänderung. Hardwarevalidierung ausstehend.
+
 ## v0.7.261 – Brückenrechner V2 Beta 25
 
 - Hauptbutton: Druck-ADC EIN/AUS/EIN bei exakt bestätigtem Factory-Profil; alle anderen Bits unverändert; ADC_T/TC, ADC_S-Update, Referenzdrift, RAM/NVM-Rückprüfung und erweiterter JSON-Export. Beta-24-AFE-Matrix separat verfügbar. Vergleich des externen Referenzstroms und ADC_T-Modells mit allen RPGA-Bereichen; keine Versorgungsschaltung, keine NVM-/USB-Änderung. Native SSP3-Strommessung nicht als ESP32-Messung ausgegeben.

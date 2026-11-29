@@ -119,6 +119,14 @@ async function test(V){
  const orig25={26:0xc80,28:0x800,30:0x1154,4:0x1216};
  const unity25={26:0xc80,28:0x800,30:0x1142,4:0x121a};
  const iso25=V.isolationProfiles(orig25,unity25,7726);
+ const pol26=V.polarityProfiles(orig25,unity25,7726);
+ check(pol26.length===3&&pol26[1].profile[30]===0x1542&&pol26.every(x=>x.profile[4]===0x121a&&x.profile[26]===orig25[26]&&x.profile[28]===orig25[28]),"Beta 26 only ADC_T polarity changes, pressure stays enabled");
+ check(!V.polarityProfiles({...orig25,4:0x13d6},unity25,7726).length&&!V.polarityProfiles(orig25,{...unity25,30:0x114a},7726).length,"Beta 26 strict profile");
+ const ps26=V.polaritySummary([{id:"normal-before",status:"OK",adcT:8691,spreadT:2},{id:"inverted",status:"OK",adcT:-8690,spreadT:2},{id:"normal-after",status:"OK",adcT:8689,spreadT:2}]);
+ check(ps26.complete&&ps26.polarityConsistent&&ps26.even===0&&ps26.odd===8690,"Beta 26 diagnostic odd/even components");
+ const sat26=V.polaritySummary([{id:"normal-before",status:"OK",adcT:8691,spreadT:2},{id:"inverted",status:"ADC ausserhalb empfohlenem Bereich",samples:[{adc:32767,tc:32767}]},{id:"normal-after",status:"OK",adcT:8690,spreadT:2}]);
+ check(!sat26.complete&&!sat26.polarityConsistent&&sat26.normalAfter===8690,"Beta 26 saturation not converted to resistance");
+
  check(iso25.length===3&&iso25[1].profile[4]===0x1218&&iso25.every(x=>x.profile[26]===orig25[26]&&x.profile[28]===orig25[28]&&x.profile[30]===unity25[30]),"Beta 25 exact isolated pressure ADC bit only");
  check(!V.isolationProfiles({...orig25,4:0x13d6},unity25,7726).length&&!V.isolationProfiles(orig25,unity25,24000).length,"Beta 25 reject nonfactory or ADC saturation");
  const sr25=V.isolationSummary([{id:"on-before",status:"OK",adcT:8670,spreadT:2},{id:"off",status:"OK",adcT:-10729,spreadT:2,pressureUpdateAbsent:true},{id:"on-after",status:"OK",adcT:8671,spreadT:2}]);

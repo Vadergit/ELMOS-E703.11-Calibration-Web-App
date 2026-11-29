@@ -11,7 +11,9 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
-## Brückenrechner V2 (Beta 25 · Brücke ausmessen)
+## Brückenrechner V2 (Beta 26 · Brücke ausmessen)
+
+Beta 26: Feldbefund bei deaktivierter Druckkonversion (CFG_EN 0x1218): ADC_T=ADC_TC=32767, ADC_S-Update aus. Kein gültiger Stromwert. Dieser Zustand wird nicht mehr angefahren. Hauptbutton prüft stattdessen ADC_T normal/invertiert/normal (CFG_AFE2 0x1142 / 0x1542 / 0x1142) bei unveränderter Druckkonversion und Versorgung. Rohdaten, Kontrollreferenz, Halbsumme/Halbdifferenz nur diagnostisch; keine absolute Stromkorrektur. Kein NVM-Schreiben. Hardwarevalidierung ausstehend.
 
 Beta 25: Hauptbutton führt statt der vollständigen Druck-AFE-Matrix einen begrenzten Druck-ADC-EIN/AUS/EIN-Vergleich bei bestätigtem Factory-Profil durch (CFG_EN 0x121A / 0x1218 / 0x121A; s_cor_en, keine weiteren Bits). ADC_T/TC, ADC_S-Update, Rücklesung und Drift; AFE-Matrix bleibt im erweiterten Menü. Optionaler Referenzstrom/RPGA-Bereichsvergleich; native SSP3-Strommessung ist ein separater Hardwarepfad und nicht über ESP32 emulierbar. Keine RPGA2-/SVDD-Änderung, keine NVM-Programmierung. Hardwarevalidierung ausstehend.
 
@@ -47,7 +49,7 @@ Separates Diagnosefenster im klassischen und geführten Brückenrechner. NVM-Ana
 
 **Ein geführter Kalibrierassistent für den ELMOS E703.11 mit SSP3-Eval-Board, ESP32-C3 SuperMini oder Arduino Pro Micro.** Ziel ist ein verständlicher Abgleich, der auch ohne tiefere Vorkenntnisse Schritt für Schritt funktioniert. Wer mehr benötigt, kann zusätzliche Messpunkte, DSP-Parameter und einen geschützten Expertenmodus verwenden.
 
-**Version: v0.7.261 · Brückenrechner V2 Beta 23** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
+**Version: v0.7.262 · Brückenrechner V2 Beta 23** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
 
 Die SSC-Temperatur wird auch ohne Temperaturabgleich aus dem internen ADC_T oder, bei bestätigtem PTC-Modus mit aktiver interner Diodenmessung und Standardgains, aus ADC_TC anhand der typischen Elmos-Beispielkennlinie geschätzt. Der reine Druckfit bleibt temperaturunabhängig. Ein reiner Druckabgleich kann die gemessene Temperaturreferenz zur Einpunkt-Offsetkorrektur verwenden. Die Referenz wird nach erfolgreicher NVM-Programmierung pro Chip-UID im Browser gespeichert; bestehende Temperaturregister bleiben unverändert. Ein erkannter vollständiger Temperaturabgleich hat Vorrang. Näherungen sind keine individuell validierte Temperaturmessung.
 
