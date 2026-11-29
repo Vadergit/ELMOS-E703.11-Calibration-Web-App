@@ -11,7 +11,11 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
-## Brückenrechner V2 (Beta 44 · kompakte Ergebnisübersicht)
+## Brückenrechner V2 (Beta 45 · Versorgungseignung)
+
+Beta 45: STATUS.bs_fail ist ein gespeichertes W1C-Ereignis. Nur vor der ersten Messprofiländerung und bei bestätigtem Kaltstart, gleicher UID sowie unauffälligem HW_DIAG wird ausschliesslich Bit 7 im STATUS quittiert. Vorher drei Zustandsprüfungen, danach fünf über 500 ms; wiederkehrendes Ereignis oder Hardwarefehler sperren die Matrix. Keine erneute Quittierung während der Matrix oder Wiederherstellung. Bei gültigem Kaltstartnachweis kein unnötiger Neustart; kurze Vergleichsmatrix liest Originalprofil ohne zusätzlichen Idle/Start. Originale Diagnosefilter- und AFE-Wörter im JSON. Keine Änderung an Firmware, Widerstandsmodell, SVDD/RPGA2 oder NVM. Hardware-Retest ausstehend.
+
+### Beta 44 · kompakte Ergebnisübersicht
 
 Nullpunkt, Signalhub, TK0 und TKE sowie der Brückenwiderstand stehen im Vordergrund. ADC-Hub, druckbezogener TK0, AFE-Parameter und ausführliche Hinweise befinden sich in einem aufklappbaren Detailbereich; aktuelles Brückensignal und ADC_S bleiben nur im JSON-Protokoll. Messlogik und Sicherheitsprüfungen unverändert.
 

@@ -94,11 +94,12 @@ async function test(V){
  check(!V.benchStartGate({adapter:"ssp3",iface:"i2c",ssp3Cold:true,addressVerified:true}).canPrepare,"unsupported SSP3 transport");
  const matrixRange=V.rangeSelection(AReal,0,7500,true,10),profiles=V.matrixProfiles(AReal,0xc80,0x1154,0x13d6,matrixRange);
  check(profiles.length===8&&profiles.every(p=>(p.profile[26]&~0x10)===0xc80&&(p.profile[30]&3)===2&&(p.profile[30]&0x3c0)===0x140),"8 bounded matrix profiles");
- const matrixFake=({hardwareFault=false,restoreFail=false,anomaly=false,statusFault=false}={})=>{
+ const matrixFake=({hardwareFault=false,restoreFail=false,anomaly=false,statusFault=false,originalEvent=false,recurrentEvent=false,originalHardwareFault=false}={})=>{
   const original=words.slice();original[16]=0x13d6;original[27]=0xc80;original[29]=0x1154;
-  const ram=new Map(V.map.map(([a,i])=>[a,original[i]]));let idle=false,active=null,failed=false,supplyLatched=false;const writes=[],authorized=[];
+  const ram=new Map(V.map.map(([a,i])=>[a,original[i]]));let idle=false,active=null,failed=false,supplyLatched=originalEvent,acks=0;const writes=[],authorized=[];
   const originalProfile={26:0xc80,30:0x1154,4:0x13d6};
-  return {uid:async()=>"uid",nvm:async a=>original[a/2],read:async a=>{if(a===0x36){if(statusFault&&!idle&&ram.get(30)!==0x1154)supplyLatched=true;return (idle?1:4)|(supplyLatched?0x80:0);}return a===0x34?(hardwareFault&&!idle&&ram.get(30)!==0x1154?0x8c00:0x0c00):a===0x26?2413:(ram.get(a)??0);},
+  return {uid:async()=>"uid",nvm:async a=>original[a/2],read:async a=>{if(a===0x36){if((statusFault&&!idle&&ram.get(30)!==0x1154)||(recurrentEvent&&acks))supplyLatched=true;return (idle?1:4)|(supplyLatched?0x80:0);}return a===0x34?(originalHardwareFault||hardwareFault&&!idle&&ram.get(30)!==0x1154?0x8c00:0x0c00):a===0x26?2413:(ram.get(a)??0);},
+   acknowledgeSupplyEvent:async()=>{check(!authorized.length&&supplyLatched&&!acks,'single pre-profile W1C');acks++;supplyLatched=false;},acks:()=>acks,
    grant:async()=>{},authorize:async(o,p)=>{check([26,30,4].every(a=>ram.get(a)===o[a]),"matrix authorizes only original state");check(profiles.some(x=>[26,30,4].every(a=>x.profile[a]===p[a])),"matrix allowed profile");active=p;authorized.push(p);},
    write:async(a,w)=>{writes.push([a,w]);if(a===0x22){idle=w===0x7bba;return;}check(idle&&[active[a],originalProfile[a]].includes(w),"matrix exact word/idle");if(restoreFail&&a===30&&w===0x1154&&ram.get(a)!==w)throw Error("restore failed");ram.set(a,w);},
    fresh:async()=>{if(ram.get(30)===0x1154)return 2413;const p=profiles.find(x=>[26,30,4].every(a=>x.profile[a]===ram.get(a)));if(!p)throw Error("profile unknown");return anomaly?Math.round(14769*p.g1*p.g2):p.expected;},
@@ -112,6 +113,13 @@ async function test(V){
   else if(cfg.restoreFail)check(io.failed(),"unconfirmed restoration escalates");
   else if(cfg.anomaly)check(r.diagnostic.matrixRows.length===8&&r.diagnostic.matrixRows.filter(x=>x.status==="OK").length===2&&r.diagnostic.matrixRows.filter(x=>x.status.includes("Gain-Reserve")).length===6,"unexpected unity data blocks risky gains");
   else check(r.diagnostic.matrixRows.length===8&&r.diagnostic.matrixRows.every(x=>x.status==="OK")&&r.diagnostic.matrixBaseline.length===3,"nominal matrix completed");
+ }
+ for(const cfg of [{originalEvent:true},{originalEvent:true,recurrentEvent:true},{originalEvent:true,originalHardwareFault:true},{originalEvent:true,statusFault:true}]){
+  const q=matrixFake(cfg),z=await V.analyze(q,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:7500,tolerance:10,iface:"plc",readOnly:true,bench:true,matrix:true});
+  if(cfg.originalHardwareFault)check(q.acks()===0&&q.writes.length===0,"active HW fault no acknowledgement or writes");
+  else if(cfg.recurrentEvent)check(q.acks()===1&&q.writes.length===0&&z.diagnostic.originalSupplyCheck.result==="event-recurred-or-hardware-fault","recurrence blocks before profile writes");
+  else if(cfg.statusFault)check(q.acks()===1&&z.diagnostic.firstFault.bridgeSupplyEvent&&z.diagnostic.matrixRows.length===1&&z.restored,"new fault during profile aborts without second ack");
+  else check(q.acks()===1&&z.diagnostic.originalSupplyCheck.result==="cleared-and-stable"&&z.diagnostic.matrixRows.length===8&&z.restored,"stale original status permits normal matrix");
  }
  const unknownProfiles=V.matrixProfiles(AReal,0xc80,0x1154,0x13d6,null);
  check(unknownProfiles.length===8&&unknownProfiles[0].code===8&&unknownProfiles[0].g1===1&&unknownProfiles.every(p=>(p.profile[26]&~0x10)===0xc80),"unknown starts lower unity with same supply group");
@@ -425,6 +433,6 @@ async function test(V){
  const corrected44=V.resultOverview(out36);
  check(corrected44.resistance[1]===out36.experimentalComparison.experimentalOhm/1000&&!corrected44.resistanceWarning,"existing corrected comparison unchanged");
  check(V.resultOverview({}).resistance[1]===null,"missing estimate remains missing");
- return "Beta 44 regression and compact result model passed";
+ return "Beta 45 regression and original supply event handling passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

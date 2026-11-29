@@ -4833,7 +4833,8 @@ if(typeof document!=='undefined') (function UI(){
    const nvmReadOnly=addr===0x4e&&(word&0xff80)===0x4c00&&(word&1)===0;
    const grantOnly=addr===0x22&&[0xF75A,0x0CC7,0xD21E,0x62A2].includes(word);
    const benchWord=bridgeV2Expected?.a===addr&&bridgeV2Expected.w===word&&([4,26,28,30].includes(addr)||addr===0x22&&[0x7bba,0x8b93].includes(word));
-   if(!(nvmReadOnly||grantOnly||benchWord))throw Error('V2: nicht freigegebener Schreibzugriff.');
+   const supplyEventAck=addr===0x36&&word===0x0080&&bridgeV2Expected?.a===addr&&bridgeV2Expected.w===word;
+   if(!(nvmReadOnly||grantOnly||benchWord||supplyEventAck))throw Error('V2: nicht freigegebener Schreibzugriff.');
    if(benchWord&&addr!==0x22&&!((await readReg(0x36))&1))throw Error('V2: Konfigurationsschreiben nur im bestätigten Idle.');
    const cmd=st.iface==='plc'?P.plcHostCommand(P.plcWrite(addr,word,st.plcAddress),st.plcHostFormat):st.iface==='i2c'?i2cWriteCommand(addr,word):P.spiWrite(addr,word);
    await exchange(cmd,4000);return;
@@ -6835,10 +6836,17 @@ if(typeof document!=='undefined') (function UI(){
     if(first!==second||!bridgeV2Transport(first).read||await readCalibrationUid()!==uid)throw Error('SSP3-I²C: Registertransport oder Sensoridentität nicht bestätigt. Keine RAM-Freigabe.');
    }
    grantAttempted=true;await ramGrant();
-   const statusReadRecovery=[];
+   const statusReadRecovery=[];let supplyEventAcknowledged=false;
    const localRead=async a=>{guard();return bench&&st.iface==="plc"?ELMOS_BRIDGE_V2.diagnosticStatusRead(readReg,a,{guard,pause:sleep,events:statusReadRecovery,identityCheck:async()=>{if(await readCalibrationUid()!==uid)throw Error("V2: UID nach Lese-Timeout nicht bestätigt.");}}):readReg(a);};
    const io={
     statusReadRecovery,uid:async()=>{guard();return readCalibrationUid();},read:localRead,
+    acknowledgeSupplyEvent:async()=>{
+     guard();if(!bench||!matrix||authorization||supplyEventAcknowledged||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: STATUS-Quittierung nicht freigegeben.');
+     const hw=await localRead(0x34),flags=await localRead(0x36);guard();
+     if((hw&0xc0aa)||(flags&1)||!(flags&0x80))throw Error('V2: kein sicher quittierbares Brückenversorgungsereignis.');
+     supplyEventAcknowledged=true;bridgeV2Expected={a:0x36,w:0x0080};
+     try{await maintWrite(0x36,0x0080);}finally{bridgeV2Expected=null;}
+    },
     nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
     authorize:async(original,target,diagnosticProof=null)=>{
      guard();if(!bench||(!matrix&&authorization)||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
