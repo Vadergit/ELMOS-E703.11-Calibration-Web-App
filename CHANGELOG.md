@@ -1,3 +1,5 @@
+- Wiki v4.3: eigene sichtbare Versionsnummer in Kopf- und Fusszeile der deutschen Dokumentation und des englischen Kurzleitfadens. App-Version unverändert.
+
 - Wiki v4.2: Suchwortmarkierungen und Treffernavigation im Artikel, korrigierte PTC-Eingabeschritte und wiederverwendbarer numerischer Modelltest. Kein Hardwarezugriff.
 
 - Wiki v4.1: alle 81 Formelpaare mit mathematischer Darstellung bzw. explizit gekennzeichneten Modellparametern rechts; einheitliche Einstiegsübersichten für die Hauptfunktionen, zusätzliche Wiki-Links an sechs bestehenden App-Bereichsüberschriften, Scrollabstand bei Register-/Formeltreffern. Keine Änderung der Rechen- oder Hardwarelogik.
