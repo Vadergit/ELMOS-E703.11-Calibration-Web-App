@@ -400,6 +400,14 @@ async function test(V){
  check(saved41.ok&&!saved41.referenceAssumed&&saved41.settings.dspMax===24000,"verified stored target preferred");
  const override41=V.reconstructBridge(pre40,engine38,{readLocal:read41,digitalRange:{min:0,max:20000,preferSaved:false}});
  check(override41.ok&&override41.referenceAssumed&&override41.settings.dspMin===0&&override41.settings.dspMax===20000,"explicit positive range overrides saved");
- return "Beta 41 regression and digital endpoint tests passed";
+ const pct42=V.digitalRangePercent(-26214,26214);
+ check(Math.abs(pct42.min-10)<.002&&Math.abs(pct42.max-90)<.002&&Math.abs(pct42.span-80)<.002,"standard endpoint and span percentages");
+ const full42=V.digitalRangePercent(-32768,32767);
+ check(full42.min===0&&full42.max===100&&full42.span===100,"full signed range");
+ const half42=V.digitalRangePercent(0,32767);
+ check(Math.abs(half42.min-50)<.002&&half42.max===100&&Math.abs(half42.span-50)<.002,"asymmetric percentage range");
+ check(V.digitalRangePercent(1,1)===null&&V.digitalRangePercent(NaN,2)===null,"invalid percentages");
+ check(Math.abs(default41.dspRangePercent.span-80)<.002&&Math.abs(saved41.dspRangePercent.span-48000/65535*100)<.001,"actual reconstruction range exported");
+ return "Beta 42 regression and digital percentage tests passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
