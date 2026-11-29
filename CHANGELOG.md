@@ -1,3 +1,8 @@
+## v0.7.243 – Brückenrechner V2 Beta 13 · automatische Widerstandsschätzung
+
+- Widerstand ohne Sollwert über adaptive ADC_T-Messmatrix im bestehenden RPGA2-/SVDD-Bereich. Nominaler Median, Profilabweichung, Modell-Toleranzband und JSON-Rohdaten. Kein Ergebnis bei widersprüchlichen Profilen, Hardwarefehler oder fehlender RAM/NVM-Rückprüfung.
+- Optionale Referenz nur für erweiterte Diagnose. Regression mit realen 4-kΩ-Messwerten und Fehler-/Restore-Simulation. Keine NVM-Programmierung; weitere Hardwarevalidierung offen.
+
 ## v0.7.242 – Brückenrechner V2 Beta 12 · automatische Messmatrix
 
 - Separater Prüfplatztest mit bis zu acht RPGA1-/TPGA-Profilen bei konstantem RPGA2/SVDD. Unity-Gain zuerst, höhere Gains nur mit gemessener Reserve; Hardwarediagnosefehler beendet alle Stufen. Rohdaten statt unvalidierter Widerstandsmessung.

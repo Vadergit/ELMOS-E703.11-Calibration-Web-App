@@ -112,6 +112,29 @@ async function test(V){
   else if(cfg.anomaly)check(r.diagnostic.matrixRows.length===8&&r.diagnostic.matrixRows.filter(x=>x.status==="OK").length===2&&r.diagnostic.matrixRows.filter(x=>x.status.includes("Gain-Reserve")).length===6,"unexpected unity data blocks risky gains");
   else check(r.diagnostic.matrixRows.length===8&&r.diagnostic.matrixRows.every(x=>x.status==="OK")&&r.diagnostic.matrixBaseline.length===3,"nominal matrix completed");
  }
- return "Beta 12 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ const unknownProfiles=V.matrixProfiles(AReal,0xc80,0x1154,0x13d6,null);
+ check(unknownProfiles.length===8&&unknownProfiles[0].code===8&&unknownProfiles[0].g1===1&&unknownProfiles.every(p=>(p.profile[26]&~0x10)===0xc80),"unknown starts lower unity with same supply group");
+ const field=[8193,12300,16408,16373],fieldRows=unknownProfiles.slice(0,4).map((p,i)=>({...p,status:"OK",median:field[i],spread:3,samples:Array.from({length:6},()=>({adc:field[i]}))}));
+ const fieldResult=V.matrixResult(AReal,fieldRows);
+ check(fieldResult.measurement.profileCount===4&&Math.abs(fieldResult.measurement.resistanceOhm-4000)<2,"4k field trace without input");
+ check(!V.unknownSiblingAllowed(AReal,unknownProfiles[4],fieldRows[0]),"4k high sibling MUX skipped");
+ check(!V.matrixResult(AReal,[fieldRows[0],{...fieldRows[1],median:10000,samples:Array.from({length:6},()=>({adc:10000}))}]).measurement,"inconsistent profiles rejected");
+ check(!V.matrixResult(AReal,[{...fieldRows[0],status:"instabil"}]).measurement,"unstable profiles rejected");
+ const simulateUnknown=({fault=false,restoreFail=false}={})=>{
+  const original=words.slice();original[16]=0x13d6;original[27]=0xc80;original[29]=0x1154;
+  const ram=new Map(V.map.map(([a,i])=>[a,original[i]]));let idle=false,active=null,failed=false;
+  return {uid:async()=>"uid",nvm:async a=>original[a/2],read:async a=>a===0x36?(idle?1:4):a===0x34?(fault&&!idle&&ram.get(30)!==0x1154?0x8c00:0x0c00):(ram.get(a)??0),grant:async()=>{},
+   authorize:async(o,p)=>{check([26,30,4].every(a=>ram.get(a)===o[a]),"unknown original state");check(unknownProfiles.some(x=>[26,30,4].every(a=>x.profile[a]===p[a])),"unknown authorized");active=p;},
+   write:async(a,w)=>{if(a===0x22){idle=w===0x7bba;return;}check(idle&&[active[a],{26:0xc80,30:0x1154,4:0x13d6}[a]].includes(w),"unknown exact idle write");if(restoreFail&&a===30&&w===0x1154&&ram.get(a)!==w)throw Error("restore failed");ram.set(a,w);},
+   fresh:async()=>{if(ram.get(30)===0x1154)return 3200;const p=unknownProfiles.find(x=>[26,30,4].every(a=>x.profile[a]===ram.get(a)));return Math.round((2.4/4000*AReal.rpga(p.code).i2u-.65)*p.g1*p.g2*32768);},
+   pause:async()=>{},restart:async()=>{throw Error("restart unavailable");},unconfirmed:async()=>{failed=true;},failed:()=>failed};
+ };
+ for(const cfg of [{},{fault:true},{restoreFail:true}]){
+  io=simulateUnknown(cfg);r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,iface:"plc",readOnly:true,bench:true,matrix:true});
+  if(cfg.restoreFail)check(!r.restored&&!r.measurement&&io.failed(),"unknown restore fail closed");
+  else if(cfg.fault)check(r.restored&&!r.measurement,"unknown fault fail closed");
+  else check(r.restored&&r.measurement.profileCount===4&&Math.abs(r.measurement.resistanceOhm-4000)<2,"unknown load end-to-end");
+ }
+ return "Beta 13 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
