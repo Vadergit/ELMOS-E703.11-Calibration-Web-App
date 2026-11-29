@@ -1,3 +1,5 @@
+- Wiki v4: dreispaltige Dokumentation mit Artikelbaum, mitlaufender Kapitelnavigation, Suche nach Artikeln/Kapiteln/Registern/Formeln, Filter, ähnliche Treffer, lokale Favoriten und Verlauf, Druck/PDF, sieben interaktive Modelle, mathematisch aufbereitete eindeutige Zahlenbeispiele, UI-Schemata, Kontextlinks aus V2/NVM/Temperaturhilfe und englischer Kurzleitfaden (Teilübersetzung). Keine Änderung an Hardware- oder Kalibrierberechnungen.
+
 - Wiki-Redesign: vertiefte technische Praxisartikel (32 erweitert), zusätzliche Modellrechnungen und Abbildungen, direkt verlinkbare Artikelabschnitte, Inhaltsverzeichnisse, Praxisbeispiele, lesbarere Tabellen und kompaktere mobile Darstellung. Keine Änderung an Hardware- oder Kalibrierlogik.
 
 - Wiki: technische Vertiefung der V2-Messmatrix und NVM-Rückrechnung (Bedienung, interner Rechenweg, Grenzen, Sicherheit, Fehlerfälle). Weitere Rechenbeispiele in AFE/RPGA/PTC/Brückenprinzip. 22 zusätzliche Formelpaare. Keine Änderung der Funktionslogik.

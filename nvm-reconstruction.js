@@ -421,7 +421,7 @@ function chooseDisplayReference(profile,standard){
   content.appendChild(steps);
   content.appendChild(dom('p',trace.note,'nvmrecon-formula-disclaimer'));
   const link=dom('a','Alle Formeln und Begriffe ausführlich erklärt ↗','nvmrecon-formula-guide');
-  link.href='nvm-formeln.html#'+trace.section;link.target='_blank';link.rel='noopener noreferrer';
+  link.href='wiki.html#formel-'+trace.section;link.target='_blank';link.rel='noopener noreferrer';
   content.appendChild(link);
   if(!dialog.open)dialog.showModal();
  }
@@ -879,7 +879,7 @@ function chooseDisplayReference(profile,standard){
   }
   const metricsTitle=dom('div',undefined,'nvmrecon-results-head');
   const formulaIndex=dom('a','Formeln & Erklärung ↗','nvmrecon-formula-index');
-  formulaIndex.href='nvm-formeln.html';formulaIndex.target='_blank';formulaIndex.rel='noopener noreferrer';
+  formulaIndex.href='wiki.html#kat-math';formulaIndex.target='_blank';formulaIndex.rel='noopener noreferrer';
   metricsTitle.append(dom('h3','Berechnete Kennwerte'),formulaIndex);
   box.appendChild(metricsTitle);
   const metrics=dom('div',undefined,'nvmrecon-metrics');

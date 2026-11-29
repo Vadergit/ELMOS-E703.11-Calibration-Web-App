@@ -169,6 +169,7 @@
    li.append(el('p',item.body,'nvmrecon-formula-description'));list.append(li);
   }
   content.append(list,el('p','Grundlage: Elmos 25DS0170E.04, Kap. 3.3, 4.4, 4.5.2–3, 6.2.2–3, 6.3 und 7.2.1. Modellannahmen sind keine Hardwarefreigabe.','nvmrecon-formula-disclaimer'));
+  const wiki=el('a','Ausführliche Erklärung im Wiki ↗');wiki.href='wiki.html#'+(key==='diagnostics'?'status':key==='tk0'||key==='tke'?'tk':key==='source'?'temperatur-quellen':key.startsWith('eoc')?'eoc':key==='afe'||key==='method'?($('calTempSource')?.value==='external'?'eoc':$('calTempSource')?.value==='bridge'?'rpga':'temperatur-quellen'):'ptc');wiki.target='_blank';wiki.rel='noopener noreferrer';content.append(wiki);
   d.append(close,content);if(!d.open)d.showModal();close.focus();
  }
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ptc-help]');if(!b)return;e.preventDefault();e.stopPropagation();showHelp(b.dataset.ptcHelp);});
