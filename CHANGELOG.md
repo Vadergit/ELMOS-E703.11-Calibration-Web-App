@@ -1,3 +1,5 @@
+- Wiki v4.4: vollständige englische Parallelversion anstelle des Kurzleitfadens; 56 Artikel, 64 NVM-Register, 81 Formelpaare, 9 Rechner, englische Suche und Bedienelemente. Sprachwechsel erhält Artikel-/Kapitel-Link, Favoriten und Verlauf bleiben lokal gemeinsam. Technische Rechenlogik unverändert.
+
 - Wiki v4.3: eigene sichtbare Versionsnummer in Kopf- und Fusszeile der deutschen Dokumentation und des englischen Kurzleitfadens. App-Version unverändert.
 
 - Wiki v4.2: Suchwortmarkierungen und Treffernavigation im Artikel, korrigierte PTC-Eingabeschritte und wiederverwendbarer numerischer Modelltest. Kein Hardwarezugriff.
