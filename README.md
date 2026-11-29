@@ -11,6 +11,10 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
+## Brückenrechner V2 (Beta 40 · I²C-Auswertung)
+
+Beta 40: Bei abgeglichenem Sensor ohne bestätigten DSP-Endwert können Druckkennwerte mit ausdrücklich angenommenen ±25’000 Digits angezeigt werden. Passende gespeicherte Referenzen haben Vorrang. Vollständig zurückgeprüfte stabile Widerstands-Rohschätzungen werden separat gekennzeichnet angezeigt. Keine Änderung der Hardwaregrenzen oder NVM-Schreibrechte.
+
 ## Brückenrechner V2 (Beta 39 · adaptive Kurzprüfung)
 
 Beta 39: Messstatus direkt unter den Messbuttons, oben sichtbar und während Scrollen fixiert. Normaler V2-Ablauf beendet die TPGA-Matrix nach mindestens zwei konsistenten, vollständig frischen und registerbestätigten gültigen Messprofilen (max. 2 % Abweichung); bei fehlender Bestätigung werden weitere zulässige Kombinationen wie bisher gemessen. Unnötige Profile im JSON als übersprungen protokolliert. Sechs ADC-Werte pro Profil, Sicherheitsgrenzen, Originalprofil-Wiederherstellung, vollständige RAM-/NVM-Prüfung und Widerstandsauswertung unverändert. Kein vollständiger theoretischer Versorgungssweep im kurzen Modus.

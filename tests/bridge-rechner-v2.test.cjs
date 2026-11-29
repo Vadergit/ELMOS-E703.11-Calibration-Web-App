@@ -380,6 +380,16 @@ async function test(V){
  check(!V.fastComparisonReady(AReal,[rows36[0],{...rows36[1],samples:rows36[1].samples.map(x=>({...x,freshStatus:0}))}]),"missing freshness prohibits early stop");
  check(!V.fastComparisonReady(AReal,[rows36[0],{...rows36[1],median:20000,samples:rows36[1].samples.map(x=>({...x,adc:20000}))}]),"disagreement prohibits early stop");
  check(c36[1].options.fastComparison===true,"short mode routed to adaptive measurement");
- return "Beta 39 regression, adaptive short measurement and complete restoration passed";
+ const i2c40=[63451,265,2786,59136,3,65534,12327,7684,30721,31680,1022,54782,10752,4035,692,8704,4822,31749,61440,2463,4111,1,2176,0,22947,12698,500,3200,7171,4436,0,65387,4096,55824,18432,19361,0,0,0,18665,0,0,0,0,0,0,0,0,0,0,0,58748,0,0,0,0,0,0,0,0,0,0,0,28305],pre40={restored:true,words:i2c40,uid:"00200109F7DB"};
+ const calc40=V.reconstructBridge(pre40,engine38);
+ check(calc40.ok&&calc40.hasPhysical&&calc40.referenceAssumed&&Math.abs(calc40.rows[0].span+2.36397927)<1e-5&&calc40.tk0PercentFsoPerK===null&&calc40.tkePpmPerK===null,"I2C field NVM: assumed DSP target; no invented TK");
+ const local40=V.reconstructBridge(pre40,engine38,{readLocal:key=>key.startsWith("elmos-dsp-display-by-uid")?JSON.stringify({uid:pre40.uid,crc:i2c40[63],nvmWords:i2c40,limit:24000}):null});
+ check(local40.ok&&!local40.referenceAssumed&&local40.settings.limit===24000,"saved target preferred");
+ const field40={...rows36[0],median:-11386,spread:2,samples:[-11386,-11387,-11386,-11386,-11387,-11385].map(adc=>({adc,freshStatus:4}))};
+ const raw40=await V.diagnosticSuite(async measure=>({uid:pre40.uid,restored:true,words:i2c40,diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,finalStatus:0,matrixRows:[field40],matrixSummary:V.matrixResult(AReal,[field40])}:{})}}),AReal,{identity:()=>({...ident,uid:pre40.uid}),comparisonMode:true});
+ check(!raw40.experimentalComparison.available&&Math.abs(raw40.diagnosticResistance.ohm-11899.77)<.1&&!raw40.diagnosticResistance.absoluteVerified&&!raw40.diagnosticResistance.withinRecommended,"field raw estimate available");
+ check(V.diagnosticResistance({...raw40,finalCheck:{...raw40.finalCheck,ramIdentical:false}})===null,"restore failure blocks fallback");
+ check(V.diagnosticResistance({...raw40,finalCheck:{...raw40.finalCheck,finalStatus:128}})===null,"fault blocks fallback");
+ return "Beta 40 regression and I2C field replay passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

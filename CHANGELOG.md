@@ -1,3 +1,7 @@
+## v0.7.276 – Brückenrechner V2 Beta 40
+
+- I²C-Feldfall: fehlender DSP-Endwert blockiert nicht mehr die ausdrücklich als Annahme gekennzeichnete Rückrechnung eines programmierten Druckpolynoms mit ±25’000 Digits. Gespeicherte Referenz hat Vorrang, fehlende TK bleiben offen. Stabile Widerstandsschätzung mit vollständigem Register-, Freshness- und Wiederherstellungsnachweis auch ausserhalb des empfohlenen Bereichs sichtbar. Keine Hardwaregrenzen-, USB-, Firmware- oder NVM-Änderung.
+
 ## v0.7.275 – Brückenrechner V2 Beta 39
 
 - Beta 39: Messstatus direkt unter den Messbuttons, oben sichtbar und während Scrollen fixiert. Normaler V2-Ablauf beendet die TPGA-Matrix nach mindestens zwei konsistenten, vollständig frischen und registerbestätigten gültigen Messprofilen (max. 2 % Abweichung); bei fehlender Bestätigung werden weitere zulässige Kombinationen wie bisher gemessen. Unnötige Profile im JSON als übersprungen protokolliert. Sechs ADC-Werte pro Profil, Sicherheitsgrenzen, Originalprofil-Wiederherstellung, vollständige RAM-/NVM-Prüfung und Widerstandsauswertung unverändert. Kein vollständiger theoretischer Versorgungssweep im kurzen Modus.
