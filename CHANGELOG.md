@@ -1,3 +1,5 @@
+- Vollständige Formelübersicht: jede Formel mit eigenem eingesetztem Zahlenbeispiel direkt daneben, inklusive Registerformaten, Temperatur-/Druckpfad, AFE, Nullpunkt, Spanne, TK0, TKR, ADC und Ausgang. Statische MathML-Tabelle ohne JavaScript-Abhängigkeit; PTC-Beispiel in Formelreihenfolge. Keine Änderung an der Kalibrier- oder USB-Logik.
+
 ## Darstellung der Formeln – UI-Update zu v0.7.257
 
 - Chromium-Darstellungsfehler behoben: natives MathML-Layout statt CSS-Blocklayout, pro Gleichung eigener Zeilencontainer und zusammenhängender MathML-Ausdruck. Lange Formeln bleiben innerhalb ihres Bereichs horizontal scrollbar. Keine Änderung der Rechenlogik.

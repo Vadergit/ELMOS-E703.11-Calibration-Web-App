@@ -13,3 +13,18 @@
 .formula-equation{min-height:36px}
 @media(max-width:680px){.formula-comparison{grid-template-columns:minmax(0,1fr)}.formula-comparison .formula-numeric{border-inline-start:0;border-top:1px dashed var(--line)}.formula-math{font-size:16px}}
 @media print{.formula-comparison{break-inside:avoid}.formula-math-host{overflow:visible}}
+
+/* Formula guide: the same two-column table pattern as SensorBridge Emulator. */
+.formula-register-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:12px 0}
+.formula-guide-pairs{margin:10px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.formula-guide-head{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--blue-soft);color:var(--blue);font-size:11px;font-weight:800}
+.formula-guide-head>span{padding:9px 14px}
+.formula-guide-head>span+span{border-inline-start:1px solid var(--line)}
+.formula-guide-pairs .formula-comparison{border:0;border-top:1px solid var(--line);border-radius:0;margin:0;align-items:stretch}
+.formula-guide-pairs .formula-comparison>div{padding:12px 14px}
+.formula-guide-pairs .formula-column-label{display:none}
+.formula-guide-pairs .formula-math-host{padding:2px 0 5px}
+.formula-guide-pairs .formula-current{font-size:13px;line-height:1.65}
+.formula-guide-pairs .formula-comparison:nth-child(odd){background:var(--soft,var(--paper))}
+.example-pairs>div{margin-bottom:15px}
+@media(max-width:680px){.formula-guide-head{display:none}.formula-guide-pairs .formula-column-label{display:block}.formula-guide-pairs .formula-comparison:first-of-type{border-top:0}.formula-guide-pairs .formula-comparison>div{padding:10px 12px}}
