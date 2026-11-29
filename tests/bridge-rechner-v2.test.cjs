@@ -408,6 +408,17 @@ async function test(V){
  check(Math.abs(half42.min-50)<.002&&half42.max===100&&Math.abs(half42.span-50)<.002,"asymmetric percentage range");
  check(V.digitalRangePercent(1,1)===null&&V.digitalRangePercent(NaN,2)===null,"invalid percentages");
  check(Math.abs(default41.dspRangePercent.span-80)<.002&&Math.abs(saved41.dspRangePercent.span-48000/65535*100)<.001,"actual reconstruction range exported");
- return "Beta 42 regression and digital percentage tests passed";
+ const store43=new Map(),read43=k=>store43.get(k),write43=(k,v)=>store43.set(k,v);
+ check(engine38.saveDigitalRange(i2c40,pre40.uid,-20000,24000,write43),"persist UID/CRC-bound range");
+ const shared43=engine38.resolveDigitalRange(i2c40,pre40.uid,read43,25000);
+ check(shared43.min===-20000&&shared43.max===24000&&shared43.kind==="i2c-manual","manual range overrides saved symmetric target");
+ check(engine38.digitalPressurePercent(-20000,shared43.min,shared43.max)===0&&engine38.digitalPressurePercent(24000,shared43.min,shared43.max)===100&&engine38.digitalPressurePercent(2000,shared43.min,shared43.max)===50,"live percent uses actual endpoints");
+ const old43=i2c40.slice();old43[34]^=1;
+ check(engine38.readDigitalRange(old43,pre40.uid,read43)===null&&engine38.readDigitalRange(i2c40,"00200109F7DA",read43)===null,"no range reuse across NVM or UID");
+ check(engine38.resolveDigitalRange(null,null,read43,null).min===-26214&&engine38.resolveDigitalRange(i2c40,pre40.uid,()=>null,24000).max===24000,"default and profile fallback");
+ const v43=V.reconstructBridge(pre40,engine38,{readLocal:read43,digitalRange:{...V.DEFAULT_DIGITAL_RANGE,preferSaved:true}});
+ const n43=engine38.calculate(i2c40,{dspMin:shared43.min,dspMax:shared43.max,pmin:0,pmax:100,pressureUnit:"%"});
+ check(v43.ok&&n43.ok&&v43.settings.dspMin===shared43.min&&v43.settings.dspMax===shared43.max&&Math.abs(v43.rows[0].span-n43.rows[0].span)<1e-9,"V2 and normal calculation use same endpoints");
+ return "Beta 43 regression and shared digital reference tests passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

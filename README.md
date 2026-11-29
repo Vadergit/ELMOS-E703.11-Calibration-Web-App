@@ -11,6 +11,10 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
+## Brückenrechner V2 (Beta 43 · gemeinsame I²C-Referenz)
+
+Der digitale Bereich gilt für V2, normalen Brückenrechner und Sensorwert in Prozent. Manuelle Eingaben werden lokal an UID und vollständiges geprüftes NVM gebunden; ohne passenden Abgleich gilt die gekennzeichnete Standardvorgabe. Keine NVM-Programmierung.
+
 ## Brückenrechner V2 (Beta 42 · DSP-Prozentanzeige)
 
 Die DSP-Endpunkte und der Hub werden live zusätzlich in Prozent des gesamten signed 16-Bit-Digitalbereichs (−32’768 bis +32’767) angezeigt. Die Prozentwerte des effektiv verwendeten Bereichs erscheinen auch im Ergebnis und im JSON. Keine Änderung der Messung.

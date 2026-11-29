@@ -724,6 +724,7 @@ if(typeof document!=='undefined') (function UI(){
  function standardPressureReference(words){return ELMOS_NVM_RECON.standardPressureReference(words);}
  function digitalPercent(raw,range,standard){
  if(!Number.isFinite(raw)||raw< -32768||raw>32767)return null; // medians/means may contain fractional digits
+ if(range&&ELMOS_NVM_RECON.validDigitalEndpoints(range.dspMin,range.dspMax))return {value:ELMOS_NVM_RECON.digitalPressurePercent(raw,range.dspMin,range.dspMax),source:range.kind};
  if(range&&Number.isFinite(range.limit)&&range.limit>0)
   return {value:(raw+range.limit)/(2*range.limit)*100,source:range.kind};
  if(standard&&Number.isInteger(standard.limit)&&standard.limit>=1000&&standard.limit<=32000)
@@ -961,8 +962,15 @@ if(typeof document!=='undefined') (function UI(){
  // One measurement reference for all consumers. Keep getActiveDSPRange restricted
  // to verified calibration profiles for write gates and physical-unit inference.
  function effectiveMeasurementReference(){
-  const range=getActiveDSPRange(),verified=activeStandardReference();
-  const standard=verified||(!range?ramAodoDisplayReference():null);
+  let range=getActiveDSPRange();const verified=activeStandardReference();
+  let standard=verified||(!range?ramAodoDisplayReference():null);
+  if(st.iface==='i2c'&&st.port&&st.chip&&st.uid?.hex&&!st.closing&&!st.sensorLost&&!st.calStaged&&!st.calTask&&!st.calpoints?.length){
+   const words=hasCurrentNvmBackup()?st.nvmBackup:null;
+   const d=ELMOS_NVM_RECON.resolveDigitalRange(words,st.uid.hex,lsGet,range?.limit??standard?.limit);
+   if(d.kind!=='i2c-profile'){
+    range={min:0,max:100,unit:'%',limit:Math.max(Math.abs(d.min),Math.abs(d.max)),dspMin:d.min,dspMax:d.max,kind:d.kind};standard=null;
+   }
+  }
   const inferredFromRam=!verified&&!!standard;
   const d=displayReferenceDiagnostic;
   const diagnostic=d?.port===st.port&&d?.session===st.sessionIndex&&d?.uid===st.uid?.hex&&!st.calStaged?d:null;
@@ -975,7 +983,7 @@ if(typeof document!=='undefined') (function UI(){
    uid:st.uid?.hex??null,session:st.sessionIndex,
    crc:source==='ram'?null:diagnostic?.crc??(hasCurrentNvmBackup()?st.nvmBackup[63]:null),
    profileSource:diagnostic?.profileSource??null,profileLimit:diagnostic?.profileLimit??null,
-   assumedStandard:source==='standard'||source==='ram-aodo'};
+   assumedStandard:source==='standard'||source==='ram-aodo'||source==='i2c-default'||source==='i2c-manual'};
  }
  function measurementValue(raw,ref){
   const percent=digitalPercent(raw,ref.range,ref.standard);
@@ -998,7 +1006,8 @@ if(typeof document!=='undefined') (function UI(){
   if(auto){auto.checked=autoStandardEnabled();auto.disabled=busy;}
   button.disabled=!eligible||!!getActiveDSPRange()||!!activeStandardReference();
   reset.disabled=busy||!st.uid?.hex||!storedStandardReference(st.uid.hex);
-  note.textContent=getActiveDSPRange()?'Bestätigtes Abgleichprofil aktiv.':
+  const displayRef=effectiveMeasurementReference();
+  note.textContent=['i2c-default','i2c-manual'].includes(displayRef.source)?'I²C-Prozentanzeige: '+fmt(displayRef.range.dspMin)+' bis '+fmt(displayRef.range.dspMax)+' Digits · Anzeigevorgabe, kein bestätigter Abgleich.':getActiveDSPRange()?'Bestätigtes Abgleichprofil aktiv.':
    !activeStandardReference()&&ramAodoDisplayReference()?'≈% aus bereits gelesenen AODO-RAM-Registern (10–90 % VDD angenommen). Kein NVM-Abgleich bestätigt; nur Anzeige.':
    activeStandardReference()?(standardDisplayRange.automatic?'10–90 % VDD angenommen':'10–90 % VDD bestätigt')+
     ' · DSP-Endwert rechnerisch ±'+activeStandardReference().inferredLimit.toFixed(1)+' · auf ±'+activeStandardReference().limit+' Digits gerundet.':
@@ -1143,7 +1152,7 @@ if(typeof document!=='undefined') (function UI(){
     ' · Keine geeignete Temperaturkennlinie oder kein aktueller Messwert.');
   $('liveDspS').textContent=activeDSP?fmt(st.dsp.raw):'—';
   $('livePressure').textContent=percent?dspNumber(percent.value):activeDSP?fmt(st.dsp.raw):'—';
-  $('livePressureUnit').textContent=percent?.source==='ram-aodo'?'% · AODO-Näherung':
+  $('livePressureUnit').textContent=percent?.source==='i2c-default'?'% · I²C-Standard':percent?.source==='i2c-manual'?'% · I²C-Vorgabe':percent?.source==='ram-aodo'?'% · AODO-Näherung':
    percent?'% · Effektivwert':
    (checkingDSPScale?'Digits · Profilprüfung':'Digits · kein Abgleichprofil');
   const pressureCard=$('livePressureCard'),tooltip=$('livePressureTooltip');
@@ -1155,7 +1164,7 @@ if(typeof document!=='undefined') (function UI(){
    const lines=[
     'Digitaler Sensorwert (keine Analogmessung)',
     'DSP_S: '+(activeDSP?fmt(st.dsp.raw)+' Digits':'—'),
-    'Verwendeter DSP-Endwert: '+(limit?'±'+fmt(limit)+' Digits':'—'),
+    'Verwendeter DSP-Bereich: '+(Number.isInteger(ref.range?.dspMin)?fmt(ref.range.dspMin)+' bis '+fmt(ref.range.dspMax)+' Digits':limit?'±'+fmt(limit)+' Digits':'—'),
     'Profil: '+(diagnostic?.profileLimit?'±'+fmt(diagnostic.profileLimit)+' Digits · '+diagnostic.profileSource:range?'±'+fmt(range.limit)+' Digits':'nicht vorhanden'),
     'AODO_F: '+(aodo?aodo.gain.toFixed(6):'nicht verfügbar'),
     'AODO-Endwert: '+(aodo?'±'+aodo.inferredLimit.toFixed(1)+' → ±'+fmt(aodo.limit)+' Digits':'nicht verfügbar'),
@@ -1163,7 +1172,8 @@ if(typeof document!=='undefined') (function UI(){
     ...(diagnostic?.decision?[diagnostic.decision]:[]),
     ...(percent?.source==='ram-aodo'?['Näherung ausschliesslich aus bereits gelesenen RAM-AODO-Registern; 10–90 % VDD als Ziel angenommen. NVM/Abgleich nicht geprüft.']:[]),
     ...(aodo?['AODO setzt 10–90 % VDD und ein 100-Digit-Raster voraus.']:[]),
-    ...(percent?.source==='standard'?['Verwendet: rekonstruierter DSP-Endwert (Annahme, nicht unabhängig verifiziert).']:[])
+    ...(percent?.source==='standard'?['Verwendet: rekonstruierter DSP-Endwert (Annahme, nicht unabhängig verifiziert).']:[]),
+    ...(['i2c-default','i2c-manual'].includes(percent?.source)?['I²C-Anzeige-/Rechenvorgabe. Kein Nachweis des ursprünglichen Druckabgleichs.']:[])
    ];
    // A persistent DOM tooltip avoids native title popups restarting at each live sample.
    const details=lines.join('\n');
@@ -6874,7 +6884,12 @@ if(typeof document!=='undefined') (function UI(){
    }
   }
  }
- if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run,()=>({uid:st.uid?.hex,port:st.port,session:st.sessionIndex,iface:st.iface}));
+ if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run,()=>({uid:st.uid?.hex,port:st.port,session:st.sessionIndex,iface:st.iface,digitalReference:st.iface==='i2c'?ELMOS_NVM_RECON.resolveDigitalRange(hasCurrentNvmBackup()?st.nvmBackup:null,st.uid?.hex,lsGet,getActiveDSPRange()?.limit??activeStandardReference()?.limit):null}),async()=>{
+   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
+   if(!hasCurrentNvmBackup())throw Error('Aktuelles Sensor-NVM nicht bestätigt.');
+   expert.refreshEEPROMViewer();renderDSPLive();
+  });
+ window.addEventListener('elmos-digital-range-change',()=>renderDSPLive());
 
  document.addEventListener('click',async event=>{
   const button=event.target.closest?.('#nvmReconReadSensor');

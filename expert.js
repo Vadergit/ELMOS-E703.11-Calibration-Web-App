@@ -215,6 +215,7 @@ const ELMOS_EXPERT=(()=>{
      connected:!!(st.mode==='usb'&&st.port&&st.chip),
      busy:!!(st.writing||st.calTask||st.nvmWorking||st.closing),
      uid:valid?st.uid.hex:null,
+     iface:st.iface,
      readAt:trusted?proof.readAt:null,
      sessionProfile
     });

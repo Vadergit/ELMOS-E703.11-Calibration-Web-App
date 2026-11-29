@@ -1,3 +1,7 @@
+## v0.7.279 – Brückenrechner V2 Beta 43
+
+- Gemeinsame digitale I²C-Referenz für Brückenrückrechnung, normalen Rechner und Live-/geführte Prozentanzeige, inklusive asymmetrischer Endpunkte. Manuelle Vorgaben lokal an UID und 64 geprüfte NVM-Wörter gebunden. Standardbereich als Annahme gekennzeichnet. Keine Änderung der Kalibrierung oder Impedanzmessung.
+
 ## v0.7.278 – Brückenrechner V2 Beta 42
 
 - DSP-Bereich: Live-Prozentanzeige der beiden Endpunkte und des Hubs bezogen auf den gesamten signed 16-Bit-Digitalbereich. Effektiv verwendete Referenz zusätzlich in Prozent im Resultat und JSON. Keine Änderung an Messablauf, Kalibrierung oder NVM.
