@@ -1,3 +1,7 @@
+## v0.7.274 – Brückenrechner V2 Beta 38
+
+- Beta 38: Beide Sensorbrücken-Rechner zeigen TK0 in % FSO/K (bezogen auf Signalhub bei T1) und TKE in ppm/K. Interne Rohgrössen tk0 und tkr bleiben zur Kompatibilität unverändert, explizite neue Einheitenfelder ergänzt. Live-Formelansicht angepasst. V2 zeigt während der Impedanzmessung und Abschlussprüfung einen dauerhaft sichtbaren Ladeindikator; Start und Download bis zum Abschluss gesperrt. Keine Änderung an Widerstandsmessung, Firmware oder NVM.
+
 ## v0.7.273 – Brückenrechner V2 Beta 37
 
 - Beta 37: Ein Messablauf mit NVM-Rückrechnung über dieselbe Berechnungsfunktion wie V1, kompakte Kennwertkarten, anschliessender kurzer Strommessung und Originalzustandsprüfung. Widerstand als experimentelle Schätzung gekennzeichnet, Rohwerte und Vergleichsmodell bleiben im JSON. Keine Änderung der Messformel oder Firmware. Keine NVM-Programmierung. Fehlende Kennwerte werden nicht erfunden.

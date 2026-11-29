@@ -11,7 +11,10 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
-## Brückenrechner V2 (Beta 37 · kompakter Messablauf)
+## Brückenrechner V2 (Beta 38 · Kennwerte und Messstatus)
+
+Beta 38: Beide Sensorbrücken-Rechner zeigen TK0 in % FSO/K (bezogen auf Signalhub bei T1) und TKE in ppm/K. Interne Rohgrössen tk0 und tkr bleiben zur Kompatibilität unverändert, explizite neue Einheitenfelder ergänzt. Live-Formelansicht angepasst. V2 zeigt während der Impedanzmessung und Abschlussprüfung einen dauerhaft sichtbaren Ladeindikator; Start und Download bis zum Abschluss gesperrt. Keine Änderung an Widerstandsmessung, Firmware oder NVM.
+
 
 Beta 37: Ein Messablauf mit NVM-Rückrechnung über dieselbe Berechnungsfunktion wie V1, kompakte Kennwertkarten, anschliessender kurzer Strommessung und Originalzustandsprüfung. Widerstand als experimentelle Schätzung gekennzeichnet, Rohwerte und Vergleichsmodell bleiben im JSON. Keine Änderung der Messformel oder Firmware. Keine NVM-Programmierung. Fehlende Kennwerte werden nicht erfunden.
 

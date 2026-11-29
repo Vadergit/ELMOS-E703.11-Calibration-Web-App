@@ -370,6 +370,9 @@ async function test(V){
  check(!unknown37.ok,"unprogrammed bridge cannot invent span or TK");
  const calls37=[];const r37=await V.diagnosticSuite(async(measure,progress,options)=>{calls37.push(measure?"measure":"read");return {uid:"other",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,finalStatus:0,matrixRows:rows36,matrixSummary:V.matrixResult(AReal,rows36)}:{})}};},AReal,{identity:()=>({...ident,uid:"other"}),comparisonMode:true,reconstruct:()=>{calls37.push("calculate");return {ok:false,error:"Kein Abgleich"};},onReconstruction:()=>calls37.push("show")});
  check(calls37.join(",")==="read,calculate,show,measure,read"&&r37.experimentalComparison.available&&r37.finalCheck.ramIdentical&&r37.bridgeReconstruction.ok===false,"calculate first, then measure, then restore verification; missing calibration independent of resistance");
- return "Beta 37 regression, reconstruction-first and guarded comparison passed";
+  const engine38=require("../nvm-reconstruction.js");
+ const unknown38=engine38.calculate(blank,{pmin:0,pmax:100,pressureUnit:"%",limit:25000});
+ check(unknown38.tk0PercentFsoPerK===null&&unknown38.tkePpmPerK===null,"unavailable TK values stay null");
+ return "Beta 38 regression and unavailable TK units passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

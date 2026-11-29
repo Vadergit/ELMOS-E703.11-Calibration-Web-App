@@ -265,7 +265,7 @@ function chooseDisplayReference(profile,standard){
   if(scoeff.every(c=>c===0))warnings.push('S0–S15 sind alle 0: Im gespeicherten Datensatz sind keine nutzbaren Druck-Korrekturkoeffizienten vorhanden.');
   if(tcoeff.every(c=>c===0))warnings.push('T0–T3 sind alle 0: Keine nutzbare absolute Temperaturkennlinie.');
   if(!(cfg&0x1000))warnings.push('Absolute Temperaturkorrektur (t_abs_en) ist nicht eingeschaltet. Die Temperaturrückrechnung beruht nur auf gespeicherten Koeffizienten.');
-  if(!(cfg&0x000C))warnings.push('Temperaturmesspfad (t_cor_en) ist nicht aktiv: TK0/TKR beschreiben möglicherweise nicht das Laufzeitverhalten.');
+  if(!(cfg&0x000C))warnings.push('Temperaturmesspfad (t_cor_en) ist nicht aktiv: TK0/TKE beschreiben möglicherweise nicht das Laufzeitverhalten.');
   if(factoryTemp)warnings.push('Elmos-Werk-Temperaturprofil erkannt: ungetrimmtes Temperaturmodell mit 100 Digits/°C. Keine garantierte absolute Genauigkeit.');
   if(requestedModel!=='auto')warnings.push('Temperaturmodell manuell gewählt: prüfen, ob dieses zum Abgleich gehört.');
   if((cfg&3)===0)warnings.push('Druckkorrektur ist in CFG_EN nicht aktiv; die abgelegten Koeffizienten beschreiben möglicherweise nicht den aktiven Ausgang.');
@@ -277,10 +277,10 @@ function chooseDisplayReference(profile,standard){
   if(Math.abs(sF)<1e-12)warnings.push('S_F ist null: ADC_S kann nicht rückgerechnet werden.');
   if(Math.abs(tF)<1e-12)warnings.push('T_F ist null: ADC_T kann nicht rückgerechnet werden.');
   if(Math.abs(postGain)<1e-12)warnings.push('DSP-Nachskalierung mit Nullverstärkung verhindert die eindeutige Umkehr.');
-  if(!(cfg&0x1000)&&tcoeff.slice(1).every(x=>Math.abs(x)<1e-12))warnings.push('Keine verwertbare Temperaturkennlinie: TK0/TKR sind aus diesem NVM nicht bestimmbar.');
+  if(!(cfg&0x1000)&&tcoeff.slice(1).every(x=>Math.abs(x)<1e-12))warnings.push('Keine verwertbare Temperaturkennlinie: TK0/TKE sind aus diesem NVM nicht bestimmbar.');
   if(pressureTempIndependent && !temperatureAvailable)
    warnings.push('Druckpolynom enthält keine temperaturabhängigen S-Koeffizienten: Druckwerte sind trotz konstantem DSP_T rückrechenbar. Die beiden Temperaturzeilen zeigen dasselbe Modell, keine gemessene Temperaturdrift.');
-  if(rawInputs.some(v=>v!==null))warnings.push('Gemessene ADC_T-Rohwerte benutzt: Temperaturbezug 1/2 muss zur zugehörigen Messung gehören. TK0/TKR bleiben Modellwerte, keine unabhängig gemessenen Kennwerte.');
+  if(rawInputs.some(v=>v!==null))warnings.push('Gemessene ADC_T-Rohwerte benutzt: Temperaturbezug 1/2 muss zur zugehörigen Messung gehören. TK0/TKE bleiben Modellwerte, keine unabhängig gemessenen Kennwerte.');
   for(const [rowIndex,tempC] of [ta,tb].entries()){
    const dspTemp=(tempModel==='factory'?100*tempC:387.88*tempC-16485)/32768;
    // A constant DSP_T polynomial cannot be inverted. Do not generate 800
@@ -316,6 +316,7 @@ function chooseDisplayReference(profile,standard){
   const tk0=canReportTK?(b.zero-a.zero)/dt:null;
   const tk0Bar=canReportTK?(tk0/a.span*spanBar):null;
   const tkr=canReportTK?(b.span/a.span-1)/dt:null;
+  const tk0PercentFsoPerK=canReportTK?tk0/a.span*100:null,tkePpmPerK=canReportTK?tkr*1e6:null;
   const adc0=a.endpoints[0].adcDigits,adc1=a.endpoints[1].adcDigits;
   const adcSpan=finite(adc0)&&finite(adc1)?adc1-adc0:null;
   const ain=!!((cfg>>>9)&7&&((cfg>>>9)&7)<=3), scaleEnabled=!!(cfg&0x40);
@@ -333,13 +334,13 @@ function chooseDisplayReference(profile,standard){
   if(cfg&0x100)warnings.push('AODO-Fehlerersatz aktiv: Fehlerzustände können einen anderen Ausgangswert erzwingen.');
   if(scoeff.slice(8).some(v=>v!==0))warnings.push('Druck-Nichtlinearitätsanteile 2./3. Ordnung vorhanden: Angaben gelten für die eingestellten Endpunkte.');
   if(tempCorrectionConstant)warnings.push('DSP_T enthält nur T0 (konstante Temperatur). Absolute Temperaturen lassen sich daraus nicht zurückrechnen.'+
-   (manualBoth?' Die manuell angegebenen ADC_T-Werte werden stattdessen für den Druckvergleich verwendet.':' TK0/TKR sind ohne zwei gemessene ADC_T-Werte nicht bestimmbar.'));
+   (manualBoth?' Die manuell angegebenen ADC_T-Werte werden stattdessen für den Druckvergleich verwendet.':' TK0/TKE sind ohne zwei gemessene ADC_T-Werte nicht bestimmbar.'));
   return {ok:true,settings:{pmin,pmax,ta,tb,vdd,limit,pressureUnit,pga1,pga2,supply,offsetSteps,offsetStage,
     adcGain,adcGainSource,adcGainProfile,adcConfig,
     sign1,sign2,signAdc,sF,sO,tF,tO,post,postGain,postOffset,
     temperatureActive:!!(cfg&0x1000),temperatureModel:tempModel,factoryTemp,scoeff,tcoeff,
     pressureTempIndependent,tempCorrectionConstant,fixedTemperatureC,manualTemperatureInputs:rawInputs,manualBoth},
-   rows,hasPhysical,tk0,tk0Bar,tkr,adcSpan,analog,warnings:[...new Set(warnings)]};
+   rows,hasPhysical,tk0,tk0Bar,tkr,tk0PercentFsoPerK,tkePpmPerK,adcSpan,analog,warnings:[...new Set(warnings)]};
  }
 
  // Explain unavailable readings without inventing original measurements.
@@ -372,7 +373,7 @@ function chooseDisplayReference(profile,standard){
     'Im Druckabgleich ist keine Temperaturabhängigkeit hinterlegt. Für echte Temperaturabweichungen wären Druckmessungen bei zwei Temperaturen nötig.':
     missingT?'Es fehlen verwertbare Temperaturwerte für beide Bezugstemperaturen.':
     'Die Druckwerte lassen sich nicht bei beiden Temperaturen vollständig zurückrechnen.';
-   items.push({name:'Temperaturgang (TK0 / TKR)',reason});
+   items.push({name:'Temperaturgang (TK0 / TKE)',reason});
   }
   items.push({name:'Ursprünglicher Druckbereich / Prüfpunkte',
    reason:'Nicht eindeutig im NVM gespeichert. Der Rechner verwendet deinen eingegebenen Druckbereich; die Originalwerte stehen im Kalibrierprotokoll.'});
@@ -593,7 +594,7 @@ function chooseDisplayReference(profile,standard){
    profileDetails.append(profileStatus,unitLabel,profileToolbar,pointList);
    const advanced=dom('details',undefined,'nvmrecon-warnings nvmrecon-advanced');
    advanced.appendChild(dom('summary','Erweitert: Gemessene Temperatur-ADC-Werte eingeben (optional)'));
-   advanced.appendChild(dom('p','Wenn T0–T3 keine umkehrbare Temperaturkennlinie bilden, lassen sich die normierten Temperaturwerte direkt aus gemessenen ADC_T-Rohwerten berechnen. Für TK0/TKR sind zwei echte ADC_T-Messungen bei den eingetragenen Temperaturen erforderlich.','nvmrecon-muted'));
+   advanced.appendChild(dom('p','Wenn T0–T3 keine umkehrbare Temperaturkennlinie bilden, lassen sich die normierten Temperaturwerte direkt aus gemessenen ADC_T-Rohwerten berechnen. Für TK0/TKE sind zwei echte ADC_T-Messungen bei den eingetragenen Temperaturen erforderlich.','nvmrecon-muted'));
    const advancedGrid=dom('div',undefined,'nvmrecon-grid');
    for(const [key,labelText] of [['adcT1','ADC_T bei Temperatur 1 [Digits]'],['adcT2','ADC_T bei Temperatur 2 [Digits]']]){
     const label=dom('label',labelText),input=dom('input');input.type='number';input.step='1';
@@ -608,7 +609,7 @@ function chooseDisplayReference(profile,standard){
    const result=dom('div');result.className='nvmrecon-result';
    const explain=dom('details',undefined,'nvmrecon-explain');
    explain.append(dom('summary','Grenzen der Rückrechnung'),
-    dom('p','Der ursprüngliche Druckbereich, die Prüfpunkte und echte unkalibrierte Messwerte werden durch das NVM allein nicht eindeutig gespeichert. TK0/TKR sind modellbasierte Rückrechnungen, keine unabhängige Sensormessung.','nvmrecon-muted'));
+    dom('p','Der ursprüngliche Druckbereich, die Prüfpunkte und echte unkalibrierte Messwerte werden durch das NVM allein nicht eindeutig gespeichert. TK0/TKE sind modellbasierte Rückrechnungen, keine unabhängige Sensormessung.','nvmrecon-muted'));
    const setup=dom('section',undefined,'nvmrecon-setup');
    setup.append(heading,detail,actions,feedback,grid,origin,profileDetails,advanced);
    const missing=dom('section',undefined,'nvmrecon-missing');
@@ -855,7 +856,7 @@ function chooseDisplayReference(profile,standard){
    'ADC-Gain unbekannt: Die drei ADC-Filterregister entsprechen keinem der 45 Datenblattprofile. mV/V nicht berechenbar.';
   box.appendChild(dom('p',gainText,'nvmrecon-muted nvmrecon-adc-gain-status'));
   const unavailable=[];
-  if(!r.settings.sF)unavailable.push('S_F ist 0x0000. Ohne gültigen Druck-Normierungsfaktor lassen sich ADC_S, Nullpunkt, Spanne, TK0 und TKR nicht rekonstruieren.');
+  if(!r.settings.sF)unavailable.push('S_F ist 0x0000. Ohne gültigen Druck-Normierungsfaktor lassen sich ADC_S, Nullpunkt, Spanne, TK0 und TKE nicht rekonstruieren.');
   if(r.settings.scoeff.every(c=>c===0))unavailable.push('Alle S0–S15 stehen auf 0x0000. Die Druck-Kennlinie fehlt im ausgewählten Datensatz.');
   if(!r.settings.tF&&!r.settings.pressureTempIndependent)unavailable.push('T_F ist 0x0000. ADC_T ist nicht eindeutig rekonstruierbar.');
   if(r.settings.tcoeff.every(c=>c===0)&&!r.settings.manualBoth&&!r.settings.pressureTempIndependent)
@@ -864,7 +865,7 @@ function chooseDisplayReference(profile,standard){
   if(!unavailable.length && !r.hasPhysical)unavailable.push('Die Polynomumkehr ist mit diesen Koeffizienten und Bezugspunkten nicht eindeutig möglich. Siehe Diagnosehinweise.');
   if(r.settings.tempCorrectionConstant && r.hasPhysical && !r.settings.manualBoth){
    const tempInfo=finite(r.settings.fixedTemperatureC)?' Der fest programmierte DSP_T entspricht nominell '+fmt(r.settings.fixedTemperatureC,2)+' °C; das ist keine aktuelle Temperaturmessung.':'';
-   const note=dom('p','Druck-Rückrechnung erfolgreich: Der gespeicherte Druckabgleich ist temperaturunabhängig.'+tempInfo+' ADC_T, TK0 und TKR sind nicht rückrechenbar; «—» bedeutet nicht bestimmbar.','nvmrecon-note');
+   const note=dom('p','Druck-Rückrechnung erfolgreich: Der gespeicherte Druckabgleich ist temperaturunabhängig.'+tempInfo+' ADC_T, TK0 und TKE sind nicht rückrechenbar; «—» bedeutet nicht bestimmbar.','nvmrecon-note');
    box.appendChild(note);
   }
   if(unavailable.length){
@@ -886,16 +887,16 @@ function chooseDisplayReference(profile,standard){
   for(const [name,value,unit,sub,traceKey] of [
    ['Nullpunkt bei '+fmt(r.settings.ta,1)+' °C',r.rows[0].zero,'mV/V','Nominales Brückensignal','zero'],
    ['Spanne bei '+fmt(r.settings.ta,1)+' °C',r.rows[0].span,'mV/V','Zwischen Druck min/max','span'],
-   ['TK0',finite(r.tk0)?r.tk0*100:null,'mV/V / 100 K','Nullpunktänderung','tk0'],
+   ['TK0',r.tk0PercentFsoPerK,'% FSO/K','Nullpunktänderung bezogen auf Referenzhub','tk0'],
    ['TK0, druckbezogen',finite(r.tk0Bar)?r.tk0Bar*100:null,r.settings.pressureUnit+' / 100 K','Äquivalenter Druckoffset','tk0bar'],
-   ['TKR',finite(r.tkr)?r.tkr*10000:null,'% / 100 K','Relative Spannenänderung','tkr'],
+   ['TKE',r.tkePpmPerK,'ppm/K','Relative Empfindlichkeitsänderung','tkr'],
    ['ADC-Spanne',r.adcSpan,'Digits','Bei Temperatur 1','adcspan']
   ]){
    const isPrimary=metrics.childElementCount<2;
    const card=dom('div',undefined,'nvmrecon-metric'+(isPrimary?' nvmrecon-metric-primary':'')+(!finite(value)?' nvmrecon-metric-unavailable':''));
    if(!finite(value))card.title='Aus den vorhandenen NVM-Daten nicht bestimmbar';
    const output=dom('div',undefined,'nvmrecon-metric-reading');
-   output.append(dom('strong',fmt(value,name==='ADC-Spanne'?0:4)),dom('span',unit,'nvmrecon-metric-unit'));
+   output.append(dom('strong',fmt(value,name==='ADC-Spanne'?0:name==='TKE'?1:4)),dom('span',unit,'nvmrecon-metric-unit'));
    const heading=dom('div',undefined,'nvmrecon-metric-heading');
    heading.append(dom('small',name),formulaButton(root,traceKey,name));
    card.append(heading,output,dom('small',sub));metrics.appendChild(card);
