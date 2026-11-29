@@ -91,7 +91,7 @@ const ELMOS_BRIDGE_V2=(()=>{
   if(iface==="i2c"&&addr===6)return cal.i2cBootRegisterMatches?.(words,actual)===true;
   return false;
  }
- async function analyze(io,cal,A,{measure=false,allowRestart=false,expectedOhm=null,verified=false,tolerance=10,iface=null,psscRecovery=false,readOnly=false,bench=false,progress=()=>{}}={}){
+ async function analyze(io,cal,A,{measure=false,allowRestart=false,expectedOhm=null,verified=false,tolerance=10,iface=null,psscRecovery=false,readOnly=false,bench=false,startGate=null,progress=()=>{}}={}){
   const uid=await io.uid(),guard=async()=>{if(await io.uid()!==uid)throw Error("Sensor-UID geändert.");};
   const nvm=async()=>{await guard();const w=[];for(let i=0;i<64;i++)w.push(await io.nvm(i*2));await guard();
    if(w.some(x=>!Number.isInteger(x)||x<0||x>65535)||cal.crc8(w)!==(w[15]>>>8)||cal.crc16(w)!==w[63])throw Error("NVM CRC8/CRC16 ungültig.");return w;};
@@ -102,7 +102,7 @@ const ELMOS_BRIDGE_V2=(()=>{
   if(readOnly){
    const differences=map.flatMap(([addr,i],j)=>ram[j]===words[i]?[]:[{addr,ram:ram[j],nvm:words[i],allowed:startupDifferenceAllowed(cal,words,addr,ram[j],{iface,confirmed:allowRestart,psscRecovery}),knownStartup:startupDifferenceAllowed(cal,words,addr,ram[j],{iface,confirmed:true,psscRecovery})}]);
    const blocking=differences.filter(x=>!x.allowed);
-   r.diagnostic={originalCode:(afe0>>4)&15,targetCode:(afe0>>4)&15,afe0,afe2:get(0x1e),cfg:get(4),actual0:afe0,actual2:get(0x1e),actualCfg:get(4),ramDifferences:differences,restartAvailable:allowRestart,diag:await io.read(0x34),status:await io.read(0x32)};
+   r.diagnostic={originalCode:(afe0>>4)&15,targetCode:(afe0>>4)&15,afe0,afe2:get(0x1e),cfg:get(4),actual0:afe0,actual2:get(0x1e),actualCfg:get(4),ramDifferences:differences,restartAvailable:allowRestart,startGate,diag:await io.read(0x34),status:await io.read(0x32)};
    r.restored=blocking.length===0?true:null;
    r.notice=blocking.length?(blocking.every(x=>x.knownStartup)?"RAM/NVM: bekannte One-Wire-/Startabweichungen, aber Kaltstart nicht bestätigt. Sensor neu initialisieren (Lastschalter aktiv). Messung gesperrt.":"RAM/NVM: "+blocking.length+" nicht freigegebene Abweichungen. Sensorzustand nicht bestätigt.") :"NVM gültig; Konfigurations-RAM entspricht dem NVM inklusive bestätigter Startabweichungen.";
    // In the published read-only path, collect the source and factory evidence
@@ -204,7 +204,7 @@ const ELMOS_BRIDGE_V2=(()=>{
   for(const [id,measure,rangeTest] of [["bridgeV2Read",false,false],["bridgeV2Measure",true,false],["bridgeV2Bench",true,true]])$(id).onclick=async()=>{
    if(busy)return;const value=expected.value.trim(),expectedOhm=value?Number(value)*1000:null,tolerance=Number(tol.value);
    if(!Number.isFinite(expectedOhm)||expectedOhm<=0||tol.value.trim()===""||!Number.isFinite(tolerance)||tolerance<0||tolerance>=100){$("bridgeV2Status").textContent="Nominalwiderstand und Toleranz gültig eingeben.";return;}
-   const confirmed=rangeTest&&window.confirm("Experimenteller Referenztest. Bestätigst du, dass der eingegebene Gesamtwiderstand unabhängig an diesem Sensor gemessen wurde und der Toleranzbereich gilt? RPGA2 bleibt unverändert. Der Analogausgang ist vorübergehend ungültig. Bei Fehler wird die Originalkonfiguration wiederhergestellt. Fortfahren?");
+   const confirmed=rangeTest&&window.confirm("Experimenteller Referenztest. Bestätigst du, dass der eingegebene Gesamtwiderstand unabhängig an diesem Sensor gemessen wurde und der Toleranzbereich gilt? RPGA2 bleibt unverändert. Falls der Kaltstartnachweis fehlt, wird der Sensor nach einer separaten Bestätigung neu initialisiert. Der Analogausgang ist vorübergehend ungültig. Bei Fehler wird die Originalkonfiguration wiederhergestellt; bei SSP3 kann ein manueller Neustart notwendig sein. Fortfahren?");
    if(rangeTest&&!confirmed){result.replaceChildren();$("bridgeV2Status").textContent="RPGA-Test abgebrochen – keine Registeränderung.";return;}
    busy=true;const controls=["bridgeV2Read","bridgeV2Measure","bridgeV2Bench","bridgeV2Close","bridgeV2Expected","bridgeV2Tolerance"];controls.forEach(id=>$(id).disabled=true);
    const status=m=>{$("bridgeV2Status").textContent=m;};status("Prüfung startet …");result.replaceChildren();
@@ -244,7 +244,8 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(x.targetPrediction)for(const [label,p] of [["Ziel-RPGA nominal",x.targetPrediction.nominal],["Ziel-RPGA inkl. SVDD-Toleranz",x.targetPrediction.full]])if(p)lines.push(label+": "+p.adcMin+" bis "+p.adcMax+" Digits · MUX "+f(p.muxMin*1000,1)+"–"+f(p.muxMax*1000,1)+" mV · Modell "+(p.valid?"innerhalb":"nicht vollständig innerhalb"));
      if(m)lines.push("Rohschätzung Widerstand: "+f(m.resistanceOhm/1000,3)+" kΩ","Rohschätzung Strom: "+f(m.current*1000,1)+" µA","Rohschätzung Leistung: "+f(m.powerMw,3)+" mW");
      if(Number.isFinite(x.correctedAdc))lines.push("Werkskorrekturmodell: "+f(x.correctedAdc,1)+" Digits (DSP-Temperatur, keine validierte Ohm-Korrektur)");
-     if(x.restartAvailable!==undefined)lines.push("Kaltstart bestätigt: "+(x.restartAvailable?"Ja":"Nein"));
+     if(x.restartAvailable!==undefined)lines.push("Kaltstart / Prüfplatzfreigabe bestätigt: "+(x.restartAvailable?"Ja":"Nein"));
+     if(x.startGate)lines.push("Adapter: "+x.startGate.adapter+" · "+x.startGate.iface,"Kaltstartbeleg: "+(x.startGate.cold?"Ja":"Nein"),"Prüfplatzfreigabe: "+(x.startGate.ready?"Ja":x.startGate.reason),"Automatischer Neustart möglich: "+(x.startGate.canPrepare?"Ja":"Nein"),"Lastschalter DIY: "+(x.startGate.power?"Ja":"Nein"),"RAM-Transport: "+(x.startGate.genericRam?"Ja":"Nein"));
      if(x.predicted)lines.push("Erwarteter Strom: "+f(x.predicted.current*1000,1)+" µA","Erwarteter ADC_T (ideales Modell): "+x.predicted.adc,"Erwarteter MUX: "+f(x.predicted.mux*1000,1)+" mV","MUX aus ADC_T (nominal): "+f(x.mux*1000,1)+" mV","Modell-Messbereich: "+(x.predicted.valid?"gültig":"ausserhalb"));
      if(x.benchSteps)lines.push("Prüfplatzablauf:",...x.benchSteps);
      if(x.benchError)lines.push("Messfehler: "+x.benchError);
@@ -266,6 +267,15 @@ const ELMOS_BRIDGE_V2=(()=>{
  function restartSupported({adapter,iface,power,genericRam,plcRam,i2cNvm,cold}){
   return adapter==='bridge'&&power===true&&genericRam===true&&cold===true&&((iface==='plc'&&plcRam===true)||(iface==='i2c'&&i2cNvm===true));
  }
- return Object.freeze({map,plan,analyze,mount,restartSupported,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget});
+ // Separate actual cold-start evidence from transport capabilities. SSP3 uses its
+ // existing UID/session-bound PSSC power proof, not the DIY proof.
+ function benchStartGate({adapter,iface,power,genericRam,plcRam,i2cNvm,cold,ssp3Cold,addressVerified}){
+  const isSsp3=adapter==="ssp3",actualCold=isSsp3?ssp3Cold===true:cold===true;
+  const canPrepare=isSsp3?iface==="plc":restartSupported({adapter,iface,power,genericRam,plcRam,i2cNvm,cold:true});
+  const ready=canPrepare&&actualCold&&(!isSsp3||addressVerified===true);
+  const reason=ready?"":!canPrepare?(isSsp3?"SSP3-Prüfplatztest benötigt One-Wire.":"DIY-Lastschalter oder unterstützter RAM-Transport fehlt."):"UID-/Sitzungsgebundener Kaltstartnachweis fehlt.";
+  return {adapter,iface,power:power===true,genericRam:genericRam===true,cold:actualCold,canPrepare,ready,reason};
+ }
+ return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_BRIDGE_V2;

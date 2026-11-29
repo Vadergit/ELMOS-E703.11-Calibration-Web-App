@@ -6703,12 +6703,35 @@ if(typeof document!=='undefined') (function UI(){
  document.querySelectorAll('[data-open-nvm]').forEach(el=>el.addEventListener('click',openNvmCalculator));
  // V2 opt-in only, independent of original calculator.
  let bridgeV2Expected=null;
+ const bridgeV2StartGate=()=>ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:i2cNvmSupported(),cold:bridgeColdStartVerified(),ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported())throw Error('Echter Sensor mit unterstütztem NVM-Lesezugriff erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   if(measure&&(st.calpoints.length&&!st.nvmDone||st.calStaged&&!st.nvmDone||storedCalibrationCheckpoint(st.uid?.hex)||st.temperatureBaseline||window.ELMOS_ARCHIVE?.active))throw Error('Laufenden Abgleich oder Prüfprotokoll zuerst abschliessen. NVM-Analyse allein bleibt verfügbar.');
   if(verified)throw Error('V2: Temporäre Messpfadänderungen sind bis zur Hardwarevalidierung deaktiviert.');
   if(measure&&!bench&&!window.confirm('Nur am Prüfplatz messen. V2 liest ausschliesslich den vorhandenen Messpfad. Fortfahren?'))return null;
+  // A missing proof is not an invitation to bypass it. First read the complete
+  // original image and verify that only known startup differences are present.
+  if(bench&&!bridgeV2StartGate().ready){
+   const beforePort=st.port,beforeSession=st.sessionIndex,beforeUid=st.uid?.hex,beforeAdapter=st.adapterKind,beforeIface=st.iface;
+   const same=()=>!!beforeUid&&st.port===beforePort&&st.sessionIndex===beforeSession&&st.uid?.hex===beforeUid&&st.adapterKind===beforeAdapter&&st.iface===beforeIface&&st.chip&&!st.closing;
+   const pre=await bridgeV2Run(false,status,{expectedOhm,tolerance});
+   const x=pre?.diagnostic,gate=bridgeV2StartGate();
+   if(!same())throw Error('Sensor oder Sitzung während der Vorprüfung gewechselt.');
+   if(!x||x.ramDifferences?.some(d=>!d.allowed&&!d.knownStartup)||!x.factoryTrimMatches||(x.diag&0x80aa)||x.plannedCode===undefined){
+    if(pre)pre.notice='Prüfplatztest gesperrt: Originalprofil, Diagnose oder Messbereich nicht bestätigt. '+pre.notice;
+    return pre;
+   }
+   if(!gate.canPrepare){pre.notice='Prüfplatztest gesperrt: '+gate.reason;return pre;}
+   if(!window.confirm('Kaltstartnachweis fehlt. Sensor '+beforeUid+' jetzt über den bestehenden '+(beforeAdapter==='ssp3'?'SSP3-Power-Start':'DIY-Lastschalter')+' neu initialisieren? Keine NVM-Programmierung. Der Analogausgang wird kurz unterbrochen.')){pre.notice='Prüfplatztest abgebrochen – keine Messprofiländerung.';return pre;}
+   status('Kaltstartnachweis wird über die bestehende Sensorinitialisierung nachgeholt …');
+   await reinitializeSensorOperation(beforeAdapter==='ssp3'?{newCalibrationStart:'ssp3-power'}:{});
+   if(!same())throw Error('Kaltstart: ursprünglicher Sensor / USB-Sitzung nicht erneut bestätigt. Keine Messprofiländerung.');
+   if(beforeAdapter==='ssp3'&&!psscRecoveryProven())await refreshPsscRecoveryProofReadOnly();
+   if(!bridgeV2StartGate().ready){pre.diagnostic.startGate=bridgeV2StartGate();pre.notice='Kaltstart konnte nicht bestätigt werden: '+pre.diagnostic.startGate.reason+' USB-Protokoll prüfen. Keine Messprofiländerung.';return pre;}
+   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Sensorinitialisierung noch nicht abgeschlossen. Prüfplatztest erneut starten.');
+   logging('Brückenrechner V2: Kaltstartnachweis für UID '+beforeUid+' nachgeholt; NVM und RAM werden vor dem Test erneut vollständig geprüft.');
+  }
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,resume=st.live&&!st.manualLivePause;
   const current=()=>!!uid&&st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing;
   const guard=()=>{if(!current())throw Error('Sensor oder Sitzung gewechselt.');};
@@ -6721,7 +6744,7 @@ if(typeof document!=='undefined') (function UI(){
     uid:async()=>{guard();return readCalibrationUid();},read:async a=>{guard();return readReg(a);},
     nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
     authorize:async(original,target)=>{
-     guard();if(!bench||authorization||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
+     guard();if(!bench||authorization||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
      const current0=await readReg(26),current2=await readReg(30),cfg=await readReg(4);
      if(current0!==original[26]||current2!==original[30]||cfg!==original[4])throw Error('V2: Ausgangsprofil geändert.');
      const range=ELMOS_BRIDGE_V2.rangeSelection(ELMOS_TEMPERATURE_AFE,current0&3,expectedOhm,false,tolerance);
@@ -6736,6 +6759,7 @@ if(typeof document!=='undefined') (function UI(){
     fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004)).value;},pause:sleep,
     restart:async()=>{
      guard();
+     if(st.adapterKind==='ssp3')throw Error('SSP3: automatische Notfall-Wiederherstellung in V2 nicht verfügbar; Sensor stromlos machen und neu verbinden.');
      if(st.iface==='i2c'){
       const reply=await exchange('I2C COLD START',6000);
       if(!i2cColdStartReply(reply))throw Error('Direkter I²C-Kaltstart ohne RAM-Recovery nicht bestätigt.');
@@ -6743,7 +6767,8 @@ if(typeof document!=='undefined') (function UI(){
     },
     unconfirmed:async m=>{failed=true;logging(m);}
    };
-   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:ELMOS_BRIDGE_V2.restartSupported({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:i2cNvmSupported(),cold:bridgeColdStartVerified()}),expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,progress});
+   const startGate=bridgeV2StartGate();
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,progress});
   }finally{
    try{if(current())await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;

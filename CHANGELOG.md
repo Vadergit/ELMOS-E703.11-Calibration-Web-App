@@ -1,3 +1,9 @@
+## v0.7.241 – Brückenrechner V2 Beta 11 · Kaltstartnachweis
+
+- Adapter, Schnittstelle, Lastschalter, Transport und tatsächlicher Kaltstartbeleg separat anzeigen. Bei fehlendem Nachweis vollständige lesende Vorprüfung, separate Bestätigung und bestehende Neuinitialisierung; vor AFE-Schreiben UID/Sitzung, NVM/RAM und Freigabe erneut prüfen.
+- SSP3 nur mit eigenem nachgewiesenem PSSC-Power-Start und bestätigter PLC-Adresse; bei fehlgeschlagener RAM-Rückstellung manuell stromlos machen. DIY-Kaltstartprüfung bleibt aktiv. Keine NVM-Programmierung, keine Änderung der normalen Kalibrier-/NVM-Freigabe.
+- RPGA2 unverändert, vollständige Bereichsabdeckung und Fehlerüberwachung wie Beta 10. Hardwarevalidierung offen.
+
 ## v0.7.240 – Brückenrechner V2 Beta 10 · Referenztest
 
 - Referenzsensor 7.5 kΩ ±10 %: RPGA 8 → 9 bei unverändertem RPGA2=6. Nur vollständige nominelle MUX-/Strombereichsabdeckung inklusive SVDD-Toleranz; kein Wechsel der Versorgungsstufe RPGA2.

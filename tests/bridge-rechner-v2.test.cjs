@@ -84,6 +84,14 @@ async function test(V){
  check(r.diagnostic.ramDifferences.every(x=>x.knownStartup&&!x.allowed)&&r.notice.includes("Kaltstart nicht bestätigt")&&io.stats().writes.length===0,"known startup still blocked without proof");
  io=benchFake();r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:7500,tolerance:10,iface:"plc",readOnly:true,bench:true});
  check(r.restored&&r.measurement.referenceOhm===7500&&Math.abs(r.measurement.deviationPercent)<0.01,"reference deviation");
- return "Beta 10 regression including 7.5k RPGA2 preservation, fault retention, boot proof and reference comparison passed";
+ const diy=V.benchStartGate({adapter:"bridge",iface:"plc",power:true,genericRam:true,plcRam:true,cold:false});
+ check(diy.canPrepare&&!diy.ready&&!diy.cold,"DIY missing proof can be acquired, not bypassed");
+ check(V.benchStartGate({...diy,plcRam:true,cold:true}).ready,"DIY proven ready");
+ check(!V.benchStartGate({adapter:"bridge",iface:"plc",power:false,genericRam:true,plcRam:true,cold:true}).canPrepare,"no power capability");
+ check(!V.benchStartGate({adapter:"ssp3",iface:"plc",ssp3Cold:false,addressVerified:true}).ready,"SSP3 mere address not enough");
+ check(V.benchStartGate({adapter:"ssp3",iface:"plc",ssp3Cold:true,addressVerified:true}).ready,"SSP3 own cold proof");
+ check(!V.benchStartGate({adapter:"ssp3",iface:"plc",ssp3Cold:true,addressVerified:false}).ready,"SSP3 address required");
+ check(!V.benchStartGate({adapter:"ssp3",iface:"i2c",ssp3Cold:true,addressVerified:true}).canPrepare,"unsupported SSP3 transport");
+ return "Beta 11 bridge regression incl. adapter-specific proof, 7.5k RPGA2 preservation and restoration passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
