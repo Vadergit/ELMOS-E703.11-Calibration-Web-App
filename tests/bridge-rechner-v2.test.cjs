@@ -58,24 +58,32 @@ async function test(V){
  io=makeReal(false,"plc");r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:10000,tolerance:30,iface:"plc",readOnly:true});
  check(r.measurement&&!r.measurement.plausible&&r.diagnostic.factoryTrimMatches&&io.stats().writes.length===0&&io.stats().restarts===0,"field read-only rejects 1.935k");
  const benchFake=(fault=false,restoreFail=false,baselineFault=false)=>{
-  const original=words.slice();original[16]=0x13d6;original[27]=0xd30;original[29]=0x1154;
+  const original=words.slice();original[16]=0x13d6;original[27]=0xc80;original[29]=0x1154;
   const ram=new Map(V.map.map(([a,i])=>[a,original[i]])),trace=[];let idle=false,authorized=false,failed=false,starts=0;
-  return {uid:async()=>"uid",nvm:async a=>original[a/2],read:async a=>a===0x36?(idle?1:4):a===0x34?(!idle&&((ram.get(26)!==0xd30&&fault)||(starts===1&&baselineFault))?0x8c00:0x0c00):(ram.get(a)??0),
-  authorize:async(o,t)=>{authorized=true;check(t[26]===0xdb0&&t[30]===0x114a&&t[4]===0x13da,"actual bench profile");},grant:async()=>{},
-  write:async(a,w)=>{check(authorized,"authorized");trace.push([a,w]);if(a===0x22){idle=w===0x7bba;if(!idle)starts++;return;}check(idle,"writes only idle");if(restoreFail&&a===26&&w===0xd30)throw Error("restore error");ram.set(a,w);},
-  pause:async()=>{},fresh:async()=>ram.get(30)===0x114a?AReal.signal({resistanceOhm:10000,svdd:2.4,code:11}).adc:2413,
+  return {uid:async()=>"uid",nvm:async a=>original[a/2],read:async a=>a===0x36?(idle?1:4):a===0x34?(!idle&&((ram.get(26)!==0xc80&&fault)||(starts===1&&baselineFault))?0x8c00:0x0c00):(ram.get(a)??0),
+  authorize:async(o,t)=>{authorized=true;check(t[26]===0xc90&&t[30]===0x114a&&t[4]===0x13da,"actual bench profile");},grant:async()=>{},
+  write:async(a,w)=>{check(authorized,"authorized");trace.push([a,w]);if(a===0x22){idle=w===0x7bba;if(!idle)starts++;return;}check(idle,"writes only idle");if(restoreFail&&a===26&&w===0xc80)throw Error("restore error");ram.set(a,w);},
+  pause:async()=>{},fresh:async()=>ram.get(30)===0x114a?AReal.signal({resistanceOhm:7500,svdd:2.4,code:9}).adc:2413,
   restart:async()=>{throw Error("restart failure");},unconfirmed:async()=>{failed=true;},trace,failed:()=>failed};
  };
  for(const [fault,restoreFail] of [[false,false],[true,false],[false,true]]){
-  io=benchFake(fault,restoreFail);r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:10000,tolerance:30,iface:"plc",readOnly:true,bench:true});
+  io=benchFake(fault,restoreFail);r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:7500,tolerance:10,iface:"plc",readOnly:true,bench:true});
   check(io.trace[0]?.[0]===0x22&&io.trace[0]?.[1]===0x7bba,"idle first");
   check(r.restored===!restoreFail,"restore outcome");
   check(restoreFail?io.failed()&&!r.measurement:fault?!r.measurement:r.measurement?.plausible,"bench outcome");
-  check(r.diagnostic.targetPrediction.nominal.valid&&!r.diagnostic.targetPrediction.full.valid,"nominal and full-tolerance target separated");
-  if(fault&&!restoreFail)check(r.diagnostic.firstFault.hw===0x8c00&&r.diagnostic.firstFault.phase==="Messprofil nach START"&&r.diagnostic.diag===0x0c00&&r.diagnostic.targetIdleReadback.afe0===0xdb0,"target fault retained after successful restoration");
+  check(r.diagnostic.targetPrediction.nominal.valid&&r.diagnostic.targetPrediction.full.valid,"full tolerance target required");
+  if(fault&&!restoreFail)check(r.diagnostic.firstFault.hw===0x8c00&&r.diagnostic.firstFault.phase==="Messprofil nach START"&&r.diagnostic.diag===0x0c00&&r.diagnostic.targetIdleReadback.afe0===0xc90,"target fault retained after successful restoration");
  }
- io=benchFake(false,false,true);r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:10000,tolerance:30,iface:"plc",readOnly:true,bench:true});
- check(r.restored&&!r.measurement&&r.diagnostic.firstFault.phase==="Original Kontrolltest"&&!io.trace.some(([a,w])=>a===26&&w===0xdb0),"baseline fault blocks target configuration");
- return "Bridge regression including target fault retention and unchanged-profile control passed";
+ io=benchFake(false,false,true);r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:7500,tolerance:10,iface:"plc",readOnly:true,bench:true});
+ check(r.restored&&!r.measurement&&r.diagnostic.firstFault.phase==="Original Kontrolltest"&&!io.trace.some(([a,w])=>a===26&&w===0xc90),"baseline fault blocks target configuration");
+ const reference=V.rangeSelection(AReal,0,7500,true,10);
+ check(V.benchTarget(AReal,0xc80,0x1154,0x13d6,reference)[26]===0xc90,"7.5k field reference preserves RPGA2");
+ let blocked=false;try{V.benchTarget(AReal,0xd00,0x1154,0x13d6,reference);}catch(e){blocked=true;}check(blocked,"different RPGA2 prohibited");
+ blocked=false;try{V.benchTarget(AReal,0xdb0,0x1154,0x13d6,wide);}catch(e){blocked=true;}check(blocked,"no full coverage prohibited");
+ io=makeReal(false,"plc");r=await V.analyze(io,bootCal,AReal,{allowRestart:false,expectedOhm:7500,tolerance:10,iface:"plc",readOnly:true});
+ check(r.diagnostic.ramDifferences.every(x=>x.knownStartup&&!x.allowed)&&r.notice.includes("Kaltstart nicht bestätigt")&&io.stats().writes.length===0,"known startup still blocked without proof");
+ io=benchFake();r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:7500,tolerance:10,iface:"plc",readOnly:true,bench:true});
+ check(r.restored&&r.measurement.referenceOhm===7500&&Math.abs(r.measurement.deviationPercent)<0.01,"reference deviation");
+ return "Beta 10 regression including 7.5k RPGA2 preservation, fault retention, boot proof and reference comparison passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
