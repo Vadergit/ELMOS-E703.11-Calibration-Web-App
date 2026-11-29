@@ -6749,7 +6749,7 @@ if(typeof document!=='undefined') (function UI(){
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
   return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
@@ -6838,7 +6838,7 @@ if(typeof document!=='undefined') (function UI(){
       if(!matrix||expectedOhm!==null)throw Error('V2: AFE-Diagnose nur im automatischen Messlauf.');
       const baseAllowed=allowed.map(p=>({...p,28:current1}));
       const unity=baseAllowed.find(p=>((p[26]>>4)&15)===((current0>>4)&15)&&(p[30]&0x3c)===0);
-      const extra=diagnosticProof?ELMOS_BRIDGE_V2.afeDiagnosticProfiles(original,unity,diagnosticProof.pressureAdc).map(p=>p.profile):[];
+      const extra=diagnosticProof?(pressureIsolation&&diagnosticProof.isolation===true?ELMOS_BRIDGE_V2.isolationProfiles(original,unity,diagnosticProof.pressureAdc):!pressureIsolation?ELMOS_BRIDGE_V2.afeDiagnosticProfiles(original,unity,diagnosticProof.pressureAdc):[]).map(p=>p.profile):[];
       if(![...baseAllowed,...extra].some(p=>[4,26,28,30].every(a=>p[a]===target[a])))throw Error('V2: AFE-Zielprofil nicht freigegeben.');
      }else if(!allowed.some(p=>[4,26,30].every(a=>p[a]===target[a])))throw Error('V2: Zielprofil nicht freigegeben.');
      authorization={original:{...original},target:{...target}};
@@ -6862,7 +6862,7 @@ if(typeof document!=='undefined') (function UI(){
     unconfirmed:async m=>{failed=true;logging(m);}
    };
    const startGate=bridgeV2StartGate();
-   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,progress});
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,pressureIsolation,progress});
   }finally{
    try{if(current()&&grantAttempted)await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;

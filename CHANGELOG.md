@@ -1,3 +1,7 @@
+## v0.7.261 – Brückenrechner V2 Beta 25
+
+- Hauptbutton: Druck-ADC EIN/AUS/EIN bei exakt bestätigtem Factory-Profil; alle anderen Bits unverändert; ADC_T/TC, ADC_S-Update, Referenzdrift, RAM/NVM-Rückprüfung und erweiterter JSON-Export. Beta-24-AFE-Matrix separat verfügbar. Vergleich des externen Referenzstroms und ADC_T-Modells mit allen RPGA-Bereichen; keine Versorgungsschaltung, keine NVM-/USB-Änderung. Native SSP3-Strommessung nicht als ESP32-Messung ausgegeben.
+
 ## v0.7.260 – Brückenrechner V2 Beta 24
 
 - Automatische AFE-Diagnosematrix im Hauptbutton: Factory-Profil 0x0800, stabile Druckmessung und begrenzte Offset-/PGA-/Invertierungsvarianten; ADC_S/T/TC, Register und Kontrollmessungen im JSON. Vollständige Original-RAM-/NVM-Rückprüfung. Keine RPGA2-/SVDD-Umschaltung oder Druckpfad-Deaktivierung, keine NVM-Programmierung, keine USB-Änderung. Hardwarevalidierung ausstehend.

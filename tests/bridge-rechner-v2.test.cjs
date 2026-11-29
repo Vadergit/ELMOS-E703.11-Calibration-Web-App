@@ -116,6 +116,15 @@ async function test(V){
  check(unknownProfiles.length===8&&unknownProfiles[0].code===8&&unknownProfiles[0].g1===1&&unknownProfiles.every(p=>(p.profile[26]&~0x10)===0xc80),"unknown starts lower unity with same supply group");
  const field=[8193,12300,16408,16373],fieldRows=unknownProfiles.slice(0,4).map((p,i)=>({...p,status:"OK",median:field[i],spread:3,samples:Array.from({length:6},()=>({adc:field[i]}))}));
  const fieldResult=V.matrixResult(AReal,fieldRows);
+ const orig25={26:0xc80,28:0x800,30:0x1154,4:0x1216};
+ const unity25={26:0xc80,28:0x800,30:0x1142,4:0x121a};
+ const iso25=V.isolationProfiles(orig25,unity25,7726);
+ check(iso25.length===3&&iso25[1].profile[4]===0x1218&&iso25.every(x=>x.profile[26]===orig25[26]&&x.profile[28]===orig25[28]&&x.profile[30]===unity25[30]),"Beta 25 exact isolated pressure ADC bit only");
+ check(!V.isolationProfiles({...orig25,4:0x13d6},unity25,7726).length&&!V.isolationProfiles(orig25,unity25,24000).length,"Beta 25 reject nonfactory or ADC saturation");
+ const sr25=V.isolationSummary([{id:"on-before",status:"OK",adcT:8670,spreadT:2},{id:"off",status:"OK",adcT:-10729,spreadT:2,pressureUpdateAbsent:true},{id:"on-after",status:"OK",adcT:8671,spreadT:2}]);
+ check(sr25.complete&&sr25.significant&&sr25.delta===-19399.5,"Beta 25 large effect with pressure update proof");
+ const rev25=V.currentPathReview(AReal,8,0,{current:.6098},11160,5);
+ check(rev25.compatibleBoth.length===0&&!rev25.switched&&Math.abs(rev25.referenceCurrentUa-215.05)<.1,"Beta 25 conflicting current ranges not switched");
  const original24={26:0xc80,28:0x800,30:0x1154,4:0x13d6};
  const variants24=V.afeDiagnosticProfiles(original24,unknownProfiles[0].profile,7726);
  check(variants24.length===7&&variants24.every(v=>v.profile[26]===0xc80&&v.profile[30]===unknownProfiles[0].profile[30]&&v.profile[4]===unknownProfiles[0].profile[4]),"Beta 24 never switches supply or pressure enable");
@@ -257,6 +266,6 @@ async function test(V){
  signalWords[24]=18643;signalWords[25]=10910;signalWords[26]=1042;signalWords[28]=0x0800;signalWords[27]=0xc80;
  check(Math.abs(recon.bridgeSignal(signalWords,100)-100/32768*1000/(.78125*2*2.4*3.5))<1e-12,"same datasheet pressure inversion");
  signalWords[24]=0;check(recon.bridgeSignal(signalWords,100)===null,"unknown ADC filter must not invent mV/V");
- return "Beta 24 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ return "Beta 25 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
