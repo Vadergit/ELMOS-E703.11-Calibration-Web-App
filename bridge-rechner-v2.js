@@ -126,9 +126,9 @@ const ELMOS_BRIDGE_V2=(()=>{
    const t={at:new Date().toISOString(),phase,hw,status};if(!trace.length||trace.at(-1).phase!==phase||trace.at(-1).hw!==hw||trace.at(-1).status!==status)trace.push(t);
    if(hw&0xc0aa){if(!d.firstFault)d.firstFault=t;throw Error(phase+": Hardwarediagnose 0x"+hw.toString(16));}
   };
-  const checkProfile=async p=>{for(const a of [26,30,4])if(await io.read(a)!==p[a])throw Error("Aktives Messprofil nicht bestätigt: "+a);};
+  const checkProfile=async p=>{const actual={};for(const a of [26,30,4]){actual[a]=await io.read(a);if(actual[a]!==p[a])throw Error("Aktives Messprofil nicht bestätigt: "+a);}return actual;};
   const sample=async()=>{await fault();const adc=await io.fresh(),sync=await io.read(0x32),rawTc=await io.read(0x26),tc=rawTc>=32768?rawTc-65536:rawTc;await fault();return {adc,tc,sync,hw:d.diag,at:new Date().toISOString()};};
-  const activate=async p=>{dirty=true;await cmd(0x7bba);await configure(p);await io.read(0x28);await cmd(0x8b93);await fault();await checkProfile(p);};
+  const activate=async p=>{dirty=true;await cmd(0x7bba);await configure(p);await io.read(0x28);await cmd(0x8b93);await fault();return await checkProfile(p);};
   const restore=async()=>{phase="Original nach Teiltest";await activate(original);await io.fresh();await fault();dirty=false;};
   try{
    await guard();await io.grant();await io.authorize(original,profiles[0].profile);authorized=true;
@@ -141,7 +141,7 @@ const ELMOS_BRIDGE_V2=(()=>{
     if(!matrixGainAllowed(p,bases.get(p.code))){row.status="übersprungen – Gain-Reserve";continue;}
     await io.authorize(original,p.profile);note(phase);
     try{
-     await activate(p.profile);
+     row.actualStart=await activate(p.profile);
      // Capture the first fresh conversion, then a delayed series. An
      // out-of-recommendation raw sample ends only this stage; hard HW fault ends all.
      row.samples.push(await sample());
@@ -155,7 +155,8 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(row.status==="offen")row.status="unvollständig";
      if(Number.isFinite(row.median))row.muxModel=.65+row.median/(32768*p.g1*p.g2);
      if(p.g1===1&&p.g2===1)bases.set(p.code,row);
-     await checkProfile(p.profile);
+     row.actualEnd=await checkProfile(p.profile);
+     if(row.status!=="OK"&&p.g1*p.g2>1)bases.delete(p.code);
     }catch(e){row.status="Abbruch: "+e.message;throw e;}
     await restore();
    }
