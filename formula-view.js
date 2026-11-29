@@ -15,22 +15,40 @@ const ELMOS_FORMULA_VIEW = (function formulaView(){
   return mt(s);
  };
  function equation(line){
-  if(!/[=≈∈]/.test(line)||/→|(?: und | oder | aus | gemessen|Skalierung aus)|Q3\.12|NVM\[|\[−/.test(line))return mt(line);
+  if(!/[=≈∈]/.test(line)||/→|(?: und | oder | aus | gemessen|Skalierung aus)|Q3\.12|NVM\[|\[−|_min\/max|,min\/max/.test(line))return mt(line);
   const tokens=line.match(/\[[^\[\]]+\]|(?:Offset-DAC|DSP-Endwert|Post-Gain|Post-Offset|ADC-Spanne|mV\/V|ppm\/K|mV\/K|Digits\/K|bar\/K|°C)|(?:\d[\d’'.,]*[²³⁴⁵⁶⁷⁸⁹⁰¹]*)|(?:[A-Za-zΑ-Ωα-ωΔ][A-Za-z0-9Α-Ωα-ωΔ_]*(?:,[A-Za-z0-9]+)*[²³⁴⁵⁶⁷⁸⁹⁰¹]*)|[^\s]/gu)||[];
   let i=0;const op=t=>/^[=≈∈+−–×·*/:;,→±<>%]$/.test(t||'');
+  // Treat function calls and parenthesized expressions as single operands.
+  // Keep literal labels such as [mV/V] outside mathematical division.
+  function atom(){
+   const t=tokens[i++];
+   if(t==='('){const inner=parse(')');return inner?row(mo('(')+inner.map(x=>x.html).join('')+mo(')')):null;}
+   if(!t||t===')'||op(t))return null;
+   let result=symbol(t);
+   if(/^[A-Za-zΑ-Ωα-ωΔ]/.test(t)&&tokens[i]==='('){
+    i++;const inner=parse(')');if(!inner)return null;
+    result=row(result+mo('(')+inner.map(x=>x.html).join('')+mo(')'));
+   }
+   return result;
+  }
   function parse(end){
-   let nodes=[];
+   const nodes=[];
    while(i<tokens.length){
-    let t=tokens[i++];if(t===end)return nodes;
-    if(t==='('){let inner=parse(')');if(!inner)return null;nodes.push({html:row(mo('(')+inner.map(x=>x.html).join('')+mo(')')),operand:true});}
-    else if(t===')')return null;
-    else if(t.startsWith('[')){nodes.push({html:mt(t),operand:false});}
-    else if(t==='/'){
-     const prev=nodes[nodes.length-1],next=tokens[i];
+    const t=tokens[i];if(t===end){i++;return nodes;}
+    if(t===')')return null;
+    if(t.startsWith('[')){i++;nodes.push({html:mt(t),operand:false});continue;}
+    if(t==='/'){
+     i++;const prev=nodes[nodes.length-1],next=tokens[i];
      if(!prev?.operand||!next||op(next)||next===')'||next.startsWith('[')){nodes.push({html:mo('/'),operand:false});continue;}
-     let rhs;if(next==='('){i++;let inner=parse(')');if(!inner)return null;rhs=row(mo('(')+inner.map(x=>x.html).join('')+mo(')'));}else{rhs=symbol(tokens[i++]);}
-     nodes.pop();nodes.push({html:tag('mfrac',row(prev.html)+row(rhs)),operand:true});
-    }else nodes.push({html:symbol(t),operand:!op(t)});
+     const rhs=atom();if(!rhs)return null;
+     let numerator=nodes.pop().html;
+     while(nodes.length>=2&&nodes[nodes.length-2].operand&&/^[×·*]$/.test(nodes[nodes.length-1].token||'')){
+      const operation=nodes.pop().html; numerator=nodes.pop().html+operation+numerator;
+     }
+     nodes.push({html:tag('mfrac',row(numerator)+row(rhs)),operand:true});continue;
+    }
+    if(op(t)){i++;nodes.push({html:symbol(t),operand:false,token:t});continue;}
+    const result=atom();if(!result)return null;nodes.push({html:result,operand:true});
    }
    return end?null:nodes;
   }
