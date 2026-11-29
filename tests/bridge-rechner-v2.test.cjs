@@ -116,6 +116,14 @@ async function test(V){
  check(unknownProfiles.length===8&&unknownProfiles[0].code===8&&unknownProfiles[0].g1===1&&unknownProfiles.every(p=>(p.profile[26]&~0x10)===0xc80),"unknown starts lower unity with same supply group");
  const field=[8193,12300,16408,16373],fieldRows=unknownProfiles.slice(0,4).map((p,i)=>({...p,status:"OK",median:field[i],spread:3,samples:Array.from({length:6},()=>({adc:field[i]}))}));
  const fieldResult=V.matrixResult(AReal,fieldRows);
+ const evidence=V.matrixEvidence(AReal,fieldRows,{matrixSummary:fieldResult,g01:0xd5fc,g2off:0x2a00},11160,10);
+ check(evidence.referenceMismatch&&!evidence.absoluteVerified&&evidence.distinctRpgaCodes.length===1&&evidence.distinctRpga2Codes.length===1,"field false consensus is explicitly unverified");
+ check(evidence.profileEvidence[0].reference.currentInWindow===false&&evidence.profileEvidence[0].reference.expectedAdc<0,"11.16k external reference outside original regulator range, sign mismatch");
+ check(evidence.deviationPercent < -60&&evidence.profileEvidence.length===4,"reference residual captured without adjusting estimate");
+ const proven={...fieldRows[0],actualStart:fieldRows[0].profile,actualEnd:fieldRows[0].profile,samples:fieldRows[0].samples.map(z=>({...z,tc:0,freshStatus:4}))};
+ const e2=V.matrixEvidence(AReal,[proven],{g01:0xd5fc,g2off:0x2a00});
+ check(e2.profileEvidence[0].matchRegisters&&e2.profileEvidence[0].sourceStart===2&&e2.profileEvidence[0].freshProofCount===6&&!e2.absoluteVerified,"source and conversion proof without claiming absolute current");
+ check(V.matrixEvidence(AReal,[{...proven,actualEnd:{...proven.profile,30:0x1154}}]).issues.some(x=>x.includes("Signalquelle")),"source mismatch detected");
  check(fieldResult.measurement.profileCount===4&&Math.abs(fieldResult.measurement.resistanceOhm-4000)<2,"4k field trace without input");
  check(!V.unknownSiblingAllowed(AReal,unknownProfiles[4],fieldRows[0]),"4k high sibling MUX skipped");
  check(!V.matrixResult(AReal,[fieldRows[0],{...fieldRows[1],median:10000,samples:Array.from({length:6},()=>({adc:10000}))}]).measurement,"inconsistent profiles rejected");
@@ -242,6 +250,6 @@ async function test(V){
  signalWords[24]=18643;signalWords[25]=10910;signalWords[26]=1042;signalWords[28]=0x0800;signalWords[27]=0xc80;
  check(Math.abs(recon.bridgeSignal(signalWords,100)-100/32768*1000/(.78125*2*2.4*3.5))<1e-12,"same datasheet pressure inversion");
  signalWords[24]=0;check(recon.bridgeSignal(signalWords,100)===null,"unknown ADC filter must not invent mV/V");
- return "Beta 22 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ return "Beta 23 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

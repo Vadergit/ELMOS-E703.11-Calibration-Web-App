@@ -1,3 +1,8 @@
+## v0.7.259 – Sensorbrücken-Rechner V2 Beta 23
+
+- Feldbefund 11.16 kΩ / 3.984 kΩ: zusätzliche Evidenz statt unvalidierter Korrekturfaktor. Automatischer Hauptbutton mit optionalem rein diagnostischem Referenzvergleich; Widerstand als unbestätigte Nominalschätzung. Bei Referenzwiderspruch keine RPGA-Empfehlung.
+- JSON-Debugschema 23: frische ADC_T-Konversionsnachweise, Rohwörter, Zeitstempel, Quellen-/Registerprüfung, Gain- und Einschwingvergleich, Factory-Temperaturmodell nur zum Vergleich, Original-/End-RAM und NVM, Rückkehr zum Originalprofil. Keine RPGA2-/SVDD-, USB-Verbindungs-, Kalibrier- oder NVM-Schreibänderung.
+
 - Wiki v4.4: vollständige englische Parallelversion anstelle des Kurzleitfadens; 56 Artikel, 64 NVM-Register, 81 Formelpaare, 9 Rechner, englische Suche und Bedienelemente. Sprachwechsel erhält Artikel-/Kapitel-Link, Favoriten und Verlauf bleiben lokal gemeinsam. Technische Rechenlogik unverändert.
 
 - Wiki v4.3: eigene sichtbare Versionsnummer in Kopf- und Fusszeile der deutschen Dokumentation und des englischen Kurzleitfadens. App-Version unverändert.

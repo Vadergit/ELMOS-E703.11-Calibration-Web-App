@@ -11,7 +11,9 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
-## Brückenrechner V2 (Beta 22 · Brücke ausmessen)
+## Brückenrechner V2 (Beta 23 · Brücke ausmessen)
+
+Beta 23 Feld-Diagnose: 11.16 kΩ extern gemessen, 3.984 kΩ nominal geschätzt (−64.3 %). Die absolute Ursache ist noch offen. TPGA-Profile sind keine unabhängigen Strommessungen; SVDD/RPGA2 bleiben unverändert. Erweiterter JSON-Export mit ADC_T/TC-Rohwort, STATUS_SYNC aus der Konversion, Zeitstempeln, Quellen-/Registerprüfung, Original-/End-RAM und NVM, Gain- und Einschwingvergleich sowie separatem Factory-Temperaturmodell. Optionale externe Referenz im Hauptbutton dient ausschliesslich dem Vergleich; keine Anpassung der Rechenwerte. Bei Referenzwiderspruch keine RPGA-Empfehlung. Ohne Referenz bleibt der Absolutwert ausdrücklich unbestätigt. Kein NVM-Schreiben.
 «Widerstand automatisch messen» benötigt keinen Sollwert. Die störungsfrei laufende RPGA2-/SVDD-Stufe bleibt unverändert; niedrigster RPGA1-/TPGA-Gain zuerst, weitere Profile nur mit gemessener Reserve. Nominaler Median, Modell-Toleranzband und Profilabweichung. Kein Ergebnis bei >2 % Profilabweichung, Hardwarefehler oder unbestätigter Wiederherstellung. Einzelprofil wird gekennzeichnet. Optionale Referenz nur für erweiterte Diagnose. Absolute Genauigkeit und weitere Lasten noch nicht hardwarevalidiert; keine automatische Umschaltung der Versorgungsstufe.
 
 Ein gespeicherter Messpunktentwurf allein sperrt die Brückenmessung nicht; fremde Temperatur-Baselines werden nicht als aktuelle RAM-Änderung gewertet. Offene ruhende Abgleichprotokolle können nach Bestätigung abgeschlossen werden (kein fremder Sensor-Snapshot). Aktive Messungen, ungespeicherte Abgleichpunkte und aktuelle temporäre AFE-Änderungen bleiben geschützt. Die vollständige RAM/NVM-Prüfung bleibt unverändert.
@@ -41,7 +43,7 @@ Separates Diagnosefenster im klassischen und geführten Brückenrechner. NVM-Ana
 
 **Ein geführter Kalibrierassistent für den ELMOS E703.11 mit SSP3-Eval-Board, ESP32-C3 SuperMini oder Arduino Pro Micro.** Ziel ist ein verständlicher Abgleich, der auch ohne tiefere Vorkenntnisse Schritt für Schritt funktioniert. Wer mehr benötigt, kann zusätzliche Messpunkte, DSP-Parameter und einen geschützten Expertenmodus verwenden.
 
-**Version: v0.7.252 · Brückenrechner V2 Beta 22** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
+**Version: v0.7.259 · Brückenrechner V2 Beta 23** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
 
 Die SSC-Temperatur wird auch ohne Temperaturabgleich aus dem internen ADC_T oder, bei bestätigtem PTC-Modus mit aktiver interner Diodenmessung und Standardgains, aus ADC_TC anhand der typischen Elmos-Beispielkennlinie geschätzt. Der reine Druckfit bleibt temperaturunabhängig. Ein reiner Druckabgleich kann die gemessene Temperaturreferenz zur Einpunkt-Offsetkorrektur verwenden. Die Referenz wird nach erfolgreicher NVM-Programmierung pro Chip-UID im Browser gespeichert; bestehende Temperaturregister bleiben unverändert. Ein erkannter vollständiger Temperaturabgleich hat Vorrang. Näherungen sind keine individuell validierte Temperaturmessung.
 

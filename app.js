@@ -6842,6 +6842,7 @@ if(typeof document!=='undefined') (function UI(){
      bridgeV2Expected={a,w};try{await maintWrite(a,w);}finally{bridgeV2Expected=null;}},
 
     fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004)).value;},
+    freshEvidence:async()=>{guard();return readFreshDevTemperature(0x28,0x0004);},
     freshPressure:async()=>{for(let attempt=0;attempt<20;attempt++){guard();if((await readReg(0x36))&2){const value=P.sign16(await readReg(0x2a));if((await readReg(0x32))&2)return value;}await sleep(80);}throw Error('Keine neue ADC_S-Konversion bestätigt.');},pause:sleep,
     restart:async()=>{
      guard();
