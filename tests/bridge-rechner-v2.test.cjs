@@ -297,17 +297,17 @@ async function test(V){
  check(V.matrixEvidence(AReal,[{...fieldRows[0],profile:{...fieldRows[0].profile,30:0x1142}}],{g01:0xd5fc,g2off:0x2a00}).profileEvidence[0].factoryCorrectionApplicable===false,"non-factory gain not compensated");
  check(okCalls[1].exhaustive&&okCalls[2].exhaustive,"combined suite selects exhaustive mode");
  // End-to-end blank-start fixture uses the exact documented RAM differences.
- const e2e29=async({badZero=false,supplyFault=false}={})=>{
+ const e2e29=async({badZero=false,supplyFault=false,fast=false}={})=>{
   const fixture=blank.slice();fixture[24]=0x48a0;fixture[25]=0x2e56;fixture[26]=0x04b4;fixture[15]=realCal.crc8(fixture)<<8;fixture[63]=realCal.crc16(fixture);
   const mem=new Map(V.map.map(([a,i])=>[a,fixture[i]]));for(const [a,v] of differences)mem.set(a,v);
   const initial=[...mem];let idle=false,auth=null,latched=false,zeroWrites=0;
   const temp=()=>{const w=mem.get(30),g1=[1,1.5,2,3][(w>>2)&3],g2=[1,2,3,5][(w>>4)&3];return (w&3)===2?Math.round(8687*g1*g2):2600;};
   const status=()=>{if(supplyFault&&!idle&&mem.get(28)===0x2800)latched=true;return (idle?1:6)|(latched?0x80:0);};
   const io={uid:async()=>"uid",nvm:async a=>fixture[a/2],read:async a=>a===0x36||a===0x32?status():a===0x34?0:a===0x26?2600:mem.get(a)??0,grant:async()=>{},
-   authorize:async(o,p)=>{check([4,26,28,30].every(a=>mem.get(a)===o[a]),"only original profile before authorization");check((p[26]&~0x10)===0xc80&&p[4]===0x121a,"no power or ADC disable");auth={o,p};},
+   authorize:async(o,p)=>{check([4,26,30,...(fast?[]:[28])].every(a=>mem.get(a)===o[a]),"only original profile before authorization");check((p[26]&~0x10)===0xc80&&p[4]===0x121a,"no power or ADC disable");auth={o,p};},
    write:async(a,w)=>{if(a===0x22){idle=w===0x7bba;return;}check(idle&&[auth.o[a],auth.p[a]].includes(w),"exact profile idle write");if(a===28&&w===0x2800)zeroWrites++;mem.set(a,w);},
    fresh:async()=>temp(),freshEvidence:async()=>({value:temp(),status:6}),freshPressure:async()=>{const w=mem.get(28),g1=[3.5,6,8.5,11][w&3],g2=[2,2.22,2.5,2.86,3.33,4,5,6.67,10][Math.min(8,(w>>7)&15)],o=(w>>2)&31,off=o&16?-(o&15):o;return Math.round(((w&0x2000?(badZero?1000:3):7726)*g1/3.5+off*3000)*g2/2*(w&0xd000?-1:1));},pause:async()=>{},restart:async()=>{throw Error("unexpected restart");},unconfirmed:async()=>{}};
-  const r=await V.analyze(io,realCal,AReal,{measure:true,readOnly:true,iface:"plc",allowRestart:true,bench:true,matrix:true,afeDiagnostic:true,exhaustive:true});
+  const r=await V.analyze(io,realCal,AReal,{measure:true,readOnly:true,iface:"plc",allowRestart:true,bench:true,matrix:true,afeDiagnostic:!fast,exhaustive:!fast,fastComparison:fast});
   check(r.restored&&JSON.stringify([...mem])===JSON.stringify(initial),"full diagnostic restores all RAM words");
   return {r,zeroWrites};
  };
@@ -373,6 +373,13 @@ async function test(V){
   const engine38=require("../nvm-reconstruction.js");
  const unknown38=engine38.calculate(blank,{pmin:0,pmax:100,pressureUnit:"%",limit:25000});
  check(unknown38.tk0PercentFsoPerK===null&&unknown38.tkePpmPerK===null,"unavailable TK values stay null");
- return "Beta 38 regression and unavailable TK units passed";
+  const short39=await e2e29({fast:true});
+ const d39=short39.r.diagnostic;
+ check(d39.fastComparison.earlyStop&&d39.fastComparison.executed===2&&d39.fastComparison.skippedAfterSuccess===6&&d39.matrixRows.filter(x=>x.status==="OK").length===2&&d39.restoreSamples.length===2&&d39.finalRam&&d39.finalNvm,"fast hardware sequence two profiles and full restore");
+ check(V.fastComparisonReady(AReal,rows36)&&!V.fastComparisonReady(AReal,rows36.slice(0,1)),"two valid profiles required");
+ check(!V.fastComparisonReady(AReal,[rows36[0],{...rows36[1],samples:rows36[1].samples.map(x=>({...x,freshStatus:0}))}]),"missing freshness prohibits early stop");
+ check(!V.fastComparisonReady(AReal,[rows36[0],{...rows36[1],median:20000,samples:rows36[1].samples.map(x=>({...x,adc:20000}))}]),"disagreement prohibits early stop");
+ check(c36[1].options.fastComparison===true,"short mode routed to adaptive measurement");
+ return "Beta 39 regression, adaptive short measurement and complete restoration passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

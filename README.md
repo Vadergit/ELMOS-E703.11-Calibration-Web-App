@@ -11,7 +11,10 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
-## Brückenrechner V2 (Beta 38 · Kennwerte und Messstatus)
+## Brückenrechner V2 (Beta 39 · adaptive Kurzprüfung)
+
+Beta 39: Messstatus direkt unter den Messbuttons, oben sichtbar und während Scrollen fixiert. Normaler V2-Ablauf beendet die TPGA-Matrix nach mindestens zwei konsistenten, vollständig frischen und registerbestätigten gültigen Messprofilen (max. 2 % Abweichung); bei fehlender Bestätigung werden weitere zulässige Kombinationen wie bisher gemessen. Unnötige Profile im JSON als übersprungen protokolliert. Sechs ADC-Werte pro Profil, Sicherheitsgrenzen, Originalprofil-Wiederherstellung, vollständige RAM-/NVM-Prüfung und Widerstandsauswertung unverändert. Kein vollständiger theoretischer Versorgungssweep im kurzen Modus.
+
 
 Beta 38: Beide Sensorbrücken-Rechner zeigen TK0 in % FSO/K (bezogen auf Signalhub bei T1) und TKE in ppm/K. Interne Rohgrössen tk0 und tkr bleiben zur Kompatibilität unverändert, explizite neue Einheitenfelder ergänzt. Live-Formelansicht angepasst. V2 zeigt während der Impedanzmessung und Abschlussprüfung einen dauerhaft sichtbaren Ladeindikator; Start und Download bis zum Abschluss gesperrt. Keine Änderung an Widerstandsmessung, Firmware oder NVM.
 
