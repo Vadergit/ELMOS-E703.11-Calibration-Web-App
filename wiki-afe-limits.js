@@ -37,12 +37,14 @@ if(typeof document==='undefined')return;
 const root=document.querySelector('[data-afe-limits]');if(!root)return;
 const en=document.documentElement.lang==='en', tr=(de,eng)=>en?eng:de;
 const fmt=(x,d=2)=>Number.isFinite(x)?x.toLocaleString(en?'en-GB':'de-CH',{maximumFractionDigits:d,minimumFractionDigits:0}):'–';
-const num=(id,de,eng,val,unit,hint,min,max)=>'<label class="al-field"><strong>'+tr(de,eng)+' <small>'+unit+'</small></strong><input id="al-'+id+'" type="number" step="any" value="'+val+'" '+(min!==undefined?'min="'+min+'"':'')+' '+(max!==undefined?'max="'+max+'"':'')+'><small>'+hint+'</small></label>';
+const num=(id,de,eng,val,unit,hint,min,max)=>'<label class="al-field"><strong>'+tr(de,eng)+'</strong><span class="al-input-unit"><input id="al-'+id+'" aria-label="'+tr(de,eng)+' ('+unit+')" type="number" step="any" value="'+val+'" '+(min!==undefined?'min="'+min+'"':'')+' '+(max!==undefined?'max="'+max+'"':'')+'><span aria-hidden="true">'+unit+'</span></span><small>'+hint+'</small></label>';
 const select=(id,de,eng,opts,def,hint)=>'<label class="al-field"><strong>'+tr(de,eng)+'</strong><select id="al-'+id+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+(v===def?'selected':'')+'>'+t+'</option>').join('')+'</select><small>'+hint+'</small></label>';
 const auto=tr('Automatisch','Automatic');
-root.innerHTML='<div class="al-top"><div><span class="article-meta">'+tr('AUSLEGUNGSWERKZEUG · MODELL','DESIGN TOOL · MODEL')+'</span><h3>'+tr('Was möchtest du berechnen?','What would you like to calculate?')+'</h3></div><button type="button" id="al-reset">'+tr('Beispiel laden','Reset example')+'</button></div>'+
-select('mode','Berechnungsziel','Calculation goal',[[0,tr('Brücke prüfen & Gain finden','Check bridge & find gain')],[1,tr('Zulässigen Nullpunkt berechnen','Find allowed zero offset')],[2,tr('Maximalen Druckhub berechnen','Find maximum pressure span')],[3,tr('Maximalen Temperatur-Offset berechnen','Find maximum temperature offset drift')]],0,tr('Wähle die gesuchte Grösse. Die anderen Werte bleiben fest.','Select the unknown quantity. The other values remain fixed.'))+
-'<div class="al-panel"><h3>'+tr('1 · Sensordaten','1 · Sensor data')+'</h3><div class="al-fields">'+
+const modeLabels=[[tr('Brücke prüfen','Check bridge'),tr('Passende Gains finden','Find feasible gains')],[tr('Nullpunkt','Zero offset'),tr('Zulässiges Offsetfenster','Allowed offset window')],[tr('Druckhub','Pressure span'),tr('Maximaler Signalhub','Maximum signal span')],[tr('Temperaturdrift','Thermal drift'),tr('Maximaler TK0','Maximum zero drift')]];
+const modeButtons='<div class="al-modes" role="group" aria-label="'+tr('Berechnungsziel','Calculation goal')+'">'+modeLabels.map((m,i)=>'<button type="button" data-al-mode="'+i+'" aria-pressed="'+(i===0)+'"><small>0'+(i+1)+'</small><strong>'+m[0]+'</strong><span>'+m[1]+'</span></button>').join('')+'</div>';
+root.innerHTML='<div class="al-top"><div><span class="article-meta">'+tr('AUSLEGUNGSWERKZEUG · V1.1','DESIGN TOOL · V1.1')+'</span><h3>'+tr('Was möchtest du berechnen?','What would you like to calculate?')+'</h3></div><button type="button" id="al-reset">'+tr('Beispiel laden','Reset example')+'</button></div>'+
+modeButtons+'<select id="al-mode" hidden><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>'+ 
+'<div class="al-panel"><h3>'+tr('1 · Sensordaten','1 · Sensor data')+'</h3><p class="al-intro">'+tr('Brückensignal am Nullpunkt, Druckhub und maximale Temperaturabweichungen.','Bridge zero, pressure span and maximum thermal deviations.')+'</p><div class="al-fields">'+
 num('offset','Nullpunkt bei Referenztemperatur','Zero at reference temperature',-.5,'mV/V',tr('Vorzeichen beachten; bei 0 % Druck.','Signed value at 0% pressure.'))+
 num('span','Druckhub (0 → 100 %)','Pressure span (0 → 100%)',3.7,'mV/V',tr('Betrag der Signaländerung, nicht Endwert.','Magnitude of the change, not the end value.'),0)+
 select('dir','Signalrichtung','Signal direction',[[1,tr('Steigend (+)','Rising (+)')],[-1,tr('Fallend (−)','Falling (−)')]],1,tr('Bei steigendem Druck.','As pressure increases.'))+
@@ -51,7 +53,7 @@ num('tke','Max. Hubänderung TKE','Max. span change',5,'± %',tr('Relative Hubä
 '</div><details><summary>'+tr('Temperaturgang in Abweichung umrechnen','Convert thermal coefficients to drift')+'</summary><div class="al-fields">'+
 num('tref','Referenztemperatur','Reference temperature',25,'°C','',-40,125)+num('tmin','Min. Temperatur','Min. temperature',-20,'°C','',-40,125)+num('tmax','Max. Temperatur','Max. temperature',85,'°C','',-40,125)+num('tk0','TK0-Betrag','Absolute TK0',.3,'mV/V / 100 K','',0)+num('tkes','TKE-Betrag','Absolute TKE',5,'% / 100 K','',0)+
 '</div><button type="button" id="al-thermal">'+tr('Abweichungen übernehmen','Apply drift values')+'</button><p id="al-thermal-msg" role="status"></p></details></div>'+
-'<div class="al-panel"><h3>'+tr('2 · Elmos-Einstellungen','2 · Elmos settings')+'</h3><div class="al-fields">'+
+'<div class="al-panel"><h3>'+tr('2 · Elmos-Einstellungen','2 · Elmos settings')+'</h3><p class="al-intro">'+tr('Verstärker fest vorgeben oder automatisch das passende Profil finden lassen.','Lock the gain stages or automatically select a feasible profile.')+'</p><div class="al-fields">'+
 select('sv','Brückenversorgung SVDD','Bridge supply SVDD',[[1.6,'1.6 V'],[2,'2.0 V'],[2.4,'2.4 V']],2.4,tr('2.4 V benötigt VDD ≥ 3.0 V.','2.4 V requires VDD ≥ 3.0 V.'))+
 select('g1','PGA1 (erste Stufe)','PGA1 (first stage)',[[0,auto],...[3.5,6,8.5,11].map(x=>[x,x+'×'])],0,tr('Hohe Verstärkung verbessert die Signalausnutzung.','High gain improves signal utilisation.'))+
 select('g2','PGA2 (zweite Stufe)','PGA2 (second stage)',[[0,auto],...[2,2.22,2.5,2.86,3.33,4,5,6.67,10].map(x=>[x,x+'×'])],0,tr('Nur dokumentierte Verstärkungen.','Documented gain values only.'))+
@@ -117,7 +119,8 @@ function drawIntervals(q){
 }
 function render(){
  const mode=Number($('mode').value),unknown=[null,'offset','span','drift'][mode];
- for(const id of ['offset','span','drift']){$(id).disabled=id===unknown;$(id).closest('label').classList.toggle('al-unknown',id===unknown);}
+ for(const b of root.querySelectorAll('[data-al-mode]'))b.setAttribute('aria-pressed',String(Number(b.dataset.alMode)===mode));
+ for(const id of ['offset','span','drift']){$(id).disabled=id===unknown;$(id).closest('label').classList.toggle('al-unknown',id===unknown);$(id).closest('label').setAttribute('data-unknown',id===unknown?tr('Wird berechnet','Calculated'):'');}
  const p={};for(const id of ids){if(id==='mode')continue;const e=$(id);p[id]=id===unknown?0:e.value.trim()===''||!e.validity.valid?NaN:Number(e.value);}
  p.tol=!!p.tol;
  let q;try{q=afeModel(p)}catch(e){$('output').innerHTML='<p class="wiki-note">'+tr('Bitte alle aktiven Eingaben vollständig und im gültigen Bereich ausfüllen.','Complete all active inputs with valid values.')+'</p>';return;}
@@ -148,6 +151,7 @@ function render(){
  $('output').innerHTML=html;
 }
 root.addEventListener('input',render);root.addEventListener('change',render);
+for(const b of root.querySelectorAll('[data-al-mode]'))b.addEventListener('click',()=>{$('mode').value=b.dataset.alMode;render();});
 $('reset').onclick=()=>{const defaults={offset:-.5,span:3.7,drift:.2,tke:5,sv:2.4,g1:0,g2:0,dir:1,aadc:.953854,target:25000,tol:0,mode:0,tref:25,tmin:-20,tmax:85,tk0:.3,tkes:5};for(const [k,v] of Object.entries(defaults))$(k).value=v;$('thermal-msg').textContent='';render();};
 $('thermal').onclick=()=>{const keys=['tref','tmin','tmax','tk0','tkes'],v=keys.map(k=>$(k).value.trim()!==''&&$(k).validity.valid?Number($(k).value):NaN);if(!v.every(Number.isFinite)||v[1]>v[0]||v[2]<v[0]){$('thermal-msg').textContent=tr('Temperaturbereich und Referenz prüfen.','Check temperature range and reference.');return;}const dt=Math.max(v[0]-v[1],v[2]-v[0]);if(v[4]*dt/100>100){$('thermal-msg').textContent=tr('Hubänderung über 100 % wird nicht modelliert.','Span changes above 100% are not modelled.');return;}$('drift').value=+(v[3]*dt/100).toFixed(8);$('tke').value=+(v[4]*dt/100).toFixed(8);$('thermal-msg').textContent=tr('Abweichungen übernommen.','Drift values applied.');render();};
 render();
