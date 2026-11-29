@@ -298,14 +298,15 @@ async function test(V){
  check(okCalls[1].exhaustive&&okCalls[2].exhaustive,"combined suite selects exhaustive mode");
  // End-to-end blank-start fixture uses the exact documented RAM differences.
  const e2e29=async({badZero=false,supplyFault=false}={})=>{
-  const mem=new Map(V.map.map(([a,i])=>[a,blank[i]]));for(const [a,v] of differences)mem.set(a,v);
+  const fixture=blank.slice();fixture[24]=0x48a0;fixture[25]=0x2e56;fixture[26]=0x04b4;fixture[15]=realCal.crc8(fixture)<<8;fixture[63]=realCal.crc16(fixture);
+  const mem=new Map(V.map.map(([a,i])=>[a,fixture[i]]));for(const [a,v] of differences)mem.set(a,v);
   const initial=[...mem];let idle=false,auth=null,latched=false,zeroWrites=0;
   const temp=()=>{const w=mem.get(30),g1=[1,1.5,2,3][(w>>2)&3],g2=[1,2,3,5][(w>>4)&3];return (w&3)===2?Math.round(8687*g1*g2):2600;};
   const status=()=>{if(supplyFault&&!idle&&mem.get(28)===0x2800)latched=true;return (idle?1:6)|(latched?0x80:0);};
-  const io={uid:async()=>"uid",nvm:async a=>blank[a/2],read:async a=>a===0x36||a===0x32?status():a===0x34?0:a===0x26?2600:mem.get(a)??0,grant:async()=>{},
+  const io={uid:async()=>"uid",nvm:async a=>fixture[a/2],read:async a=>a===0x36||a===0x32?status():a===0x34?0:a===0x26?2600:mem.get(a)??0,grant:async()=>{},
    authorize:async(o,p)=>{check([4,26,28,30].every(a=>mem.get(a)===o[a]),"only original profile before authorization");check((p[26]&~0x10)===0xc80&&p[4]===0x121a,"no power or ADC disable");auth={o,p};},
    write:async(a,w)=>{if(a===0x22){idle=w===0x7bba;return;}check(idle&&[auth.o[a],auth.p[a]].includes(w),"exact profile idle write");if(a===28&&w===0x2800)zeroWrites++;mem.set(a,w);},
-   fresh:async()=>temp(),freshEvidence:async()=>({value:temp(),status:6}),freshPressure:async()=>mem.get(28)===0x2800?(badZero?1000:3):mem.get(28)===0x1800?-7726:7726,pause:async()=>{},restart:async()=>{throw Error("unexpected restart");},unconfirmed:async()=>{}};
+   fresh:async()=>temp(),freshEvidence:async()=>({value:temp(),status:6}),freshPressure:async()=>{const w=mem.get(28),g1=[3.5,6,8.5,11][w&3],g2=[2,2.22,2.5,2.86,3.33,4,5,6.67,10][Math.min(8,(w>>7)&15)],o=(w>>2)&31,off=o&16?-(o&15):o;return Math.round(((w&0x2000?(badZero?1000:3):7726)*g1/3.5+off*3000)*g2/2*(w&0xd000?-1:1));},pause:async()=>{},restart:async()=>{throw Error("unexpected restart");},unconfirmed:async()=>{}};
   const r=await V.analyze(io,realCal,AReal,{measure:true,readOnly:true,iface:"plc",allowRestart:true,bench:true,matrix:true,afeDiagnostic:true,exhaustive:true});
   check(r.restored&&JSON.stringify([...mem])===JSON.stringify(initial),"full diagnostic restores all RAM words");
   return {r,zeroWrites};
@@ -317,6 +318,15 @@ async function test(V){
  const eFault=await e2e29({supplyFault:true});
  check(eFault.r.diagnostic.firstFault.bridgeSupplyEvent&&eFault.zeroWrites===1&&eFault.r.diagnostic.finalStatus&0x80,"internal-zero supply fault abort and restore");
  check(eok.r.diagnostic.afeDiagnostic.rows[1].id==="internal-zero-0-0","Beta 30 internal zero prioritized before offset and inversion");
- return "Beta 30 regression, priority internal zero, recovery and serial suite passed";
+  const sweep31=V.pressureSweepProfiles();
+ check(sweep31.length===102&&new Set(sweep31.map(v=>v.word)).size===102,"all 70 extra canonical pressure gain and 32 offset words");
+ check(sweep31[0].word===0x0980&&sweep31[1].word===0x2980,"2.86 first with signal and zero");
+ const b31={status:"OK",adcS:7726,spreadS:2},f31=[0x48a0,0x2e56,0x04b4];
+ check(V.pressureSweepGuard(sweep31[0],b31,f31,[2.2,2.6]).allowed&&!V.pressureSweepGuard(sweep31[0],b31,[0,0,0],[2.2,2.6]).allowed,"2.86 allowed only with confirmed filter");
+ check(!V.pressureSweepGuard(sweep31.find(x=>x.word===0x0c00),b31,f31,[2.2,2.6]).allowed,"unsafe pressure gain skipped");
+ check(eok.r.diagnostic.afeDiagnostic.pressureSweep.factor286.length===2&&eok.r.diagnostic.afeDiagnostic.pressureSweep.factor286.every(x=>x.status==="OK"),"2.86 measured both modes");
+ check(eok.r.diagnostic.afeDiagnostic.pressureSweep.rows.some(x=>x.status.startsWith("übersprungen")),"unsafe profiles logged");
+ check(eBad.r.diagnostic.afeDiagnostic.pressureSweep.rows.filter(x=>x.zero).every(x=>x.status.startsWith("übersprungen")),"invalid zero blocks additional zero sweep");
+ return "Beta 31 regression, 102 pressure profiles, gain guards, 2.86 and restoration passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

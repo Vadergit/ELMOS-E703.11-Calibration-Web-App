@@ -6838,7 +6838,7 @@ if(typeof document!=='undefined') (function UI(){
       if(!matrix||expectedOhm!==null)throw Error('V2: AFE-Diagnose nur im automatischen Messlauf.');
       const baseAllowed=allowed.map(p=>({...p,28:current1}));
       const unity=baseAllowed.find(p=>((p[26]>>4)&15)===((current0>>4)&15)&&(p[30]&0x3c)===0);
-      const extra=diagnosticProof?(pressureIsolation&&diagnosticProof.polarity===true?ELMOS_BRIDGE_V2.polarityProfiles(original,unity,diagnosticProof.pressureAdc):!pressureIsolation?ELMOS_BRIDGE_V2.afeDiagnosticProfiles(original,unity,diagnosticProof.pressureAdc,exhaustive):[]).map(p=>p.profile):[];
+      const extra=diagnosticProof?(pressureIsolation&&diagnosticProof.polarity===true?ELMOS_BRIDGE_V2.polarityProfiles(original,unity,diagnosticProof.pressureAdc):!pressureIsolation?ELMOS_BRIDGE_V2.afeDiagnosticProfiles(original,unity,diagnosticProof.pressureAdc,exhaustive):[]).filter(p=>!p.sweep||diagnosticProof.sweepId===p.id&&ELMOS_BRIDGE_V2.pressureSweepGuard(p,diagnosticProof.sweepBaseline,diagnosticProof.filterWords,ELMOS_TEMPERATURE_AFE.SUPPLY_LIMITS[current0&3]).allowed).map(p=>p.profile):[];
       if(![...baseAllowed,...extra].some(p=>[4,26,28,30].every(a=>p[a]===target[a])))throw Error('V2: AFE-Zielprofil nicht freigegeben.');
      }else if(!allowed.some(p=>[4,26,30].every(a=>p[a]===target[a])))throw Error('V2: Zielprofil nicht freigegeben.');
      authorization={original:{...original},target:{...target}};

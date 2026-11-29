@@ -1,3 +1,7 @@
+## v0.7.267 – Brückenrechner V2 Beta 31
+
+- Beta 31: Druck-AFE Gain-Sweep 4 PGA1 × 9 PGA2 je mit echtem Sensorsignal und internem Nullsignal; PGA2 2.86 zuerst (0x0980/0x2980). Offset-DAC ±1…8 bei Minimum-Gain je Eingangsmodus geplant. Jede zusätzliche Stufe nur mit bestätigter Live-Referenz, dokumentiertem Filterprofil und konservativer PGA1-/ADC_S-Reserve; bei Grenzwert Fehlerzweig stoppen und Originalprofil wiederherstellen. ADC_S-Limit beim dokumentierten 790-Hz-Filter ±17500 Digits. Alle Ergebnisse/Skips im gemeinsamen JSON; keine Ohm-Korrektur, keine RPGA2-/SVDD-Umschaltung, kein NVM-Schreiben.
+
 ## v0.7.266 – Brückenrechner V2 Beta 30
 
 - Beta 30: Nach PLC-Timeout in Beta 29 wird der interne Nullsignaltest zuerst durchgeführt, mit nur einem Unity-Brückenprofil vorab statt wiederholter TPGA-Matrix. Danach weitere AFE-Varianten und vollständige TPGA-/Polaritätsmatrix. Bei Abbruch bleiben gültige Rohmessungen und unbestätigte Teilmatrix-Auswertung erhalten; Fehlerphase dokumentiert. Keine Wiederholung unbestätigter Schreibbefehle, keine Änderung USB/Firmware, RPGA2/SVDD oder NVM.

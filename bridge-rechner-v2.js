@@ -265,6 +265,38 @@ const ELMOS_BRIDGE_V2=(()=>{
  }
  // Beta 24: bounded one-factor pressure AFE variations. No supply, routing,
  // correction-enable or pad changes. Only the observed factory pressure profile.
+ const PRESSURE_PGA1=[3.5,6,8.5,11],PRESSURE_PGA2=[2,2.22,2.5,2.86,3.33,4,5,6.67,10];
+ // Canonical 4×9 gain encodings; codes 9–15 alias the documented code 8.
+ function pressureSweepProfiles(){
+  const profiles=[];
+  for(const zero of [false,true])for(let i=0;i<4;i++)for(let j=0;j<9;j++){
+   if(i===0&&j===0)continue; // measured as control-before / internal-zero-0-0
+   profiles.push({id:"pressure-sweep-"+(zero?"zero":"signal")+"-"+i+"-"+j,label:(zero?"Nullsignal":"Sensorsignal")+" · PGA1 "+PRESSURE_PGA1[i]+" × PGA2 "+PRESSURE_PGA2[j],word:0x0800|(zero?0x2000:0)|i|(j<<7),sweep:true,zero,pga1:PRESSURE_PGA1[i],pga2:PRESSURE_PGA2[j],offsetStep:0});
+  }
+  // Single-variable offset sweep at minimum pressure gains.
+  for(const zero of [false,true])for(let n=1;n<=8;n++)for(const sign of [-1,1]){
+   const step=n*sign,code=sign<0?16+n:n;
+   profiles.push({id:"pressure-offset-"+(zero?"zero":"signal")+"-"+step,label:(zero?"Nullsignal":"Sensorsignal")+" · Offset "+step*50+" mV/V nach PGA1",word:0x0800|(zero?0x2000:0)|(code<<2),sweep:true,zero,pga1:3.5,pga2:2,offsetStep:step});
+  }
+  return profiles.sort((a,b)=>((a.pga1===3.5&&a.pga2===2.86&&!a.offsetStep)?-1:0)-((b.pga1===3.5&&b.pga2===2.86&&!b.offsetStep)?-1:0));
+ }
+ function pressureSweepGuard(v,baseline,filterWords,svddLimits){
+  // Exact supported field filter; do not assume temperature ADC full scale for ADC_S.
+  const adcGain=eq(filterWords,[0x48a0,0x2e56,0x04b4])?.762939:null;
+  const adcLimit=adcGain===null?null:Math.floor(.7*32768*adcGain),reserve=adcLimit===null?null:Math.floor(adcLimit*.9);
+  if(!v.sweep||!baseline||baseline.status!=="OK"||!Number.isFinite(baseline.adcS)||!Number.isFinite(baseline.spreadS)||adcGain===null||!svddLimits||v.zero&&Math.abs(baseline.adcS)>350)return {allowed:false,reason:"Referenz / Druckfilter / internes Nullsignal nicht bestätigt",adcGain,adcLimit,reserve};
+  // Infer conservative magnitude from live ADC_S; include gain tolerances and drift.
+  const b=(Math.abs(baseline.adcS)+Math.max(20,baseline.spreadS*3))/(32768*adcGain*2*.95);
+  const pga1Out=b*(v.pga1/3.5)*(1.05/.95);
+  const offsetV=Math.abs(v.offsetStep)*.05*svddLimits[1]*1.05;
+  // Offset of opposite sign is not relied on for safety; conservative absolute sum.
+  const worstAdcV=(pga1Out+offsetV)*v.pga2*1.05;
+  const worstDigits=worstAdcV*32768*adcGain;
+  // At 2.4 V supply, PGA1 linear SE output is bounded; limiting diff to
+  // 0.45 V is conservative even at minimum nominal supply tolerance.
+  const allowed=pga1Out<=.45&&worstDigits<=reserve;
+  return {allowed,reason:allowed?null:"PGA1-/ADC_S-Reserve nicht ausreichend",adcGain,adcLimit,reserve,pga1OutBoundV:pga1Out,offsetBoundV:offsetV,worstAdcV,worstDigits};
+ }
  function afeDiagnosticProfiles(original,unity,pressureAdc,exhaustive=false){
   if(original[28]!==0x0800||!Number.isInteger(pressureAdc)||Math.abs(pressureAdc)>8000||
      !unity||((unity[26]>>4)&15)!==((original[26]>>4)&15))return [];
@@ -280,7 +312,8 @@ const ELMOS_BRIDGE_V2=(()=>{
     {id:"pga2-invert",label:"PGA2 intern invertiert",word:0x4800},
     {id:"adc-invert",label:"Druck-ADC invertiert",word:0x8800},
     ...temperatureGainPairs().map(([se,diff,g1,g2])=>({id:"internal-zero-"+se+"-"+diff,label:"PGA1 internes Nullsignal · TPGA "+g1+" × "+g2,word:0x2800,g1,g2,tempWord:(unity[30]&~0x3c)|(se<<2)|(diff<<4)})),
-    {id:"internal-zero-control",label:"PGA1 internes Nullsignal · Unity-Kontrolle",word:0x2800,g1:1,g2:1,tempWord:unity[30]}
+    {id:"internal-zero-control",label:"PGA1 internes Nullsignal · Unity-Kontrolle",word:0x2800,g1:1,g2:1,tempWord:unity[30]},
+    ...pressureSweepProfiles()
    ]:[]),
    {id:"control-after",label:"Referenz nach AFE-Variationen",word:0x0800}
   ].map(x=>({...x,profile:{...base,28:x.word,...(x.tempWord===undefined?{}:{30:x.tempWord})}}));
@@ -437,23 +470,27 @@ const ELMOS_BRIDGE_V2=(()=>{
     const x=d.afeDiagnostic={schema:"bridge-afe-24",rows:[],skipped:[],pressureReference:d.pressure?.adc??null};
     const unity=rows.find(v=>v.code===d.originalCode&&v.g1===1&&v.g2===1&&v.status==="OK");
     const variants=d.pressure?.stable&&typeof io.freshPressure==="function"?afeDiagnosticProfiles(original,unity?.profile,d.pressure.adc,exhaustive):[];
-    let zeroBase=null;
-    if(exhaustive){const zero=variants.filter(v=>v.id.startsWith("internal-zero-")),rest=variants.filter(v=>!v.id.startsWith("internal-zero-"));if(zero.length)variants.splice(0,variants.length,rest[0],...zero,...rest.slice(1));}
+    let zeroBase=null,signalBase=null;
+    const filterWords=words.slice(24,27),svddLimits=A.SUPPLY_LIMITS[original[26]&3];
+    if(exhaustive){const zero=variants.filter(v=>v.id.startsWith("internal-zero-")),sweep=variants.filter(v=>v.sweep),rest=variants.filter(v=>!v.sweep&&!v.id.startsWith("internal-zero-"));if(zero.length)variants.splice(0,variants.length,rest[0],zero[0],...sweep,...zero.slice(1),...rest.slice(1));}
+    x.pressureSweep={planned:variants.filter(v=>v.sweep).length,filterWords,referenceOhm:SUITE_REF,policy:"Keine Widerstandskorrektur. Dokumentierte Gain-Wörter; jeder Test mit Rücklesen und Wiederherstellung. 2.86 zuerst."};
     x.skipped.push({id:"rpga2",reason:"Keine unabhängige Strombestätigung; RPGA2/SVDD bleiben unverändert."},{id:"pressure-off",reason:"Druckpfad-Deaktivierung in dieser Beta nicht freigegeben."});
     if(!variants.length)x.skipped.push({id:"afe",reason:"Nur bestätigtes Factory-Druckprofil 0x0800 mit stabilem ADC_S ±8000 Digits und gültigem Unity-Profil zugelassen."});
     for(const v of variants){
      const row={...v,samples:[],status:"offen",i2u:A.rpga(d.originalCode).i2u};x.rows.push(row);
      phase="AFE-Diagnose: "+v.label;
+     if(v.sweep){row.guard=pressureSweepGuard(v,v.zero?zeroBase:signalBase,filterWords,svddLimits);if(!row.guard.allowed){row.status="übersprungen – "+row.guard.reason;continue;}}
      if(v.g1*v.g2>1&&(!zeroBase||Math.abs(zeroBase.adcS)>350||!matrixGainAllowed(v,zeroBase))){row.status="übersprungen – internes Nullsignal / Gain-Reserve";continue;}
      note(phase);
-     await io.authorize(original,v.profile,{pressureAdc:d.pressure.adc});
+     await io.authorize(original,v.profile,{pressureAdc:d.pressure.adc,...(v.sweep?{sweepId:v.id,sweepBaseline:v.zero?zeroBase:signalBase,filterWords}:{})});
      try{
       row.actualStart=await activate(v.profile);
       await io.pause(300);await io.read(0x2a);
       for(let i=0;i<6;i++){
        const t=await sample(),adcS=await io.freshPressure();await fault();
        row.samples.push({...t,adcS,adcSWord:adcS&65535});
-       if(Math.abs(t.adc)>23593||Math.abs(adcS)>23593){row.status="ADC ausserhalb empfohlenem Bereich";break;}
+       const pressureLimit=row.guard?.adcLimit??(eq(filterWords,[0x48a0,0x2e56,0x04b4])?17500:23593);
+       if(Math.abs(t.adc)>23593||Math.abs(adcS)>pressureLimit){row.status="ADC ausserhalb empfohlenem Bereich";break;}
       }
       row.actualEnd=await checkProfile(v.profile);
       if(row.samples.length===6&&row.status==="offen"){
@@ -465,11 +502,15 @@ const ELMOS_BRIDGE_V2=(()=>{
       }
      }catch(e){row.status="Abbruch: "+e.message;throw e;}
      await restore();
+     if(v.id==="control-before")signalBase=row;
      if(v.id==="internal-zero-0-0"){zeroBase={...row,median:row.adcT};if(row.status==="OK"&&Math.abs(row.adcS)>350){row.zeroSignalConfirmed=false;x.skipped.push({id:"internal-zero-higher",reason:"Interner Nullpunkt nicht ausreichend bestätigt (ADC_S > ±350 Digits)."});}else row.zeroSignalConfirmed=row.status==="OK";}
      if(v.id==="control-before"&&row.status!=="OK"){x.skipped.push({id:"remaining",reason:"AFE-Kontrollprofil nicht stabil."});break;}
-     if(row.status!=="OK"&&v.id!=="control-after"){if(v.id.startsWith("internal-zero-")){zeroBase=null;continue;}x.skipped.push({id:"remaining",reason:"ADC-Grenze oder Instabilität; weitere AFE-Variationen nicht ausgeführt."});break;}
+     if(row.status!=="OK"&&v.id!=="control-after"){if(v.sweep){if(v.zero)zeroBase=null;else signalBase=null;continue;}if(v.id.startsWith("internal-zero-")){zeroBase=null;continue;}x.skipped.push({id:"remaining",reason:"ADC-Grenze oder Instabilität; weitere AFE-Variationen nicht ausgeführt."});break;}
     }
     x.summary=afeDiagnosticSummary(x.rows.filter(v=>!v.id.startsWith("internal-zero-")||v.id==="internal-zero-0-0"));
+    x.pressureSweep.rows=x.rows.filter(v=>v.sweep).map(v=>({id:v.id,word:v.word,pga1:v.pga1,pga2:v.pga2,offsetStep:v.offsetStep,zero:v.zero,status:v.status,guard:v.guard,adcS:v.adcS??null,adcT:v.adcT??null,deltaAdcT:Number.isFinite(v.adcT)&&Number.isFinite(signalBase?.adcT)?v.adcT-signalBase.adcT:null,resistanceOhm:v.resistanceOhm??null,referenceRatio:Number.isFinite(v.resistanceOhm)?SUITE_REF/v.resistanceOhm:null}));
+    x.pressureSweep.measured=x.pressureSweep.rows.filter(v=>v.status==="OK").length;
+    x.pressureSweep.factor286=x.pressureSweep.rows.filter(v=>v.pga1===3.5&&v.pga2===2.86&&v.offsetStep===0);
     x.internalZero={rows:x.rows.filter(v=>v.id.startsWith("internal-zero-")).map(v=>({id:v.id,status:v.status,g1:v.g1,g2:v.g2,adcS:v.adcS??null,adcT:v.adcT??null,normalizedAdc:Number.isFinite(v.adcT)?v.adcT/((v.g1??1)*(v.g2??1)):null,nominalResistanceOhm:v.resistanceOhm??null})),baselineAdcS:d.pressure?.adc??null,zeroSignalConfirmed:x.rows.find(v=>v.id==="internal-zero-0-0")?.zeroSignalConfirmed===true,interpretation:"PGA1-Eingang auf internen Gleichtakt; keine physische Trennung der Brücke oder des Strompfads."};
    }
   }catch(e){error=e.message;d.benchError=error;d.failureContext={phase,message:error,dirty,at:new Date().toISOString()};}
@@ -614,7 +655,7 @@ const ELMOS_BRIDGE_V2=(()=>{
  // Temporary field investigation: one run, one export, no unknown-load regulator sweep.
  const SUITE_REF=11160,SUITE_TOL=10;
  async function diagnosticSuite(run,A,{identity,progress=()=>{},now=()=>new Date().toISOString()}={}){
-  const initial=identity(),report={schema:"bridge-v2-diagnostic-suite-30",version:"0.7.266",startedAt:now(),uid:initial?.uid??null,reference:{ohm:SUITE_REF,tolerancePercent:SUITE_TOL,source:"Anwenderwert, nicht als Messwert verwendet",completeConnectedLoadVerified:false},stages:[],events:[],absoluteVerified:false,priorFieldEvidence:{version:"0.7.263",uid:"002000FDF6F5",rpga:12,tpga:1,expectedAdc:-159,observedAdc:30364,statusBefore:0xc01e,statusDuring:0xc09e,interpretation:"STATUS.bs_fail; keine Wiederholung der RPGA2-Umschaltung"},limitations:["Keine physikalische SVDD-/VDD- oder unabhängige Strommessung.","Keine automatische Änderung RPGA2/SVDD, keine NVM-Programmierung.","Referenz 11.16 kΩ ist eine Vergleichsannahme; keine Absolutkalibrierung."]};
+  const initial=identity(),report={schema:"bridge-v2-diagnostic-suite-31",version:"0.7.267",startedAt:now(),uid:initial?.uid??null,reference:{ohm:SUITE_REF,tolerancePercent:SUITE_TOL,source:"Anwenderwert, nicht als Messwert verwendet",completeConnectedLoadVerified:false},stages:[],events:[],absoluteVerified:false,priorFieldEvidence:{version:"0.7.263",uid:"002000FDF6F5",rpga:12,tpga:1,expectedAdc:-159,observedAdc:30364,statusBefore:0xc01e,statusDuring:0xc09e,interpretation:"STATUS.bs_fail; keine Wiederholung der RPGA2-Umschaltung"},limitations:["Keine physikalische SVDD-/VDD- oder unabhängige Strommessung.","Keine automatische Änderung RPGA2/SVDD, keine NVM-Programmierung.","Referenz 11.16 kΩ ist eine Vergleichsannahme; keine Absolutkalibrierung."]};
   const same=()=>{const q=identity();return !!initial?.uid&&q?.uid===initial.uid&&q?.port===initial.port&&q?.session===initial.session;};
   let blocked=null;
   const emit=(stage,message)=>{report.events.push({at:now(),stage,message});progress(message);};
@@ -650,7 +691,7 @@ const ELMOS_BRIDGE_V2=(()=>{
   if(!before?.diagnostic||!before.words?.length||!before.diagnostic.factoryTrimMatches||before.diagnostic.ramDifferences?.some(x=>!x.allowed&&!x.knownStartup)||(before.diagnostic.diag&0xc0aa))blocked=blocked||"Vorprüfung: Factory-Konfiguration oder Hardwarezustand nicht bestätigt.";
   const bench={bench:true,matrix:true,restartConsent:true,afeDiagnostic:true,exhaustive:true,expectedOhm:null,tolerance:SUITE_TOL};
   const freshStart=!!(before?.diagnostic?.status&0x80);
-  await phase("afe-offset-pga","2/4 Internes Nullsignal zuerst, danach Druck-AFE",true,{...bench,pressureIsolation:false,freshStart},true);
+  await phase("afe-offset-pga","2/4 PGA2 2.86, vollständige Druck-AFE-Matrix und internes Nullsignal",true,{...bench,pressureIsolation:false,freshStart},true);
   await phase("matrix-polarity","3/4 Vollständige TPGA-Matrix und Polarität",true,{...bench,pressureIsolation:true},true);
   skip("rpga2-reference","RPGA 12 hat bereits STATUS.bs_fail und ADC_T ausserhalb des Bereichs ausgelöst; weitere Versorgungsstufen gesperrt, bis Strom und SVDD unabhängig geklärt sind.");
   skip("pressure-off","Druck-ADC AUS führte bereits zu Sättigung von ADC_T und ADC_TC.");
@@ -679,10 +720,10 @@ const ELMOS_BRIDGE_V2=(()=>{
     const cmp=report.stages.find(x=>x.nominalComparison)?.nominalComparison;
     if(cmp)result.append(node("p","Nominalmodell: "+(cmp.resistanceOhm/1000).toFixed(3)+" kΩ · Referenz 11.160 kΩ · Abweichung "+cmp.deviationPercent.toFixed(2)+" % · keine Absolutbestätigung.","bv2-warning"));
     status.textContent=report.status==="completed"?"Prüflauf beendet. Diagnose & Ergebnisse herunterladen.":"Prüflauf teilweise beendet / gesperrt. JSON enthält auch Fehler und ausgelassene Tests.";
-   }catch(e){report={schema:"bridge-v2-diagnostic-suite-30",version:"0.7.266",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Diagnosefehler – JSON herunterladen.";}
+   }catch(e){report={schema:"bridge-v2-diagnostic-suite-31",version:"0.7.267",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Diagnosefehler – JSON herunterladen.";}
    finally{busy=false;start.disabled=false;download.disabled=!report;}
   };
-  download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Brueckendiagnose_Beta30_"+(report.uid||"unbekannt")+"_"+(report.startedAt||report.finishedAt||new Date().toISOString()).replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Brueckendiagnose_Beta31_"+(report.uid||"unbekannt")+"_"+(report.startedAt||report.finishedAt||new Date().toISOString()).replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  }
  // Local checkpoint alone is not an active hardware calibration.
  function measurementBlock({points,staged,nvmDone,baseline,port,session,uid,archive}){
@@ -762,6 +803,6 @@ const ELMOS_BRIDGE_V2=(()=>{
   const reason=ready?"":!canPrepare?(isSsp3?"SSP3-Prüfplatztest benötigt One-Wire.":"DIY-Lastschalter oder unterstützter RAM-Transport fehlt."):"UID-/Sitzungsgebundener Kaltstartnachweis fehlt.";
   return {adapter,iface,power:power===true,genericRam:genericRam===true,cold:actualCold,canPrepare,ready,reason};
  }
- return Object.freeze({map,plan,analyze,mount,diagnosticSuite,restartSupported,benchStartGate,rangeSelection,referenceProbePlan,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,temperatureGainPairs,fullModelSweep,matrixGainAllowed,matrixEstimate,matrixResult,matrixEvidence,afeDiagnosticProfiles,afeDiagnosticSummary,isolationProfiles,isolationSummary,polarityProfiles,polaritySummary,currentPathReview,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport,legacyI2cStartSupported,legacyI2cStartReport,recommendRpga,pressureSummary});
+ return Object.freeze({map,plan,analyze,mount,diagnosticSuite,restartSupported,benchStartGate,rangeSelection,referenceProbePlan,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,temperatureGainPairs,fullModelSweep,matrixGainAllowed,matrixEstimate,matrixResult,matrixEvidence,afeDiagnosticProfiles,pressureSweepProfiles,pressureSweepGuard,afeDiagnosticSummary,isolationProfiles,isolationSummary,polarityProfiles,polaritySummary,currentPathReview,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport,legacyI2cStartSupported,legacyI2cStartReport,recommendRpga,pressureSummary});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_BRIDGE_V2;
