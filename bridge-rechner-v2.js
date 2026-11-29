@@ -389,7 +389,7 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(m)lines.push("Rohschätzung Widerstand: "+f(m.resistanceOhm/1000,3)+" kΩ","Rohschätzung Strom: "+f(m.current*1000,1)+" µA","Rohschätzung Leistung: "+f(m.powerMw,3)+" mW");
      if(Number.isFinite(x.correctedAdc))lines.push("Werkskorrekturmodell: "+f(x.correctedAdc,1)+" Digits (DSP-Temperatur, keine validierte Ohm-Korrektur)");
      if(x.restartAvailable!==undefined)lines.push("Kaltstart / Prüfplatzfreigabe bestätigt: "+(x.restartAvailable?"Ja":"Nein"));
-     if(x.startGate)lines.push("Adapter: "+x.startGate.adapter+" · "+x.startGate.iface,"Kaltstartbeleg: "+(x.startGate.cold?"Ja":"Nein"),"Prüfplatzfreigabe: "+(x.startGate.ready?"Ja":x.startGate.reason),"Automatischer Neustart möglich: "+(x.startGate.canPrepare?"Ja":"Nein"),"Lastschalter DIY: "+(x.startGate.power?"Ja":"Nein"),"RAM-Transport: "+(x.startGate.genericRam?"Ja":"Nein"));
+     if(x.startGate)lines.push("Adapter: "+x.startGate.adapter+" · "+x.startGate.iface,"Kaltstartbeleg: "+(x.startGate.cold?"Ja":"Nein"),"Prüfplatzfreigabe: "+(x.startGate.ready?"Ja":x.startGate.reason),"Automatischer Neustart möglich: "+(x.startGate.canPrepare?"Ja":"Nein"),"Lastschalter DIY: "+(x.startGate.power?"Ja":"Nein"),"RAM-Transport: "+(x.startGate.genericRam?"Ja":"Nein"),"ESP32 Druck-Blank-RAM-Start (nur V2): "+(x.startGate.blankRamStart?"Ja":"Nein"));
      if(x.predicted)lines.push("Erwarteter Strom: "+f(x.predicted.current*1000,1)+" µA","Erwarteter ADC_T (ideales Modell): "+x.predicted.adc,"Erwarteter MUX: "+f(x.predicted.mux*1000,1)+" mV","MUX aus ADC_T (nominal): "+f(x.mux*1000,1)+" mV","Modell-Messbereich: "+(x.predicted.valid?"gültig":"ausserhalb"));
      if(x.benchSteps)lines.push("Prüfplatzablauf:",...x.benchSteps);
      if(x.benchError)lines.push("Messfehler: "+x.benchError);
@@ -418,6 +418,20 @@ const ELMOS_BRIDGE_V2=(()=>{
   if(archive?.active&&!["calibration","output"].includes(archive.current?.type))return "Aktives Prüf-/Loggingprotokoll zuerst im Archiv abschliessen.";
   return null;
  }
+ // A blank chip deliberately fails the firmware's AFE-ready probe even
+ // after PLC START executed. Accept an explicit adapter response only, not
+ // a timeout, and only after the independent CRC/UID-checked blank RAM start.
+ // This is V2 RAM-test evidence, never firmware/NVM write authorization.
+ function blankPowerStartAcknowledged(attempt,{timingRequired=false}={}){
+  if(attempt?.command!=="PLC START"||attempt.vddSwitchConfigured!==true||attempt.recover!==false)return false;
+  const reply=attempt.startReply;
+  if(typeof reply!=="string"||!reply.split(/\r?\n/).some(l=>l.trim()==="!BRIDGE PLC_NO_VALID_FRAME"))return false;
+  if(timingRequired&&!reply.split(/\r?\n/).some(l=>/^# PLC_START_TIMING\b/.test(l)&&Number(l.match(/\bOFF_MS=(\d+)/)?.[1])>0&&Number(l.match(/\bFIRST_BEGIN_US=(\d+)/)?.[1])>0&&Number(l.match(/\bFIRST_END_US=(\d+)/)?.[1])>=Number(l.match(/\bFIRST_BEGIN_US=(\d+)/)?.[1])))return false;
+  return Array.isArray(attempt.addressProbes)&&attempt.addressProbes.some(p=>p.address==="0x6C"&&p.result==="CRC_OK"&&p.word==="0x0000");
+ }
+ function blankStartMatches(proof,{port,session,uid,adapter,iface,board,power,chip,addressVerified,attempt,timingRequired=false}){
+  return adapter==="bridge"&&iface==="plc"&&board==="ESP32-C3 SuperMini"&&power===true&&chip===true&&addressVerified===true&&!!uid&&!!port&&proof?.port===port&&proof.session===session&&proof.uid===uid&&proof.attempt===attempt&&attempt?.result==="ram-measurement-confirmed"&&blankPowerStartAcknowledged(attempt,{timingRequired});
+ }
  function restartSupported({adapter,iface,power,genericRam,plcRam,i2cNvm,cold}){
   return adapter==='bridge'&&power===true&&genericRam===true&&cold===true&&((iface==='plc'&&plcRam===true)||(iface==='i2c'&&i2cNvm===true));
  }
@@ -430,6 +444,6 @@ const ELMOS_BRIDGE_V2=(()=>{
   const reason=ready?"":!canPrepare?(isSsp3?"SSP3-Prüfplatztest benötigt One-Wire.":"DIY-Lastschalter oder unterstützter RAM-Transport fehlt."):"UID-/Sitzungsgebundener Kaltstartnachweis fehlt.";
   return {adapter,iface,power:power===true,genericRam:genericRam===true,cold:actualCold,canPrepare,ready,reason};
  }
- return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,matrixGainAllowed,matrixEstimate,matrixResult,unknownSiblingAllowed,measurementBlock});
+ return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,matrixGainAllowed,matrixEstimate,matrixResult,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_BRIDGE_V2;

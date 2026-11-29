@@ -218,7 +218,7 @@ if(typeof document!=='undefined') (function UI(){
     if(st.adapterKind==='bridge'){
      const port=st.port;
      st.psscRamRecovery=false;st.plcAddressVerified=false;st.plcAddressProbes=[];
-     st.readOnlySensor=null;st.bridgeColdStart=null;st.uid=null;
+     st.readOnlySensor=null;st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.uid=null;
      stopLive();
      logging('Auto-Connect: vollständige Bridge-Neuinitialisierung wie manuell; bei Bedarf temporäre PLC-RAM-Freigabe.');
      await firmware();
@@ -2509,7 +2509,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){return serialize(async()=>{if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error('USB-Verbindung nicht geöffnet');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+text.slice(0,18))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+text);await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!')))throw Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));return ans})}
+ async function exchange(text,timeout=2500){return serialize(async()=>{if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error('USB-Verbindung nicht geöffnet');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+text.slice(0,18))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+text);await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -2768,6 +2768,16 @@ if(typeof document!=='undefined') (function UI(){
   attempt.result='ram-measurement-confirmed';
   attempt.effectiveBaud=st.bridgeEffectiveBaud;
   attempt.address='0x6C';
+  // Do not set st.bridgeColdStart: the firmware itself did not arm its
+  // cold-start latch on the blank AFE response. Store V2-only proof after
+  // the existing verified RAM initialization has checked all 64 NVM words.
+  const backup=st.nvmBackupProof;
+  if(st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&
+     backup?.port===port&&backup.session===session&&backup.uid===uid&&backup.source==='ram-initialization'&&
+     CAL.uncalibratedPressureBlank(backup.words)&&ELMOS_BRIDGE_V2.blankPowerStartAcknowledged(attempt,{timingRequired:st.bridgeStartupTiming===true})){
+   st.bridgeV2BlankStart={port,session,uid,attempt};
+   logging('V2: ESP32-Lastschalterstart und CRC-geprüfter Druck-Blank-RAM-Start bestätigt; nur Prüfplatz-RAM-Test, keine NVM-Freigabe.');
+  }
   return true;
  }
  function i2cColdStartReply(reply){
@@ -2775,7 +2785,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function connectBridgeChip({autoProbe=false}={}){
   st.bridgeRxNote='';
-  st.bridgeColdStart=null;
+  st.bridgeColdStart=null;st.bridgeV2BlankStart=null;
   st.bridgePlcAttempts=[];st.bridgeEffectiveBaud=null;
   const port=st.port,session=st.sessionIndex;
   // PLC START opens the short NVM startup window on a physically wired
@@ -2824,7 +2834,8 @@ if(typeof document!=='undefined') (function UI(){
     return true;
    }catch(e){
     attempt.result='failed';attempt.error=e.message;
-    if(!retryable(e)||st.closing||st.port!==port)throw e;
+    if(attempt.command==='PLC START'&&typeof e.adapterReply==='string')attempt.startReply=e.adapterReply;
+    if(!(retryable(e)||retryable({message:e.adapterReply||''}))||st.closing||st.port!==port)throw e;
     await noteBridgeRx(attempt);
     return false;
    }
@@ -3919,7 +3930,7 @@ if(typeof document!=='undefined') (function UI(){
   st.reinitRunning=true;st.ramRecoveryAttempted=false;st.ramRecoveryRetryable=false;
   st.psscRamRecovery=false;st.coldStartAfeRestored=false;st.calibrationPreflight=null;
   st.startupTrials=[];
-  if(newCalibrationStart){st.bridgeColdStart=null;st.magicResult=null;st.ptcHardware=null;st.temperatureBaseline=null;st.nvmBackupProof=null;}
+  if(newCalibrationStart){st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.magicResult=null;st.ptcHardware=null;st.temperatureBaseline=null;st.nvmBackupProof=null;}
   st.chip=false;st.readOnlySensor=null;st.plcAddressVerified=false;st.plcAddressProbes=[];stopLive();
   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
   st.adc=null;st.dsp=null;st.dspError=null;st.dspT=null;st.dspTError=null;st.afe=null;st.afe0=null;st.boot=null;st.regs={};
@@ -5897,12 +5908,12 @@ if(typeof document!=='undefined') (function UI(){
      if(st.uid?.hex!==expected.id)throw Error('Anderer Chip angeschlossen');
      if(demoEnabled)demoPort.reboot();
      else if(i2cNvmSupported()){
-      st.bridgeColdStart=null;
+      st.bridgeColdStart=null;st.bridgeV2BlankStart=null;
       const reply=await exchange('I2C COLD START',6000);
       if(!i2cColdStartReply(reply))throw Error('Sensor antwortet nach dem Kaltstart nicht direkt über I²C');
       st.measurementPeriod=await readReg(0x0E);
      }else if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
-      st.bridgeColdStart=null;
+      st.bridgeColdStart=null;st.bridgeV2BlankStart=null;
       try{recoveredAfterBoot=await bridgeAccess({power:true})}
       catch(e){
        if(!e.message.includes('PLC_NO_VALID_FRAME'))throw e;
@@ -6703,7 +6714,11 @@ if(typeof document!=='undefined') (function UI(){
  document.querySelectorAll('[data-open-nvm]').forEach(el=>el.addEventListener('click',openNvmCalculator));
  // V2 opt-in only, independent of original calculator.
  let bridgeV2Expected=null;
- const bridgeV2StartGate=()=>ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:i2cNvmSupported(),cold:bridgeColdStartVerified(),ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
+ const bridgeV2BlankStartVerified=()=>ELMOS_BRIDGE_V2.blankStartMatches(st.bridgeV2BlankStart,{port:st.port,session:st.sessionIndex,uid:st.uid?.hex,adapter:st.adapterKind,iface:st.iface,board:st.bridgeBoard,power:st.sensorPowerEnabled,chip:st.chip,addressVerified:st.plcAddressVerified,attempt:st.bridgePlcAttempts?.at(-1),timingRequired:st.bridgeStartupTiming===true});
+ const bridgeV2StartGate=()=>{
+  const blank=bridgeV2BlankStartVerified(),gate=ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:i2cNvmSupported(),cold:bridgeColdStartVerified()||blank,ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
+  return {...gate,blankRamStart:blank};
+ };
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported())throw Error('Echter Sensor mit unterstütztem NVM-Lesezugriff erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
@@ -6741,7 +6756,7 @@ if(typeof document!=='undefined') (function UI(){
    if(!gate.canPrepare){pre.notice='Prüfplatztest gesperrt: '+gate.reason;return pre;}
    if(!window.confirm('Kaltstartnachweis fehlt. Sensor '+beforeUid+' jetzt über den bestehenden '+(beforeAdapter==='ssp3'?'SSP3-Power-Start':'DIY-Lastschalter')+' neu initialisieren? Keine NVM-Programmierung. Der Analogausgang wird kurz unterbrochen.')){pre.notice='Prüfplatztest abgebrochen – keine Messprofiländerung.';return pre;}
    status('Kaltstartnachweis wird über die bestehende Sensorinitialisierung nachgeholt …');
-   await reinitializeSensorOperation(beforeAdapter==='ssp3'?{newCalibrationStart:'ssp3-power'}:{});
+   await reinitializeSensorOperation({newCalibrationStart:beforeAdapter==='ssp3'?'ssp3-power':'bridge-power'});
    if(!same())throw Error('Kaltstart: ursprünglicher Sensor / USB-Sitzung nicht erneut bestätigt. Keine Messprofiländerung.');
    if(beforeAdapter==='ssp3'&&!psscRecoveryProven())await refreshPsscRecoveryProofReadOnly();
    if(!bridgeV2StartGate().ready){pre.diagnostic.startGate=bridgeV2StartGate();pre.notice='Kaltstart konnte nicht bestätigt werden: '+pre.diagnostic.startGate.reason+' USB-Protokoll prüfen. Keine Messprofiländerung.';return pre;}
@@ -7743,7 +7758,7 @@ if(typeof document!=='undefined') (function UI(){
   await owLabDisconnect();
   await sleep(1000);
   // Clear stale diagnostics only for this dedicated lab connection.
-  st.bridgePlcAttempts=[];st.bridgeColdStart=null;st.bridgeEffectiveBaud=null;st.replyBuffer='';
+  st.bridgePlcAttempts=[];st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeEffectiveBaud=null;st.replyBuffer='';
   await owLabConnect(port,adapter);
   owLabSnapshot('Nach Verbindung: '+label);
   await owLabCheckpoint('Verbindungsversuch abgeschlossen: '+label);

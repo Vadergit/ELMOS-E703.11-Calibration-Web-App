@@ -1,3 +1,8 @@
+## v0.7.247 – Brückenrechner V2 Beta 17 · ESP32-Druck-Blank-Start
+
+- Separater UID-/Port-/Sitzungsgebundener V2-RAM-Prüfplatznachweis nach beantwortetem PLC START, CRC-gültiger AFE-Nullantwort und erfolgreichem CRC-geprüftem Druck-Blank-RAM-Start. Timingfähige Firmware benötigt Starttiming-Daten; kein Timeout oder blosses PLC ACCESS als Nachweis.
+- Keine Erweiterung der regulären NVM-Schreibfreigabe oder Firmware-Änderung. Neue Regressionen für gültige, fehlende und fremde Nachweise. Hardwaretest offen.
+
 ## v0.7.246 – Brückenrechner V2 Beta 16 · SSP3-Schnittstellenstart
 
 - Exakte bekannte Startabweichung CFG_SPI_I2C NVM 0x6C06 / RAM 0x6C04 mit bestehendem CAL.timedPlcRamMatches prüfen; SSP3/PLC-Kontext und Kaltstartnachweis weiterhin Pflicht. Keine Freigabe anderer Interfacewörter.

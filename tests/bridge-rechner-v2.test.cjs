@@ -180,6 +180,17 @@ async function test(V){
  const tenLow=unknownProfiles[0],tenHigh=unknownProfiles[4],tenRow=p=>{const adc=Math.round((2.4/10000*AReal.rpga(p.code).i2u-.65)*32768);return {...p,status:"OK",median:adc,spread:0,samples:Array.from({length:6},()=>({adc}))};};
  check(!V.matrixEstimate(AReal,tenRow(tenLow))&&V.unknownSiblingAllowed(AReal,tenHigh,tenRow(tenLow)),"10k lower unity diagnostic allows sibling");
  const tenEstimate=V.matrixEstimate(AReal,tenRow(tenHigh));check(tenEstimate&&Math.abs(tenEstimate.resistanceOhm-10000)<2,"10k nominal boundary estimate");
- return "Beta 16 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ // ESP32 blank startup: explicit firmware reply and CRC-valid AFE=0,
+ // not a timeout. The proof is limited to the same V2 port/session/UID.
+ const blankAttempt={command:"PLC START",vddSwitchConfigured:true,recover:false,result:"ram-measurement-confirmed",startReply:"!BRIDGE PLC_NO_VALID_FRAME\r\n:\r\n",addressProbes:[{address:"0x6C",result:"CRC_OK",word:"0x0000"}]};
+ check(V.blankPowerStartAcknowledged(blankAttempt),"legacy acknowledged blank power start");
+ check(!V.blankPowerStartAcknowledged(blankAttempt,{timingRequired:true}),"timing-capable firmware requires reported timing");
+ const timedAttempt={...blankAttempt,startReply:"# PLC_START_TIMING ADDR=6D HOST_BAUD=100000 OFF_MS=100 SETTLE_US=500 FIRST_BEGIN_US=100 FIRST_END_US=800 SECOND_BEGIN_US=900 SECOND_END_US=1200 VDD=UNMEASURED RESULT=PLC_NO_VALID_FRAME\r\n"+blankAttempt.startReply};
+ check(V.blankPowerStartAcknowledged(timedAttempt,{timingRequired:true}),"timed blank power start");
+ for(const invalid of [{...blankAttempt,startReply:null},{...blankAttempt,command:"PLC ACCESS"},{...blankAttempt,vddSwitchConfigured:false},{...blankAttempt,addressProbes:[]},{...blankAttempt,startReply:"!BRIDGE PLC_IDENTITY_UNVERIFIED"}])check(!V.blankPowerStartAcknowledged(invalid),"no false power proof");
+ const blankProof={port,session,uid,attempt:timedAttempt},blankContext={port,session,uid,adapter:"bridge",iface:"plc",board:"ESP32-C3 SuperMini",power:true,chip:true,addressVerified:true,attempt:timedAttempt,timingRequired:true};
+ check(V.blankStartMatches(blankProof,blankContext),"same ESP32 blank session");
+ for(const change of [{uid:"other"},{session:3},{port:{}},{attempt:blankAttempt},{chip:false},{power:false},{iface:"i2c"},{addressVerified:false},{board:"Arduino Pro Micro"}])check(!V.blankStartMatches(blankProof,{...blankContext,...change}),"stale or foreign blank proof rejected");
+ return "Beta 17 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
