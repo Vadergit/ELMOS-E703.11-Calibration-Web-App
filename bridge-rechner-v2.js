@@ -209,8 +209,12 @@ const ELMOS_BRIDGE_V2=(()=>{
   return r;
  }
  // Only the documented startup interface changes may differ from NVM.
- function startupDifferenceAllowed(cal,words,addr,actual,{iface=null,confirmed=false,psscRecovery=false}={}){
+ function startupDifferenceAllowed(cal,words,addr,actual,{iface=null,confirmed=false,psscRecovery=false,ssp3Startup=false}={}){
   if(!confirmed)return false;
+  // Exact timed-PLC startup word already validated by CAL. Do not enable
+  // the broader PSSC recovery mask or accept unrelated interface changes.
+  if(iface==="plc"&&addr===6&&ssp3Startup&&words[17]===0x6c06&&actual===0x6c04)
+   return cal.timedPlcRamMatches?.(words,actual)===true;
   if(iface==="plc"&&(addr===6||addr===10))return cal.oneWireBootRegisterMatches?.(words,actual,addr,{startupAccess:true,psscRecovery})===true;
   if(iface==="i2c"&&addr===6)return cal.i2cBootRegisterMatches?.(words,actual)===true;
   // The existing SSP3 blank-pressure initialization activates ADC_S,
@@ -231,8 +235,9 @@ const ELMOS_BRIDGE_V2=(()=>{
   progress("64 NVM-Wörter werden gelesen …");const words=await nvm();
   const r={uid,words,measurement:null,restored:null,notice:"NVM vollständig geprüft; keine Kalibrierregister verändert."};
   const ram=await snap(),get=a=>ram[map.findIndex(x=>x[0]===a)],afe0=get(0x1a),svddCode=afe0&3;
+  const ssp3Startup=startGate?.adapter==="ssp3"&&startGate?.iface==="plc"&&startGate?.canPrepare===true;
   if(readOnly){
-   const differences=map.flatMap(([addr,i],j)=>ram[j]===words[i]?[]:[{addr,ram:ram[j],nvm:words[i],allowed:startupDifferenceAllowed(cal,words,addr,ram[j],{iface,confirmed:allowRestart,psscRecovery}),knownStartup:startupDifferenceAllowed(cal,words,addr,ram[j],{iface,confirmed:true,psscRecovery})}]);
+   const differences=map.flatMap(([addr,i],j)=>ram[j]===words[i]?[]:[{addr,ram:ram[j],nvm:words[i],allowed:startupDifferenceAllowed(cal,words,addr,ram[j],{iface,confirmed:allowRestart,psscRecovery,ssp3Startup}),knownStartup:startupDifferenceAllowed(cal,words,addr,ram[j],{iface,confirmed:true,psscRecovery,ssp3Startup})}]);
    const blocking=differences.filter(x=>!x.allowed);
    r.diagnostic={originalCode:(afe0>>4)&15,targetCode:(afe0>>4)&15,afe0,afe2:get(0x1e),cfg:get(4),actual0:afe0,actual2:get(0x1e),actualCfg:get(4),ramDifferences:differences,restartAvailable:allowRestart,startGate,diag:await io.read(0x34),status:await io.read(0x32)};
    r.restored=blocking.length===0?true:null;
@@ -279,7 +284,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    return r;
   }
   if(changed){
-   const differences=map.flatMap(([addr,i],j)=>ram[j]===words[i]?[]:[{addr,ram:ram[j],nvm:words[i],allowed:startupDifferenceAllowed(cal,words,addr,ram[j],{iface,confirmed:allowRestart,psscRecovery})}]);
+   const differences=map.flatMap(([addr,i],j)=>ram[j]===words[i]?[]:[{addr,ram:ram[j],nvm:words[i],allowed:startupDifferenceAllowed(cal,words,addr,ram[j],{iface,confirmed:allowRestart,psscRecovery,ssp3Startup})}]);
    const blocking=differences.filter(x=>!x.allowed);
    r.diagnostic.restartAvailable=allowRestart;r.diagnostic.ramDifferences=differences;
    if(!allowRestart||blocking.length){r.notice=!allowRestart?"RPGA-/Messpfad-Umschaltung nicht freigegeben: kein bestätigter DIY-Kaltstart.":"RPGA-/Messpfad-Umschaltung nicht freigegeben: "+blocking.length+" nicht erklärbare RAM/NVM-Abweichungen. Siehe Messdetails.";return r;}

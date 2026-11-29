@@ -1,3 +1,8 @@
+## v0.7.246 – Brückenrechner V2 Beta 16 · SSP3-Schnittstellenstart
+
+- Exakte bekannte Startabweichung CFG_SPI_I2C NVM 0x6C06 / RAM 0x6C04 mit bestehendem CAL.timedPlcRamMatches prüfen; SSP3/PLC-Kontext und Kaltstartnachweis weiterhin Pflicht. Keine Freigabe anderer Interfacewörter.
+- Regression für zweiten Testprint-Feldtrace und nominelle 10-kΩ-Messung bei RPGA 8/9 ohne Änderung von RPGA2.
+
 ## v0.7.245 – Brückenrechner V2 Beta 15 · Erstabgleich-Testprint
 
 - Exakte RAM-Startabweichungen des vorhandenen CRC-geprüften Druck-Blank-Profils erkennen: CFG_EN ADC_S, CFG_PERIOD=1, CFG_AFE1 Pflichtbit 11. Vorprüfung kann Kaltstartnachweis nachholen; vollständige Prüfung danach bleibt obligatorisch.

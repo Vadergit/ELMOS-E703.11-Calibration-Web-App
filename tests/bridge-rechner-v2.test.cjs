@@ -164,6 +164,22 @@ async function test(V){
  check(blankResult.diagnostic.ramDifferences.length===4&&blankResult.diagnostic.ramDifferences.every(x=>x.knownStartup&&!x.allowed),"field preflight permits obtaining cold proof only");
  blankResult=await V.analyze(blankIo,realCal,AReal,{readOnly:true,iface:"plc",allowRestart:true});
  check(blankResult.restored&&blankResult.diagnostic.ramDifferences.every(x=>x.allowed),"field blank RAM accepted after proof");
- return "Beta 15 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ // Second field trace: verified SSP3 cold-start changes 6C05 to 6C04.
+ const ssp3Gate=V.benchStartGate({adapter:"ssp3",iface:"plc",ssp3Cold:true,addressVerified:true});
+ const ssp3Missing=V.benchStartGate({adapter:"ssp3",iface:"plc",ssp3Cold:false,addressVerified:true});
+ blankRam.set(6,0x6c04);
+ blankResult=await V.analyze(blankIo,realCal,AReal,{readOnly:true,iface:"plc",allowRestart:true,startGate:ssp3Gate});
+ check(blankResult.restored&&blankResult.diagnostic.ramDifferences.length===4&&blankResult.diagnostic.ramDifferences.every(x=>x.allowed),"exact field trace SSP3 confirmed");
+ blankResult=await V.analyze(blankIo,realCal,AReal,{readOnly:true,iface:"plc",allowRestart:false,startGate:ssp3Missing});
+ check(!blankResult.restored&&blankResult.diagnostic.ramDifferences.every(x=>x.knownStartup&&!x.allowed),"missing SSP3 cold proof remains blocked");
+ blankResult=await V.analyze(blankIo,realCal,AReal,{readOnly:true,iface:"plc",allowRestart:true});
+ check(!blankResult.restored&&blankResult.diagnostic.ramDifferences.some(x=>x.addr===6&&!x.allowed),"no SSP3 context no extra permission");
+ for(const actual of [0x6c00,0x6c07,0x7c04])check(!V.startupDifferenceAllowed(realCal,blank,6,actual,{iface:"plc",confirmed:true,ssp3Startup:true}),"unrelated interface change blocked");
+ // 10 kOhm: lower unity is a diagnostic outside the recommended MUX,
+ // higher RPGA1 in the same supply group recovers a nominal estimate.
+ const tenLow=unknownProfiles[0],tenHigh=unknownProfiles[4],tenRow=p=>{const adc=Math.round((2.4/10000*AReal.rpga(p.code).i2u-.65)*32768);return {...p,status:"OK",median:adc,spread:0,samples:Array.from({length:6},()=>({adc}))};};
+ check(!V.matrixEstimate(AReal,tenRow(tenLow))&&V.unknownSiblingAllowed(AReal,tenHigh,tenRow(tenLow)),"10k lower unity diagnostic allows sibling");
+ const tenEstimate=V.matrixEstimate(AReal,tenRow(tenHigh));check(tenEstimate&&Math.abs(tenEstimate.resistanceOhm-10000)<2,"10k nominal boundary estimate");
+ return "Beta 16 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

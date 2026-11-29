@@ -1,11 +1,13 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
-## Brückenrechner V2 (Beta 15 · automatische Widerstandsschätzung)
+## Brückenrechner V2 (Beta 16 · automatische Widerstandsschätzung)
 «Widerstand automatisch messen» benötigt keinen Sollwert. Die störungsfrei laufende RPGA2-/SVDD-Stufe bleibt unverändert; niedrigster RPGA1-/TPGA-Gain zuerst, weitere Profile nur mit gemessener Reserve. Nominaler Median, Modell-Toleranzband und Profilabweichung. Kein Ergebnis bei >2 % Profilabweichung, Hardwarefehler oder unbestätigter Wiederherstellung. Einzelprofil wird gekennzeichnet. Optionale Referenz nur für erweiterte Diagnose. Absolute Genauigkeit und weitere Lasten noch nicht hardwarevalidiert; keine automatische Umschaltung der Versorgungsstufe.
 
 Ein gespeicherter Messpunktentwurf allein sperrt die Brückenmessung nicht; fremde Temperatur-Baselines werden nicht als aktuelle RAM-Änderung gewertet. Offene ruhende Abgleichprotokolle können nach Bestätigung abgeschlossen werden (kein fremder Sensor-Snapshot). Aktive Messungen, ungespeicherte Abgleichpunkte und aktuelle temporäre AFE-Änderungen bleiben geschützt. Die vollständige RAM/NVM-Prüfung bleibt unverändert.
 
 Erstabgleich-Testprints: bei CRC-geprüftem, vom vorhandenen Erstabgleich-Prüfer erkanntem Druck-Blank sind exakt CFG_EN (ADC_S aktiv), CFG_PERIOD=1 und AFE1-Pflichtbit 11 als Startabweichungen zulässig. Ohne bestätigten Kaltstart bleiben sie gesperrt. Keine NVM-Änderung.
+
+SSP3-Kaltstart: die bereits im Kalibrierkern validierte exakte Schnittstellenabweichung NVM 0x6C06 / RAM 0x6C04 wird auch im V2 akzeptiert, ausschliesslich mit SSP3/PLC-Kontext und bestätigtem Kaltstart. Kein genereller Registermasken-Bypass.
 
 ### Bisheriger Referenzmodus (Beta 12)
 Die neue separate Messmatrix protokolliert bis zu acht dokumentierte RPGA1/TPGA-Profile, bei unverändertem RPGA2 und SVDD. Zuerst Unity-Gain messen; höhere Gains nur bei ausreichender Reserve. Erfasst erste/frische und verzögerte ADC_T/ADC_TC-Rohwerte (benachbarte Lesezugriffe), Register, Status, Zeitstempel und nominale Modellwerte. Originalprofil nach jeder Stufe, vollständige RAM-/NVM-Prüfung am Ende, JSON-Export. Keine absolute Ohm-Messung aus Matrixdaten; keine Factory- oder NVM-Änderung.
@@ -16,7 +18,7 @@ Separates Diagnosefenster im klassischen und geführten Brückenrechner. NVM-Ana
 
 **Ein geführter Kalibrierassistent für den ELMOS E703.11 mit SSP3-Eval-Board, ESP32-C3 SuperMini oder Arduino Pro Micro.** Ziel ist ein verständlicher Abgleich, der auch ohne tiefere Vorkenntnisse Schritt für Schritt funktioniert. Wer mehr benötigt, kann zusätzliche Messpunkte, DSP-Parameter und einen geschützten Expertenmodus verwenden.
 
-**Version: v0.7.245 · Brückenrechner V2 Beta 15** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
+**Version: v0.7.246 · Brückenrechner V2 Beta 16** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
 
 Die SSC-Temperatur wird auch ohne Temperaturabgleich aus dem internen ADC_T oder, bei bestätigtem PTC-Modus mit aktiver interner Diodenmessung und Standardgains, aus ADC_TC anhand der typischen Elmos-Beispielkennlinie geschätzt. Der reine Druckfit bleibt temperaturunabhängig. Ein reiner Druckabgleich kann die gemessene Temperaturreferenz zur Einpunkt-Offsetkorrektur verwenden. Die Referenz wird nach erfolgreicher NVM-Programmierung pro Chip-UID im Browser gespeichert; bestehende Temperaturregister bleiben unverändert. Ein erkannter vollständiger Temperaturabgleich hat Vorrang. Näherungen sind keine individuell validierte Temperaturmessung.
 
