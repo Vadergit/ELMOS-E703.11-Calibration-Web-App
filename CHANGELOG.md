@@ -1,3 +1,7 @@
+## v0.7.268 – Brückenrechner V2 Beta 32
+
+- Beta 32: Kein globaler Abbruch bei kalibriertem Druckprofil. Brückenstrommatrix mit unverändertem Druck-AFE; bei ungeradem RPGA-Code zuerst kleinere RPGA1-Stufe. Das beobachtete kalibrierte Profil 0x1C4B/0x13D6 erhält bei stabiler Unity-Referenz den internen Nullsignaltest mit Offset 0 und sichere PGA-/Offset-Variationen; kein unkompensiertes Sensorsignal erzwingen. Filter 190 Hz mit AADC 0.953854 unterstützt. Referenz 11.16 kΩ nur für bisherige UID. Keine NVM-Schreibbefehle oder RPGA2-/SVDD-Wechsel.
+
 ## v0.7.267 – Brückenrechner V2 Beta 31
 
 - Beta 31: Druck-AFE Gain-Sweep 4 PGA1 × 9 PGA2 je mit echtem Sensorsignal und internem Nullsignal; PGA2 2.86 zuerst (0x0980/0x2980). Offset-DAC ±1…8 bei Minimum-Gain je Eingangsmodus geplant. Jede zusätzliche Stufe nur mit bestätigter Live-Referenz, dokumentiertem Filterprofil und konservativer PGA1-/ADC_S-Reserve; bei Grenzwert Fehlerzweig stoppen und Originalprofil wiederherstellen. ADC_S-Limit beim dokumentierten 790-Hz-Filter ±17500 Digits. Alle Ergebnisse/Skips im gemeinsamen JSON; keine Ohm-Korrektur, keine RPGA2-/SVDD-Umschaltung, kein NVM-Schreiben.

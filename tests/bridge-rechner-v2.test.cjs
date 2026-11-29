@@ -327,6 +327,17 @@ async function test(V){
  check(eok.r.diagnostic.afeDiagnostic.pressureSweep.factor286.length===2&&eok.r.diagnostic.afeDiagnostic.pressureSweep.factor286.every(x=>x.status==="OK"),"2.86 measured both modes");
  check(eok.r.diagnostic.afeDiagnostic.pressureSweep.rows.some(x=>x.status.startsWith("übersprungen")),"unsafe profiles logged");
  check(eBad.r.diagnostic.afeDiagnostic.pressureSweep.rows.filter(x=>x.zero).every(x=>x.status.startsWith("übersprungen")),"invalid zero blocks additional zero sweep");
- return "Beta 31 regression, 102 pressure profiles, gain guards, 2.86 and restoration passed";
+  const c32={26:0xd30,28:0x1c4b,30:0x1154,4:0x13d6},u32={26:0xd30,28:0x1c4b,30:0x1142,4:0x13da},fw32=[0x59a3,0x319a,0x1f4];
+ const z32=V.calibratedZeroProfiles(c32,u32,1000,fw32);
+ check(z32.length===54&&z32.some(x=>x.word===0x2980)&&z32.every(x=>x.word===0x1c4b||(x.word&0x2000)!==0),"calibrated field profile permits only internal-zero changes and original controls");
+ check(!V.calibratedZeroProfiles(c32,u32,1000,[0,0,0]).length&&!V.calibratedZeroProfiles({...c32,28:0x1c4a},u32,1000,fw32).length,"unknown profile or filter never changes pressure AFE");
+ check(V.pressureFilterGain(fw32)===.953854&&okSuite.reference.ohm===null&&okSuite.stages.filter(x=>x.nominalComparison).every(x=>x.nominalComparison.deviationPercent===null),"reference scoped to correct UID; 190 Hz filter");
+ const fixture32=[14842,395,64976,57344,1,2307,61688,64488,1024,1,1,54013,10752,4035,683,62976,5078,27648,49152,2079,15,1,2176,132,22947,12698,500,3376,7243,4436,5,63092,32767,65437,8423,1,0,0,0,30305,0,0,0,0,0,0,0,0,0,0,0,58853,32907,0,0,0,0,0,3579,39324,26212,2688,32640,5856];
+ const mem32=new Map(V.map.map(([a,i])=>[a,fixture32[i]]));mem32.set(6,0x6c04);mem32.set(10,2463);let idle32=false,auth32=null;const init32=[...mem32];
+ const adc32=()=>{const w=mem32.get(30),g1=[1,1.5,2,3][(w>>2)&3],g2=[1,2,3,5][(w>>4)&3];return (w&3)===2?Math.round(((mem32.get(26)>>4)&1?-.20:-.28)*32768*g1*g2):2600;};
+ const io32={uid:async()=>"0020018B39FA",nvm:async a=>fixture32[a/2],read:async a=>a===0x36||a===0x32?(idle32?1:6):a===0x34?0:a===0x26?2600:mem32.get(a)??0,grant:async()=>{},authorize:async(o,p)=>{check([4,26,28,30].every(a=>mem32.get(a)===o[a]),"field original before authorization");auth32={o,p};},write:async(a,w)=>{if(a===0x22){idle32=w===0x7bba;return;}check(idle32&&[auth32.o[a],auth32.p[a]].includes(w),"field exact idle write");mem32.set(a,w);},fresh:async()=>adc32(),freshEvidence:async()=>({value:adc32(),status:6}),freshPressure:async()=>mem32.get(28)===0x1c4b?1000:3,pause:async()=>{},restart:async()=>{throw Error("unexpected restart");},unconfirmed:async()=>{}};
+ const e32=await V.analyze(io32,realCal,AReal,{measure:true,readOnly:true,iface:"plc",allowRestart:true,bench:true,matrix:true,afeDiagnostic:true,exhaustive:true});
+ check(e32.restored&&e32.diagnostic.matrixRows?.length===2&&e32.diagnostic.matrixRows[0].code===2&&JSON.stringify([...mem32])===JSON.stringify(init32),"calibrated field fixture reaches active test and restores: "+e32.notice);
+ return "Beta 32 regression, calibrated field fixture, reference isolation and restoration passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
