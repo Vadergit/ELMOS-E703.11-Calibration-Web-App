@@ -1,3 +1,7 @@
+## v0.7.260 – Brückenrechner V2 Beta 24
+
+- Automatische AFE-Diagnosematrix im Hauptbutton: Factory-Profil 0x0800, stabile Druckmessung und begrenzte Offset-/PGA-/Invertierungsvarianten; ADC_S/T/TC, Register und Kontrollmessungen im JSON. Vollständige Original-RAM-/NVM-Rückprüfung. Keine RPGA2-/SVDD-Umschaltung oder Druckpfad-Deaktivierung, keine NVM-Programmierung, keine USB-Änderung. Hardwarevalidierung ausstehend.
+
 ## v0.7.259 – Sensorbrücken-Rechner V2 Beta 23
 
 - Feldbefund 11.16 kΩ / 3.984 kΩ: zusätzliche Evidenz statt unvalidierter Korrekturfaktor. Automatischer Hauptbutton mit optionalem rein diagnostischem Referenzvergleich; Widerstand als unbestätigte Nominalschätzung. Bei Referenzwiderspruch keine RPGA-Empfehlung.

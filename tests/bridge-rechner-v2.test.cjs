@@ -116,6 +116,13 @@ async function test(V){
  check(unknownProfiles.length===8&&unknownProfiles[0].code===8&&unknownProfiles[0].g1===1&&unknownProfiles.every(p=>(p.profile[26]&~0x10)===0xc80),"unknown starts lower unity with same supply group");
  const field=[8193,12300,16408,16373],fieldRows=unknownProfiles.slice(0,4).map((p,i)=>({...p,status:"OK",median:field[i],spread:3,samples:Array.from({length:6},()=>({adc:field[i]}))}));
  const fieldResult=V.matrixResult(AReal,fieldRows);
+ const original24={26:0xc80,28:0x800,30:0x1154,4:0x13d6};
+ const variants24=V.afeDiagnosticProfiles(original24,unknownProfiles[0].profile,7726);
+ check(variants24.length===7&&variants24.every(v=>v.profile[26]===0xc80&&v.profile[30]===unknownProfiles[0].profile[30]&&v.profile[4]===unknownProfiles[0].profile[4]),"Beta 24 never switches supply or pressure enable");
+ check(variants24.map(v=>v.word).join(",")===[0x800,0x844,0x804,0x801,0x880,0x1800,0x800].join(","),"Beta 24 exact pressure AFE words");
+ check(!V.afeDiagnosticProfiles({...original24,28:0x801},unknownProfiles[0].profile,7726).length&&!V.afeDiagnosticProfiles(original24,unknownProfiles[0].profile,8001).length,"Beta 24 bounded eligibility");
+ const summary24=V.afeDiagnosticSummary([{id:"control-before",status:"OK",adcT:8589,adcS:7726,spreadT:1},{id:"offset-negative",status:"OK",adcT:8600,adcS:1000,i2u:1500},{id:"offset-positive",status:"OK",adcT:9000,adcS:13000,i2u:1500},{id:"control-after",status:"OK",adcT:8590,spreadT:2}]);
+ check(summary24.complete&&!summary24.effects[0].significant&&summary24.effects[1].significant&&summary24.baselineDrift===1,"Beta 24 differential effect and drift");
  const evidence=V.matrixEvidence(AReal,fieldRows,{matrixSummary:fieldResult,g01:0xd5fc,g2off:0x2a00},11160,10);
  check(evidence.referenceMismatch&&!evidence.absoluteVerified&&evidence.distinctRpgaCodes.length===1&&evidence.distinctRpga2Codes.length===1,"field false consensus is explicitly unverified");
  check(evidence.profileEvidence[0].reference.currentInWindow===false&&evidence.profileEvidence[0].reference.expectedAdc<0,"11.16k external reference outside original regulator range, sign mismatch");
@@ -250,6 +257,6 @@ async function test(V){
  signalWords[24]=18643;signalWords[25]=10910;signalWords[26]=1042;signalWords[28]=0x0800;signalWords[27]=0xc80;
  check(Math.abs(recon.bridgeSignal(signalWords,100)-100/32768*1000/(.78125*2*2.4*3.5))<1e-12,"same datasheet pressure inversion");
  signalWords[24]=0;check(recon.bridgeSignal(signalWords,100)===null,"unknown ADC filter must not invent mV/V");
- return "Beta 23 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ return "Beta 24 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

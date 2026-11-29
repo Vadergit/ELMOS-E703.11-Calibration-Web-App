@@ -4822,7 +4822,7 @@ if(typeof document!=='undefined') (function UI(){
    // V2 only accepts the explicitly authorized, per-transaction idle/start or original/target config word.
    const nvmReadOnly=addr===0x4e&&(word&0xff80)===0x4c00&&(word&1)===0;
    const grantOnly=addr===0x22&&[0xF75A,0x0CC7,0xD21E,0x62A2].includes(word);
-   const benchWord=bridgeV2Expected?.a===addr&&bridgeV2Expected.w===word&&([4,26,30].includes(addr)||addr===0x22&&[0x7bba,0x8b93].includes(word));
+   const benchWord=bridgeV2Expected?.a===addr&&bridgeV2Expected.w===word&&([4,26,28,30].includes(addr)||addr===0x22&&[0x7bba,0x8b93].includes(word));
    if(!(nvmReadOnly||grantOnly||benchWord))throw Error('V2: nicht freigegebener Schreibzugriff.');
    if(benchWord&&addr!==0x22&&!((await readReg(0x36))&1))throw Error('V2: Konfigurationsschreiben nur im bestätigten Idle.');
    const cmd=st.iface==='plc'?P.plcHostCommand(P.plcWrite(addr,word,st.plcAddress),st.plcHostFormat):st.iface==='i2c'?i2cWriteCommand(addr,word):P.spiWrite(addr,word);
@@ -6749,7 +6749,7 @@ if(typeof document!=='undefined') (function UI(){
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
   return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
@@ -6828,17 +6828,23 @@ if(typeof document!=='undefined') (function UI(){
    const io={
     uid:async()=>{guard();return readCalibrationUid();},read:async a=>{guard();return readReg(a);},
     nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
-    authorize:async(original,target)=>{
+    authorize:async(original,target,diagnosticProof=null)=>{
      guard();if(!bench||(!matrix&&authorization)||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
-     const current0=await readReg(26),current2=await readReg(30),cfg=await readReg(4);
-     if(current0!==original[26]||current2!==original[30]||cfg!==original[4])throw Error('V2: Ausgangsprofil geändert.');
+     const current0=await readReg(26),current2=await readReg(30),cfg=await readReg(4),current1=afeDiagnostic?await readReg(28):null;
+     if(current0!==original[26]||current2!==original[30]||cfg!==original[4]||(afeDiagnostic&&current1!==original[28]))throw Error('V2: Ausgangsprofil geändert.');
      const range=ELMOS_BRIDGE_V2.rangeSelection(ELMOS_TEMPERATURE_AFE,current0&3,expectedOhm,false,tolerance);
      const allowed=matrix?ELMOS_BRIDGE_V2.matrixProfiles(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range).map(p=>p.profile):[ELMOS_BRIDGE_V2.benchTarget(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range)];
-     if(!allowed.some(p=>[4,26,30].every(a=>p[a]===target[a])))throw Error('V2: Zielprofil nicht freigegeben.');
+     if(afeDiagnostic){
+      if(!matrix||expectedOhm!==null)throw Error('V2: AFE-Diagnose nur im automatischen Messlauf.');
+      const baseAllowed=allowed.map(p=>({...p,28:current1}));
+      const unity=baseAllowed.find(p=>((p[26]>>4)&15)===((current0>>4)&15)&&(p[30]&0x3c)===0);
+      const extra=diagnosticProof?ELMOS_BRIDGE_V2.afeDiagnosticProfiles(original,unity,diagnosticProof.pressureAdc).map(p=>p.profile):[];
+      if(![...baseAllowed,...extra].some(p=>[4,26,28,30].every(a=>p[a]===target[a])))throw Error('V2: AFE-Zielprofil nicht freigegeben.');
+     }else if(!allowed.some(p=>[4,26,30].every(a=>p[a]===target[a])))throw Error('V2: Zielprofil nicht freigegeben.');
      authorization={original:{...original},target:{...target}};
     },
     write:async(a,w)=>{guard();if(await readCalibrationUid()!==uid)throw Error('UID geändert.');
-     if(!bench||!authorization||!(a===0x22&&[0x7bba,0x8b93].includes(w)||[4,26,30].includes(a)&&[authorization.original[a],authorization.target[a]].includes(w)))throw Error('V2: Registerwort nicht freigegeben.');
+     if(!bench||!authorization||!(a===0x22&&[0x7bba,0x8b93].includes(w)||(afeDiagnostic?[4,26,28,30]:[4,26,30]).includes(a)&&[authorization.original[a],authorization.target[a]].includes(w)))throw Error('V2: Registerwort nicht freigegeben.');
      bridgeV2Expected={a,w};try{await maintWrite(a,w);}finally{bridgeV2Expected=null;}},
 
     fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004)).value;},
@@ -6856,7 +6862,7 @@ if(typeof document!=='undefined') (function UI(){
     unconfirmed:async m=>{failed=true;logging(m);}
    };
    const startGate=bridgeV2StartGate();
-   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,progress});
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,progress});
   }finally{
    try{if(current()&&grantAttempted)await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;
