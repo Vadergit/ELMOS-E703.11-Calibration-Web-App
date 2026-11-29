@@ -1,3 +1,8 @@
+## v0.7.242 – Brückenrechner V2 Beta 12 · automatische Messmatrix
+
+- Separater Prüfplatztest mit bis zu acht RPGA1-/TPGA-Profilen bei konstantem RPGA2/SVDD. Unity-Gain zuerst, höhere Gains nur mit gemessener Reserve; Hardwarediagnosefehler beendet alle Stufen. Rohdaten statt unvalidierter Widerstandsmessung.
+- Originalprofil zwischen den Stufen; vollständige RAM-/NVM-Prüfung am Ende, UID- und Registerfreigaben je Profil, JSON-Export mit ADC_T/ADC_TC, Zeitstempeln und Modellvergleich. Factory-Werte unverändert, kein NVM-Schreiben. Hardwarevalidierung offen.
+
 ## v0.7.241 – Brückenrechner V2 Beta 11 · Kaltstartnachweis
 
 - Adapter, Schnittstelle, Lastschalter, Transport und tatsächlicher Kaltstartbeleg separat anzeigen. Bei fehlendem Nachweis vollständige lesende Vorprüfung, separate Bestätigung und bestehende Neuinitialisierung; vor AFE-Schreiben UID/Sitzung, NVM/RAM und Freigabe erneut prüfen.
