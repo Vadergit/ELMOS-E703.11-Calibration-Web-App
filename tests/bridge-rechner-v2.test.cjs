@@ -365,6 +365,11 @@ async function test(V){
  check(c36.length===3&&c36[1].options.expectedOhm===null&&!c36[1].options.afeDiagnostic&&!c36[1].options.pressureIsolation&&exp36.available&&exp36.factor===2.83&&Math.abs(exp36.experimentalOhm-exp36.rawOhm*2.83)<1e-8&&!exp36.absoluteVerified&&!exp36.usedForHardware&&out36.declaredVdd.volts===3.3,"comparison is separate, optional reference never passed to hardware");
  check(!V.experimentalComparison({...out36,finalCheck:{...out36.finalCheck,ramIdentical:false}}).available,"restore failure blocks experimental value");
  check(!V.experimentalComparison({...out36,finalCheck:{...out36.finalCheck,finalStatus:128}}).available,"supply fault blocks experimental value");
- return "Beta 36 regression and isolated experimental comparison passed";
+  const engine37=require("../nvm-reconstruction.js");
+ const unknown37=V.reconstructBridge({restored:true,words:blank,uid:"uid"},engine37);
+ check(!unknown37.ok,"unprogrammed bridge cannot invent span or TK");
+ const calls37=[];const r37=await V.diagnosticSuite(async(measure,progress,options)=>{calls37.push(measure?"measure":"read");return {uid:"other",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,finalStatus:0,matrixRows:rows36,matrixSummary:V.matrixResult(AReal,rows36)}:{})}};},AReal,{identity:()=>({...ident,uid:"other"}),comparisonMode:true,reconstruct:()=>{calls37.push("calculate");return {ok:false,error:"Kein Abgleich"};},onReconstruction:()=>calls37.push("show")});
+ check(calls37.join(",")==="read,calculate,show,measure,read"&&r37.experimentalComparison.available&&r37.finalCheck.ramIdentical&&r37.bridgeReconstruction.ok===false,"calculate first, then measure, then restore verification; missing calibration independent of resistance");
+ return "Beta 37 regression, reconstruction-first and guarded comparison passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

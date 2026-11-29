@@ -1,3 +1,7 @@
+## v0.7.273 – Brückenrechner V2 Beta 37
+
+- Beta 37: Ein Messablauf mit NVM-Rückrechnung über dieselbe Berechnungsfunktion wie V1, kompakte Kennwertkarten, anschliessender kurzer Strommessung und Originalzustandsprüfung. Widerstand als experimentelle Schätzung gekennzeichnet, Rohwerte und Vergleichsmodell bleiben im JSON. Keine Änderung der Messformel oder Firmware. Keine NVM-Programmierung. Fehlende Kennwerte werden nicht erfunden.
+
 ## v0.7.272 – Brückenrechner V2 Beta 36
 
 - Beta 36: Kurze Vergleichsmessung mit separatem experimentellem Faktor 2.83, unverändertem Rohwert, optionaler Referenz pro Lauf und VDD-Angabe. Keine Verwendung für Hardwarefreigabe, RPGA-Empfehlungen, Kalibrierung oder NVM. Vergleich nur bei bestätigter Wiederherstellung und mindestens zwei konsistenten, frisch belegten Profilen. Erweiterte Diagnose weiterhin optional.
