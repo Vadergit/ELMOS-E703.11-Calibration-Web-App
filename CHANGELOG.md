@@ -1,3 +1,7 @@
+## v0.7.281 – Brückenrechner V2 Beta 44
+
+- Kompakte Ergebnisübersicht: vier Brückenkennwerte, einzelner Widerstandswert, kurze Status-/Warnhinweise und zusammengefasste technische Details. Aktuelles Brückensignal und ADC_S nur im JSON. Aufgeräumte DSP-Eingabe und Schliessen-Button. Keine Änderung an Messlogik oder Sicherheitsprüfungen.
+
 ## v0.7.280 – Normaler Brückenrechner: kompakte I²C-Referenz
 
 - DSP-Bereich in ausgerichtetem dreispaltigem Abschnitt mit Prozentwerten, Hub und automatischer Übernahme gültiger Eingaben beim Verlassen des Feldes. Standardreferenz sofort aktiv, kein zusätzlicher Button, ungültige Eingaben lassen die letzte gültige Referenz unverändert. Keine Änderung der Sensorprogrammierung.

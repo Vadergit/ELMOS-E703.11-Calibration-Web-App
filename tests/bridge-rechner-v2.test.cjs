@@ -419,6 +419,12 @@ async function test(V){
  const v43=V.reconstructBridge(pre40,engine38,{readLocal:read43,digitalRange:{...V.DEFAULT_DIGITAL_RANGE,preferSaved:true}});
  const n43=engine38.calculate(i2c40,{dspMin:shared43.min,dspMax:shared43.max,pmin:0,pmax:100,pressureUnit:"%"});
  check(v43.ok&&n43.ok&&v43.settings.dspMin===shared43.min&&v43.settings.dspMax===shared43.max&&Math.abs(v43.rows[0].span-n43.rows[0].span)<1e-9,"V2 and normal calculation use same endpoints");
- return "Beta 43 regression and shared digital reference tests passed";
+ const view44=V.resultOverview({...raw40,bridgeReconstruction:v43});
+ check(view44.bridge.length===4&&view44.bridge.map(x=>x[0]).join(",")==="Nullpunkt,Signalhub,TK0,TKE","compact four bridge metrics");
+ check(view44.resistance[0]==="Brückenwiderstand"&&Math.abs(view44.resistance[1]-11.89977)<.001&&view44.resistanceWarning.includes("eingeschränkt"),"raw resistance warning preserved");
+ const corrected44=V.resultOverview(out36);
+ check(corrected44.resistance[1]===out36.experimentalComparison.experimentalOhm/1000&&!corrected44.resistanceWarning,"existing corrected comparison unchanged");
+ check(V.resultOverview({}).resistance[1]===null,"missing estimate remains missing");
+ return "Beta 44 regression and compact result model passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
