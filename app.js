@@ -2635,7 +2635,7 @@ if(typeof document!=='undefined') (function UI(){
    }
    st.adapterNoReply=false;
   }catch(error){
-   if(!(st.adapterKind==='bridge'&&autoReconnectBusy))st.adapterNoReply=true;st.chip=false;stopLive();
+   if(!(st.adapterKind==='bridge'&&autoReconnectBusy&&!usbConnectBusy))st.adapterNoReply=true;st.chip=false;stopLive();
    logging('USB-Handshake fehlgeschlagen: '+String(error.message||error));
    renderStatus();
    show('connMsg',(st.adapterKind==='bridge'?'DIY-Programmer':'SSP3')+' antwortet nicht auf .VERSION. USB-Handshake prüfen.','warn');
