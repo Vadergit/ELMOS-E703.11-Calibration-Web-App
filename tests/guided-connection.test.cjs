@@ -214,7 +214,8 @@ test('failed bridge auto-connect remains retryable without triggering write oper
  const attempt=new Function(...Object.keys(deps),app.slice(from,to)+';return attemptAutoReconnect;')(...Object.values(deps));
  await attempt();
  assert.equal(st.chip,false);
- assert.deepEqual(calls,['render','stop-live','log','firmware','interface','hello','recover-capable','log','stop-live','render','render','retry']);
+ assert.equal(st.adapterNoReply,false,'Missing DUT is not USB failure');
+ assert.deepEqual(calls,['render','stop-live','log','firmware','interface','hello','recover-capable','log','stop-live','hello','log','render','render','retry']);
 });
 
 test('auto PLC reconnect honours configured VDD switch to reopen short startup windows',()=>{
@@ -372,4 +373,21 @@ test('dual baud access before recovery, explicit auto-probe never recovers RAM',
  assert.deepEqual(blank.calls,[['baud',25000],['access',25000,true,false],['blank',25000]]);
  assert.equal(blank.st.bridgeColdStart,null);
 
+});
+
+
+test('bridge auto-connect separates sensor errors from actual USB handshake failure',async()=>{
+ const from=app.indexOf(' async function attemptAutoReconnect(){'),to=app.indexOf(' const HELP=',from);
+ for(const scenario of ['missing-dut','late-usb-response','no-usb-response','reader-ended']){
+  const st={port:{},sessionIndex:1,readerAlive:true,chip:false,uid:null,adapterKind:'bridge',adapterNoReply:false};
+  let hello=0,retries=0;
+  const deps={st,mayAutoReconnect:()=>true,autoReconnectBlocked:()=>false,renderStatus:()=>{},stopLive:()=>{},logging:()=>{},scheduleAutoReconnect:()=>retries++,
+   firmware:async()=>{if(scenario!=='missing-dut'){st.adapterNoReply=true;if(scenario==='reader-ended')st.readerAlive=false;throw Error('USB timeout')}},
+   selectChipInterface:async()=>{},bridgeHello:async()=>{hello++;if(scenario==='no-usb-response'||(scenario==='late-usb-response'&&hello===1))throw Error('USB timeout');return true},
+   connectBridgeChip:async()=>{throw Error('PLC_NO_VALID_FRAME')},autoReconnectBusy:false,autoReconnectAttempts:0,autoReconnectLastAt:0,autoReconnectLastError:''};
+  await new Function(...Object.keys(deps),app.slice(from,to)+';return attemptAutoReconnect;')(...Object.values(deps))();
+  assert.equal(st.adapterNoReply,scenario==='no-usb-response'||scenario==='reader-ended',scenario);
+  assert.equal(st.chip,false);assert.equal(retries,1);
+  assert.equal(hello,scenario==='reader-ended'?0:2);
+ }
 });

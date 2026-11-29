@@ -209,6 +209,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!mayAutoReconnect()||(st.chip&&st.uid?.hex)||st.readOnlySensor||autoReconnectBusy)return;
   if(autoReconnectBlocked()){scheduleAutoReconnect();return}
   autoReconnectBusy=true;autoReconnectAttempts++;
+  const retryPort=st.port,retrySession=st.sessionIndex;
   autoReconnectLastAt=Date.now();autoReconnectLastError='';renderStatus();
   try{
    if(st.port&&st.readerAlive){
@@ -244,7 +245,22 @@ if(typeof document!=='undefined') (function UI(){
   }catch(error){
    autoReconnectLastError=String(error.message||error);
    logging('Auto-Connect: Noch kein Sensor erkannt: '+autoReconnectLastError);
-   st.chip=false;st.sensorLost=true;st.uid=null;stopLive();renderStatus();
+   st.chip=false;st.sensorLost=true;st.uid=null;stopLive();
+   // Sensor-side timeouts and missing DUTs do not establish USB failure.
+   // Verify an adapter-only response on the same live port, independently.
+   if(st.adapterKind==='bridge'&&retryPort&&st.port===retryPort&&st.sessionIndex===retrySession&&!st.closing){
+    let reachable=false;
+    if(st.readerAlive)for(let attempt=0;attempt<2;attempt++){
+     if(st.port!==retryPort||st.sessionIndex!==retrySession||st.closing||!st.readerAlive)break;
+     try{await bridgeHello();reachable=true;break;}
+     catch(e){logging('Auto-Connect: unabhängige USB-Prüfung '+(attempt+1)+'/2: '+e.message);}
+    }
+    if(st.port===retryPort&&st.sessionIndex===retrySession&&!st.closing){
+     st.adapterNoReply=!reachable;
+     logging(reachable?'USB-Bridge erreichbar – warte auf E703.11.':'USB-Bridge nicht bestätigt – unabhängiger Handshake fehlgeschlagen.');
+    }
+   }
+   renderStatus();
   }finally{
    autoReconnectBusy=false;
    renderStatus();
@@ -413,6 +429,7 @@ if(typeof document!=='undefined') (function UI(){
   const adapter=st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3';
   const statusText=working?'Verbindung wird geprüft und initialisiert …':
    st.adapterNoReply?`Der ${adapter} antwortet nicht auf USB-Befehle. USB-Port neu öffnen und prüfen, ob ein anderes Programm den Port verwendet.`:
+   st.adapterKind==='bridge'&&st.bridgeBoard?`${adapter} über USB verbunden. Warte auf E703.11. Sensor anschliessen; bei aktivem Auto-Connect wird er automatisch erkannt.`:
    st.sensorLost?`Sensor-Kommunikation unterbrochen. Der ${adapter} bleibt über USB erreichbar. Bei Bedarf neu initialisieren.`:
    `Noch keine bestätigte Sensorantwort. Der ${adapter} ist über USB verbunden. Sensoranschluss prüfen.`;
   if(message.textContent!==statusText)message.textContent=statusText;
@@ -469,7 +486,7 @@ if(typeof document!=='undefined') (function UI(){
   if(addrRow)addrRow.hidden=st.iface!=='plc'||!$('expertMode').checked;
   if($('plcAddressLabel'))$('plcAddressLabel').textContent=(st.chip||st.readOnlySensor)&&st.plcAddressVerified?
    '0x'+h(st.plcAddress)+' (Sensorregister bestätigt)':
-   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?'Sensor verbunden':st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?'USB-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':'USB verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?'USB / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
+   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?'Sensor verbunden':st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?'USB-Adapter antwortet nicht':st.adapterKind==='bridge'&&st.bridgeBoard?'USB verbunden · Warte auf Sensor':st.sensorLost?'Sensor nicht verbunden':'USB verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?'USB / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
  $('connectionBaudOptions').hidden=!$('expertMode').checked;
  $('iface').querySelector('option[value=spi]').disabled=st.adapterKind==='bridge';
  $('plcBaud').closest('label').hidden=st.iface!=='plc';
@@ -2505,7 +2522,7 @@ if(typeof document!=='undefined') (function UI(){
   }finally{
    if(st.port===port&&!st.closing){
     st.readerAlive=false;st.adapterNoReply=true;st.chip=false;stopLive();renderStatus();
-    show('connMsg','USB-Lesekanal zum SSP3 ist beendet. Kein zuverlässiger Adapterzugriff mehr. «SSP3-Port neu öffnen» verwenden.','warn');
+    show('connMsg','USB-Lesekanal zum '+(st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3')+' ist beendet. Kein zuverlässiger Adapterzugriff mehr. «USB-Port neu öffnen» verwenden.','warn');
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
@@ -2597,7 +2614,7 @@ if(typeof document!=='undefined') (function UI(){
   let reply;
   try{
    try{
-    reply=await exchange('.VERSION',1600);
+    reply=await exchange('.VERSION',st.adapterKind==='bridge'?5000:1600);
    }catch(error){
     if(st.adapterKind!=='ssp3'||!/Unknown command/i.test(error.message)||st.closing)throw error;
     logging('SSP3-Eingabepuffer verwirft den ersten Versionsbefehl. Wiederhole .VERSION einmal.');
@@ -2641,7 +2658,7 @@ if(typeof document!=='undefined') (function UI(){
   logging('Programmieradapter-Schnittstellenmodus '+st.iface+' gesetzt (nicht NVM).');
  }
  async function bridgeHello(){
-  const response=await exchange('BRIDGE_INFO',1600);
+  const response=await exchange('BRIDGE_INFO',5000);
   debugTrace.bridgeInfo={at:new Date().toISOString(),raw:response};
   const match=response.match(/E70311-BRIDGE\s+V1\s+CAPS=([A-Z0-9_,]+)/);
   if(!match)throw Error('Kein kompatibler E703.11 USB-CDC-Bridge-Handshake. Bitte Bridge-Firmware prüfen.');
@@ -2653,6 +2670,8 @@ if(typeof document!=='undefined') (function UI(){
   if(isProMicro===isEsp32C3)
    throw Error('DIY-Programmer nicht unterstützt. Nur ESP32-C3 SuperMini (v0.10) und Arduino Pro Micro (v0.27) auswählen.');
   st.bridgeBoard=isProMicro?'Arduino Pro Micro':'ESP32-C3 SuperMini';
+  // A valid adapter-only response supersedes a previous USB timeout.
+  st.adapterNoReply=false;
   st.bridgeCalibrationNvm=caps.includes('PRO_MICRO_NVM')||caps.includes('BRIDGE_CAL_NVM');
   // V1 unified bridge capabilities: firmware moves CRC-checked frames,
   // browser owns all chip-specific calibration and NVM register policy.
@@ -2683,7 +2702,7 @@ if(typeof document!=='undefined') (function UI(){
 
  async function bridgeAccess({power=false,recover=false}={}){
   const command=recover?'PLC RECOVER'+(power?' START':''):power?'PLC START':'PLC ACCESS';
-  const response=await exchange(command,power&&!recover&&st.bridgeStartupTiming?12000:3500);
+  const response=await exchange(command,power||recover?20000:6000);
   for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_START_TIMING ')))logging(row);
   if(!st.bridgePsscRam)return;
   const status=response.match(/PLC ACCESS ADDR=(6C|7C) RAM_RECOVERY=([01])/);
@@ -2806,7 +2825,7 @@ if(typeof document!=='undefined') (function UI(){
    const attempt={command,port,session,report:null,error:null,legacy};
    st.bridgeV2I2cAttempt=attempt;
    let reply;
-   try{reply=await exchange(command,10000);}
+   try{reply=await exchange(command,20000);}
    catch(e){attempt.error=e.message;attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(e.adapterReply||'');throw e;}
    attempt.report=legacy?ELMOS_BRIDGE_V2.legacyI2cStartReport(reply):ELMOS_BRIDGE_V2.i2cStartReport(reply);
    logging('I²C-Startnachweis '+command+': '+JSON.stringify(attempt.report));
@@ -4000,7 +4019,7 @@ if(typeof document!=='undefined') (function UI(){
    st.chip=false;st.sensorLost=!st.adapterNoReply;stopLive();
    logging('Sensor-Neuinitialisierung fehlgeschlagen: '+String(e.message||e));
    show('connMsg',st.adapterNoReply?
-    'SSP3 meldet keine Antwort auf .VERSION. Dies betrifft bereits den USB-Programmieradapter. Bitte «SSP3-Port neu öffnen» wählen; bei erneutem Fehlschlag FTDI/COM-Port prüfen.':
+    (st.adapterKind==='bridge'?'DIY-Programmer meldet keine Antwort auf den USB-Handshake. Bitte «USB-Port neu öffnen» wählen.':'SSP3 meldet keine Antwort auf .VERSION. Dies betrifft bereits den USB-Programmieradapter. Bitte «SSP3-Port neu öffnen» wählen; bei erneutem Fehlschlag FTDI/COM-Port prüfen.'):
     'Sensor-Kommunikation fehlgeschlagen. Sensor und Verkabelung prüfen und «Sensor neu initialisieren» erneut wählen. Technische Details im USB-Protokoll.','warn');
   }finally{
    st.reinitRunning=false;renderStatus();

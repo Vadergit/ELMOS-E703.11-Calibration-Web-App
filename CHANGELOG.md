@@ -1,3 +1,8 @@
+## v0.7.253 – DIY-USB-Status bei fehlendem Sensor
+
+- Auto-Connect prüft nach Sensor-/Startfehlern den USB-Adapter unabhängig mit bis zu zwei gültigen BRIDGE_INFO-Handshakes auf derselben Sitzung. Ein fehlender Elmos allein gilt nicht als USB-Ausfall. Ein tatsächlich beendeter Lesekanal bleibt als USB-Fehler erkennbar.
+- Längere begrenzte Antwortzeiten für DIY-Startkommandos und Handshake, um verspätete Sensorantworten nicht mit USB-Verlust zu verwechseln. Status «USB verbunden · Warte auf Sensor». Keine Firmware-, NVM- oder Kalibrieränderung.
+
 ## v0.7.252 – Brückenrechner V2 Beta 22 · Brücke ausmessen
 
 - Ein Hauptbutton ohne Sollwert; NVM, Widerstand, Brückenstrom, Leistung, aktuelles ADC_S-/Brückensignal und rekonstruierbare Nullpunkt-/Hub-/TK-Kennwerte. Fünf frische ADC_S-Werte im Originalprofil; dieselbe nominale AFE-Inversion wie NVM-Modell. Keine vorgetäuschte Nullpunkt- oder Hubmessung ohne Druckreferenz.
