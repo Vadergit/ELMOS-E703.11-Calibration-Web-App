@@ -1,6 +1,7 @@
 ## v0.7.251 – Brückenrechner V2 Beta 21 · ESP32 v0.14 I²C-Kompatibilität
 
 - Originale v0.14 ohne I²C-NVM-Capability anhand .VERSION und CAPS erkennen. V2 nutzt I2C START, wertet ausschliesslich direkte RAM_ENABLE=0-Antwort als separaten Host-Nachweis aus, doppelte UID-Rücklesung und vollständige RAM/NVM-Prüfung erforderlich. Keine Firmware-/NVM-Schreibfreigabe. Kein Fallback bei unbekannten Firmwareständen.
+- Widersprüchliche stabile Diagnoseprofile werden auch dann abgelehnt, wenn eines ausserhalb des empfohlenen MUX-Fensters liegt.
 - Gleicher geprüfter Startpfad für Notfall-Rückprüfung, explizite Kennzeichnung im Diagnosebericht; Regressionen für alte/neue Firmware und unzulässige Antworten.
 
 ## v0.7.250 – Brückenrechner V2 Beta 20 · expliziter I²C-Kaltstart

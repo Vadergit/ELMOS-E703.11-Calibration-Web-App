@@ -157,7 +157,8 @@ const ELMOS_BRIDGE_V2=(()=>{
   }
   const estimate=combine(diagnosticValues);
   if(!estimate)return {values,raw,reason:"Kein berechenbares stabiles Messprofil im MUX-Eingangsbereich."};
-  if(estimate.disagreement>2)return {values,raw,disagreement:estimate.disagreement,reason:"Diagnoseprofile widersprechen sich (> 2 %). Keine zusammengefasste Rohschätzung."};
+  const rawSummary=combine(raw);
+  if(rawSummary.disagreement>2)return {values,raw,disagreement:rawSummary.disagreement,reason:"Diagnoseprofile widersprechen sich (> 2 %). Keine zusammengefasste Rohschätzung."};
   const issues=[...new Set(diagnosticValues.flatMap(v=>v.issues))];
   return {values,raw,diagnosticEstimate:{...estimate,plausible:false,issues,minCurrent:diagnosticValues[0].minCurrent,maxCurrent:diagnosticValues[0].maxCurrent,muxRecommended:preferred.length>0},reason:"Widerstand diagnostisch geschätzt – ausserhalb empfohlenem MUX-/Strombereich. Kein freigegebener Messwert."};
  }
