@@ -1,3 +1,7 @@
+## v0.7.266 – Brückenrechner V2 Beta 30
+
+- Beta 30: Nach PLC-Timeout in Beta 29 wird der interne Nullsignaltest zuerst durchgeführt, mit nur einem Unity-Brückenprofil vorab statt wiederholter TPGA-Matrix. Danach weitere AFE-Varianten und vollständige TPGA-/Polaritätsmatrix. Bei Abbruch bleiben gültige Rohmessungen und unbestätigte Teilmatrix-Auswertung erhalten; Fehlerphase dokumentiert. Keine Wiederholung unbestätigter Schreibbefehle, keine Änderung USB/Firmware, RPGA2/SVDD oder NVM.
+
 ## v0.7.265 – Brückenrechner V2 Beta 29
 
 - Beta 29: Erweiterter automatischer Prüfplatzlauf bei bestätigtem Minimum-Druck-AFE (CFG_AFE1 0x0800, Offset 0, PGA1 3.5, PGA2 2). Alle 16 TPGA-Kombinationen je zulässigem RPGA1-Code werden geplant und nach Live-Reserve geprüft. Internes PGA1-Nullsignal (s_pga1_zero) mit eigener Unity-Referenz und TPGA-Matrix, PGA2-/ADC_S-Invertierung; kein physisches Abtrennen. Modellvergleich 3 SVDD × 16 RPGA × 16 TPGA, ohne Änderung von RPGA2/SVDD. Werkskorrektur G01/G2OFF nur für dokumentierte Temperatur-Gain-Konfiguration; keine Ohm-Korrektur. Sicherheitsabbruch und RAM/NVM-Rückprüfung bleiben unverändert.

@@ -281,10 +281,10 @@ async function test(V){
  const ident={uid:"suite",port:"p",session:1},suiteCalls=[];
  const suiteFake=async(measure,progress,options)=>{suiteCalls.push({measure,options});progress("test");return {uid:"suite",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{matrixRows:[],benchError:"test stop"}:{})}};};
  const suite=await V.diagnosticSuite(suiteFake,AReal,{identity:()=>ident});
- check(suiteCalls.length===3&&suiteCalls[0].measure===false&&suiteCalls[1].options.pressureIsolation&&suiteCalls[2].measure===false&&suite.stages.some(x=>x.id==="afe-offset-pga"&&x.status==="skipped")&&suite.finalCheck.nvmIdentical&&suite.status==="partial","suite abort stops later active phase, exports final read");
+ check(suiteCalls.length===3&&suiteCalls[0].measure===false&&suiteCalls[1].options.pressureIsolation===false&&suiteCalls[2].measure===false&&suite.stages.some(x=>x.id==="matrix-polarity"&&x.status==="skipped")&&suite.finalCheck.nvmIdentical&&suite.status==="partial","suite abort stops later active phase, exports final read");
  const okCalls=[];let activeRun=false;
  const okSuite=await V.diagnosticSuite(async(measure,progress,options)=>{check(!activeRun,"suite serial only");activeRun=true;okCalls.push(options);await Promise.resolve();activeRun=false;return {uid:"suite",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,matrixRows:fieldRows,matrixSummary:fieldResult}: {})}};},AReal,{identity:()=>ident});
- check(okCalls.length===4&&okCalls[1].pressureIsolation===true&&okCalls[2].pressureIsolation===false&&okCalls.every(x=>x.expectedOhm==null)&&okSuite.stages.some(x=>x.nominalComparison?.absoluteVerified===false)&&okSuite.status==="completed","suite serial all eligible, reference comparison, no RPGA2 switch");
+ check(okCalls.length===4&&okCalls[1].pressureIsolation===false&&okCalls[2].pressureIsolation===true&&okCalls.every(x=>x.expectedOhm==null)&&okSuite.stages.some(x=>x.nominalComparison?.absoluteVerified===false)&&okSuite.status==="completed","suite serial all eligible, reference comparison, no RPGA2 switch");
  const all29=V.matrixProfiles(AReal,0xc80,0x1154,0x1216,null,false,true);
  check(all29.length===32&&new Set(all29.filter(x=>x.code===8).map(x=>x.profile[30])).size===16&&all29.every(x=>(x.profile[26]&~0x10)===0xc80),"Beta 29 all TPGA pairs, never RPGA2/SVDD");
  const z29=V.afeDiagnosticProfiles(orig25,unity25,7726,true);
@@ -311,11 +311,12 @@ async function test(V){
   return {r,zeroWrites};
  };
  const eok=await e2e29();
- check(eok.r.diagnostic.matrixRows.length===32&&eok.r.diagnostic.afeDiagnostic.internalZero.zeroSignalConfirmed&&eok.zeroWrites>2&&eok.r.diagnostic.afeDiagnostic.internalZero.rows.some(x=>x.status.includes("Gain-Reserve")),"actual internal zero sequence with adaptive skips");
+ check(eok.r.diagnostic.matrixRows.length===1&&eok.r.diagnostic.afeDiagnostic.internalZero.zeroSignalConfirmed&&eok.zeroWrites>2&&eok.r.diagnostic.afeDiagnostic.internalZero.rows.some(x=>x.status.includes("Gain-Reserve")),"actual internal zero sequence with adaptive skips");
  const eBad=await e2e29({badZero:true});
  check(!eBad.r.diagnostic.afeDiagnostic.internalZero.zeroSignalConfirmed&&eBad.zeroWrites===2,"nonzero pressure result blocks all elevated internal-zero gains");
  const eFault=await e2e29({supplyFault:true});
  check(eFault.r.diagnostic.firstFault.bridgeSupplyEvent&&eFault.zeroWrites===1&&eFault.r.diagnostic.finalStatus&0x80,"internal-zero supply fault abort and restore");
- return "Beta 29 bridge regression and full internal-zero simulation passed";
+ check(eok.r.diagnostic.afeDiagnostic.rows[1].id==="internal-zero-0-0","Beta 30 internal zero prioritized before offset and inversion");
+ return "Beta 30 regression, priority internal zero, recovery and serial suite passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
