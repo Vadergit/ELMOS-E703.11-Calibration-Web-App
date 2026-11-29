@@ -1,13 +1,15 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
-**Wiki v4.8:** dreispaltige Dokumentation, 57 Artikel, 81 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 57 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.
+**Wiki v4.9:** dreispaltige Dokumentation, 57 Artikel, 81 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 57 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.
 
 
 **[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 57 Artikel, alle 64 NVM-Wörter, 81 Formelpaare, Glossar und interaktive Modellrechner.
 
-**[Elmos-Grenzrechner v1.3](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe-grenzen)** – nomineller und optionaler Eckwert-Druck-AFE-Rechner; zulässiger Nullpunkt, maximaler Druckhub, maximale TK0-Abweichung, automatische oder feste PGA1/PGA2-Auswahl, 17 DAC-Stufen, separate PGA1-/ADC-Grenzen. Live-Signalfluss, Nullpunktfenster, PGA1-/ADC-Grenzgrafiken, Temperatur-Hüllkurve, Eingabekacheln mit Einheiten und acht dynamische Formel-/Beispielpaare, Standard-Druckhub 1.75 mV/V sowie explizite DAC-Verschiebung und Restoffset. Keine Hardware- oder DSP-Freigabe. Numerischer Regressionstest: `node wiki-afe-limits.test.cjs`.
+**[Elmos-Grenzrechner v1.4](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe-grenzen)** – nomineller und optionaler Eckwert-Druck-AFE-Rechner; zulässiger Nullpunkt, maximaler Druckhub, maximale TK0-Abweichung, automatische oder feste PGA1/PGA2-Auswahl, 17 DAC-Stufen, separate PGA1-/ADC-Grenzen. Live-Signalfluss, Nullpunktfenster, PGA1-/ADC-Grenzgrafiken, Temperatur-Hüllkurve, Eingabekacheln mit Einheiten und acht dynamische Formel-/Beispielpaare, Standard-Druckhub 1.75 mV/V sowie explizite DAC-Verschiebung und Restoffset. Keine Hardware- oder DSP-Freigabe. Numerischer Regressionstest: `node wiki-afe-limits.test.cjs`.
 
 **Mindesthub-Modus (v1.3):** DSP-Grenze (S_F/S4), 4000-Digits-Grenze der aktuellen App, Rohcode-Auflösung, frei einstellbares Rauschbudget und gemeinsame AFE-Intervalle. Synthetischer linearer Zweipunkt-Fit mit `calibration.js`; Post-Scaling separat erklärt, kein DLL-/Hardware-Nachweis. Nullpunkt bleibt Standardmodus.
+
+**Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
 ## Brückenrechner V2 (Beta 22 · Brücke ausmessen)
 «Widerstand automatisch messen» benötigt keinen Sollwert. Die störungsfrei laufende RPGA2-/SVDD-Stufe bleibt unverändert; niedrigster RPGA1-/TPGA-Gain zuerst, weitere Profile nur mit gemessener Reserve. Nominaler Median, Modell-Toleranzband und Profilabweichung. Kein Ergebnis bei >2 % Profilabweichung, Hardwarefehler oder unbestätigter Wiederherstellung. Einzelprofil wird gekennzeichnet. Optionale Referenz nur für erweiterte Diagnose. Absolute Genauigkeit und weitere Lasten noch nicht hardwarevalidiert; keine automatische Umschaltung der Versorgungsstufe.
