@@ -1,3 +1,7 @@
+## v0.7.271 – Brückenrechner V2 Beta 35
+
+- Beta 35: Bekannte UID 002000FDF6F5: gezielter Strompfadtest zuerst; wiederholte Druck-AFE-Matrix nach Beta 33/34 ausgelassen. Physikalischer Konsistenzvergleich der Referenz mit nominaler MUX-Spannung, konservativen Intervallen, erforderlicher Versorgung und virtuellem Messwiderstand als Hypothesen; keine Korrektur. Keine Wiederholung unbestätigter START-Schreibbefehle, RPGA2/SVDD unverändert.
+
 ## v0.7.270 – Brückenrechner V2 Beta 34
 
 - Beta 34: STATUS_SYNC 0x32 bei PLC-Lese-Timeout einmal nach UID-Prüfung erneut lesen (kein ADC/DSP-Zugriff dazwischen, keine Schreibwiederholung). AFE-Teilresultate und PGA2-2.86-Vergleich auch nach Abbruch zusammenfassen; unvollständige Kontrollreihe kennzeichnen. Keine Änderung an Widerstandsformel, Versorgung, NVM oder allgemeiner USB-Steuerung.

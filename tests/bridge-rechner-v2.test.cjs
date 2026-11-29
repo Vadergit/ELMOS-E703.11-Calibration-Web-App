@@ -353,6 +353,12 @@ async function test(V){
  V.summarizeAfeRun(partial34,"002000FDF6F5",7724);
  check(partial34.partialEvidence.successfulRows===2&&!partial34.partialEvidence.complete&&partial34.pressureSweep.factor286.length===1&&partial34.pressureSweep.measured===1,"partial AFE summary survives timeout, no absolute validation");
  check(eFault.r.diagnostic.afeDiagnostic.partialEvidence.complete===false,"actual interrupted run preserves AFE summary");
- return "Beta 34 regression, STATUS_SYNC recovery and partial AFE export passed";
+  const row35={...fieldRows[0],code:8,g1:1,g2:1,median:8708,spread:4,status:"OK",profile:{26:0xc80,30:0x1142,4:0x121a},samples:[8714,8705,8709,8708,8706,8709].map(adc=>({adc}))};
+ const h35=V.referenceConsistency(AReal,8,0,[row35],11160,10);
+ check(h35.expectedUnityAdc<0&&h35.observedUnityAdc===8708&&h35.disjointMuxIntervals&&h35.requiredSupplyV>6.7&&h35.requiredSupplyV<6.9&&!h35.absoluteVerified,"physical contradiction without correction");
+ check(V.referenceConsistency(AReal,8,0,[row35],null)===null,"no reference inference on other UID");
+ const focusedCalls=[];const focus35=await V.diagnosticSuite(async(measure,progress,options)=>{focusedCalls.push({measure,options});return {uid:"002000FDF6F5",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,matrixRows:[row35],matrixSummary:V.matrixResult(AReal,[row35])}:{})}};},AReal,{identity:()=>({...ident,uid:"002000FDF6F5"})});
+ check(focusedCalls.length===3&&focusedCalls[1].options.pressureIsolation===true&&focus35.stages.some(x=>x.id==="afe-offset-pga"&&x.status==="skipped")&&focus35.finalCheck.ramIdentical&&focus35.status==="completed","known UID focuses on current path and preserves final checks");
+ return "Beta 35 regression and focused physical consistency passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
