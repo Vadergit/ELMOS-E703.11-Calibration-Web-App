@@ -116,14 +116,21 @@ const ELMOS_BRIDGE_V2=(()=>{
   return lo*p.g1*scale>=-.405&&hi*p.g1*scale<=.675&&Math.max(Math.abs(lo),Math.abs(hi))*p.g1*p.g2*scale*scale<=.63;
  }
  // Unknown-load estimation: keep the regulator's existing RPGA2/SVDD.
- function matrixEstimate(A,row){
+ function matrixEstimate(A,row,{diagnostic=false}={}){
   if(row.status!=="OK"||!Number.isFinite(row.median)||row.spread>350||row.samples.length<6)return null;
   const g=A.rpga(row.code),svddCode=row.profile[26]&3,svdd=A.SUPPLIES[svddCode],gain=row.g1*row.g2;
   if(!Number.isFinite(svdd)||gain<=0||row.samples.some(s=>!Number.isInteger(s.adc)||Math.abs(s.adc)>23593))return null;
   const mux=.65+row.median/(32768*gain),current=mux*1000/g.i2u;
-  if(row.samples.some(s=>{const u=.65+s.adc/(32768*gain),i=u*1000/g.i2u;return u<.425||u>1||i<g.minCurrent||i>g.maxCurrent;}))return null;
+  const signals=row.samples.map(s=>{const u=.65+s.adc/(32768*gain);return {u,i:u*1000/g.i2u};});
+  // Keep the original recommended-window acceptance unchanged. Only expose
+  // positive, unsaturated diagnostic estimates inside the wider MUX input
+  // range, never as a validated resistance or a supply-switch authorization.
+  if(signals.some(s=>s.u<.2||s.u>1.2||s.i<=0))return null;
+  const muxOK=signals.every(s=>s.u>=.425&&s.u<=1),currentOK=signals.every(s=>s.i>=g.minCurrent&&s.i<=g.maxCurrent);
+  if(!diagnostic&&(!muxOK||!currentOK))return null;
+  const issues=[...(!muxOK?["MUX ausserhalb empfohlenem Bereich (425–1000 mV)"]:[]),...(!currentOK?["Brückenstrom ausserhalb RPGA2-Betriebsbereich"]:[])];
   const d=row.median/(32768*gain),v=[.6,.7].flatMap(ref=>[.96*.96,1.04*1.04].map(k=>ref+d/k)),[vMin,vMax]=A.SUPPLY_LIMITS[svddCode];
-  return {code:row.code,g1:row.g1,g2:row.g2,mux,current,svdd,resistanceOhm:svdd/current*1000,bounds:{minOhm:vMin*g.i2u*(8/9)/Math.max(...v),maxOhm:vMax*g.i2u*(10/9)/Math.min(...v)},adc:row.median,spread:row.spread};
+  return {code:row.code,g1:row.g1,g2:row.g2,mux,current,svdd,muxOK,currentOK,issues,minCurrent:g.minCurrent,maxCurrent:g.maxCurrent,resistanceOhm:svdd/current*1000,bounds:{minOhm:vMin*g.i2u*(8/9)/Math.max(...v),maxOhm:vMax*g.i2u*(10/9)/Math.min(...v)},adc:row.median,spread:row.spread};
  }
  function unknownSiblingAllowed(A,p,base){
   if(!base||base.status!=="OK"||!Number.isFinite(base.median)||base.samples.length<6)return false;
@@ -132,13 +139,27 @@ const ELMOS_BRIDGE_V2=(()=>{
   return nominal>=.425&&nominal<=1&&Math.min(...v)>=.2&&Math.max(...v)<=1.2&&Math.min(...v)-.7>=-.405&&Math.max(...v)-.6<=.675;
  }
  function matrixResult(A,rows){
-  const values=rows.map(row=>{const v=matrixEstimate(A,row);row.resistanceEstimate=v;return v;}).filter(Boolean);
-  if(!values.length)return {values,reason:"Kein gültiges Profil im empfohlenen MUX-/Strombereich."};
-  const ohms=values.map(v=>v.resistanceOhm).sort((a,b)=>a-b),mid=Math.floor(ohms.length/2),resistanceOhm=ohms.length%2?ohms[mid]:(ohms[mid-1]+ohms[mid])/2;
-  const disagreement=(ohms.at(-1)-ohms[0])/resistanceOhm*100;
-  if(disagreement>2)return {values,disagreement,reason:"Messprofile widersprechen sich (> 2 %). Kein gültiger Widerstand."};
-  const svdd=values[0].svdd,current=svdd/resistanceOhm*1000;
-  return {values,disagreement,measurement:{resistanceOhm,current,svdd,powerMw:svdd*current,plausible:true,referenceProvided:false,profileCount:values.length,disagreement,bounds:{minOhm:Math.min(...values.map(v=>v.bounds.minOhm)),maxOhm:Math.max(...values.map(v=>v.bounds.maxOhm))}}};
+  const raw=rows.map(row=>{const v=matrixEstimate(A,row,{diagnostic:true});row.resistanceEstimate=v;return v;}).filter(Boolean);
+  const values=raw.filter(v=>v.muxOK&&v.currentOK);
+  // Prefer profiles within the recommended MUX window even if the regulator
+  // current is outside spec. Never promote such a result to measurement.
+  const preferred=raw.filter(v=>v.muxOK),diagnosticValues=preferred.length?preferred:raw;
+  const combine=items=>{
+   if(!items.length)return null;
+   const ohms=items.map(v=>v.resistanceOhm).sort((a,b)=>a-b),mid=Math.floor(ohms.length/2),resistanceOhm=ohms.length%2?ohms[mid]:(ohms[mid-1]+ohms[mid])/2;
+   const disagreement=(ohms.at(-1)-ohms[0])/resistanceOhm*100,svdd=items[0].svdd,current=svdd/resistanceOhm*1000;
+   return {resistanceOhm,current,svdd,powerMw:svdd*current,profileCount:items.length,disagreement,bounds:{minOhm:Math.min(...items.map(v=>v.bounds.minOhm)),maxOhm:Math.max(...items.map(v=>v.bounds.maxOhm))}};
+  };
+  const summary=combine(values);
+  if(summary){
+   if(summary.disagreement>2)return {values,raw,disagreement:summary.disagreement,reason:"Messprofile widersprechen sich (> 2 %). Kein gültiger Widerstand."};
+   return {values,raw,disagreement:summary.disagreement,measurement:{...summary,plausible:true,referenceProvided:false}};
+  }
+  const estimate=combine(diagnosticValues);
+  if(!estimate)return {values,raw,reason:"Kein berechenbares stabiles Messprofil im MUX-Eingangsbereich."};
+  if(estimate.disagreement>2)return {values,raw,disagreement:estimate.disagreement,reason:"Diagnoseprofile widersprechen sich (> 2 %). Keine zusammengefasste Rohschätzung."};
+  const issues=[...new Set(diagnosticValues.flatMap(v=>v.issues))];
+  return {values,raw,diagnosticEstimate:{...estimate,plausible:false,issues,minCurrent:diagnosticValues[0].minCurrent,maxCurrent:diagnosticValues[0].maxCurrent,muxRecommended:preferred.length>0},reason:"Widerstand diagnostisch geschätzt – ausserhalb empfohlenem MUX-/Strombereich. Kein freigegebener Messwert."};
  }
  async function matrixCycle(io,A,{original,profiles,range,guard,snap,ram,nvm,words,r,progress}){
   const d=r.diagnostic,rows=d.matrixRows=[],trace=d.benchTrace=[],steps=d.benchSteps=[];
@@ -363,7 +384,17 @@ const ELMOS_BRIDGE_V2=(()=>{
       if(!q.nominalCodes.includes(x.originalCode))result.append(node("p","Aktuelle RPGA-Stufe deckt die Brückenspezifikation nicht ab. Für den kontrollierten Idle/Start-Prüfplatztest steht eine separate Aktion bereit.","bv2-warning"));
      }
     }
-    if(r.diagnostic?.matrixRows){const x=r.diagnostic;const lines=["Original ADC_T / ADC_TC: "+(x.matrixBaseline||[]).map(v=>v.adc+" / "+v.tc).join(", "),...x.matrixRows.map(v=>"RPGA "+v.code+" · TPGA "+v.g1+" × "+v.g2+" · "+v.status+" · Modell "+(v.expected??"—")+" · R "+(v.resistanceEstimate?f(v.resistanceEstimate.resistanceOhm/1000,3)+" kΩ":"—")+" · Ist Median "+(v.median??"—")+" · Streuung "+(v.spread??"—")+" · Register "+hex(v.profile[26])+"/"+hex(v.profile[30])+"/"+hex(v.profile[4])+" · ADC_T/TC "+v.samples.map(z=>z.adc+"/"+z.tc).join(", "))];
+    const diagnosticEstimate=r.diagnostic?.matrixSummary?.diagnosticEstimate;
+    if(diagnosticEstimate){
+     const q=diagnosticEstimate;
+     group("Elektrische Brückendiagnose · ausserhalb Spezifikation",[
+      ["Gesamtwiderstand (Rohschätzung)",f(q.resistanceOhm/1000,3),"kΩ · nicht freigegeben"],
+      ["Brückenstrom (Rohschätzung)",f(q.current*1000,1),"µA · nominal"],
+      ["Brückenspannung",f(q.svdd,2),"V · nominal, nicht gemessen"],
+      ["RPGA2-Strombereich",f(q.minCurrent*1000,0)+"–"+f(q.maxCurrent*1000,0),"µA · empfohlen"]]);
+     result.append(node("p",q.issues.join(" · ")+". "+q.profileCount+" Diagnoseprofile"+(q.profileCount>1?" · Profilabweichung "+f(q.disagreement,3)+" %":" · Einzelprofil")+". Keine spezifizierte Genauigkeit, keine automatische RPGA2-Umschaltung.","bv2-warning"));
+    }
+    if(r.diagnostic?.matrixRows){const x=r.diagnostic;const lines=["Original ADC_T / ADC_TC: "+(x.matrixBaseline||[]).map(v=>v.adc+" / "+v.tc).join(", "),...x.matrixRows.map(v=>"RPGA "+v.code+" · TPGA "+v.g1+" × "+v.g2+" · "+v.status+" · Modell "+(v.expected??"—")+" · R "+(v.resistanceEstimate?f(v.resistanceEstimate.resistanceOhm/1000,3)+" kΩ"+(v.resistanceEstimate.issues.length?" (Rohschätzung: "+v.resistanceEstimate.issues.join(", ")+")":" (im empfohlenen Bereich)"):"—")+" · Ist Median "+(v.median??"—")+" · Streuung "+(v.spread??"—")+" · Register "+hex(v.profile[26])+"/"+hex(v.profile[30])+"/"+hex(v.profile[4])+" · ADC_T/TC "+v.samples.map(z=>z.adc+"/"+z.tc).join(", "))];
      details("Messmatrix – alle Rohdaten",lines.join("\n"));result.lastElementChild.open=true;
      const b=node("button","Messmatrix JSON herunterladen");b.type="button";b.onclick=()=>{const blob=new Blob([JSON.stringify({uid:r.uid,version:document.body.dataset.appVersion,restored:r.restored,notice:r.notice,measurement:r.measurement,diagnostic:x},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Messmatrix_"+r.uid+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};result.append(b);
     }

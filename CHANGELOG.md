@@ -1,3 +1,8 @@
+## v0.7.248 – Brückenrechner V2 Beta 18 · diagnostischer Widerstand ausserhalb Spezifikation
+
+- Reale stabile ADC-Messprofile auch bei unterschrittenem RPGA2-Mindeststrom auswerten und ausdrücklich als nicht freigegebene Rohschätzung anzeigen. MUX-/Stromgrenzen separat, bevorzugt Profile im empfohlenen MUX-Fenster; keine Lockerung der normalen Messwertfreigabe oder Versorgungsschaltung.
+- Regression mit realem 10-kΩ-Feldtrace, widersprüchlichen und instabilen Profilen. Kein NVM-Schreiben.
+
 ## v0.7.247 – Brückenrechner V2 Beta 17 · ESP32-Druck-Blank-Start
 
 - Separater UID-/Port-/Sitzungsgebundener V2-RAM-Prüfplatznachweis nach beantwortetem PLC START, CRC-gültiger AFE-Nullantwort und erfolgreichem CRC-geprüftem Druck-Blank-RAM-Start. Timingfähige Firmware benötigt Starttiming-Daten; kein Timeout oder blosses PLC ACCESS als Nachweis.

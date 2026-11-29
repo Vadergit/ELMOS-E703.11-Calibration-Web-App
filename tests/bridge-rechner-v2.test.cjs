@@ -191,6 +191,16 @@ async function test(V){
  const blankProof={port,session,uid,attempt:timedAttempt},blankContext={port,session,uid,adapter:"bridge",iface:"plc",board:"ESP32-C3 SuperMini",power:true,chip:true,addressVerified:true,attempt:timedAttempt,timingRequired:true};
  check(V.blankStartMatches(blankProof,blankContext),"same ESP32 blank session");
  for(const change of [{uid:"other"},{session:3},{port:{}},{attempt:blankAttempt},{chip:false},{power:false},{iface:"i2c"},{addressVerified:false},{board:"Arduino Pro Micro"}])check(!V.blankStartMatches(blankProof,{...blankContext,...change}),"stale or foreign blank proof rejected");
- return "Beta 17 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ // Real 10 kOhm board: valid raw ADC, current below 240 uA.
+ const fieldTen=[[0,-9843],[4,-7284],[5,-10955],[7,-14560]].map(([i,adc])=>({...unknownProfiles[i],status:"OK",median:adc,spread:3,samples:Array.from({length:6},()=>({adc}))}));
+ const fieldTenResult=V.matrixResult(AReal,fieldTen);
+ check(!fieldTenResult.measurement&&fieldTenResult.diagnosticEstimate.profileCount===3,"10k field trace diagnostic only");
+ check(Math.abs(fieldTenResult.diagnosticEstimate.resistanceOhm-10287.345)<1&&Math.abs(fieldTenResult.diagnosticEstimate.current-.233296)<.00001,"10k field estimate");
+ check(fieldTenResult.diagnosticEstimate.minCurrent===.24&&fieldTenResult.diagnosticEstimate.disagreement<.2,"actual below-limit reason and consistency");
+ check(fieldTenResult.raw.length===4&&fieldTenResult.raw[0].muxOK===false&&fieldTenResult.raw[1].muxOK===true&&!fieldTenResult.raw[1].currentOK,"individual validity");
+ check(!V.matrixEstimate(AReal,fieldTen[1])&&!!V.matrixEstimate(AReal,fieldTen[1],{diagnostic:true}),"normal validity unchanged");
+ check(!V.matrixResult(AReal,[{...fieldTen[1],status:"instabil"}]).diagnosticEstimate,"unstable diagnostic rejected");
+ check(!V.matrixResult(AReal,[fieldTen[1],{...fieldTen[2],median:-12000,samples:Array.from({length:6},()=>({adc:-12000}))}]).diagnosticEstimate,"contradictory raw values rejected");
+ return "Beta 18 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
