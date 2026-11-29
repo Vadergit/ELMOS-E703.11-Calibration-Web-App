@@ -11,7 +11,10 @@
 
 **Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
 
-## Brückenrechner V2 (Beta 27 · Brücke ausmessen)
+## Brückenrechner V2 (Beta 28 · automatisches Prüfprogramm)
+
+Beta 28 (temporäres Prüfprogramm): zwei Buttons, feste Vergleichsreferenz 11.16 kΩ ±10 %, NVM/RAM-Vorprüfung, ursprünglicher Strompfad mit TPGA-/Polaritätsmatrix, separate Offset/PGA-/SIP-SIN-Diagnose, NVM/RAM-Abschlussprüfung. Ein JSON enthält alle Teiltests, Rohdaten, Fehler, übersprungene Profile und Fortschritt. STATUS.bs_fail wird als Fehler ausgewertet; kein erneutes Anfahren des fehlgeschlagenen RPGA-12-Profils oder Druck-ADC-AUS, keine RPGA2-/SVDD-Umschaltung. Kein NVM-Schreiben; keine hardwarevalidierte Absolutmessung.
+
 
 Beta 27: Der Hauptbutton behält RPGA2/SVDD unverändert. Bei Widerspruch zu einer unabhängigen Referenz wird die nominelle Schätzung als nicht plausibel verworfen. Nur die separate Referenzdiagnose mit bestätigter vollständiger angeschlossener Last darf einen einzelnen konservativ berechneten RPGA2-Kandidaten im Idle prüfen (Unity, danach bedingt TPGA1=2). SVDD, Factory-NVM, Adapterfirmware und USB unverändert; Abbruch bei HW-Diagnose, Original-RAM/NVM-Rückprüfung. Kein Korrekturfaktor und keine absolute Hardwarevalidierung.
 

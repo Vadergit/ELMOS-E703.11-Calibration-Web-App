@@ -6749,7 +6749,7 @@ if(typeof document!=='undefined') (function UI(){
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
   return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
@@ -6779,7 +6779,7 @@ if(typeof document!=='undefined') (function UI(){
   if(measure&&!bench&&!window.confirm('Nur am Prüfplatz messen. V2 liest ausschliesslich den vorhandenen Messpfad. Fortfahren?'))return null;
   // A missing proof is not an invitation to bypass it. First read the complete
   // original image and verify that only known startup differences are present.
-  if(bench&&!bridgeV2StartGate().ready){
+  if(bench&&(!bridgeV2StartGate().ready||freshStart)){
    const beforePort=st.port,beforeSession=st.sessionIndex,beforeUid=st.uid?.hex,beforeAdapter=st.adapterKind,beforeIface=st.iface;
    const same=()=>!!beforeUid&&st.port===beforePort&&st.sessionIndex===beforeSession&&st.uid?.hex===beforeUid&&st.adapterKind===beforeAdapter&&st.iface===beforeIface&&st.chip&&!st.closing;
    const pre=await bridgeV2Run(false,status,{expectedOhm,tolerance});
@@ -6871,7 +6871,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }
  }
- if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run);
+ if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run,()=>({uid:st.uid?.hex,port:st.port,session:st.sessionIndex}));
 
  document.addEventListener('click',async event=>{
   const button=event.target.closest?.('#nvmReconReadSensor');

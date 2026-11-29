@@ -277,6 +277,13 @@ async function test(V){
  signalWords[24]=18643;signalWords[25]=10910;signalWords[26]=1042;signalWords[28]=0x0800;signalWords[27]=0xc80;
  check(Math.abs(recon.bridgeSignal(signalWords,100)-100/32768*1000/(.78125*2*2.4*3.5))<1e-12,"same datasheet pressure inversion");
  signalWords[24]=0;check(recon.bridgeSignal(signalWords,100)===null,"unknown ADC filter must not invent mV/V");
- return "Beta 25 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ const ident={uid:"suite",port:"p",session:1},suiteCalls=[];
+ const suiteFake=async(measure,progress,options)=>{suiteCalls.push({measure,options});progress("test");return {uid:"suite",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{matrixRows:[],benchError:"test stop"}:{})}};};
+ const suite=await V.diagnosticSuite(suiteFake,AReal,{identity:()=>ident});
+ check(suiteCalls.length===3&&suiteCalls[0].measure===false&&suiteCalls[1].options.pressureIsolation&&suiteCalls[2].measure===false&&suite.stages.some(x=>x.id==="afe-offset-pga"&&x.status==="skipped")&&suite.finalCheck.nvmIdentical&&suite.status==="partial","suite abort stops later active phase, exports final read");
+ const okCalls=[];let activeRun=false;
+ const okSuite=await V.diagnosticSuite(async(measure,progress,options)=>{check(!activeRun,"suite serial only");activeRun=true;okCalls.push(options);await Promise.resolve();activeRun=false;return {uid:"suite",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,matrixRows:fieldRows,matrixSummary:fieldResult}: {})}};},AReal,{identity:()=>ident});
+ check(okCalls.length===4&&okCalls[1].pressureIsolation===true&&okCalls[2].pressureIsolation===false&&okCalls.every(x=>x.expectedOhm==null)&&okSuite.stages.some(x=>x.nominalComparison?.absoluteVerified===false)&&okSuite.status==="completed","suite serial all eligible, reference comparison, no RPGA2 switch");
+ return "Beta 28 bridge regression and combined diagnostic suite passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
