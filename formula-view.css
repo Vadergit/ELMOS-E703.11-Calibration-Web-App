@@ -5,7 +5,10 @@
 .formula-comparison .formula-numeric{border-inline-start:1px solid var(--line);background:var(--soft,var(--nv-soft,var(--paper)))}
 .formula-column-label{display:block;color:var(--blue);font-size:11px;font-weight:750;line-height:1.4;margin-bottom:8px}
 .formula-math-host{min-width:0;overflow-x:auto;padding:2px 0 5px}
-.formula-math{display:block;font-family:"Cambria Math","STIX Two Math","Latin Modern Math",serif;font-size:17px;color:var(--ink);white-space:nowrap;margin:3px 0;text-align:left}
+/* Never override the native math display type: display:block stacks MathML tokens. */
+.formula-math-line{display:block;min-width:0;white-space:nowrap;margin:3px 0;line-height:1.8}
+.formula.formula-math-host{padding:10px 12px}
+.formula-math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",serif;font-size:17px;color:var(--ink);white-space:nowrap;text-align:left}
 .formula-current{font-size:12px;font-weight:650;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;color:var(--ink)}
 .formula-equation{min-height:36px}
 @media(max-width:680px){.formula-comparison{grid-template-columns:minmax(0,1fr)}.formula-comparison .formula-numeric{border-inline-start:0;border-top:1px dashed var(--line)}.formula-math{font-size:16px}}

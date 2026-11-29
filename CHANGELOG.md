@@ -1,5 +1,7 @@
 ## Darstellung der Formeln – UI-Update zu v0.7.257
 
+- Chromium-Darstellungsfehler behoben: natives MathML-Layout statt CSS-Blocklayout, pro Gleichung eigener Zeilencontainer und zusammenhängender MathML-Ausdruck. Lange Formeln bleiben innerhalb ihres Bereichs horizontal scrollbar. Keine Änderung der Rechenlogik.
+
 - Einheitliche Formeltabellen nach SensorBridge Emulator: allgemeine Formel links, konkrete Werte rechts, auf schmalen Bildschirmen untereinander. MathML für Brüche, Indizes und Potenzen; unveränderte Rechenwerte und Hinweise. NVM-Infofenster, Temperatur-AFE-Hilfe und Formelübersicht. Keine USB-, AFE-, DSP- oder NVM-Logik geändert.
 
 ## v0.7.257 – Vollständiger Rückbau der USB-Änderungen seit v0.7.253

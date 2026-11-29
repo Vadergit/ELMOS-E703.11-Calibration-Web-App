@@ -56,7 +56,7 @@ const ELMOS_FORMULA_VIEW = (function formulaView(){
  }
  function markup(value){
   const joined=[];for(const line of String(value??'').split('\n')){if(joined.length&&(/^\s+/.test(line)||/=\s*$/.test(joined[joined.length-1])))joined[joined.length-1]+=' '+line.trim();else joined.push(line);}
-  return joined.filter(Boolean).map(line=>`<math class="formula-math" xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="${esc(line)}">${equation(line)}</math>`).join('');
+  return joined.filter(Boolean).map(line=>`<div class="formula-math-line" translate="no"><math class="formula-math" xmlns="http://www.w3.org/1998/Math/MathML" display="inline" aria-label="${esc(line)}"><mstyle displaystyle="true"><mrow>${equation(line)}</mrow></mstyle></math></div>`).join('');
  }
  function render(host,value){host.classList.add('formula-math-host');host.innerHTML=markup(value);}
  function comparison(formula,example,label='Berechnung mit aktuellen Werten'){
