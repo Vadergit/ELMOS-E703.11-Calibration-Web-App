@@ -578,19 +578,35 @@ function chooseDisplayReference(profile,standard){
    modelLabel.dataset.profileKey='tempModel';
    modelLabel.appendChild(modelSelect);grid.appendChild(modelLabel);
    const digitalBox=dom('fieldset',undefined,'nvmrecon-digital-range');digitalBox.hidden=true;
-   digitalBox.append(dom('legend','Digitaler DSP-Bereich (I²C)'));
-   const digitalGrid=dom('div',undefined,'nvmrecon-grid');
+   const digitalHeader=dom('div',undefined,'nvmrecon-digital-header');
+   digitalHeader.append(dom('strong','Digitaler DSP-Bereich (I²C)'),dom('span','Automatische Übernahme','nvmrecon-digital-auto'));
+   const digitalGrid=dom('div',undefined,'nvmrecon-grid nvmrecon-digital-grid');
    for(const [key,title] of [['min','DSP bei 0 % Druck [Digits]'],['max','DSP bei 100 % Druck [Digits]']]){
-    const label=dom('label',title),input=dom('input');input.type='number';input.step='1';input.min='-32768';input.max='32767';input.dataset.digitalKey=key;label.append(input);digitalGrid.append(label);
+    const label=dom('label',title),input=dom('input');input.type='number';input.step='1';input.min='-32768';input.max='32767';input.dataset.digitalKey=key;
+    const pct=dom('small','—','nvmrecon-digital-pct');pct.dataset.digitalPct=key;label.append(input,pct);digitalGrid.append(label);
    }
-   const digitalApply=dom('button','DSP-Bereich übernehmen');digitalApply.type='button';
-   const digitalNote=dom('p',undefined,'nvmrecon-digital-note');
-   digitalApply.addEventListener('click',()=>{
-    const st=root._nvmState,lo=digitalGrid.querySelector('[data-digital-key="min"]').value,hi=digitalGrid.querySelector('[data-digital-key="max"]').value;
-    if(st.busy||!st.connected||chooseSource(st.live,st.offline,st.preferred).kind!=='eeprom'||st.liveMeta?.iface!=='i2c'||lo.trim()===''||hi.trim()===''||!saveDigitalRange(st.live,st.liveMeta.uid,Number(lo),Number(hi),(k,v)=>localStorage.setItem(k,v))){digitalNote.textContent='Ungültiger Bereich oder kein bestätigtes I²C-Sensor-NVM.';return;}
+   const digitalSummary=dom('div',undefined,'nvmrecon-digital-summary');
+   digitalSummary.append(dom('span','DSP-Hub','nvmrecon-digital-label'),dom('strong','—','nvmrecon-digital-hub'),dom('small','—','nvmrecon-digital-span'));
+   digitalGrid.append(digitalSummary);
+   const digitalNote=dom('p',undefined,'nvmrecon-digital-note');digitalNote.setAttribute('role','status');
+   const digitalFields=()=>['min','max'].map(k=>digitalGrid.querySelector('[data-digital-key="'+k+'"]'));
+   const preview=()=>{
+    const [lo,hi]=digitalFields(),min=lo.value.trim()===''?NaN:Number(lo.value),max=hi.value.trim()===''?NaN:Number(hi.value);
+    renderDigitalRangeValues(digitalBox,min,max);
+    return {min,max,valid:validDigitalEndpoints(min,max)};
+   };
+   const commit=()=>{
+    const st=root._nvmState,{min,max,valid}=preview();
+    if(!valid){digitalNote.textContent='Ungültiger DSP-Bereich. Die letzte gültige Vorgabe bleibt aktiv.';return;}
+    if(st.busy||!st.connected||chooseSource(st.live,st.offline,st.preferred).kind!=='eeprom'||st.liveMeta?.iface!=='i2c'||!saveDigitalRange(st.live,st.liveMeta.uid,min,max,(k,v)=>localStorage.setItem(k,v))){digitalNote.textContent='DSP-Bereich konnte nicht gespeichert werden. Die letzte gültige Vorgabe bleibt aktiv.';return;}
     draw(root);window.dispatchEvent(new Event('elmos-digital-range-change'));
-   });
-   digitalBox.append(digitalGrid,digitalApply,digitalNote);
+   };
+   for(const input of digitalFields()){
+    input.addEventListener('input',()=>{const p=preview();digitalNote.textContent=p.valid?'Änderung wird beim Verlassen des Feldes automatisch übernommen.':'Ungültiger DSP-Bereich. Die letzte gültige Vorgabe bleibt aktiv.';});
+    input.addEventListener('change',commit);
+    input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();input.blur();}});
+   }
+   digitalBox.append(digitalHeader,digitalGrid,digitalNote);
    const origin=dom('p',undefined,'nvmrecon-reference-hint');
    origin.hidden=true;
    const profileDetails=dom('details',undefined,'nvmrecon-profile-details');
@@ -668,6 +684,12 @@ function chooseDisplayReference(profile,standard){
   state.liveMeta=state.live&&liveInfo?.uid?{uid:liveInfo.uid,readAt:liveInfo.readAt??null,iface:liveInfo.iface??null}:null;
   state.sessionProfile=liveInfo?.sessionProfile||null;
   draw(root);
+ }
+ function renderDigitalRangeValues(box,min,max){
+  const valid=validDigitalEndpoints(min,max);
+  for(const [key,value] of [['min',min],['max',max]])box.querySelector('[data-digital-pct="'+key+'"]').textContent=Number.isInteger(value)&&value>=-32768&&value<=32767?((value+32768)/65535*100).toFixed(2)+' % Digitalbereich':'—';
+  box.querySelector('.nvmrecon-digital-hub').textContent=valid?(max-min).toLocaleString('de-CH')+' Digits':'—';
+  box.querySelector('.nvmrecon-digital-span').textContent=valid?((max-min)/65535*100).toFixed(2)+' % Ausnutzung':'Ungültiger Bereich';
  }
  function draw(root){
   const state=root._nvmState,status=root.querySelector('.nvmrecon-status'),
@@ -749,7 +771,15 @@ function chooseDisplayReference(profile,standard){
   const digitalRef=isDigital?resolveDigitalRange(words,sourceUid,readLocal,choice?.limit):null;
   if(digitalRef){state.opts.dspMin=digitalRef.min;state.opts.dspMax=digitalRef.max;}else{delete state.opts.dspMin;delete state.opts.dspMax;}
   const digitalBox=root.querySelector('.nvmrecon-digital-range');
-  if(digitalBox){digitalBox.hidden=!isDigital;digitalBox.disabled=state.busy;const key=JSON.stringify([sourceKey,digitalRef]);if(state.digitalUiKey!==key){state.digitalUiKey=key;for(const k of ['min','max'])digitalBox.querySelector('[data-digital-key="'+k+'"]').value=digitalRef?String(digitalRef[k]):'';}if(digitalRef)digitalBox.querySelector('.nvmrecon-digital-note').textContent='Aktiv: '+digitalRef.min+' bis '+digitalRef.max+' Digits · '+((digitalRef.max-digitalRef.min)/65535*100).toFixed(2)+' % Digitalhub · '+(digitalRef.kind==='i2c-profile'?'Abgleichreferenz':'Anzeige-/Rechenvorgabe, kein bestätigter Abgleich');}
+  if(digitalBox){
+   digitalBox.hidden=!isDigital;digitalBox.disabled=state.busy;
+   const key=JSON.stringify([sourceKey,digitalRef]);
+   if(state.digitalUiKey!==key){state.digitalUiKey=key;for(const k of ['min','max'])digitalBox.querySelector('[data-digital-key="'+k+'"]').value=digitalRef?String(digitalRef[k]):'';}
+   if(digitalRef){
+    renderDigitalRangeValues(digitalBox,digitalRef.min,digitalRef.max);
+    digitalBox.querySelector('.nvmrecon-digital-note').textContent=digitalRef.kind==='i2c-profile'?'Aktiv · passendes Abgleichprofil':digitalRef.kind==='i2c-manual'?'Aktiv · eigene Vorgabe, nur Anzeige und Rückrechnung':'Aktiv · 10–90 %-Standard automatisch angenommen, nur Anzeige und Rückrechnung';
+   }
+  }
   const limitLabel=root.querySelector('[data-profile-key="limit"]');if(limitLabel)limitLabel.hidden=isDigital;
   // Only fields explicitly provided by a profile are read-only. All other
   // references (including default end points) remain editable.
@@ -862,7 +892,7 @@ function chooseDisplayReference(profile,standard){
     reference.temperatureSource==='factory'?'Temperaturmodell: Werkprofil anhand der Koeffizienten erkannt':
     reference.temperatureSource==='local'?'Temperaturmodell: AN0203 aus passender lokaler Kalibrierhistorie':
     'Temperaturmodell: nicht eindeutig im NVM · AN0203 wird angenommen';
-   origin.textContent=limitText+' · '+tempText;
+   origin.textContent=digitalRef?tempText:limitText+' · '+tempText;
    origin.hidden=false;
   }else if(origin)origin.hidden=true;
   if(!words){

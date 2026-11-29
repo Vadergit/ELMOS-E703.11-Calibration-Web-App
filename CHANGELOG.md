@@ -1,3 +1,7 @@
+## v0.7.280 – Normaler Brückenrechner: kompakte I²C-Referenz
+
+- DSP-Bereich in ausgerichtetem dreispaltigem Abschnitt mit Prozentwerten, Hub und automatischer Übernahme gültiger Eingaben beim Verlassen des Feldes. Standardreferenz sofort aktiv, kein zusätzlicher Button, ungültige Eingaben lassen die letzte gültige Referenz unverändert. Keine Änderung der Sensorprogrammierung.
+
 ## v0.7.279 – Brückenrechner V2 Beta 43
 
 - Gemeinsame digitale I²C-Referenz für Brückenrückrechnung, normalen Rechner und Live-/geführte Prozentanzeige, inklusive asymmetrischer Endpunkte. Manuelle Vorgaben lokal an UID und 64 geprüfte NVM-Wörter gebunden. Standardbereich als Annahme gekennzeichnet. Keine Änderung der Kalibrierung oder Impedanzmessung.
