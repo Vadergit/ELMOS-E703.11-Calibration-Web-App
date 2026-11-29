@@ -395,6 +395,16 @@ const ELMOS_BRIDGE_V2=(()=>{
    }catch(e){status(e.message);}finally{busy=false;controls.forEach(id=>$(id).disabled=false);}
   };
  }
+ // Local checkpoint alone is not an active hardware calibration.
+ function measurementBlock({points,staged,nvmDone,baseline,port,session,uid,archive}){
+  if(!nvmDone&&points>0)return "Aktive, noch nicht programmierte Abgleichmesspunkte vorhanden. Abgleich abschliessen oder Messpunkte bewusst verwerfen.";
+  if(!nvmDone&&staged)return "Temporärer DSP-Abgleich im RAM aktiv. Abgleich abschliessen oder Originalprofil wiederherstellen.";
+  if(baseline&&baseline.port===port&&baseline.session===session&&baseline.uid===uid)return "Temporäre Temperatur-AFE-Konfiguration dieses Sensors aktiv. Zuerst Originalprofil wiederherstellen.";
+  if(archive?.isMeasuring||archive?.isFinishing)return "Archivmessung oder Protokollabschluss läuft. Zuerst beenden.";
+  if(archive?.active&&!archive.current)return "Offenes Archivprotokoll konnte nicht identifiziert werden. Zuerst im Archiv prüfen.";
+  if(archive?.active&&!["calibration","output"].includes(archive.current?.type))return "Aktives Prüf-/Loggingprotokoll zuerst im Archiv abschliessen.";
+  return null;
+ }
  function restartSupported({adapter,iface,power,genericRam,plcRam,i2cNvm,cold}){
   return adapter==='bridge'&&power===true&&genericRam===true&&cold===true&&((iface==='plc'&&plcRam===true)||(iface==='i2c'&&i2cNvm===true));
  }
@@ -407,6 +417,6 @@ const ELMOS_BRIDGE_V2=(()=>{
   const reason=ready?"":!canPrepare?(isSsp3?"SSP3-Prüfplatztest benötigt One-Wire.":"DIY-Lastschalter oder unterstützter RAM-Transport fehlt."):"UID-/Sitzungsgebundener Kaltstartnachweis fehlt.";
   return {adapter,iface,power:power===true,genericRam:genericRam===true,cold:actualCold,canPrepare,ready,reason};
  }
- return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,matrixGainAllowed,matrixEstimate,matrixResult,unknownSiblingAllowed});
+ return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,matrixGainAllowed,matrixEstimate,matrixResult,unknownSiblingAllowed,measurementBlock});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_BRIDGE_V2;

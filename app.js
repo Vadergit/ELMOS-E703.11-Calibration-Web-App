@@ -6707,7 +6707,22 @@ if(typeof document!=='undefined') (function UI(){
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported())throw Error('Echter Sensor mit unterstütztem NVM-Lesezugriff erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
-  if(measure&&(st.calpoints.length&&!st.nvmDone||st.calStaged&&!st.nvmDone||storedCalibrationCheckpoint(st.uid?.hex)||st.temperatureBaseline||window.ELMOS_ARCHIVE?.active))throw Error('Laufenden Abgleich oder Prüfprotokoll zuerst abschliessen. NVM-Analyse allein bleibt verfügbar.');
+  if(measure){
+   const archive=window.ELMOS_ARCHIVE;
+   const block=()=>ELMOS_BRIDGE_V2.measurementBlock({points:st.calpoints.length,staged:st.calStaged,nvmDone:st.nvmDone,baseline:st.temperatureBaseline,port:st.port,session:st.sessionIndex,uid:st.uid?.hex,archive});
+   const reason=block();if(reason)throw Error(reason);
+   // Saved drafts remain untouched; full hardware RAM/NVM preflight still applies.
+   if(archive?.active){
+    const record=archive.current,uid=st.uid?.hex,port=st.port,session=st.sessionIndex;
+    const foreign=record.chipUID!==uid;
+    if(!window.confirm((foreign?'Ein offenes Abgleichprotokoll gehört zu einem anderen Sensor ('+(record.chipUID||'unbekannt')+'). ':'Ein offenes Abgleichprotokoll ist vorhanden. ')+'Protokoll vor der Brückenmessung abschliessen? Gesicherte Messpunktentwürfe bleiben erhalten.'))return null;
+    if(newCalibrationBlocker()||block()||archive.current!==record||st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Sensor oder Vorgang während der Bestätigung geändert.');
+    const snapshot=st.programmedSnapshot;
+    const verified=!foreign&&st.nvmDone&&snapshot?.session===session&&snapshot.data?.uid===uid;
+    await archive.finalise(verified?'completed':'incomplete',{snapshot:verified?snapshot.data:null});
+    if(archive.active||newCalibrationBlocker()||block()||st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Archivabschluss oder Sensorzustand nicht bestätigt. Messung erneut starten.');
+   }
+  }
   if(matrix&&!bench)throw Error('V2: Messmatrix benötigt Prüfplatzbestätigung.');
   if(verified)throw Error('V2: Temporäre Messpfadänderungen sind bis zur Hardwarevalidierung deaktiviert.');
   if(measure&&!bench&&!window.confirm('Nur am Prüfplatz messen. V2 liest ausschliesslich den vorhandenen Messpfad. Fortfahren?'))return null;

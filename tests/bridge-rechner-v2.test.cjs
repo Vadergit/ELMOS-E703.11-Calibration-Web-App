@@ -135,6 +135,16 @@ async function test(V){
   else if(cfg.fault)check(r.restored&&!r.measurement,"unknown fault fail closed");
   else check(r.restored&&r.measurement.profileCount===4&&Math.abs(r.measurement.resistanceOhm-4000)<2,"unknown load end-to-end");
  }
- return "Beta 13 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ const port={},session=2,uid="new",idleState={points:0,staged:false,nvmDone:false,port,session,uid};
+ check(!V.measurementBlock({...idleState,baseline:{port,session,uid:"old"},archive:{active:false}}),"other sensor temperature baseline does not block");
+ check(!V.measurementBlock({...idleState,baseline:{port,session:1,uid},archive:{active:false}}),"old session baseline does not block");
+ check(!!V.measurementBlock({...idleState,baseline:{port,session,uid}}),"current temperature baseline blocks");
+ check(!!V.measurementBlock({...idleState,points:1}),"active points block");
+ check(!!V.measurementBlock({...idleState,staged:true}),"staged DSP blocks");
+ check(!V.measurementBlock({...idleState,points:1,staged:true,nvmDone:true}),"completed calibration not blocked");
+ check(!V.measurementBlock({...idleState,archive:{active:true,current:{type:"calibration",chipUID:"old"}}}),"idle old calibration record can be closed by confirmation");
+ check(!!V.measurementBlock({...idleState,archive:{active:true,current:{type:"verification"}}}),"verification protected");
+ check(!!V.measurementBlock({...idleState,archive:{active:true,isMeasuring:true,current:{type:"calibration"}}}),"active archive measurement protected");
+ return "Beta 14 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});

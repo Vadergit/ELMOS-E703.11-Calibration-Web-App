@@ -1,3 +1,8 @@
+## v0.7.244 – Brückenrechner V2 Beta 14 · gezielte Abgleichsperren
+
+- Gesicherte Entwürfe bleiben erhalten und blockieren allein nicht; Temperatur-Baseline nur bei übereinstimmender UID/Port/Sitzung. Konkrete Sperrgründe statt Sammelmeldung.
+- Ruhende Kalibrier-/Ausgabeprotokolle nach Bestätigung abschliessen, ohne fremde Sensor-Snapshots. Aktive Messungen, temporäre DSP-/Temperaturkonfigurationen und vollständige RAM/NVM-Vorprüfung bleiben geschützt.
+
 ## v0.7.243 – Brückenrechner V2 Beta 13 · automatische Widerstandsschätzung
 
 - Widerstand ohne Sollwert über adaptive ADC_T-Messmatrix im bestehenden RPGA2-/SVDD-Bereich. Nominaler Median, Profilabweichung, Modell-Toleranzband und JSON-Rohdaten. Kein Ergebnis bei widersprüchlichen Profilen, Hardwarefehler oder fehlender RAM/NVM-Rückprüfung.
