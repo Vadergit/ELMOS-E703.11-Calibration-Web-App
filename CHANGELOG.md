@@ -1,3 +1,7 @@
+## v0.7.265 – Brückenrechner V2 Beta 29
+
+- Beta 29: Erweiterter automatischer Prüfplatzlauf bei bestätigtem Minimum-Druck-AFE (CFG_AFE1 0x0800, Offset 0, PGA1 3.5, PGA2 2). Alle 16 TPGA-Kombinationen je zulässigem RPGA1-Code werden geplant und nach Live-Reserve geprüft. Internes PGA1-Nullsignal (s_pga1_zero) mit eigener Unity-Referenz und TPGA-Matrix, PGA2-/ADC_S-Invertierung; kein physisches Abtrennen. Modellvergleich 3 SVDD × 16 RPGA × 16 TPGA, ohne Änderung von RPGA2/SVDD. Werkskorrektur G01/G2OFF nur für dokumentierte Temperatur-Gain-Konfiguration; keine Ohm-Korrektur. Sicherheitsabbruch und RAM/NVM-Rückprüfung bleiben unverändert.
+
 ## v0.7.264 – Brückenrechner V2 Beta 28
 
 - Beta 28 (temporäres Prüfprogramm): zwei Buttons, feste Vergleichsreferenz 11.16 kΩ ±10 %, NVM/RAM-Vorprüfung, ursprünglicher Strompfad mit TPGA-/Polaritätsmatrix, separate Offset/PGA-/SIP-SIN-Diagnose, NVM/RAM-Abschlussprüfung. Ein JSON enthält alle Teiltests, Rohdaten, Fehler, übersprungene Profile und Fortschritt. STATUS.bs_fail wird als Fehler ausgewertet; kein erneutes Anfahren des fehlgeschlagenen RPGA-12-Profils oder Druck-ADC-AUS, keine RPGA2-/SVDD-Umschaltung. Kein NVM-Schreiben; keine hardwarevalidierte Absolutmessung.

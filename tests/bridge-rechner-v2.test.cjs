@@ -285,6 +285,17 @@ async function test(V){
  const okCalls=[];let activeRun=false;
  const okSuite=await V.diagnosticSuite(async(measure,progress,options)=>{check(!activeRun,"suite serial only");activeRun=true;okCalls.push(options);await Promise.resolve();activeRun=false;return {uid:"suite",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,matrixRows:fieldRows,matrixSummary:fieldResult}: {})}};},AReal,{identity:()=>ident});
  check(okCalls.length===4&&okCalls[1].pressureIsolation===true&&okCalls[2].pressureIsolation===false&&okCalls.every(x=>x.expectedOhm==null)&&okSuite.stages.some(x=>x.nominalComparison?.absoluteVerified===false)&&okSuite.status==="completed","suite serial all eligible, reference comparison, no RPGA2 switch");
- return "Beta 28 bridge regression and combined diagnostic suite passed";
+ const all29=V.matrixProfiles(AReal,0xc80,0x1154,0x1216,null,false,true);
+ check(all29.length===32&&new Set(all29.filter(x=>x.code===8).map(x=>x.profile[30])).size===16&&all29.every(x=>(x.profile[26]&~0x10)===0xc80),"Beta 29 all TPGA pairs, never RPGA2/SVDD");
+ const z29=V.afeDiagnosticProfiles(orig25,unity25,7726,true);
+ const zeros29=z29.filter(x=>x.id.startsWith("internal-zero-"));
+ check(zeros29.length===17&&zeros29.every(x=>x.profile[28]===0x2800&&x.profile[26]===0xc80&&x.profile[4]===0x121a)&&new Set(zeros29.map(x=>x.profile[30])).size===16,"Beta 29 documented internal zero, all temperature gain pairs");
+ check(z29.some(x=>x.profile[28]===0x4800)&&z29.some(x=>x.profile[28]===0x8800)&&!V.afeDiagnosticProfiles({...orig25,28:0x801},unity25,7726,true).length,"Beta 29 exact extra words and minimum pressure profile only");
+ const sweep29=V.fullModelSweep(AReal,0xc80,11160,.6101);
+ check(sweep29.settings.length===48&&sweep29.settings.every(x=>x.gains.length===16)&&sweep29.settings.filter(x=>x.hardwarePolicy.startsWith("Nur")).length===2,"Beta 29 complete read-only model coverage");
+ check(!V.matrixGainAllowed({g1:3,g2:5},{status:"OK",median:8687,samples:[{adc:8687}]}),"unsafe high gain denied");
+ check(V.matrixEvidence(AReal,[{...fieldRows[0],profile:{...fieldRows[0].profile,30:0x1142}}],{g01:0xd5fc,g2off:0x2a00}).profileEvidence[0].factoryCorrectionApplicable===false,"non-factory gain not compensated");
+ check(okCalls[1].exhaustive&&okCalls[2].exhaustive,"combined suite selects exhaustive mode");
+ return "Beta 29 bridge regression and exhaustive diagnostic plan passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
