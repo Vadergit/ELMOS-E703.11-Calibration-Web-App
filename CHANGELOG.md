@@ -1,3 +1,9 @@
+## v0.7.240 – Brückenrechner V2 Beta 10 · Referenztest
+
+- Referenzsensor 7.5 kΩ ±10 %: RPGA 8 → 9 bei unverändertem RPGA2=6. Nur vollständige nominelle MUX-/Strombereichsabdeckung inklusive SVDD-Toleranz; kein Wechsel der Versorgungsstufe RPGA2.
+- Kontrolltest Idle/Start mit unverändertem Profil; Zeitstempel, erster Diagnosefehler, getrennte Ziel-/Originalregister, Rohschätzung und Referenzabweichung. Bekannte One-Wire-Startabweichungen werden verständlich erklärt, Kaltstartnachweis bleibt erforderlich.
+- Kein NVM-Schreiben; Original-RAM/NVM vollständig rückprüfen. Keine Änderungen an Firmware oder normalem Kalibrierablauf. Hardwarevalidierung offen.
+
 ## v0.7.239 – Brückenrechner V2 Beta 9
 
 - Separater experimenteller Prüfplatztest gemäss Datenblatt 25DS0170E.04 Kap. 6.5/6.7: bestätigtes Idle, temporäre AFE-Konfiguration, Start, neue ADC_T-Messung, Fehlerüberwachung, Idle/Originalprofil/Start mit vollständigem RAM-/NVM-Vergleich. Kaltstart nur als Rückfall bei fehlgeschlagener Wiederherstellung.
