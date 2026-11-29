@@ -1,3 +1,5 @@
+- Wiki-Redesign: vertiefte technische Praxisartikel (32 erweitert), zusätzliche Modellrechnungen und Abbildungen, direkt verlinkbare Artikelabschnitte, Inhaltsverzeichnisse, Praxisbeispiele, lesbarere Tabellen und kompaktere mobile Darstellung. Keine Änderung an Hardware- oder Kalibrierlogik.
+
 - Wiki: technische Vertiefung der V2-Messmatrix und NVM-Rückrechnung (Bedienung, interner Rechenweg, Grenzen, Sicherheit, Fehlerfälle). Weitere Rechenbeispiele in AFE/RPGA/PTC/Brückenprinzip. 22 zusätzliche Formelpaare. Keine Änderung der Funktionslogik.
 
 - Neues lesendes Wiki & Nachschlagewerk mit 56 Artikeln in zehn Kategorien, lokaler Volltextsuche, 64 Registereinträgen, 36 Formel-/Beispielpaaren, Glossar, Signalfluss, Modellrechnern und Quellenlinks. Direktzugriff in Kopfzeile, Einstellungen und Formelübersicht. Keine Änderung an USB-, Kalibrier- oder NVM-Logik.
