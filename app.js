@@ -6704,10 +6704,11 @@ if(typeof document!=='undefined') (function UI(){
  // V2 opt-in only, independent of original calculator.
  let bridgeV2Expected=null;
  const bridgeV2StartGate=()=>ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:i2cNvmSupported(),cold:bridgeColdStartVerified(),ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported())throw Error('Echter Sensor mit unterstütztem NVM-Lesezugriff erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   if(measure&&(st.calpoints.length&&!st.nvmDone||st.calStaged&&!st.nvmDone||storedCalibrationCheckpoint(st.uid?.hex)||st.temperatureBaseline||window.ELMOS_ARCHIVE?.active))throw Error('Laufenden Abgleich oder Prüfprotokoll zuerst abschliessen. NVM-Analyse allein bleibt verfügbar.');
+  if(matrix&&!bench)throw Error('V2: Messmatrix benötigt Prüfplatzbestätigung.');
   if(verified)throw Error('V2: Temporäre Messpfadänderungen sind bis zur Hardwarevalidierung deaktiviert.');
   if(measure&&!bench&&!window.confirm('Nur am Prüfplatz messen. V2 liest ausschliesslich den vorhandenen Messpfad. Fortfahren?'))return null;
   // A missing proof is not an invitation to bypass it. First read the complete
@@ -6718,7 +6719,7 @@ if(typeof document!=='undefined') (function UI(){
    const pre=await bridgeV2Run(false,status,{expectedOhm,tolerance});
    const x=pre?.diagnostic,gate=bridgeV2StartGate();
    if(!same())throw Error('Sensor oder Sitzung während der Vorprüfung gewechselt.');
-   if(!x||x.ramDifferences?.some(d=>!d.allowed&&!d.knownStartup)||!x.factoryTrimMatches||(x.diag&0x80aa)||x.plannedCode===undefined){
+   if(!x||x.ramDifferences?.some(d=>!d.allowed&&!d.knownStartup)||!x.factoryTrimMatches||(x.diag&0x80aa)||(!matrix&&x.plannedCode===undefined)){
     if(pre)pre.notice='Prüfplatztest gesperrt: Originalprofil, Diagnose oder Messbereich nicht bestätigt. '+pre.notice;
     return pre;
    }
@@ -6744,12 +6745,12 @@ if(typeof document!=='undefined') (function UI(){
     uid:async()=>{guard();return readCalibrationUid();},read:async a=>{guard();return readReg(a);},
     nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
     authorize:async(original,target)=>{
-     guard();if(!bench||authorization||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
+     guard();if(!bench||(!matrix&&authorization)||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
      const current0=await readReg(26),current2=await readReg(30),cfg=await readReg(4);
      if(current0!==original[26]||current2!==original[30]||cfg!==original[4])throw Error('V2: Ausgangsprofil geändert.');
      const range=ELMOS_BRIDGE_V2.rangeSelection(ELMOS_TEMPERATURE_AFE,current0&3,expectedOhm,false,tolerance);
-     const allowed=ELMOS_BRIDGE_V2.benchTarget(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range);
-     if([4,26,30].some(a=>allowed[a]!==target[a]))throw Error('V2: Zielprofil nicht freigegeben.');
+     const allowed=matrix?ELMOS_BRIDGE_V2.matrixProfiles(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range).map(p=>p.profile):[ELMOS_BRIDGE_V2.benchTarget(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range)];
+     if(!allowed.some(p=>[4,26,30].every(a=>p[a]===target[a])))throw Error('V2: Zielprofil nicht freigegeben.');
      authorization={original:{...original},target:{...target}};
     },
     write:async(a,w)=>{guard();if(await readCalibrationUid()!==uid)throw Error('UID geändert.');
@@ -6768,7 +6769,7 @@ if(typeof document!=='undefined') (function UI(){
     unconfirmed:async m=>{failed=true;logging(m);}
    };
    const startGate=bridgeV2StartGate();
-   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,progress});
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,progress});
   }finally{
    try{if(current())await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;
