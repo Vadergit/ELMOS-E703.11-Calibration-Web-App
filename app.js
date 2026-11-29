@@ -2783,7 +2783,7 @@ if(typeof document!=='undefined') (function UI(){
  function i2cColdStartReply(reply){
   return /^# I2C ACCESS ADDR=[0-9A-F]{2} RAM_ENABLE=0 COLD_START=1$/m.test(reply.trim());
  }
- async function connectBridgeChip({autoProbe=false}={}){
+ async function connectBridgeChip({autoProbe=false,directI2c=false}={}){
   st.bridgeRxNote='';
   st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
   st.bridgePlcAttempts=[];st.bridgeEffectiveBaud=null;
@@ -2799,15 +2799,37 @@ if(typeof document!=='undefined') (function UI(){
     if(st.bridgePlcIo)await exchange('PLC IO '+($('plcGpio4Mode').checked?st.bridgePlcIo:'SPLIT'));
     await exchange('PLC_BAUD '+$('plcBaud').value);
    }
-   const reply=await exchange(power?'I2C START':'I2C ACCESS',6000);
+   if(directI2c&&!power)throw Error('Direkter I²C-Kaltstart benötigt aktivierten Lastschalter.');
+   const command=directI2c?'I2C COLD START':power?'I2C START':'I2C ACCESS';
+   const attempt={command,port,session,report:null,error:null};
+   st.bridgeV2I2cAttempt=attempt;
+   let reply;
+   try{reply=await exchange(command,10000);}
+   catch(e){attempt.error=e.message;attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(e.adapterReply||'');throw e;}
+   attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(reply);
+   logging('I²C-Startnachweis '+command+': '+JSON.stringify(attempt.report));
+   if(directI2c&&!attempt.report.direct){
+    // Access can still be usable. Do not fabricate a proof; complete normal
+    // read-only detection so the operator can inspect the actual reply.
+    logging('V2: direkter I²C-Kaltstart nicht bestätigt: '+attempt.report.reason);
+   }
    if(reply.includes('RAM_ENABLE=1'))logging('I²C für diese Sitzung über One-Wire im RAM aktiviert.');
    st.measurementPeriod=await readReg(0x0E);
    await detect({requireUid:autoProbe||st.bridgeI2cNvm});
-   if(power&&i2cColdStartReply(reply)&&st.chip&&st.uid?.hex&&
+   if(power&&attempt.report.direct&&st.chip&&st.uid?.hex&&
       st.port===port&&st.sessionIndex===session){
-    if(st.bridgeGenericRam&&st.bridgeI2c&&await readCalibrationUid()===st.uid.hex&&st.port===port&&st.sessionIndex===session)
-     st.bridgeV2I2cStart={port,session,uid:st.uid.hex,direct:true};
-    if(i2cNvmSupported())st.bridgeColdStart={port,session,uid:st.uid.hex,iface:'i2c'};
+    const uid=st.uid.hex;
+    if(st.bridgeGenericRam&&st.bridgeI2c){
+     try{
+      const liveUid=await readCalibrationUid();
+      attempt.uid=liveUid;
+      if(liveUid===uid&&st.uid?.hex===uid&&st.port===port&&st.sessionIndex===session)
+       st.bridgeV2I2cStart={port,session,uid,direct:true};
+      else attempt.error='UID oder USB-Sitzung nach direktem I²C-Start nicht bestätigt.';
+     }catch(e){attempt.error='UID-Rücklesung: '+e.message;}
+    }
+    // Normal NVM authorization retains its original predicate.
+    if(i2cNvmSupported()&&i2cColdStartReply(reply))st.bridgeColdStart={port,session,uid,iface:'i2c'};
     renderStatus();
    }
    return;
@@ -3961,7 +3983,7 @@ if(typeof document!=='undefined') (function UI(){
     if(st.adapterKind==='bridge'){
      const ready=await bridgeHello();
      if(!ready)throw Error('USB-Bridge nicht bereit');
-     await connectBridgeChip();
+     await connectBridgeChip({directI2c:newCalibrationStart==='bridge-v2-i2c-power'});
     }else await detect();
    }
    if(st.readOnlySensor){
@@ -6721,7 +6743,9 @@ if(typeof document!=='undefined') (function UI(){
  const bridgeV2StartGate=()=>{
   const blank=bridgeV2BlankStartVerified(),i2c=ELMOS_BRIDGE_V2.i2cRamStartMatches(st.bridgeV2I2cStart,{port:st.port,session:st.sessionIndex,uid:st.uid?.hex,adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,chip:st.chip,genericRam:st.bridgeGenericRam,i2cCrc:st.bridgeI2c});
   const gate=ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:st.iface==='i2c'&&bridgeV2Transport().bench,cold:bridgeColdStartVerified()||blank||i2c,ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
-  return {...gate,blankRamStart:blank,i2cRamStart:i2c};
+  const attempt=st.bridgeV2I2cAttempt;
+  const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
+  return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cAttempt};
  };
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
@@ -6766,10 +6790,23 @@ if(typeof document!=='undefined') (function UI(){
    if(!gate.canPrepare){pre.notice='Prüfplatztest gesperrt: '+gate.reason;return pre;}
    if(!window.confirm('Kaltstartnachweis fehlt. Sensor '+beforeUid+' jetzt über den bestehenden '+(beforeAdapter==='ssp3'?'SSP3-Power-Start':'DIY-Lastschalter')+' neu initialisieren? Keine NVM-Programmierung. Der Analogausgang wird kurz unterbrochen.')){pre.notice='Prüfplatztest abgebrochen – keine Messprofiländerung.';return pre;}
    status('Kaltstartnachweis wird über die bestehende Sensorinitialisierung nachgeholt …');
-   await reinitializeSensorOperation({newCalibrationStart:beforeAdapter==='ssp3'?'ssp3-power':'bridge-power'});
-   if(!same())throw Error('Kaltstart: ursprünglicher Sensor / USB-Sitzung nicht erneut bestätigt. Keine Messprofiländerung.');
+   await reinitializeSensorOperation({newCalibrationStart:beforeAdapter==='ssp3'?'ssp3-power':beforeIface==='i2c'?'bridge-v2-i2c-power':'bridge-power'});
+   if(!same()){
+    if(beforeIface==='i2c'&&pre){
+     pre.diagnostic.startGate=bridgeV2StartGate();
+     const attempt=pre.diagnostic.startGate.i2cAttempt;
+     pre.notice='Direkter I²C-Kaltstart fehlgeschlagen: '+(attempt?.error||attempt?.report?.reason||'ursprüngliche UID / USB-Sitzung nicht erneut bestätigt.')+' Keine Messprofiländerung. Sensor neu verbinden.';
+     return pre;
+    }
+    throw Error('Kaltstart: ursprünglicher Sensor / USB-Sitzung nicht erneut bestätigt. Keine Messprofiländerung.');
+   }
    if(beforeAdapter==='ssp3'&&!psscRecoveryProven())await refreshPsscRecoveryProofReadOnly();
-   if(!bridgeV2StartGate().ready){pre.diagnostic.startGate=bridgeV2StartGate();pre.notice='Kaltstart konnte nicht bestätigt werden: '+pre.diagnostic.startGate.reason+' USB-Protokoll prüfen. Keine Messprofiländerung.';return pre;}
+   if(!bridgeV2StartGate().ready){
+    pre.diagnostic.startGate=bridgeV2StartGate();
+    const attempt=pre.diagnostic.startGate.i2cAttempt;
+    pre.notice='Kaltstart konnte nicht bestätigt werden: '+(attempt?.error||attempt?.report?.reason||pre.diagnostic.startGate.reason)+' USB-Protokoll prüfen. Keine Messprofiländerung.';
+    return pre;
+   }
    if(newCalibrationBlocker()||st.calCapturePending)throw Error('Sensorinitialisierung noch nicht abgeschlossen. Prüfplatztest erneut starten.');
    logging('Brückenrechner V2: Kaltstartnachweis für UID '+beforeUid+' nachgeholt; NVM und RAM werden vor dem Test erneut vollständig geprüft.');
   }

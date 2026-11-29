@@ -1,3 +1,8 @@
+## v0.7.250 – Brückenrechner V2 Beta 20 · expliziter I²C-Kaltstart
+
+- Fehlenden V2-I²C-Kaltstart gezielt mit I2C COLD START nachholen; kein stiller One-Wire-Fallback. Adapterantwort, konkreter Fehler und UID-Rücklesung in Messdetails. Ohne direkten Nachweis keine temporären Messprofiländerungen.
+- Regressionen für direkte, fehlende, widersprüchliche und RAM-Fallback-Antworten; NVM-Schreibfreigabe unverändert.
+
 ## v0.7.249 – Brückenrechner V2 Beta 19 · I²C-Transport
 
 - V2 prüft NVM-Lese-/RAM-Fähigkeit separat von NVM-Programmierfähigkeit. DIY-I²C mit CRC und generischem RAM-Transport; separater direkter I²C-Kaltstartnachweis, kein RAM-Enable, UID/Port/Sitzung. SSP3 ohne I²C-CRC nur lesende Diagnose; konkrete Adapter-/Schnittstellenmeldung.

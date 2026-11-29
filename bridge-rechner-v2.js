@@ -422,7 +422,11 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(x.restartAvailable!==undefined)lines.push("Kaltstart / Prüfplatzfreigabe bestätigt: "+(x.restartAvailable?"Ja":"Nein"));
      if(x.startGate)lines.push("Adapter: "+x.startGate.adapter+" · "+x.startGate.iface,"Kaltstartbeleg: "+(x.startGate.cold?"Ja":"Nein"),"Prüfplatzfreigabe: "+(x.startGate.ready?"Ja":x.startGate.reason),"Automatischer Neustart möglich: "+(x.startGate.canPrepare?"Ja":"Nein"),"Lastschalter DIY: "+(x.startGate.power?"Ja":"Nein"),"RAM-Transport: "+(x.startGate.genericRam?"Ja":"Nein"),"ESP32 Druck-Blank-RAM-Start (nur V2): "+(x.startGate.blankRamStart?"Ja":"Nein"),"Direkter I²C-RAM-Start (nur V2): "+(x.startGate.i2cRamStart?"Ja":"Nein"));
      if(x.predicted)lines.push("Erwarteter Strom: "+f(x.predicted.current*1000,1)+" µA","Erwarteter ADC_T (ideales Modell): "+x.predicted.adc,"Erwarteter MUX: "+f(x.predicted.mux*1000,1)+" mV","MUX aus ADC_T (nominal): "+f(x.mux*1000,1)+" mV","Modell-Messbereich: "+(x.predicted.valid?"gültig":"ausserhalb"));
-     if(x.benchSteps)lines.push("Prüfplatzablauf:",...x.benchSteps);
+     if(x.startGate?.i2cAttempt){
+     const attempt=x.startGate.i2cAttempt;
+     lines.push("I²C-Startbefehl: "+attempt.command,"I²C-Adapterantwort: "+(attempt.report?.raw?.trim()||"—"),"I²C-Startdiagnose: "+(attempt.error||attempt.report?.reason||"Direkter Start bestätigt"),"UID nach I²C-Start: "+(attempt.uid||"—"));
+    }
+    if(x.benchSteps)lines.push("Prüfplatzablauf:",...x.benchSteps);
      if(x.benchError)lines.push("Messfehler: "+x.benchError);
      if(x.firstFault)lines.push("Erster Fehler: "+x.firstFault.phase+" · HW_DIAG "+hex(x.firstFault.hw)+" · STATUS "+hex(x.firstFault.status));
      if(x.targetIdleReadback)lines.push("Zielregister im Idle rückgelesen: "+hex(x.targetIdleReadback.afe0)+" / "+hex(x.targetIdleReadback.afe2)+" / "+hex(x.targetIdleReadback.cfg));
@@ -477,6 +481,16 @@ const ELMOS_BRIDGE_V2=(()=>{
   }
   return {read:false,bench:false,reason:"Nicht unterstützter I²C-Adapter."};
  }
+ // Keep the explicit firmware proof separate from successful bus access.
+ function i2cStartReport(reply){
+  const raw=typeof reply==="string"?reply:"";
+  const matches=raw.split(/\r?\n/).map(l=>l.trim()).filter(l=>/^#\s+I2C ACCESS\b/.test(l));
+  const m=matches.length===1?matches[0].match(/^#\s+I2C ACCESS ADDR=([0-9A-F]{2}) RAM_ENABLE=([01]) COLD_START=([01])$/):null;
+  if(!m)return {direct:false,reason:"Adapterantwort enthält keinen eindeutigen I²C-Kaltstartbeleg.",raw};
+  const address=parseInt(m[1],16),ramEnable=m[2]==="1",cold=m[3]==="1";
+  if(address<9||address>127||!(address&1))return {direct:false,reason:"I²C-CRC-Adresse nicht plausibel.",raw,address};
+  return {direct:!ramEnable&&cold,address,ramEnable,cold,raw,reason:ramEnable?"I²C nur temporär über One-Wire im RAM aktiviert.":!cold?"Adapter meldet COLD_START=0 (UID-Kaltstartnachweis fehlt).":""};
+ }
  function i2cRamStartMatches(proof,{port,session,uid,adapter,iface,power,chip,genericRam,i2cCrc}){
   return adapter==="bridge"&&iface==="i2c"&&power===true&&chip===true&&genericRam===true&&i2cCrc===true&&!!uid&&!!port&&proof?.port===port&&proof.session===session&&proof.uid===uid&&proof.direct===true;
  }
@@ -492,6 +506,6 @@ const ELMOS_BRIDGE_V2=(()=>{
   const reason=ready?"":!canPrepare?(isSsp3?"SSP3-Prüfplatztest benötigt One-Wire.":"DIY-Lastschalter oder unterstützter RAM-Transport fehlt."):"UID-/Sitzungsgebundener Kaltstartnachweis fehlt.";
   return {adapter,iface,power:power===true,genericRam:genericRam===true,cold:actualCold,canPrepare,ready,reason};
  }
- return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,matrixGainAllowed,matrixEstimate,matrixResult,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches});
+ return Object.freeze({map,plan,analyze,mount,restartSupported,benchStartGate,rangeSelection,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,matrixGainAllowed,matrixEstimate,matrixResult,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_BRIDGE_V2;

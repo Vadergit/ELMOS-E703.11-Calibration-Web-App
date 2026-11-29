@@ -213,6 +213,14 @@ async function test(V){
  check(V.i2cRamStartMatches(i2cProof,i2cContext),"direct I2C same UID start");
  check(!V.i2cRamStartMatches({...i2cProof,direct:false},i2cContext),"I2C RAM recovery not direct proof");
  for(const change of [{uid:"other"},{port:{}},{session:3},{power:false},{genericRam:false},{i2cCrc:false},{iface:"plc"}])check(!V.i2cRamStartMatches(i2cProof,{...i2cContext,...change}),"I2C stale proof blocked");
- return "Beta 19 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
+ const directReply="# I2C ACCESS ADDR=6D RAM_ENABLE=0 COLD_START=1\r\n:\r\n";
+ check(V.i2cStartReport(directReply).direct,"direct I2C firmware proof");
+ check(!V.i2cStartReport("# I2C ACCESS ADDR=6D RAM_ENABLE=1 COLD_START=0").direct,"I2C RAM fallback not cold proof");
+ check(!V.i2cStartReport("# I2C ACCESS ADDR=6D RAM_ENABLE=0 COLD_START=0").direct,"I2C UID proof failed");
+ check(!V.i2cStartReport("# I2C ACCESS ADDR=6D RAM_ENABLE=0").direct,"old firmware no explicit proof");
+ check(!V.i2cStartReport(directReply+directReply).direct,"ambiguous I2C responses");
+ check(!V.i2cStartReport("# I2C ACCESS ADDR=6C RAM_ENABLE=0 COLD_START=1").direct,"non-CRC address rejected");
+ check(!V.i2cStartReport("!BRIDGE I2C_SENSOR_NOT_FOUND").direct,"I2C no sensor");
+ return "Beta 20 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
