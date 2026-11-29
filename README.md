@@ -1,9 +1,9 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
-**Wiki v4.12:** dreispaltige Dokumentation, 56 Artikel, 81 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 56 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.
+**Wiki v4.14:** dreispaltige Dokumentation, 56 Artikel, 84 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 56 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.
 
 
-**[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 56 Artikel, alle 64 NVM-Wörter, 81 Formelpaare, Glossar und interaktive Modellrechner.
+**[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 56 Artikel, alle 64 NVM-Wörter, 84 Formelpaare, Glossar und interaktive Modellrechner.
 
 **[Elmos-Grenzrechner v1.4](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe-grenzen)** – nomineller und optionaler Eckwert-Druck-AFE-Rechner; zulässiger Nullpunkt, maximaler Druckhub, maximale TK0-Abweichung, automatische oder feste PGA1/PGA2-Auswahl, 17 DAC-Stufen, separate PGA1-/ADC-Grenzen. Live-Signalfluss, Nullpunktfenster, PGA1-/ADC-Grenzgrafiken, Temperatur-Hüllkurve, Eingabekacheln mit Einheiten und acht dynamische Formel-/Beispielpaare, Standard-Druckhub 1.75 mV/V sowie explizite DAC-Verschiebung und Restoffset. Keine Hardware- oder DSP-Freigabe. Numerischer Regressionstest: `node wiki-afe-limits.test.cjs`.
 

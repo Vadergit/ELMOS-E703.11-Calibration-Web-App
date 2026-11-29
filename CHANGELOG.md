@@ -1,3 +1,7 @@
+## Wiki v4.14 – Dokumentation zur App v0.7.281
+
+- DE/EN: V2-Anleitung auf Beta 44 aktualisiert, inklusive Kurzmatrix, Fortschrittsanzeige, aktueller Bedienung und kompakter Ergebnisansicht. Normaler Brückenrechner, Live-Anzeige, I²C, DSP und Druckformeln um gemeinsame digitale Referenz ergänzt. Formeln für unabhängige Endpunkte, Hub und Ausnutzung mit Zahlenbeispielen. Bestehende Register-/Formelartikel bleiben erhalten; keine pauschale neue Hardwarefreigabe.
+
 ## v0.7.281 – Brückenrechner V2 Beta 44
 
 - Kompakte Ergebnisübersicht: vier Brückenkennwerte, einzelner Widerstandswert, kurze Status-/Warnhinweise und zusammengefasste technische Details. Aktuelles Brückensignal und ADC_S nur im JSON. Aufgeräumte DSP-Eingabe und Schliessen-Button. Keine Änderung an Messlogik oder Sicherheitsprüfungen.
