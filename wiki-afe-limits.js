@@ -45,7 +45,34 @@ function minimumModel(p,q,o){
  const intervals=[];for(const [l,h] of valid.map(x=>[x.minimum,x.maxSpan]).sort((a,b)=>a[0]-b[0])){const z=intervals.at(-1);if(z&&l<=z[1]+1e-9)z[1]=Math.max(z[1],h);else intervals.push([l,h]);}
  return {best:valid[0]||null,diagnostic:candidates.sort((a,b)=>a.minimum-b.minimum||b.maxSpan-a.maxSpan)[0]||null,actual:valid.find(x=>x.actual)||null,intervals,gain,rawDSP,rawSW,rawRes,sv,cold};
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={afeModel,minimumModel};
+function designModel(p,o,a,b){
+ if(!Number.isFinite(a)||!Number.isFinite(b)||a>b||!Number.isFinite(p.span)||p.span<=0)throw Error('invalid offset range or span');
+ const q=afeModel({...p,offset:0});
+ // Also validates quality inputs, consistently with minimum-span mode.
+ const quality=minimumModel({...p,offset:0},q,o), sv=p.sv-(p.tol?.2:0),cold=1-p.tke/100;
+ const noise=cold>0?100*o.noise/(1000*sv*p.span*cold):Infinity;
+ const candidates=q.profiles.filter(x=>x.low<=x.high&&x.low<=b&&x.high>=a).map(x=>{
+  const raw=p.span*sv*x.gain*(p.tol?.95**2:1)*p.aadc*32768/1000;
+  const measured=raw*o.window, resolution=Math.log2(1+raw*cold), dsp=Math.min(32000,raw*quality.gain/2);
+  const software=measured>=4000, meetsDSP=dsp>=o.dsp, meetsBits=raw*cold>=quality.rawRes, meetsNoise=noise<=o.error;
+  const rank=!software?1:meetsDSP&&meetsBits&&meetsNoise?3:2;
+  return {...x,raw,measured,resolution,dsp,noise,software,meetsDSP,meetsBits,meetsNoise,rank};
+ }).sort((x,y)=>y.rank-x.rank||y.raw-x.raw||y.g1-x.g1||Math.abs(x.k)-Math.abs(y.k));
+ const at=z=>candidates.find(x=>z>=x.low-1e-10&&z<=x.high+1e-10)||null;
+ const cuts=[...new Set([a,b,...candidates.flatMap(x=>[Math.max(a,x.low),Math.min(b,x.high)])])].sort((x,y)=>x-y);
+ const sections=[];
+ for(let i=0;i<cuts.length-1;i++){const l=cuts[i],h=cuts[i+1];if(h<=l)continue;const x=at(l+(h-l)/2),last=sections.at(-1);
+  if(last&&last.x===x)last.h=h;else sections.push({l,h,x});}
+ if(a===b)sections.push({l:a,h:b,x:at(a)});
+ const points=cuts.map(z=>({z,x:at(z)}));
+ const all=[...sections.map(z=>z.x),...points.map(z=>z.x)];
+ const worst=all.reduce((r,x)=>Math.min(r,x?.rank||0),3);
+ const metric=(key)=>all.some(x=>!x)?null:Math.min(...all.map(x=>x[key]));
+ const common=candidates.find(x=>x.low<=a+1e-10&&x.high>=b-1e-10)||null;
+ const widths=[0,0,0,0];for(const z of sections)widths[z.x?.rank||0]+=b===a?1:(z.h-z.l)/(b-a);
+ return {sections,points,worst,raw:metric('raw'),bits:metric('resolution'),dsp:metric('dsp'),measured:metric('measured'),common,widths,noise,at,sv};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={afeModel,minimumModel,designModel};
 if(typeof document==='undefined')return;
 const root=document.querySelector('[data-afe-limits]');if(!root)return;
 const en=document.documentElement.lang==='en', tr=(de,eng)=>en?eng:de;
@@ -53,10 +80,16 @@ const fmt=(x,d=2)=>Number.isFinite(x)?x.toLocaleString(en?'en-GB':'de-CH',{maxim
 const num=(id,de,eng,val,unit,hint,min,max)=>'<label class="al-field"><strong>'+tr(de,eng)+'</strong><span class="al-input-unit"><input id="al-'+id+'" aria-label="'+tr(de,eng)+' ('+unit+')" type="number" step="any" value="'+val+'" '+(min!==undefined?'min="'+min+'"':'')+' '+(max!==undefined?'max="'+max+'"':'')+'><span aria-hidden="true">'+unit+'</span></span><small>'+hint+'</small></label>';
 const select=(id,de,eng,opts,def,hint)=>'<label class="al-field"><strong>'+tr(de,eng)+'</strong><select id="al-'+id+'">'+opts.map(([v,t])=>'<option value="'+v+'" '+(v===def?'selected':'')+'>'+t+'</option>').join('')+'</select><small>'+hint+'</small></label>';
 const auto=tr('Automatisch','Automatic');
-const modeLabels=[[tr('Brücke prüfen','Check bridge'),tr('Passende Gains finden','Find feasible gains')],[tr('Nullpunkt','Zero offset'),tr('Zulässiges Offsetfenster','Allowed offset window')],[tr('Druckhub','Pressure span'),tr('Maximaler Signalhub','Maximum signal span')],[tr('Temperaturdrift','Thermal drift'),tr('Maximaler TK0','Maximum zero drift')],[tr('Minimaler Hub','Minimum span'),tr('DSP, Auflösung & Rauschen','DSP, resolution & noise')]];
+const modeLabels=[[tr('Brücke prüfen','Check bridge'),tr('Passende Gains finden','Find feasible gains')],[tr('Nullpunkt','Zero offset'),tr('Zulässiges Offsetfenster','Allowed offset window')],[tr('Druckhub','Pressure span'),tr('Maximaler Signalhub','Maximum signal span')],[tr('Temperaturdrift','Thermal drift'),tr('Maximaler TK0','Maximum zero drift')],[tr('Minimaler Hub','Minimum span'),tr('DSP, Auflösung & Rauschen','DSP, resolution & noise')],[tr('Sensorauslegung','Sensor design'),tr('Hub & Nullpunktstreuung','Span & zero variation')]];
 const modeButtons='<div class="al-modes" role="group" aria-label="'+tr('Berechnungsziel','Calculation goal')+'">'+modeLabels.map((m,i)=>'<button type="button" data-al-mode="'+i+'" aria-pressed="'+(i===1)+'"><small>0'+(i+1)+'</small><strong>'+m[0]+'</strong><span>'+m[1]+'</span></button>').join('')+'</div>';
-root.innerHTML='<div class="al-top"><div><span class="article-meta">'+tr('AUSLEGUNGSWERKZEUG · V1.3','DESIGN TOOL · V1.3')+'</span><h3>'+tr('Was möchtest du berechnen?','What would you like to calculate?')+'</h3></div><button type="button" id="al-reset">'+tr('Beispiel laden','Reset example')+'</button></div>'+
-modeButtons+'<select id="al-mode" hidden><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>'+ 
+root.innerHTML='<div class="al-top"><div><span class="article-meta">'+tr('AUSLEGUNGSWERKZEUG · V1.4','DESIGN TOOL · V1.4')+'</span><h3>'+tr('Was möchtest du berechnen?','What would you like to calculate?')+'</h3></div><button type="button" id="al-reset">'+tr('Beispiel laden','Reset example')+'</button></div>'+
+modeButtons+'<select id="al-mode" hidden><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select>'+ 
+'<div id="al-design" class="al-panel" hidden><h3>'+tr('Erwartete Nullpunktstreuung','Expected zero variation')+'</h3><p class="al-intro">'+tr('Gib den kleinsten und grössten erwarteten Nullpunkt über die Sensorproduktion ein. Der Druckhub steht darunter.','Enter the smallest and largest expected zero across sensor production. Pressure span is below.')+'</p><div class="al-fields">'+
+select('unit','Einheit Nullpunkt','Zero unit',[['norm','mV/V'],['mv','mV']], 'norm',tr('mV bei externer Brückenmessung oder direkt am Elmos.','mV measured with external bridge supply or at Elmos.'))+
+num('measureV','Messversorgung','Measurement supply',10,'V',tr('Nur bei Eingabe in mV.','Only when entering mV.'),.001)+
+num('zeroMin','Kleinster Nullpunkt','Lowest zero',-6,'',tr('Mit Vorzeichen.','Signed value.'))+
+num('zeroMax','Grösster Nullpunkt','Highest zero',6,'',tr('Mit Vorzeichen.','Signed value.'))+
+'</div></div>'+
 '<div class="al-panel"><h3>'+tr('1 · Sensordaten','1 · Sensor data')+'</h3><p class="al-intro">'+tr('Brückensignal am Nullpunkt, Druckhub und maximale Temperaturabweichungen.','Bridge zero, pressure span and maximum thermal deviations.')+'</p><div class="al-fields">'+
 num('offset','Nullpunkt bei Referenztemperatur','Zero at reference temperature',-.5,'mV/V',tr('Vorzeichen beachten; bei 0 % Druck.','Signed value at 0% pressure.'))+
 num('span','Druckhub (0 → 100 %)','Pressure span (0 → 100%)',1.75,'mV/V',tr('Typischer Druckhub 1.5–2 mV/V; Betrag der Signaländerung, nicht Endwert.','Typical pressure span 1.5–2 mV/V; magnitude of the change, not the end value.'),0)+
@@ -165,17 +198,50 @@ function minimumPanel(p,m,o){
  const rel=p.span>0&&m.cold>0?100*o.noise/(1000*m.sv*p.span*m.cold):Infinity;
  return html+'<p class="al-note">'+t('Rauschen für eingegebenen Hub bei kleinstem Temperaturhub: ','Noise for entered span at smallest thermal span: ')+(Number.isFinite(rel)?n(rel,4)+' % FS':'–')+'. '+t('DSP-Mindesthub ist eine notwendige Abschätzung, keine vollständige Kalibrierfreigabe.','DSP minimum is a necessary estimate, not full calibration approval.')+'</p></section>';
 }
+function designPanel(p,o,a,b,unit,conversion){
+ const t=tr,n=fmt,m=designModel(p,o,a,b),nom=designModel({...p,tol:false},o,a,b),corner=designModel({...p,tol:true},o,a,b);
+ const status=k=>[t('AFE nicht möglich','AFE infeasible'),t('Softwaregrenze unterschritten','Below software gate'),t('Nur mit Kompromissen','Compromises required'),t('Planungsziele erfüllt','Design targets met')][k];
+ const cls=k=>k===3?'good':k===2?'near':'bad';
+ const reasons=x=>!x?t('Kein PGA-/DAC-Profil deckt Druck und Drift ab.','No PGA/DAC profile covers pressure and drift.'):(!x.software?t('ADC-Messhub unter 4000 Digits.','Measured ADC span below 4000 codes. '):'')+(!x.meetsDSP?t('DSP-Ziel reduzieren. ','Reduce DSP target. '):'')+(!x.meetsBits?t('Rohauflösung zu klein. ','Raw resolution too low. '):'')+(!x.meetsNoise?t('Rauschbudget überschritten. ','Noise budget exceeded. '):'')+(x.rank===3?t('Alle gewählten Kriterien erfüllt.','All selected criteria met.'):'');
+ const value=z=>n(z*conversion,3), label=unit==='mv'?'mV':'mV/V', val=(z,d=0)=>z===null?'–':n(z,d);
+ const stripe=(model,title)=>'<div class="al-design-strip"><strong>'+title+'</strong><span class="al-chip '+cls(model.worst)+'">'+status(model.worst)+'</span><div class="al-design-bands">'+model.sections.map(z=>'<i class="al-rank-'+(z.x?.rank||0)+'" style="flex-grow:'+(b===a?1:(z.h-z.l)/(b-a))+'" title="'+value(z.l)+' … '+value(z.h)+' '+label+' · '+status(z.x?.rank||0)+'"></i>').join('')+'</div><small>'+t('Grün','Green')+' '+n(model.widths[3]*100,1)+' % · '+t('Gelb','Amber')+' '+n(model.widths[2]*100,1)+' % · '+t('Rot','Red')+' '+n((model.widths[0]+model.widths[1])*100,1)+' %</small></div>';
+ const graph=(key,title,units,threshold)=>{
+  const x=z=>64+420*(b===a?.5:(z-a)/(b-a));
+  const top=Math.max(1,threshold,...m.sections.map(z=>z.x?.[key]||0))*1.13,y=v=>145-115*v/top;
+  let svg='<svg viewBox="0 0 520 182" role="img" aria-label="'+title+'">';
+  for(let i=0;i<=4;i++){const v=top*i/4;svg+='<line class="al-gridline" x1="64" x2="484" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="al-svg-label" x="57" y="'+(y(v)+4)+'" text-anchor="end">'+n(v,units==='Bit'?1:0)+'</text>';}
+  svg+='<line x1="64" x2="484" y1="'+y(threshold)+'" y2="'+y(threshold)+'" class="al-design-target"/>';
+  for(const z of m.sections){if(!z.x)continue;const yy=y(z.x[key]);svg+='<line x1="'+(b===a?64:x(z.l))+'" x2="'+(b===a?484:x(z.h))+'" y1="'+yy+'" y2="'+yy+'" class="al-design-line al-rank-'+z.x.rank+'"/>';}
+  for(let i=0;i<=4;i++){const z=a+(b-a)*i/4;svg+='<text class="al-svg-label" x="'+(64+420*i/4)+'" y="162" text-anchor="middle">'+value(z)+'</text>';}
+  return '<section class="al-chart"><h4>'+title+'</h4><p>'+t('Gestrichelt: Anforderung','Dashed: requirement')+' '+n(threshold,units==='Bit'?1:0)+' '+units+'</p>'+svg+'<text class="al-svg-label" x="274" y="179" text-anchor="middle">'+t('Brückennullpunkt','Bridge zero')+' ('+label+')</text></svg></section>';
+ };
+ let h='<div class="al-status '+(m.worst===3?'al-good':m.worst===2?'al-warn':'al-bad')+'"><strong>'+status(m.worst)+'</strong><span>'+t('Bewertung des gesamten eingegebenen Nullpunktfensters; je Sensor darf ein anderes Gain-/DAC-Profil gewählt werden.','Assessment across the entire entered zero window; each sensor may use a different gain/DAC profile.')+'</span></div><div class="al-cards">'+card(t('Schlechtester ADC-Hub','Worst ADC span'),val(m.raw)+' Digits',t('0–100 %, Referenztemperatur','0–100%, reference temperature'))+card(t('Schlechteste Rohauflösung','Worst raw resolution'),val(m.bits,2)+' Bit',t('Bei kleinstem Temperaturhub; keine ENOB','At smallest thermal span; not ENOB'))+card(t('Kleinster erreichbarer DSP-Endwert','Lowest achievable DSP endpoint'),m.dsp===null?'–':'±'+val(m.dsp)+' Digits',t('Lineare Obergrenze mit gewählter S4-Reserve','Linear ceiling with selected S4 margin'))+card(t('Rauschanteil (Worst Case)','Noise contribution (worst case)'),Number.isFinite(m.noise)?n(m.noise,3)+' % FS':'–',t('Annahme: eingegebenes Spitze-Spitze-Rauschen','Assumption: entered peak-to-peak noise'))+'</div>';
+ h+='<section class="al-chart al-wide"><h4>'+t('Wo kippt das Konzept?','Where does the design become compromised?')+'</h4><p>'+t('Exakte Intervallgrenzen des AFE-Modells, kein grobes Abtastraster. Prozentwerte beziehen sich auf die Länge des Nullpunktfensters, nicht auf Produktionsausbeute.','Exact AFE model interval boundaries, not a coarse sampling grid. Percentages refer to offset-window length, not production yield.')+'</p>'+stripe(nom,t('Nominell','Nominal'))+stripe(corner,t('Mit Bauteiltoleranzen (Eckwertmodell)','With component tolerances (corner model)'))+'<div class="al-scale"><span>'+value(a)+' '+label+'</span><span>'+value(b)+' '+label+'</span></div><div class="al-legend"><span><i class="al-key al-rank-3"></i>'+status(3)+'</span><span><i class="al-key al-rank-2"></i>'+status(2)+'</span><span><i class="al-key al-rank-1"></i>'+status(1)+'</span><span><i class="al-key al-rank-0"></i>'+status(0)+'</span></div></section>';
+ h+='<div class="al-chart-grid">'+graph('raw',t('ADC-Hub über Nullpunkt','ADC span vs zero'),'Digits',4000/o.window)+graph('resolution',t('Rohauflösung über Nullpunkt','Raw resolution vs zero'),'Bit',o.bits)+graph('dsp',t('Erreichbarer DSP-Endwert (±)','Achievable DSP endpoint (±)'),'Digits',o.dsp)+'</div>';
+ h+='<section class="al-chart al-wide"><h4>'+t('Grenzbereiche und notwendige Kompromisse','Boundary regions and required compromises')+'</h4><p>'+t('Ein anderes Gain-/DAC-Profil ist je Sensor zulässig. Temperaturdrift innerhalb eines Sensors muss das gewählte Profil ohne Umschalten abdecken.','A different gain/DAC profile is allowed per sensor. Thermal drift within one sensor must fit without switching.')+'</p><div class="al-scroll"><table><thead><tr><th>'+t('Nullpunkt','Zero')+' ('+label+')</th><th>Gain / DAC</th><th>'+t('ADC-Hub','ADC span')+'</th><th>'+t('Rohbits','Raw bits')+'</th><th>± DSP</th><th>'+t('Bewertung','Assessment')+'</th></tr></thead><tbody>'+m.sections.map(z=>{const x=z.x;return '<tr><td>'+value(z.l)+' … '+value(z.h)+'</td><td>'+(x?profile(x):'–')+'</td><td>'+(x?n(x.raw,0):'–')+'</td><td>'+(x?n(x.resolution,2):'–')+'</td><td>'+(x?n(x.dsp,0):'–')+'</td><td><span class="al-chip '+cls(x?.rank||0)+'">'+status(x?.rank||0)+'</span><br><small>'+reasons(x)+'</small></td></tr>';}).join('')+'</tbody></table></div><p><strong>'+t('Ein einziges festes Profil für alle Sensoren: ','One fixed profile for all sensors: ')+(m.common?profile(m.common)+' · '+status(m.common.rank):t('Nicht möglich','Not possible'))+'</strong></p></section>';
+ h+='<section class="al-calculation"><h4>'+t('Wie wird bewertet?','How is it assessed?')+'</h4><div class="al-step"><div class="al-formula"><div><small>'+t('ADC-Hub','ADC span')+'</small>H × SVDD × PGA1 × PGA2 × AADC × 32768 / 1000</div><div><small>'+t('Beispiel: schlechtester Hub','Example: worst span')+'</small>'+val(m.raw)+' Digits</div></div><p>'+t('Mehr Offset kann eine kleinere Verstärkung erzwingen. Der DAC verschiebt das Signal, aber er vergrössert den Druckhub nicht.','More offset can force lower gain. The DAC shifts the signal but does not increase pressure span.')+'</p></div><div class="al-step"><div class="al-formula"><div><small>'+t('Rohauflösung','Raw resolution')+'</small>log₂(1 + ADC-Hub × (1 − TKE/100))</div><div><small>'+t('Schlechtester Wert','Worst value')+'</small>'+val(m.bits,2)+' Bit</div></div><p>'+t('Nur Rohcode-Schritte, nicht effektive rauschfreie Auflösung.','Raw-code steps only, not effective noise-free resolution.')+'</p></div><div class="al-step"><div class="al-formula"><div><small>DSP</small>min(32000, ADC-Hub × S_F,max × S4,max / 2)</div><div><small>'+t('Schlechtester Endwert','Worst endpoint')+'</small>±'+val(m.dsp)+' Digits</div></div><p>'+t('S4-Reserve gemäss Vorgabe. Lineare notwendige Grenze ohne Post-Scaling; S_O, Quantisierung und Temperaturkoeffizienten sind nicht vollständig geprüft.','S4 margin as specified. Necessary linear bound without post scaling; S_O, quantisation and temperature coefficients not fully checked.')+'</p></div><p class="al-note">'+t('Rot unterscheidet fehlendes analoges Profil von der 4000-Digits-Softwaregrenze. Gelb bedeutet: analog und Software-Mindesthub passen, aber mindestens ein gewünschtes DSP-/Auflösungs-/Rauschziel wird verfehlt. Grün ist keine Hardwarefreigabe.','Red distinguishes missing analogue profile from the 4000-code software gate. Amber means analogue and software minimum fit, but at least one DSP/resolution/noise target is missed. Green is not hardware approval.')+'</p></section>';
+ return h;
+}
 function render(){
- const mode=Number($('mode').value),unknown=[null,'offset','span','drift',null][mode];
- $('quality').hidden=mode!==4;
+ const mode=Number($('mode').value),unknown=[null,'offset','span','drift',null,'offset'][mode];
+ $('design').hidden=mode!==5;
+ $('offset').closest('label').hidden=mode===5;
+ $('measureV').closest('label').hidden=$('unit').value!=='mv';
+ $('quality').hidden=mode!==4&&mode!==5;
  for(const b of root.querySelectorAll('[data-al-mode]'))b.setAttribute('aria-pressed',String(Number(b.dataset.alMode)===mode));
  for(const id of ['offset','span','drift']){$(id).disabled=id===unknown;$(id).closest('label').classList.toggle('al-unknown',id===unknown);$(id).closest('label').setAttribute('data-unknown',id===unknown?tr('Wird berechnet','Calculated'):'');}
  const p={};for(const id of ids){if(id==='mode')continue;const e=$(id);p[id]=id===unknown?0:e.value.trim()===''||!e.validity.valid?NaN:Number(e.value);}
  p.tol=!!p.tol;
  let q;try{q=afeModel(p)}catch(e){$('output').innerHTML='<p class="wiki-note">'+tr('Bitte alle aktiven Eingaben vollständig und im gültigen Bereich ausfüllen.','Complete all active inputs with valid values.')+'</p>';return;}
  let minimum=null,qualityOpts=null;
- if(mode===4){qualityOpts={};for(const id of ['dsp','window','bits','noise','error','reserve']){const e=$(id);qualityOpts[id]=e.value.trim()===''||!e.validity.valid?NaN:Number(e.value);}
+ if(mode===4||mode===5){qualityOpts={};for(const id of ['dsp','window','bits','noise','error','reserve']){const e=$(id);qualityOpts[id]=e.value.trim()===''||!e.validity.valid?NaN:Number(e.value);}
  try{minimum=minimumModel(p,q,qualityOpts);}catch(e){$('output').innerHTML='<p class="wiki-note">'+tr('Bitte Anforderungen gültig eingeben (DSP und Bits ganzzahlig).','Enter valid requirements (DSP and bits must be integers).')+'</p>';return;}}
+ if(mode===5){
+ const unit=$('unit').value,read=id=>$(id).value.trim()===''||!$(id).validity.valid?NaN:Number($(id).value),conv=unit==='mv'?read('measureV'):1;
+ try{if(!(conv>0)||!Number.isFinite(conv))throw Error('invalid supply');$('output').innerHTML=designPanel(p,qualityOpts,read('zeroMin')/conv,read('zeroMax')/conv,unit,conv);}
+ catch(e){$('output').innerHTML='<p class="wiki-note">'+tr('Bitte Druckhub > 0, gültige Messversorgung und Nullpunkt min ≤ max eingeben.','Enter span > 0, valid measurement supply and zero min ≤ max.')+'</p>';}
+ return;
+ }
  const intervalText=q.intervals.map(([l,h])=>fmt(l)+' … '+fmt(h)).join(' / ');
  const has=mode===4?!!minimum.actual:mode===1?q.intervals.length>0:mode===2?!!q.maxSpan:mode===3?!!q.maxDrift:!!q.best;
  let chosen=mode===4?minimum.best:mode===2?q.maxSpan:mode===3?q.maxDrift:mode===0?q.best:null;
@@ -208,7 +274,7 @@ function render(){
 }
 root.addEventListener('input',render);root.addEventListener('change',render);
 for(const b of root.querySelectorAll('[data-al-mode]'))b.addEventListener('click',()=>{$('mode').value=b.dataset.alMode;render();});
-$('reset').onclick=()=>{const defaults={offset:-.5,span:1.75,drift:.2,tke:5,sv:2.4,g1:0,g2:0,dir:1,aadc:.953854,target:25000,tol:0,mode:1,tref:25,tmin:-20,tmax:85,tk0:.3,tkes:5,dsp:25000,window:.8,bits:12,noise:5,error:.2,reserve:2};for(const [k,v] of Object.entries(defaults))$(k).value=v;$('thermal-msg').textContent='';render();};
+$('reset').onclick=()=>{const defaults={offset:-.5,span:1.75,drift:.2,tke:5,sv:2.4,g1:0,g2:0,dir:1,aadc:.953854,target:25000,tol:0,mode:1,tref:25,tmin:-20,tmax:85,tk0:.3,tkes:5,dsp:25000,window:.8,bits:12,noise:5,error:.2,reserve:2,unit:'norm',measureV:10,zeroMin:-6,zeroMax:6};for(const [k,v] of Object.entries(defaults))$(k).value=v;$('thermal-msg').textContent='';render();};
 $('thermal').onclick=()=>{const keys=['tref','tmin','tmax','tk0','tkes'],v=keys.map(k=>$(k).value.trim()!==''&&$(k).validity.valid?Number($(k).value):NaN);if(!v.every(Number.isFinite)||v[1]>v[0]||v[2]<v[0]){$('thermal-msg').textContent=tr('Temperaturbereich und Referenz prüfen.','Check temperature range and reference.');return;}const dt=Math.max(v[0]-v[1],v[2]-v[0]);if(v[4]*dt/100>100){$('thermal-msg').textContent=tr('Hubänderung über 100 % wird nicht modelliert.','Span changes above 100% are not modelled.');return;}$('drift').value=+(v[3]*dt/100).toFixed(8);$('tke').value=+(v[4]*dt/100).toFixed(8);$('thermal-msg').textContent=tr('Abweichungen übernommen.','Drift values applied.');render();};
 render();
 })();
