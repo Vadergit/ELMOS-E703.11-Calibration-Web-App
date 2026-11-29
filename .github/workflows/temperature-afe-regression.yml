@@ -14,3 +14,5 @@ jobs:
           node-version: '22'
       - run: node --check temperature-afe.js
       - run: node --test tests/temperature-afe.test.cjs
+      - run: node --check bridge-rechner-v2.js
+      - run: node --test tests/bridge-rechner-v2.test.cjs
