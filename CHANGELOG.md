@@ -1,3 +1,8 @@
+## v0.7.254 – Automatische USB-Wiederherstellung beim DIY-Programmer
+
+- Beendeter USB-Lesekanal oder nach unabhängiger Prüfung ausgefallener Adapter: Auto-Connect öffnet denselben autorisierten Port im Hintergrund erneut, mit 30 Sekunden Mindestabstand und Sperre bei aktiven Chipvorgängen. Kein Endlos-Leerlauf bei offenem Port ohne Reader. Manueller Stopp bleibt wirksam.
+- Ausstehende USB-Anfrage bei Reader-Ende sofort abbrechen; Initial-Handshake-Timeout korrekt erkennen. Kein Firmware-/NVM-Eingriff. Regressionen für Reader-Ende, Handshake-Ausfall, Cooldown, manuellen Stopp und Vorgangssperren.
+
 ## v0.7.253 – DIY-USB-Status bei fehlendem Sensor
 
 - Auto-Connect prüft nach Sensor-/Startfehlern den USB-Adapter unabhängig mit bis zu zwei gültigen BRIDGE_INFO-Handshakes auf derselben Sitzung. Ein fehlender Elmos allein gilt nicht als USB-Ausfall. Ein tatsächlich beendeter Lesekanal bleibt als USB-Fehler erkennbar.

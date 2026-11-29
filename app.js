@@ -212,7 +212,15 @@ if(typeof document!=='undefined') (function UI(){
   const retryPort=st.port,retrySession=st.sessionIndex;
   autoReconnectLastAt=Date.now();autoReconnectLastError='';renderStatus();
   try{
-   if(st.port&&st.readerAlive){
+   if(st.port&&st.adapterKind==='bridge'&&(!st.readerAlive||st.adapterNoReply)){
+    // An open Web Serial port is not necessarily a live reader. Recover the
+    // same previously authorised adapter; do not open an arbitrary port.
+    // Back off after a failed reopen and never interrupt a chip operation.
+    if(Date.now()-(st.autoUsbReopenAt||0)>=30000){
+     st.autoUsbReopenAt=Date.now();
+     await recoverAutoBridgePort(st.port,st.sessionIndex);
+    }
+   }else if(st.port&&st.readerAlive){
     // Reuse the proven MANUAL bridge initialization sequence, including
     // optional PLC RECOVER (volatile sensor RAM only) when normal access fails.
     // Auto reconnect is opt-in; NVM writes are NEVER invoked on this path.
@@ -2521,7 +2529,12 @@ if(typeof document!=='undefined') (function UI(){
    if(st.port===port&&!st.closing)logging('USB-Lesefehler: '+e.message);
   }finally{
    if(st.port===port&&!st.closing){
-    st.readerAlive=false;st.adapterNoReply=true;st.chip=false;stopLive();renderStatus();
+    st.readerAlive=false;st.adapterNoReply=true;st.chip=false;stopLive();
+    // Reject the orphaned request immediately rather than leaving a pending
+    // serial command until its full timeout. Never reuse a dead reader.
+    if(st.responseWait){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('USB-Lesekanal beendet.'));}
+    renderStatus();
+    scheduleAutoReconnect(1600);
     show('connMsg','USB-Lesekanal zum '+(st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3')+' ist beendet. Kein zuverlässiger Adapterzugriff mehr. «USB-Port neu öffnen» verwenden.','warn');
    }
   }}
@@ -2622,10 +2635,10 @@ if(typeof document!=='undefined') (function UI(){
    }
    st.adapterNoReply=false;
   }catch(error){
-   st.adapterNoReply=true;st.chip=false;stopLive();
-   logging('SSP3-Handshake fehlgeschlagen: '+String(error.message||error));
+   if(!(st.adapterKind==='bridge'&&autoReconnectBusy))st.adapterNoReply=true;st.chip=false;stopLive();
+   logging('USB-Handshake fehlgeschlagen: '+String(error.message||error));
    renderStatus();
-   show('connMsg','SSP3 antwortet nicht auf .VERSION. Das ist ein USB-/Programmieradapterproblem, noch kein Nachweis für einen Sensorfehler. «SSP3-Port neu öffnen» wählen oder andere Programme am COM-Port schliessen.','warn');
+   show('connMsg',(st.adapterKind==='bridge'?'DIY-Programmer':'SSP3')+' antwortet nicht auf .VERSION. USB-Handshake prüfen.','warn');
    throw error;
   }
   // SSP3 firmware replies as @02 08 02 04; retain the actual firmware version.
@@ -4029,6 +4042,23 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Reopen the SAME previously authorised Web Serial port, without F5
  // or requesting fresh permissions. Only invoked by a deliberate click.
+ async function recoverAutoBridgePort(port,session){
+  if(!mayAutoReconnect()||st.adapterKind!=='bridge'||st.port!==port||st.sessionIndex!==session||st.chip||st.readOnlySensor||st.closing||autoReconnectBlocked())return false;
+  const previous=debugValue(debugTrace),previousSession=st.sessionIndex;
+  logging('Auto-Connect: USB-Lesekanal/Handshake ausgefallen. Gleicher Port wird im Hintergrund neu geöffnet.');
+  cancelAutoReconnect();
+  if(!await disconnect())return false;
+  // A deliberate disconnect or disabled Auto-Connect must win.
+  if(!mayAutoReconnect()||st.port)return false;
+  try{await connect(port,{background:true});return st.port===port&&st.readerAlive&&!st.adapterNoReply;}
+  finally{
+   if(st.sessionIndex!==previousSession)for(const kind of ['usb','events','errors']){
+    const limit=kind==='usb'?debugLimit:debugEventLimit;
+    const combined=(previous[kind]||[]).map(x=>({...x,usbRetrySession:x.usbRetrySession??previousSession})).concat(debugTrace[kind]);
+    debugTrace.dropped[kind]+=Math.max(0,combined.length-limit);debugTrace[kind]=combined.slice(-limit);
+   }
+  }
+ }
  async function reopenSsp3Port(){
   const port=st.port;
   if(!port||!st.adapterNoReply||st.closing)return;
@@ -4076,7 +4106,7 @@ if(typeof document!=='undefined') (function UI(){
   finally{postConnectProfileBusy=false;logging('Optionale NVM-Anzeigeprüfung: Ablauf beendet; Kommunikationsstatus wird geprüft.');renderStatus()}
  }
  let usbConnectBusy=false;
- async function connect(port){
+ async function connect(port,{background=false}={}){
   if(usbConnectBusy)throw Error('USB-Verbindungsaufbau läuft bereits.');
   if(!uiReady)throw Error('Softwareinitialisierung nicht abgeschlossen. Seite vollständig neu laden.');
   // Defer polling during initial discovery and the automatic read-only profile check.
@@ -4087,9 +4117,9 @@ if(typeof document!=='undefined') (function UI(){
   const prior=[];
   try{
    let result;
-   for(let n=1;n<=3;n++){
-    result=await withProgress('Verbindung wird aufgebaut · USB '+n+'/3',progress=>connectOperation(port,progress),true);
-    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===3)break;
+   for(let n=1;n<=(background?1:3);n++){
+    result=background?await connectOperation(port):await withProgress('Verbindung wird aufgebaut · USB '+n+'/3',progress=>connectOperation(port,progress),true);
+    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||background||n===3)break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
     cancelAutoReconnect();
@@ -4144,7 +4174,7 @@ if(typeof document!=='undefined') (function UI(){
    if(st.adapterKind==='bridge'){
     st.plcHostFormat='legacy';
     let bridgeReady;
-    try{bridgeReady=await bridgeHello()}catch(error){if(/timeout|zeitüberschreitung|keine antwort|no response/i.test(error.message))st.adapterNoReply=true;throw error;}
+    try{bridgeReady=await bridgeHello()}catch(error){if(/timeout|zeitüberschreitung|keine antwort|no response|antwortet nicht|lesekanal beendet/i.test(error.message))st.adapterNoReply=true;throw error;}
     if(!bridgeReady)return;
     if(st.iface==='i2c'&&!st.bridgeI2c)throw Error('I²C benötigt ESP32-C3 v0.10 oder Pro Micro v0.27. Für diese Bridge kannst du 1-Wire wählen.');
     if(st.iface==='spi')throw Error('Diese USB-Bridge unterstützt kein SPI. Wähle 1-Wire oder I²C.');
