@@ -1,3 +1,8 @@
+## v0.7.257 – Vollständiger Rückbau der USB-Änderungen seit v0.7.253
+
+- Gesamten Funktions- und Teststand von v0.7.252 (Commit 93a5432b) wiederhergestellt. Alle fünf nachfolgenden USB-/Auto-Connect-Commits funktional rückgängig gemacht, inklusive zusätzlicher Tests und CI-Schritte. Beta 22 des Sensorbrücken-Rechners bleibt unverändert.
+- Nur Versionskennung/Cache-Schlüssel und Änderungsverlauf unterscheiden sich vom wiederhergestellten Stand. Keine neue USB-Logik oder Firmwareänderung. Historie bleibt erhalten.
+
 ## v0.7.256 – Nicht blockierender Seitenstart und eindeutiger USB-Status
 
 - Automatischer Seitenstart und USB-Ereignisse verwenden den Hintergrund-Verbindungsweg ohne Fortschrittsdialog. Kein mehrfaches automatisches Öffnen desselben Ports; DIY auch bei manueller Portwahl nur ein Öffnungsversuch. Automatisches erneutes Öffnen nach manueller Sensorinitialisierung nur noch beim unveränderten SSP3-Pfad.
