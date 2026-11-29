@@ -92,6 +92,26 @@ async function test(V){
  check(V.benchStartGate({adapter:"ssp3",iface:"plc",ssp3Cold:true,addressVerified:true}).ready,"SSP3 own cold proof");
  check(!V.benchStartGate({adapter:"ssp3",iface:"plc",ssp3Cold:true,addressVerified:false}).ready,"SSP3 address required");
  check(!V.benchStartGate({adapter:"ssp3",iface:"i2c",ssp3Cold:true,addressVerified:true}).canPrepare,"unsupported SSP3 transport");
- return "Beta 11 bridge regression incl. adapter-specific proof, 7.5k RPGA2 preservation and restoration passed";
+ const matrixRange=V.rangeSelection(AReal,0,7500,true,10),profiles=V.matrixProfiles(AReal,0xc80,0x1154,0x13d6,matrixRange);
+ check(profiles.length===8&&profiles.every(p=>(p.profile[26]&~0x10)===0xc80&&(p.profile[30]&3)===2&&(p.profile[30]&0x3c0)===0x140),"8 bounded matrix profiles");
+ const matrixFake=({hardwareFault=false,restoreFail=false,anomaly=false}={})=>{
+  const original=words.slice();original[16]=0x13d6;original[27]=0xc80;original[29]=0x1154;
+  const ram=new Map(V.map.map(([a,i])=>[a,original[i]]));let idle=false,active=null,failed=false;const writes=[],authorized=[];
+  const originalProfile={26:0xc80,30:0x1154,4:0x13d6};
+  return {uid:async()=>"uid",nvm:async a=>original[a/2],read:async a=>a===0x36?(idle?1:4):a===0x34?(hardwareFault&&!idle&&ram.get(30)!==0x1154?0x8c00:0x0c00):a===0x26?2413:(ram.get(a)??0),
+   grant:async()=>{},authorize:async(o,p)=>{check([26,30,4].every(a=>ram.get(a)===o[a]),"matrix authorizes only original state");check(profiles.some(x=>[26,30,4].every(a=>x.profile[a]===p[a])),"matrix allowed profile");active=p;authorized.push(p);},
+   write:async(a,w)=>{writes.push([a,w]);if(a===0x22){idle=w===0x7bba;return;}check(idle&&[active[a],originalProfile[a]].includes(w),"matrix exact word/idle");if(restoreFail&&a===30&&w===0x1154&&ram.get(a)!==w)throw Error("restore failed");ram.set(a,w);},
+   fresh:async()=>{if(ram.get(30)===0x1154)return 2413;const p=profiles.find(x=>[26,30,4].every(a=>x.profile[a]===ram.get(a)));if(!p)throw Error("profile unknown");return anomaly?Math.round(14769*p.g1*p.g2):p.expected;},
+   pause:async()=>{},restart:async()=>{throw Error("restart unavailable")},unconfirmed:async()=>{failed=true;},writes,authorized,failed:()=>failed};
+ };
+ for(const cfg of [{},{anomaly:true},{hardwareFault:true},{restoreFail:true}]){
+  io=matrixFake(cfg);r=await V.analyze(io,bootCal,AReal,{measure:true,allowRestart:true,expectedOhm:7500,tolerance:10,iface:"plc",readOnly:true,bench:true,matrix:true});
+  check(r.restored===!cfg.restoreFail&&!r.measurement,"matrix never returns Ohm measurement; restoration");
+  if(cfg.hardwareFault)check(r.diagnostic.firstFault.hw===0x8c00&&r.diagnostic.matrixRows.length===1,"hardware fault aborts all");
+  else if(cfg.restoreFail)check(io.failed(),"unconfirmed restoration escalates");
+  else if(cfg.anomaly)check(r.diagnostic.matrixRows.length===8&&r.diagnostic.matrixRows.filter(x=>x.status==="OK").length===2&&r.diagnostic.matrixRows.filter(x=>x.status.includes("Gain-Reserve")).length===6,"unexpected unity data blocks risky gains");
+  else check(r.diagnostic.matrixRows.length===8&&r.diagnostic.matrixRows.every(x=>x.status==="OK")&&r.diagnostic.matrixBaseline.length===3,"nominal matrix completed");
+ }
+ return "Beta 12 bridge regression incl. raw matrix, adaptive gain skips, hard-fault stop and restore passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
