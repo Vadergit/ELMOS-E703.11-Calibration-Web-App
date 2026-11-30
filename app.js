@@ -7704,7 +7704,25 @@ if(typeof document!=='undefined') (function UI(){
    if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
    return {...st.staged};
   },
-  autoSetPlan:async(expected,{lo,hi,temp,limit,samples,tolerance,count,output,vdd,s0,s1,userId,thermalMode=null,highTemp=temp,extraPoints=[]})=>{
+  autoCheckOutput:async(expected,output,programNvm=false)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!hasCurrentNvmBackup())throw Error('Sensor/NVM nicht bestätigt');
+   const original=(st.nvmBackup[16]>>9)&7;
+   if(output==='analog'&&![1,2,3].includes(original))throw Error('Ratiometrisch erfordert bereits konfigurierten Analogmodus; Kommunikationswechsel separat prüfen.');
+   if(output==='onewire'&&(st.iface!=='plc'||!CAL.oneWireOnlyStatus(st.nvmBackup).ok))throw Error('One-Wire-only muss bereits dauerhaft im NVM aktiv sein.');
+   if(output==='i2c'&&st.iface!=='i2c')throw Error('I²C-Sensor muss bereits über I²C verbunden sein; kein automatischer Protokollwechsel.');
+   if(!['analog','onewire','i2c','keep'].includes(output))throw Error('Ausgang nicht unterstützt');
+   return {output,interface:st.iface,originalMode:original};
+  },
+  autoStageOutput:async(expected,output)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!verificationComplete())throw Error('Ausgang erst nach bestätigter DSP-Prüfung vormerken');
+   if(output==='i2c'&&$('expertOutputMode').value!=='keep')throw Error('I²C: vorhandene AODO-Einstellungen erhalten');
+   const button=$('expertOutputStage');
+   if(!button||button.disabled)throw Error('Ausgangskonfiguration noch nicht freigegeben');
+   button.click();
+   if(!$('expertOutputMsg').classList.contains('success')||(['analog','onewire'].includes(output)&&!st.expertOutputPlan))throw Error($('expertOutputMsg').textContent||'Ausgang nicht bestätigt');
+   return debugValue(st.expertOutputPlan);
+  },
+  autoSetPlan:async(expected,{lo,hi,temp,limit,samples,tolerance,count,output,vdd,s0,s1,userId,clipMode='keep',clipLow=null,clipHigh=null,thermalMode=null,highTemp=temp,extraPoints=[]})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.nvmDone||st.calpoints.length||st.calStaged)throw Error('Neuen freien Sensorabgleich vorbereiten; vorhandene Messungen werden nicht überschrieben.');
    if(![lo,hi,temp,limit,samples,tolerance,count].every(Number.isFinite)||hi<=lo||!Number.isInteger(samples)||samples<1||samples>100||!Number.isInteger(limit)||limit<1000||limit>30000||tolerance<=0||![3,5].includes(count))throw Error('Ungültiger Autoabgleichplan');
    const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
@@ -7718,8 +7736,11 @@ if(typeof document!=='undefined') (function UI(){
     if(![1,2,3].includes(originalMode))throw Error('Automatik ändert keine Ausgangsart; analoger Ausgang muss bereits im NVM konfiguriert sein.');
     if(![vdd,s0,s1].every(Number.isFinite)||vdd<2.7||vdd>5.5||s0<0||s1<=s0||s1>vdd)throw Error('Ungültige Ausgangsspannung');
     f('expertOutputMode',originalMode);f('psscVdd',vdd);f('psscS0',s0);f('psscS1',s1);$('expertScaleEnable').checked=true;$('expertScaleEnable').dispatchEvent(new Event('change',{bubbles:true}));
-   }else if(output==='keep'){
-    f('expertOutputMode',[1,2,3].includes(originalMode)?originalMode:'keep');
+    if(!['keep','on','off'].includes(clipMode))throw Error('Clipping-Modus ungültig');f('outputClippingMode',clipMode);if(clipMode==='on'){if(![clipLow,clipHigh].every(Number.isFinite)||clipLow<0||clipHigh>vdd||clipLow>=clipHigh||clipLow>s0||clipHigh<s1)throw Error('Clippinggrenzen ungültig');f('outputClipLow',clipLow);f('outputClipHigh',clipHigh);if(Number($('outputClipLow').value)!==clipLow||Number($('outputClipHigh').value)!==clipHigh)throw Error('Clipping nicht übernommen');}
+   }else if(output==='keep'||output==='i2c'){
+    f('expertOutputMode','keep');
+   }else if(output==='onewire'){
+    if(st.iface!=='plc'||!CAL.oneWireOnlyStatus(st.nvmBackup).ok)throw Error('One-Wire-only nicht bestätigt');f('expertOutputMode','onewire');
    }else throw Error('Unbekannte Ausgangsoption');
    if(userId!==null){if(!Number.isInteger(userId)||userId<0||userId>65535)throw Error('Sensor-ID ungültig');if($('nvmUserId').dataset.format==='hex')switchNvmUserIdFormat();f('nvmUserId',userId);if(requestedNvmUserId()!==userId)throw Error('Sensor-ID nicht bestätigt');}
    renderFlowState();
