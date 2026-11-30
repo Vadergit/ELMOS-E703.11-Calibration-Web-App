@@ -261,6 +261,15 @@ const ELMOS_ARCHIVE=(()=>{
   await event('automatic_pressure_configuration',{config,metadata});
   return record;
  }
+ async function beginAutomaticLogging(plan,config,metadata){
+  if(!['pressure','temperature','combined'].includes(plan?.mode)||!Array.isArray(plan.steps)||!plan.steps.length)throw Error('Automatischer Loggingplan ungültig');
+  const record=await begin('testlog',plan,{label:metadata.label});
+  const opts={name:metadata.label,dutName:metadata.dut||'',description:metadata.notes||'',operator:metadata.operator||'',category:plan.mode==='pressure'?'pressure':plan.mode==='temperature'?'temperature':'general',manual:false,automatic:true,intervalMs:null,samplesPerPoint:config.samples||1,sampleSpacingMs:config.sampleSpacingMs||0,aggregation:'median',durationMs:null,profile:safe(config),metadata:safe(metadata)};
+  record.testConfiguration=safe(opts);
+  await event('test_configuration',opts);
+  await event('automatic_logging_profile',{plan,config,metadata});
+  return record;
+ }
  async function ensureCalibration(){
   if(S.record){
    if(S.record.type!=='calibration')throw Error('Eine Nachmessung läuft. Zuerst abschliessen.');
@@ -1825,7 +1834,7 @@ const ELMOS_ARCHIVE=(()=>{
   $('archiveWorkspace').hidden=true;
   S.finishedReview=null;
  }
- return {init,open,openVerification:()=>open('verification'),close,begin,beginAutomaticVerification,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,exportVerificationPdf,exportCalibrationPdf,setPhotos,flush,finalise,interrupted,
+ return {init,open,openVerification:()=>open('verification'),close,begin,beginAutomaticVerification,beginAutomaticLogging,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,exportVerificationPdf,exportCalibrationPdf,setPhotos,flush,finalise,interrupted,
   chooseFolder,grantFolderAccess,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
   get active(){return !!S.record},get current(){return S.record},get view(){return S.view},
   get isMeasuring(){return S.measuring},get isFinishing(){return S.finishing},refresh};
