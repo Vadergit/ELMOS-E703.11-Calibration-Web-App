@@ -253,7 +253,7 @@ const ELMOS_ARCHIVE=(()=>{
   return S.record;
  }
  async function beginAutomaticVerification(plan,config,metadata){
-  if(plan?.mode!=='pressure'||!Array.isArray(plan.steps)||!plan.steps.length)throw Error('Automatischer Druckprüfplan ungültig');
+  if(!['pressure','temperature','combined'].includes(plan?.mode)||!Array.isArray(plan.steps)||!plan.steps.length)throw Error('Automatischer Druckprüfplan ungültig');
   const record=await begin('verification',plan,{label:metadata.label});
   record.verificationMetadata=safe(metadata);
   record.calibrationTool=calibrationToolFromMeta(bridge()?.meta?.());
