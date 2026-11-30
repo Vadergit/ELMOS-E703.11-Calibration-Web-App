@@ -373,6 +373,7 @@ if(typeof document!=='undefined') (function UI(){
    };
    packageData.pressureAutomation=window.ELMOS_AUTO_RUN?.snapshot?.()??null;
    packageData.automaticPressureTest=window.ELMOS_AUTO_TEST?.snapshot?.()??null;
+   packageData.climateAutomation=window.ELMOS_CLIMATE?.snapshot?.()??null;
    const json=JSON.stringify(debugValue(packageData),null,2);
    download('ELMOS_E70311_FULL_DEBUG_v'+packageData.appVersion+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',json);
    if(status)status.textContent='Debug-Paket erstellt · '+Math.round(json.length/1024)+' KiB · keine Sensorbefehle ausgeführt.';
@@ -7718,6 +7719,22 @@ if(typeof document!=='undefined') (function UI(){
    if(userId!==null){if(!Number.isInteger(userId)||userId<0||userId>65535)throw Error('Sensor-ID ungültig');if($('nvmUserId').dataset.format==='hex')switchNvmUserIdFormat();f('nvmUserId',userId);if(requestedNvmUserId()!==userId)throw Error('Sensor-ID nicht bestätigt');}
    renderFlowState();
    if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||pressureUnit()!=='bar'||!pressureOnlyCalibration())throw Error('Kalibrierplan nicht übernommen');
+  },
+  autoClimatePlan:async(expected,{lo,hi,temps,limit,samples,tolerance,fitMode})=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.nvmDone||st.calpoints.length||st.calStaged)throw Error('Neuen freien Sensor für kombinierten Abgleich verbinden');
+   if(![lo,hi,limit,samples,tolerance,...temps].every(Number.isFinite)||hi<=lo||temps.length!==2||Math.abs(temps[1]-temps[0])<10||temps.some(t=>t< -40||t>125)||!['full','tk0'].includes(fitMode)||!Number.isInteger(limit)||limit<1000||limit>30000||!Number.isInteger(samples)||samples<1||samples>100||tolerance<=0)throw Error('Kombinierter Abgleichplan ungültig');
+   if(!hasCurrentNvmBackup()||(st.nvmBackup[29]&3)!==0)throw Error('Interne Temperaturquelle und bestätigtes NVM erforderlich');
+   const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
+   f('calPointCount',fitMode==='tk0'?3:4);f('calUnit','bar');f('pmin',lo);f('pmax',hi);f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',1);f('calTOrder',1);f('calFitMode',fitMode);f('calTempSource','internal');f('calLoTemp',temps[0]);f('calHiTemp',temps[0]);f('calDspLimit',limit);f('calVerifyCount',3);f('calVerifyTolerance',tolerance);
+   for(const [i,p] of (fitMode==='tk0'?[lo]:[lo,hi]).entries()){f('calExtra'+(i+1)+'Pressure',p);f('calExtra'+(i+1)+'Temp',temps[1]);}
+   const original=(st.nvmBackup[16]>>9)&7;f('expertOutputMode',[1,2,3].includes(original)?original:'keep');
+   renderFlowState();
+   if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||Number($('calTOrder').value)!==1||$('calFitMode').value!==fitMode)throw Error('Kombinierter Plan nicht bestätigt');
+  },
+  autoClimateExtra:async(expected,slot)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor gewechselt');
+   await captureCalPoint(slot);const p=st.calpoints.find(x=>x.kind==='extra'&&x.slot===slot);
+   if(!p||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Zusatzpunkt nicht bestätigt');return debugValue(p);
   },
   autoCapture:async(expected,which)=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
