@@ -7692,11 +7692,22 @@ if(typeof document!=='undefined') (function UI(){
    if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
    return {...st.staged};
   },
-  autoSetPlan:async(expected,{lo,hi,temp,limit,samples,tolerance,count})=>{
+  autoSetPlan:async(expected,{lo,hi,temp,limit,samples,tolerance,count,output,vdd,s0,s1,userId})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.nvmDone||st.calpoints.length||st.calStaged)throw Error('Neuen freien Sensorabgleich vorbereiten; vorhandene Messungen werden nicht überschrieben.');
    if(![lo,hi,temp,limit,samples,tolerance,count].every(Number.isFinite)||hi<=lo||!Number.isInteger(samples)||samples<1||samples>100||!Number.isInteger(limit)||limit<1000||limit>30000||tolerance<=0||![3,5].includes(count))throw Error('Ungültiger Autoabgleichplan');
    const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
-   f('calPointCount',2);f('pmin',lo);f('pmax',hi);f('calUnit','bar');f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',1);f('calTOrder',0);f('calTempSource','internal');f('calLoTemp',temp);f('calHiTemp',temp);f('calDspLimit',limit);f('calVerifyCount',count);f('calVerifyTolerance',tolerance);renderFlowState();
+   f('calPointCount',2);f('pmin',lo);f('pmax',hi);f('calUnit','bar');f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',1);f('calTOrder',0);f('calTempSource','internal');f('calLoTemp',temp);f('calHiTemp',temp);f('calDspLimit',limit);f('calVerifyCount',count);f('calVerifyTolerance',tolerance);
+   if(!hasCurrentNvmBackup())throw Error('Original-NVM fehlt');
+   const originalMode=(st.nvmBackup[16]>>9)&7;
+   if(output==='analog'){
+    if(![1,2,3].includes(originalMode))throw Error('Automatik ändert keine Ausgangsart; analoger Ausgang muss bereits im NVM konfiguriert sein.');
+    if(![vdd,s0,s1].every(Number.isFinite)||vdd<2.7||vdd>5.5||s0<0||s1<=s0||s1>vdd)throw Error('Ungültige Ausgangsspannung');
+    f('expertOutputMode',originalMode);f('psscVdd',vdd);f('psscS0',s0);f('psscS1',s1);$('expertScaleEnable').checked=true;$('expertScaleEnable').dispatchEvent(new Event('change',{bubbles:true}));
+   }else if(output==='keep'){
+    f('expertOutputMode',[1,2,3].includes(originalMode)?originalMode:'keep');
+   }else throw Error('Unbekannte Ausgangsoption');
+   if(userId!==null){if(!Number.isInteger(userId)||userId<0||userId>65535)throw Error('Sensor-ID ungültig');if($('nvmUserId').dataset.format==='hex')switchNvmUserIdFormat();f('nvmUserId',userId);if(requestedNvmUserId()!==userId)throw Error('Sensor-ID nicht bestätigt');}
+   renderFlowState();
    if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||pressureUnit()!=='bar'||!pressureOnlyCalibration())throw Error('Kalibrierplan nicht übernommen');
   },
   autoCapture:async(expected,which)=>{
@@ -7748,6 +7759,21 @@ if(typeof document!=='undefined') (function UI(){
    if(st.calTask||st.writing||st.nvmWorking)throw Error('Ein aktiver Chipvorgang darf nicht verworfen werden.');
    erasePoints();
    st.calStaged=false;st.calVerified=false;renderFlowState();
+  },
+  autoProgramNvm:async(expected)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!verificationComplete()||!hasCurrentNvmBackup()||st.nvmDone||st.calTask||st.writing||st.nvmWorking)throw Error('NVM-Voraussetzungen nicht erfüllt');
+   if(st.alarmOnlyPlan||st.outputOnlyPlan||st.restorePlan)throw Error('Separater Änderungsplan aktiv; kein automatisches NVM-Schreiben');
+   if(!$('nvmAutoBackup').checked)throw Error('Original-NVM-Backup muss aktiv bleiben');
+   // Do not change interface, startup settings or any existing safety gates.
+   st.calImage=null;await withProgress('Automatischer NVM-Änderungsplan',()=>prepareNvmOperation(),true);renderFlowState();
+   if(!st.calImage||$('nvmProgram').disabled||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('nvmWritePrereq').textContent||$('nvmMsg').textContent||'NVM-Schreibfreigabe fehlt');
+   const result=await nvmProgram();if(!result?.verified||!st.nvmDone)throw Error($('nvmMsg').textContent||'NVM-Schreiben nicht verifiziert');
+   return {verified:true,programmed:debugValue(st.programmedSnapshot),result:debugValue(result)};
+  },
+  autoPostBoot:async(expected)=>{
+   if(!st.nvmDone||st.uid?.hex!==expected.uid||!st.sensorPowerEnabled)throw Error('Automatischer Neustart benötigt bestätigten Lastschalter');
+   const verified=await postBootCheck(true);if(verified!==true)throw Error($('nvmRestartStatus').textContent||'Neustartprüfung nicht bestanden');
+   return {verified:true,uid:st.uid?.hex,session:st.sessionIndex,nvmDone:!!st.nvmDone};
   },
   connectGuided,guidedDiagnostic,
   skipAlarms:()=>ELMOS_ALARM_EDITOR.skipForCalibration(),
