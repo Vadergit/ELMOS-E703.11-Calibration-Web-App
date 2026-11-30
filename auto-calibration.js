@@ -28,7 +28,7 @@ function render(){
  try{const p=settings();for(const text of ['Entlasten und NVM sichern','AFE-Optimierung bei 0 / 100 %','Zweipunktabgleich mit gemessenem Referenzdruck','DSP-Koeffizienten und RAM-Rücklesung','Nachmessung: '+P().checks(p.count).join(' / ')+' %','Druck entlasten, Protokoll erstellen',...(p.programNvm?['NVM speichern, Neustart und Nachmessung']:[])]){const el=document.createElement('li');el.textContent=text;out.append(el)}}catch(e){status(e.message)}
 }
 function fmt(v,n=4){return Number.isFinite(v)?v.toFixed(n):'—'}
-function resultTable(){const body=$('acResults');body.replaceChildren();for(const r of record?.results||[]){const tr=document.createElement('tr');for(const v of [r.percent+' %',fmt(r.target),fmt(r.reference),fmt(r.indicated),fmt(r.errorBar,6),fmt(r.errorFs,4),fmt(r.stabilizationMs/1000,1),r.pass?'OK':'FEHLER']){const td=document.createElement('td');td.textContent=v;tr.append(td)}body.append(tr)}const a=record?.afe;if(a)$('acSummary').textContent='AFE: PGA1-Code '+a.settings.pga1+' · PGA2-Code '+a.settings.pga2+' · Offset-Code '+a.settings.offset+' · Polarität '+(a.settings.bridgeInvert?'invertiert':'normal')+' · ADC min/max '+a.min+' / '+a.max+' · Hub '+a.hub+' Digits';else $('acSummary').textContent='';ui()}
+function resultTable(){const body=$('acResults');body.replaceChildren();for(const r of record?.results||[]){const tr=document.createElement('tr');for(const v of [r.percent+' %',fmt(r.target),fmt(r.reference),fmt(r.indicated),fmt(r.errorBar,6),fmt(r.errorFs,4),fmt(r.stabilizationMs/1000,1),r.pass?'OK':'FEHLER']){const td=document.createElement('td');td.textContent=v;tr.append(td)}body.append(tr)}const a=record?.afe;if(a)$('acSummary').textContent='AFE: PGA1 '+a.pga1Gain+'× · PGA2 '+a.pga2Gain+'× · Offset '+a.offsetMvV+' mV/V'+' · Polarität '+(a.settings.bridgeInvert?'invertiert':'normal')+' · ADC min/max '+a.min+' / '+a.max+' · Hub '+a.hub+' Digits';else $('acSummary').textContent='';ui()}
 async function stableAt(p,target){
  check();status('Druck anfahren: '+fmt(target)+' bar');await driver.setPressure(target);
  const result=await P().stable(driver,target,{tolerance:p.pressureTol,holdMs:p.hold*1000,timeoutMs:p.timeout*1000,maximum:p.max,abort:()=>{check();return false},onRead:s=>{log('pressure',s);$('acLive').textContent=fmt(s.bar,6)+' bar · '+(s.inLimits?'In-Limits':'Regelt')}});log('stable',{target,...result});return result
@@ -50,6 +50,7 @@ async function optimize(p,s){
  const valid=(a,b)=>Math.abs(a)<31500&&Math.abs(b)<31500&&Math.abs(a-b)>=10;
  if(!valid(z.value.adc,h.value.adc))throw Error('ADC bereits bei minimaler Verstärkung gesättigt oder kein Hub; Brücke/Offset prüfen');
  let span=h.value.adc-z.value.adc;
+ if(span<0){await stableAt(p,0);g=await setGain(s,{...g,bridgeInvert:g.bridgeInvert?0:1});z=await endpoint(p,s,0);h=await endpoint(p,s,p.max);span=h.value.adc-z.value.adc;if(!valid(z.value.adc,h.value.adc)||span<=0)throw Error('Brückenpolarität konnte nicht bestätigt werden');}
  // Find offset at low gain using neighbouring codes; actual measurements, not an assumed transfer function.
  await stableAt(p,0);let best={g:{...g},zero:z.value.adc,score:Math.max(Math.abs(z.value.adc),Math.abs(z.value.adc+span))};
  for(const offset of [-1,1].map(d=>g.offset+d).filter(v=>v>=-8&&v<=8)){
@@ -66,7 +67,7 @@ async function optimize(p,s){
  for(const c of candidates.slice(0,6)){
   check();await stableAt(p,0);const cfg=await setGain(s,{...g,pga1:c.pga1,pga2:c.pga2});
   const a=await endpoint(p,s,0),b=await endpoint(p,s,p.max);
-  if(valid(a.value.adc,b.value.adc)&&Math.max(Math.abs(a.value.adc),Math.abs(b.value.adc))<=28000){chosen={settings:cfg,min:Math.min(a.value.adc,b.value.adc),max:Math.max(a.value.adc,b.value.adc),hub:Math.abs(b.value.adc-a.value.adc),low:a,high:b};break}
+  if(valid(a.value.adc,b.value.adc)&&Math.max(Math.abs(a.value.adc),Math.abs(b.value.adc))<=28000){chosen={settings:cfg,pga1Gain:g1[cfg.pga1],pga2Gain:g2[cfg.pga2],offsetMvV:cfg.offset*50,svddCode:api().autoSession().svdd,min:Math.min(a.value.adc,b.value.adc),max:Math.max(a.value.adc,b.value.adc),hub:Math.abs(b.value.adc-a.value.adc),low:a,high:b};break}
  }
  if(!chosen||chosen.hub<4000)throw Error('Keine geeignete ADC-Aussteuerung mit ausreichendem Hub gefunden');record.afe=chosen;resultTable();return chosen
 }
@@ -120,14 +121,14 @@ async function connectAndRun(){
    if(aborted)throw Error('Abbruch nach NVM-Schreiben; Neustartprüfung offen');
    status('Sensor neu starten und NVM rücklesen');record.postBoot=await api().autoPostBoot(session);const bootSession=api().autoSession();if(bootSession.uid!==session.uid)throw Error('Andere UID nach Neustart');record.initialSession=record.session;record.session=bootSession;session=bootSession;
    record.ramResults=record.results.slice();record.results=[];
-   for(const percent of points){const target=p.max*percent/100;const measured=await bracket(p,session,target,()=>readSensor(session));const raw=measured.value,dsp=raw.dsp,limit=record.fit.outputLimit;const indicated=lo+(dsp+limit)/(2*limit)*(hi-lo),errorBar=indicated-measured.reference,errorFs=100*errorBar/p.max;const row={percent,target,reference:measured.reference,indicated,errorBar,errorFs,stabilizationMs:measured.stabilizationMs,dsp,adc:raw.adc,status:raw.status,pass:!(raw.status&0x0400)&&Math.abs(errorBar)<=p.tol,phase:'post-boot'};record.results.push(row);resultTable()}
+   for(const percent of points){const target=p.max*percent/100;const measured=await bracket(p,session,target,()=>readSensor(session));const raw=measured.value,dsp=raw.dsp,limit=record.fit.outputLimit;const indicated=lo+(dsp+limit)/(2*limit)*(hi-lo),errorBar=indicated-measured.reference,errorFs=100*errorBar/p.max;const row={percent,target,reference:measured.reference,indicated,errorBar,errorFs,stabilizationMs:measured.stabilizationMs,dsp,adc:raw.adc,status:raw.status,pass:!!(raw.status&0x0008)&&!(raw.status&0x0400)&&Math.abs(errorBar)<=p.tol,phase:'post-boot'};record.results.push(row);resultTable()}
    record.status=record.results.every(x=>x.pass)?'nvm-and-postboot-verified':'postboot-verification-failed';
   }
  }catch(e){record.status=aborted?'aborted':'failed';record.error=e.message;log('error',{message:e.message,stack:e.stack})}
  finally{
   if(driver?.verified){try{status('Druck entlasten');record.finalVent=await driver.vent(p.timeout*1000,p.pressureTol);if(Math.abs(record.finalVent.bar)>p.pressureTol)throw Error('Restdruck ausserhalb Toleranz')}catch(e){record.ventError=e.message;record.status='pressure-unknown';log('vent-error',e.message)}}
   if(transport){try{await transport.close()}catch(e){record.closeError=e.message;log('close-error',e.message)}}
-  driver=null;transport=null;record.finishedAt=new Date().toISOString();busy=false;resultTable();status('Ergebnis: '+record.status+(record.error?' · '+record.error:'')+(record.ventError?' · DRUCKZUSTAND NICHT BESTÄTIGT: '+record.ventError:'')+' · NVM: '+(record.nvmWritten===true?'geschrieben und rückgelesen':record.nvmWritten?'Schreibzustand unklar – nicht erneut programmieren':'unverändert')+'. Druckfreiheit vor Sensorwechsel unabhängig prüfen.');
+  driver=null;transport=null;record.finishedAt=new Date().toISOString();try{if(window.ELMOS_ARCHIVE?.active)await window.ELMOS_ARCHIVE.event('automatic_calibration_summary',{status:record.status,nvmWritten:record.nvmWritten,controller:record.controller,settings:record.settings,calibratedRange:record.calibratedRange,afe:record.afe,results:record.results,ramResults:record.ramResults,postBoot:record.postBoot,error:record.error,ventError:record.ventError});}catch(e){record.archiveError=e.message;log('archive-error',e.message)}busy=false;resultTable();status('Ergebnis: '+record.status+(record.error?' · '+record.error:'')+(record.ventError?' · DRUCKZUSTAND NICHT BESTÄTIGT: '+record.ventError:'')+' · NVM: '+(record.nvmWritten===true?'geschrieben und rückgelesen':record.nvmWritten?'Schreibzustand unklar – nicht erneut programmieren':'unverändert')+'. Druckfreiheit vor Sensorwechsel unabhängig prüfen.');
  }
 }
 function exportDebug(){if(api()?.exportFullDebug)api().exportFullDebug();else if(record){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));a.download='ELMOS_AUTO_DEBUG.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}
@@ -138,7 +139,7 @@ function printReport(){
  add('h1','Automatisiertes Abgleichprotokoll · ELMOS E703.11');
  add('p','Beta 2 · '+record.startedAt+' · Sensor-UID '+record.session.uid+' · '+record.status+' · NVM: '+String(record.nvmWritten));
  add('p','Druckregler: '+(record.controller?.id||'nicht bestätigt')+' · Nenndruck: '+record.settings.max+' bar rel. · Kalibrierbereich: '+fmt(record.calibratedRange?.lo,6)+' bis '+fmt(record.calibratedRange?.hi,6)+' bar · Temperaturreferenz '+record.settings.temp+' °C (vorgegeben)');
- add('h2','AFE / DSP');add('p',$('acSummary').textContent+' · DSP-Endwert ±'+(record.fit?.outputLimit??'—')+' Digits');
+ add('h2','AFE / DSP');add('p',$('acSummary').textContent+' · DSP-Endwert ±'+(record.fit?.outputLimit??'—')+' Digits · SVDD-Code '+(record.afe?.svddCode??'—'));add('p','Sensor-ID '+(record.settings.userId??'bestehend')+' · Ausgang '+record.settings.output+(record.settings.output==='analog'?' · Soll '+record.settings.s0+'–'+record.settings.s1+' V bei VDD '+record.settings.vdd+' V':''));if(record.calibration?.length){add('h2','Kalibrierpunkte');for(const pt of record.calibration)add('p',pt.which+' · Referenz '+fmt(pt.configuredReference,6)+' bar · nachgemessen '+fmt(pt.reference,6)+' bar · ADC_S '+fmt(pt.value?.adc_s,1)+' Digits')}
  add('h2','Nachmessung · interner DSP, keine externe Spannungsmessung');d.body.append(d.importNode($('acTable'),true));
  add('p','Toleranz ±'+record.settings.tolPct+' % FS · Druckstabilität ±'+record.settings.pressureTolPct+' % FS · zusätzliche Haltezeit '+record.settings.hold+' s');
  add('p','Endstatus: '+(record.ventError||record.error||record.status)+' · Druckfreiheit unabhängig prüfen. NVM: '+String(record.nvmWritten)+' · Neustartprüfung: '+(record.postBoot?.verified?'bestätigt':'nicht bestätigt')+'.');
