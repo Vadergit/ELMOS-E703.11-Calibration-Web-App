@@ -373,6 +373,7 @@ if(typeof document!=='undefined') (function UI(){
    };
    packageData.pressureAutomation=window.ELMOS_AUTO_RUN?.snapshot?.()??null;
    packageData.automaticPressureTest=window.ELMOS_AUTO_TEST?.snapshot?.()??null;
+   packageData.automaticClimate=window.ELMOS_CLIMATE?.snapshot?.()??null;
    packageData.climateAutomation=window.ELMOS_CLIMATE?.snapshot?.()??null;
    const json=JSON.stringify(debugValue(packageData),null,2);
    download('ELMOS_E70311_FULL_DEBUG_v'+packageData.appVersion+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',json);
@@ -7702,11 +7703,14 @@ if(typeof document!=='undefined') (function UI(){
    if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
    return {...st.staged};
   },
-  autoSetPlan:async(expected,{lo,hi,temp,limit,samples,tolerance,count,output,vdd,s0,s1,userId})=>{
+  autoSetPlan:async(expected,{lo,hi,temp,limit,samples,tolerance,count,output,vdd,s0,s1,userId,thermalMode=null,highTemp=temp,extraPoints=[]})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.nvmDone||st.calpoints.length||st.calStaged)throw Error('Neuen freien Sensorabgleich vorbereiten; vorhandene Messungen werden nicht überschrieben.');
    if(![lo,hi,temp,limit,samples,tolerance,count].every(Number.isFinite)||hi<=lo||!Number.isInteger(samples)||samples<1||samples>100||!Number.isInteger(limit)||limit<1000||limit>30000||tolerance<=0||![3,5].includes(count))throw Error('Ungültiger Autoabgleichplan');
    const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
-   f('calPointCount',2);f('pmin',lo);f('pmax',hi);f('calUnit','bar');f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',1);f('calTOrder',0);f('calTempSource','internal');f('calLoTemp',temp);f('calHiTemp',temp);f('calDspLimit',limit);f('calVerifyCount',count);f('calVerifyTolerance',tolerance);
+   if(thermalMode!==null&&!['tk0','full'].includes(thermalMode))throw Error('Unbekanntes TK-Modell');
+   if(thermalMode&&(!Number.isFinite(highTemp)||extraPoints.length!==(thermalMode==='tk0'?1:2)))throw Error('Temperaturmatrix ungültig');
+   f('calPointCount',thermalMode?2+extraPoints.length:2);f('pmin',lo);f('pmax',hi);f('calUnit','bar');f('calSampleCount',samples);f('calFitMode',thermalMode||'full');f('calSOrder',1);f('calTOrder',thermalMode?1:0);f('calTempSource','internal');f('calLoTemp',temp);f('calHiTemp',highTemp);
+   for(const [i,pt] of extraPoints.entries()){f('calExtra'+(i+1)+'Pressure',pt.pressure);f('calExtra'+(i+1)+'Temp',pt.temperature);}f('calDspLimit',limit);f('calVerifyCount',count);f('calVerifyTolerance',tolerance);
    if(!hasCurrentNvmBackup())throw Error('Original-NVM fehlt');
    const originalMode=(st.nvmBackup[16]>>9)&7;
    if(output==='analog'){
@@ -7718,7 +7722,7 @@ if(typeof document!=='undefined') (function UI(){
    }else throw Error('Unbekannte Ausgangsoption');
    if(userId!==null){if(!Number.isInteger(userId)||userId<0||userId>65535)throw Error('Sensor-ID ungültig');if($('nvmUserId').dataset.format==='hex')switchNvmUserIdFormat();f('nvmUserId',userId);if(requestedNvmUserId()!==userId)throw Error('Sensor-ID nicht bestätigt');}
    renderFlowState();
-   if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||pressureUnit()!=='bar'||!pressureOnlyCalibration())throw Error('Kalibrierplan nicht übernommen');
+   if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||pressureUnit()!=='bar'||(thermalMode?pressureOnlyCalibration():!pressureOnlyCalibration())||calibrationPointCount()!==2+extraPoints.length)throw Error('Kalibrierplan nicht übernommen');
   },
   autoClimatePlan:async(expected,{lo,hi,temps,limit,samples,tolerance,fitMode})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.nvmDone||st.calpoints.length||st.calStaged)throw Error('Neuen freien Sensor für kombinierten Abgleich verbinden');
@@ -7739,6 +7743,10 @@ if(typeof document!=='undefined') (function UI(){
   autoCapture:async(expected,which)=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
    await capture(which);const point=st.calpoints.find(x=>x.kind===which);if(!point||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calMsg').textContent||'Messpunkt nicht bestätigt');return debugValue(point);
+  },
+  autoCaptureExtra:async(expected,slot)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   await captureCalPoint(slot);const point=st.calpoints.find(x=>x.kind==='extra'&&x.slot===slot);if(!point||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calPointsMsg').textContent||'Zusatzpunkt fehlt');return debugValue(point);
   },
   autoFitRam:async(expected)=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!calEndpointsReady())throw Error('Messplan oder Sensor nicht bestätigt');
