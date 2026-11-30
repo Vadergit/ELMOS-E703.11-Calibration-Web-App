@@ -27,3 +27,17 @@ test('independent host temperature reference fit without pressure coefficients',
  assert.throws(()=>climate.linearTemperature([{adc:100,c:20},{adc:100,c:30}]));
 });
 test('partial climate measurement retained in archive',()=>assert.equal(core.hasMeaningfulData({events:[{kind:'climate_measurement_group',data:{adcT:123}}]}),true));
+
+test('six independent pressure checks at both temperatures and strict temperature verdict',()=>{
+ const matrix=climate.verificationMatrix([20,80],6);
+ assert.deepEqual(matrix.map(x=>[x.temperature,x.pressure]),[[80,0],[80,3],[80,6],[20,0],[20,3],[20,6]]);
+ assert.throws(()=>climate.verificationMatrix([20,21],6));
+ const base={raw:0,rawT:1234,actualT:80.1,limit:28000,span:6,referenceP:3.0001,referenceT:80,pTolerance:.012,tTolerance:.5};
+ assert.equal(climate.verificationResult(base).pass,true);
+ assert.equal(climate.verificationResult({...base,actualT:82}).pass,false);
+ assert.equal(climate.verificationResult({...base,raw:null}).pass,false);
+ assert.equal(climate.verificationResult({...base,referenceP:null}).pass,false);
+ assert.equal(climate.verificationResult({...base,postBoot:true,status:0}).pass,false);
+ assert.equal(climate.verificationResult({...base,postBoot:true,status:8}).pass,true);
+ assert.equal(climate.verificationResult({...base,postBoot:true,status:0x408}).pass,false);
+});
