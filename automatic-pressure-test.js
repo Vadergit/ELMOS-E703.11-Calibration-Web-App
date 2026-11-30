@@ -16,17 +16,17 @@ function plan(input,core){
 }
 function median(a){const b=a.filter(Number.isFinite).sort((x,y)=>x-y);return !b.length?null:b.length%2?b[(b.length-1)/2]:(b[b.length/2-1]+b[b.length/2])/2}
 function evaluate(group,ref,max,confirmed,tolerance){
- const percent=group.sensorPercent,valid=Number.isFinite(percent)&&group.samples?.length>0&&group.samples.every(x=>Number.isFinite(x.dspS)&&Number.isFinite(x.statusSync)&&!(x.statusSync&0x0400)&&x.dspS!==32767&&x.dspS!==-32768)&&!(group.errors||[]).some(x=>/0x30|0x32/i.test(x.register||''));
- const sensor=valid&&confirmed?percent*max/100:null;
+ const percent=group.sensorPercent,valid=group.samples?.length>0&&group.samples.every(x=>Number.isFinite(x.dspS)&&Number.isFinite(x.statusSync)&&!(x.statusSync&0x0400)&&x.dspS!==32767&&x.dspS!==-32768)&&!(group.errors||[]).some(x=>/0x30|0x32/i.test(x.register||''));
+ const sensor=valid&&confirmed&&Number.isFinite(percent)?percent*max/100:null;
  const error=Number.isFinite(sensor)?sensor-ref:null;
- return {sensor,error,errorFs:error===null?null:100*error/max,pass:!valid?false:!confirmed?null:Math.abs(error)<=tolerance,valid}
+ return {sensor,error,errorFs:error===null?null:100*error/max,pass:!valid?false:!confirmed?null:error===null?false:Math.abs(error)<=tolerance,valid}
 }
 function metrics(rows,max){
  const pairs=[],returns=[],repeatability=[];const cycles=[...new Set(rows.map(r=>r.cycle))];
  for(const cycle of cycles){
  const rs=rows.filter(r=>r.cycle===cycle&&Number.isFinite(r.error));const targets=[...new Set(rs.map(r=>r.target))];
  for(const target of targets){const up=rs.filter(r=>r.target===target&&r.direction==='up'),down=rs.filter(r=>r.target===target&&r.direction==='down');if(up.length&&down.length){const delta=median(down.map(r=>r.error))-median(up.map(r=>r.error));pairs.push({cycle,target,delta,fs:100*delta/max})}}
- const zeros=rs.filter(r=>r.target===0);if(zeros.length>1){const delta=zeros.at(-1).error-zeros[0].error;returns.push({cycle,delta,fs:100*delta/max})}
+ const zeros=rs.filter(r=>r.target===0);const zeroSteps=[...new Set(zeros.map(r=>r.step))];if(zeroSteps.length>1){const delta=median(zeros.filter(r=>r.step===zeroSteps.at(-1)).map(r=>r.error))-median(zeros.filter(r=>r.step===zeroSteps[0]).map(r=>r.error));returns.push({cycle,delta,fs:100*delta/max})}
  }
  for(const key of new Set(rows.map(r=>r.target+'|'+r.direction))){const rs=rows.filter(r=>r.target+'|'+r.direction===key&&Number.isFinite(r.error));const byCycle=new Map();for(const r of rs){const a=byCycle.get(r.cycle)||[];a.push(r.error);byCycle.set(r.cycle,a)}const med=[...byCycle.values()].map(median);if(med.length>1){const delta=Math.max(...med)-Math.min(...med);repeatability.push({target:rs[0].target,direction:rs[0].direction,delta,fs:100*delta/max})}}
  return {pairs,returns,repeatability,maxHysteresisFs:pairs.length?Math.max(...pairs.map(x=>Math.abs(x.fs))):null,maxRepeatabilityFs:repeatability.length?Math.max(...repeatability.map(x=>x.fs)):null}
@@ -104,13 +104,13 @@ async function start(){
     const actual=(before.bar+after.bar)/2,ev=evaluate(sample,actual,o.max,confirmed,o.max*o.tolerance/100);
     const row={step:step.index,cycle:step.cycle,direction:step.pressureDirection,repeat,target,reference:actual,sensor:ev.sensor,error:ev.error,errorFs:ev.errorFs,pass:ev.valid?(o.assessed?ev.pass:null):false,valid:ev.valid,temp:o.temp,stabilizationMs:st.stabilizationMs,at:new Date().toISOString(),sample};
     groups.push(row);record.rows.push(row);appendRow(row);
-    await A().event('automatic_pressure_repeat',{...row,before,after});
+    if(!await A().event('automatic_pressure_repeat',{...row,before,after}))throw Error('Messgruppe nicht im Archiv bestätigt');
     if(repeat<o.repeats)await monitoredWait(o,target,o.repeatDelay);
    }
    const reference=median(groups.map(g=>g.reference)),error=median(groups.map(g=>g.error)),sensor=Number.isFinite(error)?reference+error:null;
    const sample={...groups.at(-1).sample,individualGroups:groups.map(g=>({repeat:g.repeat,reference:g.reference,error:g.error,pass:g.pass,samples:g.sample.samples})),sensorPressure:sensor,pressureUnit:confirmed?'bar':null,pressureConfidence:confirmed?'confirmed':'unverified',sensorValueMapping:{sourceUnit:'%',pressureUnit:'bar',calibrationMin:0,calibrationMax:o.max,confirmed},sensorPercent:median(groups.map(g=>g.sample.sensorPercent)),sensorTempC:null,temperatureConfidence:'unverified',temperatureConversion:'Umgebungstemperatur manuell dokumentiert; ADC_T/DSP_T Rohwerte je Sample'};
    const pass=groups.some(g=>g.pass===false)?false:o.assessed&&groups.every(g=>g.pass===true)?true:null;
-   await A().event('measurement',{stepIndex:step.index,attempt:1,toleranceApplied:o.assessed,referencePressure:reference,referencePressureInput:target,referenceTemperature:o.temp,referenceSource:record.controller.id,setpoint:step,pressureSensorType:'gauge',pressureReferenceKind:'gauge',pressureUnit:'bar',pressureTolerance:o.assessed?o.max*o.tolerance/100:null,pressureTolerancePercent:o.assessed?o.tolerance:null,pressureFullScaleSpan:o.max,pressureError:error,temperatureError:null,pressureVerdict:pass,temperatureVerdict:null,pass,sample,automatic:true,stabilizationMs:st.stabilizationMs,repeatCount:groups.length});
+   if(!await A().event('measurement',{stepIndex:step.index,attempt:1,toleranceApplied:o.assessed,referencePressure:reference,referencePressureInput:target,referenceTemperature:o.temp,referenceSource:record.controller.id,setpoint:step,pressureSensorType:'gauge',pressureReferenceKind:'gauge',pressureUnit:'bar',pressureTolerance:o.assessed?o.max*o.tolerance/100:null,pressureTolerancePercent:o.assessed?o.tolerance:null,pressureFullScaleSpan:o.max,pressureError:error,temperatureError:null,pressureVerdict:pass,temperatureVerdict:null,pass,sample,automatic:true,stabilizationMs:st.stabilizationMs,repeatCount:groups.length}))throw Error('Prüfpunkt nicht im Archiv bestätigt');
   }
   record.status=record.rows.some(r=>r.pass===false)?'failed':'completed';
  }catch(e){record.status=abort?'aborted':'failed';record.error=e.message;log('error',{message:e.message,stack:e.stack,rawSamples:e.rawSamples,partialReadErrors:e.partialReadErrors});if(archiveId&&A()?.current?.id===archiveId)try{await A().event('error',{stage:'automatic_pressure_test',message:e.message,rawSamples:e.rawSamples||null})}catch(_){}}
