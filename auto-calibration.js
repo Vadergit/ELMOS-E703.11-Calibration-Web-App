@@ -81,10 +81,10 @@ async function connectAndRun(){
   transport=new (P().Transport)(port,{baudRate:p.baudRate,dataBits:p.dataBits,parity:p.parity,stopBits:p.stopBits,flowControl:p.flowControl},log);await transport.open();
   driver=p.device==='pace'?new (P().Pace)(transport,p.term==='cr'?'\r':p.term==='crlf'?'\r\n':'\n'):new (P().Dpi)(transport);
   status('Druckregler identifizieren');record.controller=await driver.init(p.max);log('controller',record.controller);
+  check();status('Druck entlasten');record.initialVent=await driver.vent(p.timeout*1000,p.pressureTol);
+  if(Math.abs(record.initialVent.bar)>p.pressureTol)throw Error('Druckfreiheit nicht bestätigt');
   check();status('Original-NVM sichern');record.backup=await api().autoBackup(session);
   const originalMode=(record.backup.words[16]>>9)&7;if(p.programNvm&&p.output==='keep'&&[1,2,3].includes(originalMode))throw Error('Für dauerhaften Analogabgleich Ausgangsspannungen ausdrücklich wählen. Keine NVM-Änderung.');
-  status('Druck entlasten');record.initialVent=await driver.vent(p.timeout*1000,p.pressureTol);
-  if(Math.abs(record.initialVent.bar)>p.pressureTol)throw Error('Druckfreiheit nicht bestätigt');
   const afe=await optimize(p,session);
   // Use measured endpoint references. The existing SSC fit uses endpoints as
   // its calibrated range, so report the actual range separately from nominal FS.
