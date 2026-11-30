@@ -371,6 +371,7 @@ if(typeof document!=='undefined') (function UI(){
     logs:{usb:debugTrace.usb,events:debugTrace.events,errors:debugTrace.errors,dropped:debugTrace.dropped,limits:{usb:debugLimit,events:debugEventLimit,errors:debugEventLimit}},
     limitations:['No hardware commands are issued by export. Register values are cached, not a fresh complete dump. Missing and stale values are possible; see timestamps and UID.','NVM readbacks may span multiple operations; only explicitly verified images represent a complete verified snapshot.','Physical VDD and actual startup timing require measurement.','Session logs are held in memory; reload clears them; limits and dropped counts are reported.']
    };
+   packageData.pressureAutomation=window.ELMOS_AUTO_RUN?.snapshot?.()??null;
    const json=JSON.stringify(debugValue(packageData),null,2);
    download('ELMOS_E70311_FULL_DEBUG_v'+packageData.appVersion+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',json);
    if(status)status.textContent='Debug-Paket erstellt · '+Math.round(json.length/1024)+' KiB · keine Sensorbefehle ausgeführt.';
@@ -7667,6 +7668,52 @@ if(typeof document!=='undefined') (function UI(){
  window.ELMOS_GUIDED_API=Object.freeze({
   runGuidedFixedFit,
   isSensorPort:port=>!!port&&st.port===port,
+  exportFullDebug,
+  autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},afeWord:st.afe,svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
+  autoFreshSample:async(expected)=>{
+   if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor/Session nicht frei oder geändert');
+   const resume=st.live;stopLive();try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+    if(await readCalibrationUid()!==expected.uid)throw Error('Sensor-UID geändert');
+    await triggerSingleMeasurement({capture:true});
+    const adc=P.sign16(await readReg(0x2A)),dsp=P.sign16(await readReg(0x30)),status=await readReg(0x32);
+    if(st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor gewechselt');
+    return {at:new Date().toISOString(),adc,dsp,status,afe:{...st.staged}};
+   }finally{if(resume&&st.chip&&!st.closing)startLive()}
+  },
+  autoBackup:async(expected)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM nicht vollständig verifiziert');
+   if(await readCalibrationUid()!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   return {uid:expected.uid,words:[...st.nvmBackup],verified:true};
+  },
+  autoSetGain:async(expected,target)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert');
+   if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
+   return {...st.staged};
+  },
+  autoSetPlan:async(expected,{lo,hi,temp,limit,samples,tolerance,count})=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.nvmDone||st.calpoints.length||st.calStaged)throw Error('Neuen freien Sensorabgleich vorbereiten; vorhandene Messungen werden nicht überschrieben.');
+   if(![lo,hi,temp,limit,samples,tolerance,count].every(Number.isFinite)||hi<=lo||!Number.isInteger(samples)||samples<1||samples>100||!Number.isInteger(limit)||limit<1000||limit>30000||tolerance<=0||![3,5].includes(count))throw Error('Ungültiger Autoabgleichplan');
+   const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
+   f('calPointCount',2);f('pmin',lo);f('pmax',hi);f('calUnit','bar');f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',1);f('calTOrder',0);f('calTempSource','internal');f('calLoTemp',temp);f('calHiTemp',temp);f('calDspLimit',limit);f('calVerifyCount',count);f('calVerifyTolerance',tolerance);renderFlowState();
+   if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||pressureUnit()!=='bar'||!pressureOnlyCalibration())throw Error('Kalibrierplan nicht übernommen');
+  },
+  autoCapture:async(expected,which)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   await capture(which);const point=st.calpoints.find(x=>x.kind===which);if(!point||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calMsg').textContent||'Messpunkt nicht bestätigt');return debugValue(point);
+  },
+  autoFitRam:async(expected)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!calEndpointsReady())throw Error('Messplan oder Sensor nicht bestätigt');
+   calcCoefficients();if(guidedFitArchivePromise&&!await guidedFitArchivePromise)throw Error('Archivierung fehlgeschlagen');
+   if(!st.calfit||!coefficientSettingsCurrent()||$('calFitMsg').classList.contains('warn')||$('calFitMsg').classList.contains('error')||$('dspRiskDialog')?.open)throw Error($('calFitMsg').textContent||'DSP-Berechnung nicht freigegeben');
+   await applyCalRam();if(!st.calStaged||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calRamStageMsg').textContent||'RAM nicht bestätigt');return debugValue(st.calfit);
+  },
+  autoVerify:async(expected,slot,reference,temp)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!st.calStaged)throw Error('Sensor/RAM nicht bestätigt');
+   const row=verificationRows()[slot];if(!row)throw Error('Prüfslot fehlt');const [p,t]=row.querySelectorAll('input');p.value=String(reference);t.value=String(temp);await verifyCalRam(slot);
+   const result=st.calValidation.find(x=>x.slot===slot);if(!result||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calVerifyList').textContent||'Prüfpunkt nicht bestanden');return debugValue(result);
+  },
   prepareAndProgramGuidedNvm,
   verificationResults:guidedVerificationResults,
   state:()=>({
