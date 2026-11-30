@@ -372,6 +372,7 @@ if(typeof document!=='undefined') (function UI(){
     limitations:['No hardware commands are issued by export. Register values are cached, not a fresh complete dump. Missing and stale values are possible; see timestamps and UID.','NVM readbacks may span multiple operations; only explicitly verified images represent a complete verified snapshot.','Physical VDD and actual startup timing require measurement.','Session logs are held in memory; reload clears them; limits and dropped counts are reported.']
    };
    packageData.pressureAutomation=window.ELMOS_AUTO_RUN?.snapshot?.()??null;
+   packageData.automaticPressureTest=window.ELMOS_AUTO_TEST?.snapshot?.()??null;
    const json=JSON.stringify(debugValue(packageData),null,2);
    download('ELMOS_E70311_FULL_DEBUG_v'+packageData.appVersion+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',json);
    if(status)status.textContent='Debug-Paket erstellt · '+Math.round(json.length/1024)+' KiB · keine Sensorbefehle ausgeführt.';
@@ -7316,6 +7317,9 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function archiveMeasure(count,options={}){
   const loggerOwner=options.testLogger===true&&st.testLogging;
+  const autoPressure=options.automaticPressure===true&&loggerOwner;
+  const expected=options.expectedSession;
+  const sameAutoSensor=()=>!autoPressure||!!(expected?.uid&&st.chip&&st.port&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing);
   if(!st.chip||!st.port||(st.calTask&&!loggerOwner)||st.writing||st.nvmWorking||
    (st.testLogging&&!loggerOwner))throw Error('Sensor nicht messbereit');
   if(!Number.isInteger(count)||count<1||count>100)throw Error('Ungültige Anzahl Samples');
@@ -7332,7 +7336,9 @@ if(typeof document!=='undefined') (function UI(){
    catch(e){errors.push({at:new Date().toISOString(),register:'0x'+h(address),message:e.message});return null}
   };
   try{
+   if(autoPressure&&(!sameAutoSensor()||await readCalibrationUid()!==expected.uid))throw Error('Sensor-UID vor Druckprüfung nicht bestätigt');
    for(let i=0;i<count;i++){
+    if(autoPressure){if(!sameAutoSensor()||options.cancelled?.())throw Error('Automatische Druckprüfung abgebrochen oder Sensor gewechselt');await triggerSingleMeasurement({capture:true});}
     if(homeNavigationAbortRequested){const error=Error('Messung für die Rückkehr zur Hauptseite abgebrochen.');error.rawSamples=samples.slice();throw error}
     // Every actual sample is retained; no averaging before archiving.
     const one={at:new Date().toISOString(),
@@ -7355,6 +7361,7 @@ if(typeof document!=='undefined') (function UI(){
     const error=Error('Druck-ADC oder DSP_S nicht lesbar');
     error.rawSamples=samples.slice();error.partialReadErrors=errors.slice();throw error;
    }
+   if(autoPressure&&(!sameAutoSensor()||await readCalibrationUid()!==expected.uid)){const error=Error('Sensor während automatischer Druckprüfung gewechselt');error.rawSamples=samples.slice();throw error;}
    if(JSON.stringify(effectiveMeasurementReference())!==refSignature){
     const error=Error('Sensor oder DSP-Referenz während der Messung geändert. Messung erneut starten.');
     error.rawSamples=samples.slice();throw error;
