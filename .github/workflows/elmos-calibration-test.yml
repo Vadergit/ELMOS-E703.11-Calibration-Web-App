@@ -34,6 +34,7 @@ jobs:
           node --check automatic-pressure-test.js
           node --check temperature-controller.js
           node --check climate-automation.js
+          node --check automation-entry.js
           node --check guided.js
           node --check home-navigation.js
       - name: Run pressure automation regressions
