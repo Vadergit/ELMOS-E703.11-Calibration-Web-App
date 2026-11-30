@@ -10,7 +10,7 @@ if(typeof module!=='undefined'&&module.exports){module.exports={buildPlan};retur
 const key='elmos-auto-cal-beta1',usedKey='elmos-pressure-role-used-v1',get=k=>{try{return localStorage.getItem(k)==='1'}catch{return false}},save=(k,v)=>{try{localStorage.setItem(k,v?'1':'0')}catch{}};
 let enabled=get(key),used=get(usedKey),sensorPort=null,busy=false,aborted=false,record=null,transport=null,driver=null,seq=0;
 const reserved=new WeakSet();
-window.ELMOS_AUTO_CAL=Object.freeze({isPressurePort:p=>!!p&&reserved.has(p),markSensorPort:p=>{if(p&&!reserved.has(p))sensorPort=p},sensorPorts:async()=>{const ports=await navigator.serial.getPorts();return ports.filter(p=>!reserved.has(p)&&(!(enabled||used)||p===sensorPort))}});
+window.ELMOS_AUTO_CAL=Object.freeze({isPressurePort:p=>!!p&&reserved.has(p),reservePressurePort:p=>{if(!p||p===sensorPort||api()?.isSensorPort?.(p)||p.readable||p.writable)throw Error('Sensorport oder bereits belegter Port gewählt');reserved.add(p);used=true;save(usedKey,true);return p},isEnabled:()=>enabled,markSensorPort:p=>{if(p&&!reserved.has(p))sensorPort=p},sensorPorts:async()=>{const ports=await navigator.serial.getPorts();return ports.filter(p=>!reserved.has(p)&&(!(enabled||used)||p===sensorPort))}});
 window.ELMOS_AUTO_RUN=Object.freeze({snapshot:()=>record});
 const $=id=>document.getElementById(id),api=()=>window.ELMOS_GUIDED_API,P=()=>window.ELMOS_PRESSURE;
 function log(kind,data){if(!record)return;const e={seq:++seq,at:new Date().toISOString(),kind,data};if(record.trace.length>=20000){record.trace.shift();record.dropped++}record.trace.push(e)}
