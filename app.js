@@ -230,7 +230,7 @@ if(typeof document!=='undefined') (function UI(){
     if(!st.chip||!st.uid?.hex)throw Error('Chipkennung beim Auto-Connect nicht bestätigt.');
     logging('Auto-Connect: Sensor-UID '+st.uid.hex+' über USB bestätigt.');
    }else if(!st.port){
-    const ports=await navigator.serial.getPorts();
+    const ports=await (window.ELMOS_AUTO_CAL?.sensorPorts?.() ?? navigator.serial.getPorts());
     const matches=ports.filter(port=>{
      const info=port.getInfo?.()||{};
      if(autoPortInfo?.usbVendorId!=null)
@@ -4073,6 +4073,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  let usbConnectBusy=false;
  async function connect(port){
+  if(window.ELMOS_AUTO_CAL?.isPressurePort(port))throw Error('Dieser USB-Port ist dem Druckregler zugeordnet. Sensoradapter separat auswählen.');
   if(usbConnectBusy)throw Error('USB-Verbindungsaufbau läuft bereits.');
   if(!uiReady)throw Error('Softwareinitialisierung nicht abgeschlossen. Seite vollständig neu laden.');
   // Defer polling during initial discovery and the automatic read-only profile check.
@@ -4101,6 +4102,7 @@ if(typeof document!=='undefined') (function UI(){
      const combined=old.concat(debugTrace[kind]);debugTrace.dropped[kind]+=Math.max(0,combined.length-limit)+(trace.dropped?.[kind]||0);debugTrace[kind]=combined.slice(-limit);
     }
    }
+   if(st.port===port&&st.chip&&st.uid?.hex)window.ELMOS_AUTO_CAL?.markSensorPort(port);
    if(st.port===port&&st.chip&&st.uid?.hex&&st.adapterKind==='bridge'&&!owLabBusy)await queuePostConnectDisplayProfile();
    return result;
   }finally{
@@ -4286,7 +4288,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!webSerialAvailable())return show('connMsg',webSerialMessage(),'warn');
   let port;
   try{
-   const list=await navigator.serial.getPorts();
+   const list=await (window.ELMOS_AUTO_CAL?.sensorPorts?.() ?? navigator.serial.getPorts());
    if(!list.length)return show('connMsg','Noch kein Port freigegeben. Klicke zuerst auf «USB-Port auswählen».','warn');
    const ports=st.adapterKind==='ssp3'?list.filter(x=>x.getInfo?.().usbVendorId===0x0403):[];
    port=ports.length===1?ports[0]:list.length===1?list[0]:null;
@@ -7578,6 +7580,7 @@ if(typeof document!=='undefined') (function UI(){
    try{port=await navigator.serial.requestPort()}
    catch(error){if(error?.name==='NotFoundError')throw Error('USB-Portauswahl abgebrochen.');throw error}
   }
+  if(window.ELMOS_AUTO_CAL?.isPressurePort(port))throw Error('Druckregler-Port darf nicht als Sensoradapter verwendet werden.');
   const archive=window.ELMOS_ARCHIVE;
   if(archive?.active){
    if(st.nvmDone&&st.chip&&['calibration','output'].includes(archive.current?.type)&&archive.current?.chipUID===st.uid?.hex)
@@ -7663,6 +7666,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  window.ELMOS_GUIDED_API=Object.freeze({
   runGuidedFixedFit,
+  isSensorPort:port=>!!port&&st.port===port,
   prepareAndProgramGuidedNvm,
   verificationResults:guidedVerificationResults,
   state:()=>({
@@ -7710,7 +7714,7 @@ if(typeof document!=='undefined') (function UI(){
   hasKnownSwapPort:async()=>{
    if(st.port&&st.readerAlive)return true;
    if(!navigator.serial)return false;
-   const ports=await navigator.serial.getPorts();
+   const ports=await (window.ELMOS_AUTO_CAL?.sensorPorts?.() ?? navigator.serial.getPorts());
    return ports.length===1||(st.adapterKind==='ssp3'&&ports.filter(port=>port.getInfo?.().usbVendorId===0x0403).length===1);
   },
   returnToTasks:async(previousUid)=>{
@@ -7888,6 +7892,7 @@ if(typeof document!=='undefined') (function UI(){
    throw Error('Zuerst laufenden Abgleich, Archiv oder Diagnose abschliessen.');
  }
  async function owLabConnect(port,adapter){
+  if(window.ELMOS_AUTO_CAL?.isPressurePort(port))throw Error('Druckregler-Port ist für Sensorzugriff gesperrt.');
   $('adapterType').value=adapter;$('iface').value='plc';
   if(adapter==='bridge')$('plcPowerCycle').checked=true;else $('plcPowerConfirm').checked=true;
   owLabForceSsp3Start=adapter==='ssp3';
