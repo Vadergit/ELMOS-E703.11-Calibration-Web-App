@@ -159,7 +159,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    ELMOS_ARCHIVE_PHOTOS.reportPhotos(record.photos):'';
   const photosCss=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?ELMOS_ARCHIVE_PHOTOS.pdfCss:'';
   const css='*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#15344b;font-family:Arial,sans-serif;font-size:11px;line-height:1.48}.toolbar{background:#124260;color:#fff;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:20px}.toolbar button{background:white;color:#124260;border:0;border-radius:7px;padding:10px 16px;font-weight:bold;cursor:pointer}.sheet{background:white;max-width:990px;margin:18px auto;padding:34px 42px;box-shadow:0 8px 28px #314e642a}header{display:flex;justify-content:space-between;gap:14px;border-bottom:3px solid #176487;padding-bottom:18px}h1{font-size:26px;margin:4px 0}h2{color:#1a4d6d;font-size:15px;margin:23px 0 10px}.muted{color:#6a8292;font-size:10px}.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:18px 0}.kpi{border:1px solid #d8e6ef;background:#f6f9fb;border-radius:8px;padding:9px}.kpi b{display:block;font-size:20px;color:#174c6d}.kpi span{font-size:9px;color:#587286}.kpi.green b{color:#177953}.kpi.red b{color:#ab373c}.kpi.yellow b{color:#936923}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 13px}.datum{min-width:0;border-bottom:1px solid #e4ebf1;padding:6px 3px;overflow-wrap:anywhere;white-space:pre-wrap}.datum small{color:#6d8191;font-size:9px;display:block}.datum strong{font-size:11px;color:#2b4c62}.plot{border:1px solid #dae6ef;border-radius:8px;padding:8px;margin:12px 0;break-inside:avoid;page-break-inside:avoid}.plot-label{font-size:10px;font-weight:bold;color:#2d5d7d}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#edf4f9;text-align:left;color:#365d77;padding:8px 6px}td{border-top:1px solid #e3ebf1;padding:7px 6px;vertical-align:top}.tag{font-size:9px;padding:3px 5px;border-radius:4px;white-space:nowrap}.tag.pass{background:#e7f7ed;color:#167450}.tag.fail{background:#ffe9eb;color:#a6323e}.tag.unknown{background:#fff2d7;color:#8d661b}.tag.pending{background:#e9f0f5;color:#63798a}.warning{background:#fff8e6;border-left:3px solid #cfa341;padding:10px;margin:17px 0;color:#725c2b}.footer{border-top:1px solid #dce7ef;margin-top:25px;padding-top:12px;color:#6a8292;font-size:9px;display:flex;justify-content:space-between;gap:10px}@page{size:A4;margin:15mm 13mm}@media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar{display:none}.sheet{max-width:none;padding:0;margin:0;box-shadow:none}h2{page-break-after:avoid;break-after:avoid}.grid,.kpis{break-inside:avoid;page-break-inside:avoid}tr{break-inside:avoid}}';
-  const auto=record.verificationConfig?.automatic===true;
+  const auto=record.verificationConfig?.automatic===true&&!record.verificationConfig?.climate;
   const autoSummary=(record.events||[]).filter(e=>e.kind==='automatic_pressure_summary').at(-1)?.data;
   const autoRepeats=(record.events||[]).filter(e=>e.kind==='automatic_pressure_repeat').map(e=>e.data).filter(Boolean);
   const autoHtml=auto?'<h2>'+esc(tr('Automatische Druckprüfung','Automatic pressure test'))+'</h2><div class="grid">'+
@@ -175,6 +175,22 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    '<table><thead><tr><th>'+esc(tr('Zyklus / Punkt','Cycle / point'))+'</th><th>'+esc(tr('Richtung / Wiederholung','Direction / repeat'))+'</th><th>'+esc(tr('Soll / Referenz [bar]','Target / reference [bar]'))+'</th><th>'+esc(tr('Sensor [bar]','Sensor [bar]'))+'</th><th>Δ % FS</th><th>'+esc(tr('Stabil [s]','Stable [s]'))+'</th><th>'+esc(tr('Ergebnis','Result'))+'</th></tr></thead><tbody>'+
    autoRepeats.map(x=>'<tr><td>'+esc(x.cycle+' / '+(x.step+1))+'</td><td>'+esc((x.direction==='up'?'↑':x.direction==='down'?'↓':'–')+' / '+x.repeat)+'</td><td>'+esc(n(x.target,5)+' / '+n(x.reference,5))+'</td><td>'+esc(n(x.sensor,5))+'</td><td>'+esc(n(x.errorFs,4))+'</td><td>'+esc(n(x.stabilizationMs/1000,1))+'</td><td>'+badge(x.pass===true?'pass':x.pass===false?'fail':'unknown')+'</td></tr>').join('')+
    '</tbody></table>':'';
+  const climate=record.verificationConfig?.climate===true;
+  const climateSummary=(record.events||[]).filter(e=>e.kind==='climate_summary').at(-1)?.data;
+  const climateSettings=(record.events||[]).filter(e=>e.kind==='climate_devices').at(-1)?.data;
+  const climateGroups=(record.events||[]).filter(e=>e.kind==='climate_measurement_group').map(e=>e.data).filter(Boolean);
+  const climateHtml=climate?'<h2>CTS – '+esc(tr('Automatische Temperaturprüfung','Automatic temperature test'))+'</h2><div class="grid">'+
+    fld(tr('Prüfling','Device under test'),record.verificationMetadata?.dut)+
+    fld(tr('Druckregler','Pressure controller'),climateSummary?.pressure?.id)+
+    fld(tr('Temperaturgrenzen [°C]','Temperature limits [°C]'),String(climateSettings?.settings?.min??'–')+' / '+String(climateSettings?.settings?.max??'–'))+
+    fld(tr('Stabilität / Durchwärmen [s]','Stability / soak [s]'),String(climateSettings?.settings?.hold??'–')+' / '+String(climateSettings?.settings?.soak??'–'))+
+    fld(tr('Temperaturreferenz','Temperature reference'),'CTS · '+tr('Kammertemperatur, keine direkte Prüflingstemperatur','chamber temperature, not direct DUT temperature'))+
+    (climateSummary?.temperatureFit?fld(tr('Host-Temperaturfit [°C/Digit]','Host temperature fit [°C/digit]'),n(climateSummary.temperatureFit.slopeCPerDigit,8))+fld(tr('Fit-Offset [°C]','Fit offset [°C]'),n(climateSummary.temperatureFit.offsetC,5))+fld(tr('Fitfehler max. [°C]','Max fit residual [°C]'),n(climateSummary.temperatureFit.maxResidualC,5)):'')+
+    '</div><p class="muted">'+esc(tr('Keine SSC-NVM-Programmierung. Ohne bestätigte Skalierung keine Toleranzbewertung.','No SSC NVM programming. Without confirmed scaling no tolerance verdict.'))+'</p>'+
+    (climateSummary?.ctsStopError||climateSummary?.pressureError?'<div class="warning">'+esc([climateSummary.ctsStopError,climateSummary.pressureError].filter(Boolean).join(' · '))+'</div>':'')+
+    '<table><thead><tr><th>Z / P / M</th><th>'+esc(tr('Soll / Ist °C','Target / actual °C'))+'</th><th>'+esc(tr('Soll / Ist bar','Target / actual bar'))+'</th><th>ADC_T / ADC_TC</th><th>DSP_T</th><th>Δ °C</th><th>Δ bar</th><th>'+esc(tr('Ergebnis','Result'))+'</th></tr></thead><tbody>'+
+    climateGroups.map(x=>'<tr><td>'+esc(x.cycle+' / '+(x.step+1)+' / '+x.repeat)+'</td><td>'+esc(n(x.targetC,1)+' / '+n(x.c,1))+'</td><td>'+esc(n(x.targetBar,5)+' / '+n(x.bar,5))+'</td><td>'+esc(n(x.adcT,0)+' / '+n(x.adcTC,0))+'</td><td>'+esc(n(x.dspT,0))+'</td><td>'+esc(n(x.tempError,4))+'</td><td>'+esc(n(x.pressureError,6))+'</td><td>'+badge(x.pass===true?'pass':x.pass===false?'fail':'unknown')+'</td></tr>').join('')+
+    '</tbody></table>':'';
   return '<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
    esc(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Verification_'+(record.chipUID||'Unknown'))+'</title><style>'+css+photosCss+'</style></head><body>'+ 
    '<div class="toolbar"><span>'+esc(tr('PDF-Bericht: «Als PDF speichern» im Druckdialog auswählen.','PDF report: Choose Save as PDF in the print dialog.'))+
@@ -196,7 +212,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    '<table><thead><tr><th>#</th><th>'+esc(tr('Referenz (tatsächlich)','Reference (actual)'))+'</th><th>'+esc(tr('Ist','Measured'))+'</th><th>'+
    esc(tr('Abweichung','Deviation'))+'</th><th>'+esc(tr('Ergebnis','Result'))+'</th><th>'+
    esc(tr('Versuch','Attempt'))+'</th></tr></thead><tbody>'+tableRows+'</tbody></table>'+
-   autoHtml+photosHtml+'<div class="warning">'+esc(reportNotice)+'</div>'+ 
+   autoHtml+climateHtml+photosHtml+'<div class="warning">'+esc(reportNotice)+'</div>'+ 
    '<div class="footer"><span>ELMOS E703.11 · '+esc(tr('Lokales Prüfprotokoll','Local verification report'))+'</span>'+
    '<span>'+esc(record.id)+' · '+esc(tr('Erstellt','Generated'))+' '+esc(dt(new Date().toISOString()))+'</span></div></main></body></html>';
  }
