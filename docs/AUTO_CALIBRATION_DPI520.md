@@ -27,3 +27,14 @@ Quellen:
 - https://www.manualslib.com/manual/3165536/Druck-Dpi-520.html?page=88
 - https://www.manualslib.com/manual/3165536/Druck-Dpi-520.html?page=94
 - https://manuals.plus/m/4642c0808623c2afab60cbe0fbe45e609aa9184f2d5a55ae29b8bd8d746db3a1
+
+
+## Eigenständige automatische Druckprüfung
+
+Unter App-Einstellungen Automatisierung aktivieren. Neue Kachel «Automatische Druckprüfung» sowie Einstieg in Nachmessung und Test/Logging. Bestehenden Sensor verbinden, lokalen Archivordner wählen, Druckregler über separaten USB-RS232-Adapter. Identische Treiber wie beim Autoabgleich. Es werden keine AFE-/DSP-Koeffizienten oder NVM programmiert; bei Einzelmessbetrieb kann der vorhandene Messstartbefehl nötig sein.
+
+Prüfname, Prüflingsbezeichnung, Prüfer/Kürzel, Auftrag, Prüfort, Prüfmittel/Zertifikat, Notizen, aktuelle Umgebungstemperatur optional in °C. ADC_T, ADC_TC und DSP_T werden pro Sample roh gespeichert. Keine Temperaturregelung, keine ungeprüfte Umrechnung in °C.
+
+Standard: 0 / 25 / 50 / 75 / 100 / 75 / 50 / 25 / 0 % FS. Frei definierbare Druckreihe in % FS oder bar; positiver Relativdruck bis Nenndruck. 1–30 Zyklen, 1–20 Messgruppen je Druckpunkt, 1–100 Samples je Gruppe; maximal 3000 Gruppen bzw. 100'000 Samples. Einstellbar: In-Limits/Stabilitätsdauer, Drucktoleranz, zusätzliche Haltezeit, Wartezeit zwischen Gruppen, Sample-Abstand und Timeout. Druck unmittelbar vor/nach jeder Messgruppe geprüft; während Wartezeiten zusätzliche Druckabfragen. Abweichung aus Ist-Referenzdruck, keine Toleranzbewertung ohne passende bestätigte DSP-Skalierung. Ohne Skalierung Rohdatentest möglich. Bei bestätigter Skalierung werden Hysterese (Differenz der referenzkorrigierten Abweichungen), Nullpunktrückkehr und Wiederholbarkeit über Zyklen berechnet. Keine externe AODO-Messung.
+
+Die normale Archivdatei vom Typ verification enthält alle Rohgruppen, aggregierte Prüfpunkte und Automatisierungszusammenfassung; PDF aus dem bestehenden Prüfprotokoll, auch nachträglich aus dem Archiv. Vollständiger Debug-Export enthält zusätzlich automaticPressureTest mit RS232-Trace. Bei Abbruch werden vorhandene Gruppen archiviert; Entlastung wird versucht, bei Fehler manuell prüfen. Druckfreiheit und unabhängige mechanische Begrenzung bleiben zwingend. Hardware-/Browser-End-to-End-Test steht aus.
