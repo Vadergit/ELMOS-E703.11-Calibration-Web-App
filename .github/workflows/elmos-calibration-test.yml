@@ -32,10 +32,12 @@ jobs:
           node --check auto-calibration.js
           node --check pressure-controller.js
           node --check automatic-pressure-test.js
+          node --check temperature-controller.js
+          node --check climate-automation.js
           node --check guided.js
           node --check home-navigation.js
       - name: Run pressure automation regressions
-        run: node --test tests/auto-calibration.test.js tests/pressure-controller.test.js tests/automatic-pressure-test.test.js
+        run: node --test tests/auto-calibration.test.js tests/pressure-controller.test.js tests/automatic-pressure-test.test.js tests/climate-automation.test.js
       - name: Run sensor-ID input and format regression
         run: node --test tests/nvm-user-id.test.cjs tests/calibration-point-delete.test.cjs tests/live-user-id.test.cjs tests/live-pressure-hover.test.cjs
       - name: Run calibration, NVM reconstruction and offline UI tests
