@@ -252,6 +252,15 @@ const ELMOS_ARCHIVE=(()=>{
   renderActive();
   return S.record;
  }
+ async function beginAutomaticVerification(plan,config,metadata){
+  if(plan?.mode!=='pressure'||!Array.isArray(plan.steps)||!plan.steps.length)throw Error('Automatischer Druckprüfplan ungültig');
+  const record=await begin('verification',plan,{label:metadata.label});
+  record.verificationMetadata=safe(metadata);
+  record.calibrationTool=calibrationToolFromMeta(bridge()?.meta?.());
+  record.verificationConfig=safe(config);
+  await event('automatic_pressure_configuration',{config,metadata});
+  return record;
+ }
  async function ensureCalibration(){
   if(S.record){
    if(S.record.type!=='calibration')throw Error('Eine Nachmessung läuft. Zuerst abschliessen.');
@@ -1816,7 +1825,7 @@ const ELMOS_ARCHIVE=(()=>{
   $('archiveWorkspace').hidden=true;
   S.finishedReview=null;
  }
- return {init,open,openVerification:()=>open('verification'),close,begin,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,setPhotos,flush,finalise,interrupted,
+ return {init,open,openVerification:()=>open('verification'),close,begin,beginAutomaticVerification,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,exportVerificationPdf,setPhotos,flush,finalise,interrupted,
   chooseFolder,grantFolderAccess,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
   get active(){return !!S.record},get current(){return S.record},get view(){return S.view},
   get isMeasuring(){return S.measuring},get isFinishing(){return S.finishing},refresh};
