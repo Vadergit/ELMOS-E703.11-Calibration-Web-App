@@ -33,3 +33,15 @@ test('new calibration clears stale NVM feedback; success summary requires real N
  assert.match(guide,/s\.nvmDone\?'NVM erfolgreich verifiziert':ready\?/);
  assert.match(read('guided.css'),/#gwPage9 \.gw-nvm-compact\{max-width:760px/);
 });
+
+test('guided one-click NVM chains fresh preparation and existing write gate; failure never writes',async()=>{
+ const src=app.slice(app.indexOf(' async function prepareAndProgramGuidedNvm('),app.indexOf(' async function nvmProgram(){'));
+ for(const scenario of ['ok','prepare-fails','gate-blocked','uid-changed','inactive','busy']){
+  const st={port:{},sessionIndex:1,uid:{hex:'A'},chip:true,calImage:{old:true},nvmAttempting:scenario==='busy'};let writes=0,prepares=0,errors=[];
+  const els={nvmPrepare:{disabled:false},nvmProgram:{disabled:scenario==='gate-blocked'},nvmMsg:{textContent:'plan error'},nvmWritePrereq:{textContent:'blocked'}};
+  const deps={st,window:{ELMOS_GUIDED:{wantsCombinedNvm:()=>scenario!=='inactive'}},$:id=>els[id],renderFlowState:()=>{},withProgress:async(l,fn)=>fn(),prepareNvmOperation:async()=>{prepares++;assert.equal(st.calImage,null);assert.equal(st.nvmAttempting,true);if(scenario!=='prepare-fails')st.calImage={fresh:true};if(scenario==='uid-changed')st.uid.hex='B'},nvmProgram:async()=>{assert.equal(st.nvmAttempting,false);assert.equal(st.calImage.fresh,true);writes++},nvmWriteFeedback:(m,state)=>{if(state==='error')errors.push(m)}};
+  await new Function(...Object.keys(deps),src+'return prepareAndProgramGuidedNvm')(...Object.values(deps))();
+  assert.equal(writes,scenario==='ok'?1:0,scenario);assert.equal(prepares,['inactive','busy'].includes(scenario)?0:1,scenario);
+  if(['prepare-fails','gate-blocked','uid-changed'].includes(scenario)){assert.equal(st.calImage,null);assert.equal(errors.length,1);}
+ }
+});

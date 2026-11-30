@@ -5590,6 +5590,38 @@ if(typeof document!=='undefined') (function UI(){
    if(resumeLive&&st.chip&&!st.manualLivePause&&!st.writing&&!st.calTask&&!st.nvmWorking)startLive();
   }
  }
+ // Single explicit guided calibration action: prepare a fresh plan, then use the
+ // existing write gate and writer. Never reuse a failed or previous plan.
+ async function prepareAndProgramGuidedNvm(){
+  const active=()=>window.ELMOS_GUIDED?.wantsCombinedNvm?.()===true;
+  if(!active()||st.nvmDone||st.nvmAttempting||st.nvmWorking||st.writing||st.calTask||st.nvmRechecking||st.closing||$('nvmPrepare').disabled)return;
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  const same=()=>!!(uid&&st.chip&&st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&!st.closing&&!st.sensorLost&&active());
+  st.nvmAttempting=true;
+  st.calImage=null;
+  let prepared=false;
+  try{
+   nvmWriteFeedback('Kalibrierung und NVM-Änderungen werden geprüft …');
+   renderFlowState();
+   await withProgress('Kalibrierung und NVM werden geprüft',()=>prepareNvmOperation(),true);
+   if(!same())throw Error('Sensor oder Abgleichseite hat sich geändert.');
+   if(!st.calImage)throw Error($('nvmMsg').textContent||'NVM-Änderungsplan nicht bestätigt.');
+   prepared=true;
+  }catch(error){
+   st.calImage=null;
+   nvmWriteFeedback('Prüfung fehlgeschlagen. Kein NVM geschrieben. '+error.message,'error');
+  }finally{
+   st.nvmAttempting=false;
+   renderFlowState();
+  }
+  if(!prepared)return;
+  if(!same()||$('nvmProgram').disabled){
+   st.calImage=null;
+   nvmWriteFeedback('Schreibfreigabe fehlt. Kein NVM geschrieben. '+$('nvmWritePrereq').textContent,'error');
+   renderFlowState();return;
+  }
+  return nvmProgram();
+ }
  async function nvmProgram(){
   if(st.nvmAttempting||st.nvmWorking||st.writing)return;
   st.nvmAttempting=true;
@@ -7631,6 +7663,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  window.ELMOS_GUIDED_API=Object.freeze({
   runGuidedFixedFit,
+  prepareAndProgramGuidedNvm,
   verificationResults:guidedVerificationResults,
   state:()=>({
    chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,

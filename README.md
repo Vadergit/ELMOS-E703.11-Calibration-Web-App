@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**App v0.7.285:** Geführter Kalibrierabschluss mit einem roten Button: vollständige NVM-Änderungsprüfung und anschliessende Programmierung nur bei bestehender Schreibfreigabe. Klassische Ansicht, separate Alarm-/Ausgangsaufgaben und alle NVM-Sicherheitsprüfungen unverändert.
+
 **App v0.7.284:** Vorhandene Sensor-ID aus UID-/sitzungsgebundenem, CRC-geprüftem NVM vorbelegen, bei nicht zugewiesener ID leer lassen. Manuelle Eingabe bleibt erhalten; Sensorwechsel und neuer Abgleich setzen alte Eingaben und Schreibstatus zurück. Geführte NVM-Seite kompakter; keine Änderung an NVM-Schreibfreigaben.
 
 **App v0.7.283:** SSP3-Abschluss ohne zusätzliche Neustartprüfung nach erfolgreich geschriebenem und vollständig verifiziertem NVM. DIY- und Demo-Neustartprüfung sowie alle Schreibschutz-/Vorabprüfungen bleiben unverändert. Elektrische Funktionsprüfung bleibt erforderlich.

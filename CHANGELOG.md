@@ -1,3 +1,7 @@
+## v0.7.285 – Geführtes NVM-Speichern mit einer Aktion
+
+Ein roter Button startet die bestehende vollständige NVM-Planprüfung und danach nur bei gültiger Schreibfreigabe die unveränderte Programmierfunktion. Kein Schreiben bei fehlerhafter Vorbereitung, geänderter UID/Sitzung oder blockierter Freigabe. Klassische und separate Alarm-/Ausgangsabläufe bleiben unverändert. Hardwaretest ausstehend.
+
 ## v0.7.284 – Sensor-ID und geführte NVM-Seite
 
 Sensor-ID automatisch aus dem vollständig geprüften NVM der aktuellen UID/Sitzung vorbelegt, 0 bleibt nach bestehender Konvention leer. Manuelle Eingaben werden nicht überschrieben; neue Sensorverbindung und neuer Abgleich setzen die Eingabe zurück. Alte NVM-Schreibmeldungen werden beim neuen Vorgang entfernt. Kompakteres NVM-Formular mit klaren Zuständen und Formatumschaltung neben der ID. Keine Änderung an NVM-Schreibschutz oder SSP3-/DIY-Neustartlogik. Hardwaretest ausstehend.

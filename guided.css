@@ -577,3 +577,9 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedWorkspace #gwPage9.gw-nvm-done #nvmProgram,#guidedWorkspace #gwPage9.gw-nvm-done #gwNvmPrepare{display:none}
 #guidedWorkspace #gwPage9 .gw-nvm-warning{font-size:12px;color:var(--muted);margin:0;max-width:55ch}
 @media(max-width:600px){#guidedWorkspace #gwPage9 #nvmUserIdField{grid-template-columns:minmax(0,1fr);gap:8px}#guidedWorkspace #gwPage9 .gw-nvm-compact{padding:14px}}
+
+/* v0.7.285 – one explicit save action for guided calibration. */
+#guidedWorkspace #gwPage9.gw-nvm-combined #gwNvmPrepare,#guidedWorkspace #gwPage9.gw-nvm-combined #nvmProgram{display:none!important}
+#guidedWorkspace #gwPage9 #gwNvmCombined{background:#a23d38;border-color:#a23d38;color:#fff;font-size:14px;padding:11px 16px;max-width:100%;white-space:normal;text-align:left}
+#guidedWorkspace #gwPage9 #gwNvmCombined[hidden]{display:none!important}
+#guidedWorkspace #gwPage9 #gwNvmCombined:disabled{opacity:.5}
