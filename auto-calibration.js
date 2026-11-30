@@ -1,100 +1,148 @@
-/* Autoabgleich Beta 1. Read-only DPI serial probe; no pressure control, no SSC writes. */
+/* Auto calibration Beta 2. Supervised bench; no automatic NVM write. */
 (function(){
 'use strict';
-const buildPlan=function buildPlan(p) {
- const {max,low,high,temp}=p;
- if(![max,low,high,temp].every(Number.isFinite)||max<=0||low<0||high>100||low>=high||temp< -40||temp>150)throw Error('Ungültiges Sensorprofil');
- return [
- ['Sensoridentität und NVM-Sicherung prüfen',null],
- ['Druck entlasten, Nullpunkt messen',0],
- ['Brückenhub ermitteln',max],
- ['AFE optimieren und rücklesen',null],
- ['Messpunkt 1 aufnehmen',max*low/100],
- ['Messpunkt 2 aufnehmen',max*high/100],
- ['DSP berechnen und im RAM prüfen',null],
- ['Unabhängige Kontrolle bei 50 %',max/2],
- ['Endwert prüfen',max],
- ['NVM-Freigabe bestätigen',null],
- ['Neustart, Abschlussprüfung, Druck entlasten',0]];
-};
-if(typeof module!=='undefined'&&module.exports){module.exports={buildPlan};return}
-const key='elmos-auto-cal-beta1',usedKey='elmos-pressure-role-used-v1';
-const get=k=>{try{return localStorage.getItem(k)==='1'}catch{return false}};
-const save=(k,v)=>{try{localStorage.setItem(k,v?'1':'0')}catch{}};
-let enabled=get(key),used=get(usedKey),sensorPort=null,busy=false,run=0;
-const reserved=new WeakSet();
-window.ELMOS_AUTO_CAL=Object.freeze({
- isPressurePort:p=>!!p&&reserved.has(p),
- markSensorPort:p=>{if(p&&!reserved.has(p))sensorPort=p},
- sensorPorts:async()=>{const ports=await navigator.serial.getPorts();return ports.filter(p=>!reserved.has(p)&&(!(enabled||used)||p===sensorPort))}
-});
-const $=id=>document.getElementById(id),api=()=>window.ELMOS_GUIDED_API;
-function status(s){$('acStatus').textContent=s}
-function ui(){
- $('acEnabled').checked=enabled;$('acOpen').hidden=!enabled;
- if($('acTile'))$('acTile').hidden=!enabled;
- for(const id of ['acRead','acDemo','acClose','acMax','acLow','acHigh','acTemp','acOutput','acBaud','acBits','acParity','acStop','acFlow','acSafe'])$(id).disabled=busy;
+function buildPlan(p){
+ const {max,low=0,high=100,temp}=p;
+ if(![max,low,high,temp].every(Number.isFinite)||max<=0||low<0||high>100||low>=high||temp< -40||temp>125)throw Error('Ungültiges Sensorprofil');
+ return [['Sensoridentität und NVM-Sicherung prüfen',null],['Druck entlasten, Nullpunkt messen',0],['Brückenhub ermitteln',max],['AFE optimieren und rücklesen',null],['Messpunkt 1 aufnehmen',max*low/100],['Messpunkt 2 aufnehmen',max*high/100],['DSP berechnen und im RAM prüfen',null],['Unabhängige Kontrolle bei 50 %',max/2],['Endwert prüfen',max],['NVM-Freigabe bestätigen',null],['Neustart, Abschlussprüfung, Druck entlasten',0]];
 }
+if(typeof module!=='undefined'&&module.exports){module.exports={buildPlan};return}
+const key='elmos-auto-cal-beta1',usedKey='elmos-pressure-role-used-v1',get=k=>{try{return localStorage.getItem(k)==='1'}catch{return false}},save=(k,v)=>{try{localStorage.setItem(k,v?'1':'0')}catch{}};
+let enabled=get(key),used=get(usedKey),sensorPort=null,busy=false,aborted=false,record=null,transport=null,driver=null,seq=0;
+const reserved=new WeakSet();
+window.ELMOS_AUTO_CAL=Object.freeze({isPressurePort:p=>!!p&&reserved.has(p),markSensorPort:p=>{if(p&&!reserved.has(p))sensorPort=p},sensorPorts:async()=>{const ports=await navigator.serial.getPorts();return ports.filter(p=>!reserved.has(p)&&(!(enabled||used)||p===sensorPort))}});
+window.ELMOS_AUTO_RUN=Object.freeze({snapshot:()=>record});
+const $=id=>document.getElementById(id),api=()=>window.ELMOS_GUIDED_API,P=()=>window.ELMOS_PRESSURE;
+function log(kind,data){if(!record)return;const e={seq:++seq,at:new Date().toISOString(),kind,data};if(record.trace.length>=20000){record.trace.shift();record.dropped++}record.trace.push(e)}
+function status(s){$('acStatus').textContent=s;log('step',s)}
+function check(){if(aborted)throw Error('Abbruch angefordert');if(record?.session){const now=api()?.autoSession?.();if(!now?.chip||now.uid!==record.session.uid||now.session!==record.session.session)throw Error('Sensorverbindung geändert')}}
+function number(id){const v=$(id).value.trim();return v===''?NaN:Number(v)}
+function settings(){
+ const p={max:number('acMax'),temp:number('acTemp'),limit:number('acLimit'),samples:number('acSamples'),count:number('acCount'),tolPct:number('acTol'),pressureTolPct:number('acPressureTol'),hold:number('acHold'),timeout:number('acTimeout'),device:$('acDevice').value,baudRate:number('acBaud'),dataBits:number('acBits'),parity:$('acParity').value,stopBits:number('acStop'),flowControl:$('acFlow').value,term:$('acTerm').value};
+ buildPlan(p);if(![p.limit,p.samples,p.count,p.tolPct,p.pressureTolPct,p.hold,p.timeout].every(Number.isFinite)||!Number.isInteger(p.limit)||p.limit<1000||p.limit>30000||!Number.isInteger(p.samples)||p.samples<3||p.samples>100||![3,5].includes(p.count)||p.tolPct<=0||p.tolPct>5||p.pressureTolPct<=0||p.pressureTolPct>p.tolPct/2||p.hold<1||p.hold>30||p.timeout<10||p.timeout>180)throw Error('Ungültige Toleranz, DSP-Grenze oder Zeitparameter');
+ p.tol=p.max*p.tolPct/100;p.pressureTol=p.max*p.pressureTolPct/100;return p
+}
+function ui(){ $('acEnabled').checked=enabled;$('acOpen').hidden=!enabled;if($('acTile'))$('acTile').hidden=!enabled;for(const el of $('acDialog').querySelectorAll('input,select,button'))if(!['acAbort','acExport','acPrint'].includes(el.id))el.disabled=busy;$('acAbort').disabled=!busy;$('acPrint').disabled=!record?.results?.length;$('acExport').disabled=!record}
 function render(){
  const out=$('acPlan');out.replaceChildren();
- const n=id=>$(id).value.trim()===''?NaN:Number($(id).value);
- try{
- const steps=buildPlan({max:n('acMax'),low:n('acLow'),high:n('acHigh'),temp:n('acTemp')});
- for(const [label,bar] of steps){const li=document.createElement('li');li.textContent=label+(bar===null?'':' · '+Number(bar.toFixed(6))+' bar');out.append(li)}
- return steps;
- }catch(e){status(e.message);return null}
+ try{const p=settings();for(const text of ['Entlasten und NVM sichern','AFE-Optimierung bei 0 / 100 %','Zweipunktabgleich mit gemessenem Referenzdruck','DSP-Koeffizienten und RAM-Rücklesung','Nachmessung: '+P().checks(p.count).join(' / ')+' %','Druck entlasten, Protokoll erstellen']){const el=document.createElement('li');el.textContent=text;out.append(el)}}catch(e){status(e.message)}
 }
-async function demo(){
- if(busy)return;const steps=render();if(!steps)return;
- busy=true;ui();const id=++run;$('acAbort').disabled=false;
- try{
- for(let i=0;i<steps.length;i++){
- if(id!==run)return;
- [...$('acPlan').children].forEach((el,j)=>el.dataset.state=j<i?'done':j===i?'active':'');
- status('SIMULATION · '+(i+1)+'/'+steps.length+' · '+steps[i][0]);await new Promise(r=>setTimeout(r,350));
+function fmt(v,n=4){return Number.isFinite(v)?v.toFixed(n):'—'}
+function resultTable(){const body=$('acResults');body.replaceChildren();for(const r of record?.results||[]){const tr=document.createElement('tr');for(const v of [r.percent+' %',fmt(r.target),fmt(r.reference),fmt(r.indicated),fmt(r.errorBar,6),fmt(r.errorFs,4),fmt(r.stabilizationMs/1000,1),r.pass?'OK':'FEHLER']){const td=document.createElement('td');td.textContent=v;tr.append(td)}body.append(tr)}const a=record?.afe;if(a)$('acSummary').textContent='AFE: PGA1-Code '+a.settings.pga1+' · PGA2-Code '+a.settings.pga2+' · Offset-Code '+a.settings.offset+' · Polarität '+(a.settings.bridgeInvert?'invertiert':'normal')+' · ADC min/max '+a.min+' / '+a.max+' · Hub '+a.hub+' Digits';else $('acSummary').textContent='';ui()}
+async function stableAt(p,target){
+ check();status('Druck anfahren: '+fmt(target)+' bar');await driver.setPressure(target);
+ const result=await P().stable(driver,target,{tolerance:p.pressureTol,holdMs:p.hold*1000,timeoutMs:p.timeout*1000,maximum:p.max,abort:()=>{check();return false},onRead:s=>{log('pressure',s);$('acLive').textContent=fmt(s.bar,6)+' bar · '+(s.inLimits?'In-Limits':'Regelt')}});log('stable',{target,...result});return result
+}
+async function readSensor(session){check();const s=await api().autoFreshSample(session);log('ssc-sample',s);return s}
+async function bracket(p,session,target,action){
+ const a=await stableAt(p,target);check();const value=await action();check();const b=await driver.read();log('pressure-after-ssc',b);
+ if(!b.inLimits||Math.abs(b.bar-target)>p.pressureTol||Math.abs(b.bar-a.bar)>p.pressureTol)throw Error('Druck während SSC-Aufnahme instabil');
+ return {reference:(a.bar+b.bar)/2,stabilizationMs:a.stabilizationMs,value,before:a,after:b}
+}
+async function endpoint(p,s,target){return bracket(p,s,target,()=>readSensor(s))}
+async function setGain(s,g){check();const result=await api().autoSetGain(s,g);log('afe-applied',result);return result}
+async function optimize(p,s){
+ status('AFE: konservative Verstärkung und Nullpunkt');
+ const initial=api().autoSession().afe;
+ let g={...initial,pga1:0,pga2:0};
+ await stableAt(p,0);g=await setGain(s,g);
+ let z=await endpoint(p,s,0),h=await endpoint(p,s,p.max);
+ const valid=(a,b)=>Math.abs(a)<31500&&Math.abs(b)<31500&&Math.abs(a-b)>=10;
+ if(!valid(z.value.adc,h.value.adc))throw Error('ADC bereits bei minimaler Verstärkung gesättigt oder kein Hub; Brücke/Offset prüfen');
+ let span=h.value.adc-z.value.adc;
+ // Find offset at low gain using neighbouring codes; actual measurements, not an assumed transfer function.
+ await stableAt(p,0);let best={g:{...g},zero:z.value.adc,score:Math.max(Math.abs(z.value.adc),Math.abs(z.value.adc+span))};
+ for(const offset of [-1,1].map(d=>g.offset+d).filter(v=>v>=-8&&v<=8)){
+  check();const test=await setGain(s,{...g,offset});const reading=await readSensor(s);
+  const score=Math.max(Math.abs(reading.adc),Math.abs(reading.adc+span));
+  if(Math.abs(reading.adc)<31500&&score<best.score)best={g:test,zero:reading.adc,score};
  }
- if(id===run){[...$('acPlan').children].forEach(el=>el.dataset.state='done');status('Simulation abgeschlossen. Keine Hardwareaktion.')}
- }finally{busy=false;$('acAbort').disabled=true;ui()}
+ g=await setGain(s,best.g);z=await endpoint(p,s,0);h=await endpoint(p,s,p.max);
+ if(!valid(z.value.adc,h.value.adc))throw Error('Offset-Optimierung ungültig');
+ const baseGain=3.5*2,peak=Math.max(Math.abs(z.value.adc),Math.abs(h.value.adc)),g1=[3.5,6,8.5,11],g2=[2,2.22,2.5,2.86,3.33,4,5,6.67,10],candidates=[];
+ for(let i=0;i<g1.length;i++)for(let j=0;j<g2.length;j++){const gain=g1[i]*g2[j];if(peak*gain/baseGain<=25000)candidates.push({pga1:i,pga2:j,gain})}
+ candidates.sort((a,b)=>b.gain-a.gain||b.pga1-a.pga1);if(!candidates.length)candidates.push({pga1:0,pga2:0});
+ let chosen=null;
+ for(const c of candidates.slice(0,6)){
+  check();await stableAt(p,0);const cfg=await setGain(s,{...g,pga1:c.pga1,pga2:c.pga2});
+  const a=await endpoint(p,s,0),b=await endpoint(p,s,p.max);
+  if(valid(a.value.adc,b.value.adc)&&Math.max(Math.abs(a.value.adc),Math.abs(b.value.adc))<=28000){chosen={settings:cfg,min:Math.min(a.value.adc,b.value.adc),max:Math.max(a.value.adc,b.value.adc),hub:Math.abs(b.value.adc-a.value.adc),low:a,high:b};break}
+ }
+ if(!chosen||chosen.hub<4000)throw Error('Keine geeignete ADC-Aussteuerung mit ausreichendem Hub gefunden');record.afe=chosen;resultTable();return chosen
 }
-async function probe(){
+async function connectAndRun(){
  if(busy||!enabled)return;
- if(!$('acSafe').checked){status('Prüfbedingungen bestätigen.');return}
- if(!navigator.serial||!window.isSecureContext){status('Web Serial benötigt Chrome/Edge über HTTPS.');return}
- if(!api()?.state?.().chip||api()?.state?.().demo){status('Zuerst realen Sensoradapter bei abgezogenem DPI-USB-Kabel verbinden und UID bestätigen.');return}
- busy=true;ui();let port=null,opened=false,reader=null,writer=null,timer=null,raw='';
+ let p,session;try{p=settings();session=api()?.autoSession?.();if(!session?.chip||!session.uid||session.demo)throw Error('Realen Sensoradapter zuerst separat verbinden');const state=api().state();if(state.points.length||state.calStaged||state.nvmDone||state.connectionBusy)throw Error('Neuen freien Sensor anschliessen; bestehende Kalibrierung zuerst abschliessen');if(!$('acSafe').checked)throw Error('Druckgrenze und sicheren Prüfplatz bestätigen');if(!navigator.serial||!window.isSecureContext)throw Error('Web Serial benötigt Chrome/Edge über HTTPS')}catch(e){status(e.message);return}
+ record={schema:'elmos-auto-calibration-beta2',startedAt:new Date().toISOString(),settings:p,session,trace:[],dropped:0,results:[],status:'running',nvmWritten:false};seq=0;aborted=false;busy=true;ui();let port=null;
  try{
- const selected=await navigator.serial.requestPort();
- if(api()?.isSensorPort?.(selected)||selected===sensorPort||selected.readable||selected.writable)throw Error('Sensorport oder bereits belegter Port. Druckregler separat wählen.');
- port=selected;reserved.add(port);used=true;save(usedKey,true);
- await port.open({baudRate:Number($('acBaud').value),dataBits:Number($('acBits').value),parity:$('acParity').value,stopBits:Number($('acStop').value),flowControl:$('acFlow').value});opened=true;
- reader=port.readable.getReader();writer=port.writable.getWriter();
- // K163 Direct Mode: CR requests current output; no pressure-setting commands.
- await Promise.race([writer.write(Uint8Array.of(13)),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Sende-Timeout')),2000)})]);clearTimeout(timer);timer=null;
- writer.releaseLock();writer=null;
- const receive=async()=>{const decoder=new TextDecoder();while(raw.length<4096){const r=await reader.read();if(r.done)throw Error('Port geschlossen');raw+=decoder.decode(r.value,{stream:true});if(/[^\r\n][\r\n]/.test(raw))return raw}throw Error('Antwort zu lang')};
- const result=await Promise.race([receive(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Keine vollständige Antwort nach 3 s')),3000)})]);
- $('acRaw').textContent=result;status('Rohantwort empfangen. Geräteidentität, Quelle, Druck und Einheit noch nicht validiert.');
- }catch(e){$('acRaw').textContent=raw||'—';status('Lesetest: '+e.message)}
+  port=await navigator.serial.requestPort();if(api()?.isSensorPort(port)||port===sensorPort||port.readable||port.writable)throw Error('Sensorport oder belegter Port gewählt');
+  reserved.add(port);used=true;save(usedKey,true);
+  transport=new (P().Transport)(port,{baudRate:p.baudRate,dataBits:p.dataBits,parity:p.parity,stopBits:p.stopBits,flowControl:p.flowControl},log);await transport.open();
+  driver=p.device==='pace'?new (P().Pace)(transport,p.term==='cr'?'\r':p.term==='crlf'?'\r\n':'\n'):new (P().Dpi)(transport);
+  status('Druckregler identifizieren');record.controller=await driver.init(p.max);log('controller',record.controller);
+  check();status('Original-NVM sichern');record.backup=await api().autoBackup(session);
+  status('Druck entlasten');record.initialVent=await driver.vent(p.timeout*1000,p.pressureTol);
+  if(Math.abs(record.initialVent.bar)>p.pressureTol)throw Error('Druckfreiheit nicht bestätigt');
+  const afe=await optimize(p,session);
+  // Use measured endpoint references. The existing SSC fit uses endpoints as
+  // its calibrated range, so report the actual range separately from nominal FS.
+  const lo=afe.low.reference,hi=afe.high.reference;
+  if(hi-lo<=0||Math.abs(lo)>p.pressureTol||Math.abs(hi-p.max)>p.pressureTol)throw Error('Referenzendpunkte ausserhalb Toleranz');
+  record.calibratedRange={lo,hi,nominalMax:p.max};
+  await api().autoSetPlan(session,{lo,hi,temp:p.temp,limit:p.limit,samples:p.samples,tolerance:p.tol,count:p.count});
+  record.calibration=[];
+  for(const [which,target,ref] of [['lo',0,lo],['hi',p.max,hi]]){
+   const point=await bracket(p,session,target,()=>api().autoCapture(session,which));
+   if(Math.abs(point.reference-ref)>p.pressureTol)throw Error('Referenz seit Endpunktbestimmung verändert; Messung wiederholen');
+   record.calibration.push({which,target,configuredReference:ref,...point});
+  }
+  check();status('DSP berechnen und RAM rücklesen');record.fit=await api().autoFitRam(session);
+  const points=P().checks(p.count);
+  for(let slot=0;slot<points.length;slot++){
+   const percent=points[slot],target=p.max*percent/100;
+   const st=await stableAt(p,target),reference=st.bar;
+   // Existing verification accepts only points within the actual calibrated span.
+   const verifyRef=Math.max(lo,Math.min(hi,reference));
+   check();let result,verificationError=null;
+   try{result=await api().autoVerify(session,slot,verifyRef,p.temp)}catch(e){verificationError=e.message;log('verify-error',verificationError)}
+   const raw=await readSensor(session);const after=await driver.read();log('pressure-after-ssc',after);
+   if(!after.inLimits||Math.abs(after.bar-reference)>p.pressureTol||Math.abs(after.bar-target)>p.pressureTol)throw Error('Druck während Nachmessung instabil');
+   const measured=(reference+after.bar)/2,dsp=Number.isFinite(result?.actual)?result.actual:raw.dsp,limit=record.fit.outputLimit;
+   const indicated=lo+(dsp+limit)/(2*limit)*(hi-lo),errorBar=indicated-measured,errorFs=errorBar/p.max*100;
+   const row={percent,target,reference:measured,indicated,errorBar,errorFs,stabilizationMs:st.stabilizationMs,dsp,adc:raw.adc,status:raw.status,verificationError,pass:!verificationError&&!(raw.status&0x0400)&&Math.abs(errorBar)<=p.tol};record.results.push(row);resultTable();
+   if(!row.pass)log('failed-point',row);
+  }
+  record.status=record.results.every(x=>x.pass)?'ram-verified':'verification-failed';
+ }catch(e){record.status=aborted?'aborted':'failed';record.error=e.message;log('error',{message:e.message,stack:e.stack})}
  finally{
- clearTimeout(timer);
- if(writer){try{writer.releaseLock()}catch{}}
- if(reader){try{await reader.cancel()}catch{}try{reader.releaseLock()}catch{}}
- if(opened){try{await port.close()}catch(e){status('USB-Port konnte nicht geschlossen werden: '+e.message)}}
- busy=false;ui()
+  if(driver?.verified){try{status('Druck entlasten');record.finalVent=await driver.vent(p.timeout*1000,p.pressureTol);if(Math.abs(record.finalVent.bar)>p.pressureTol)throw Error('Restdruck ausserhalb Toleranz')}catch(e){record.ventError=e.message;record.status='pressure-unknown';log('vent-error',e.message)}}
+  if(transport){try{await transport.close()}catch(e){record.closeError=e.message;log('close-error',e.message)}}
+  driver=null;transport=null;record.finishedAt=new Date().toISOString();busy=false;resultTable();status('Ergebnis: '+record.status+(record.error?' · '+record.error:'')+(record.ventError?' · DRUCKZUSTAND NICHT BESTÄTIGT: '+record.ventError:'')+' · NVM unverändert. Druckfreiheit vor Sensorwechsel unabhängig prüfen.');
  }
+}
+function exportDebug(){if(api()?.exportFullDebug)api().exportFullDebug();else if(record){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));a.download='ELMOS_AUTO_DEBUG.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}
+function printReport(){
+ if(!record?.results?.length)return;const w=window.open('','_blank');if(!w){status('Druckfenster blockiert');return}
+ const d=w.document;d.title='Automatisiertes Abgleichprotokoll';const css=d.createElement('style');css.textContent='body{font:13px system-ui;margin:32px;color:#183047}h1{font-size:23px}h2{font-size:16px;margin-top:24px}table{border-collapse:collapse;width:100%;font-size:11px}td,th{border-bottom:1px solid #bac8d2;padding:7px;text-align:right}td:first-child,th:first-child{text-align:left}p{line-height:1.5}';d.head.append(css);
+ const add=(tag,text)=>{const x=d.createElement(tag);x.textContent=text;d.body.append(x)};
+ add('h1','Automatisiertes Abgleichprotokoll · ELMOS E703.11');
+ add('p','Beta 2 · '+record.startedAt+' · Sensor-UID '+record.session.uid+' · '+record.status+' · NVM unverändert');
+ add('p','Druckregler: '+(record.controller?.id||'nicht bestätigt')+' · Nenndruck: '+record.settings.max+' bar rel. · Kalibrierbereich: '+fmt(record.calibratedRange?.lo,6)+' bis '+fmt(record.calibratedRange?.hi,6)+' bar · Temperaturreferenz '+record.settings.temp+' °C (vorgegeben)');
+ add('h2','AFE / DSP');add('p',$('acSummary').textContent+' · DSP-Endwert ±'+(record.fit?.outputLimit??'—')+' Digits');
+ add('h2','Nachmessung · interner DSP, keine externe Spannungsmessung');d.body.append(d.importNode($('acTable'),true));
+ add('p','Toleranz ±'+record.settings.tolPct+' % FS · Druckstabilität ±'+record.settings.pressureTolPct+' % FS · zusätzliche Haltezeit '+record.settings.hold+' s');
+ add('p','Endstatus: '+(record.ventError||record.error||record.status)+' · Druckfreiheit unabhängig prüfen. Kein NVM-Schreiben, keine Nachmessung nach Neustart.');
+ const b=d.createElement('button');b.textContent='Drucken / als PDF speichern';b.onclick=()=>{b.style.display='none';w.print();b.style.display=''};d.body.append(b)
 }
 function openDialog(){if(!enabled)return;api()?.closeSettings?.();$('acDialog').showModal();render();ui()}
 function mount(){
  const host=$('settingsPanel')?.querySelector('.settings-body');if(!host)return;
- const group=document.createElement('section');group.className='settings-group';
- group.innerHTML='<h3>Automatisierung · Beta 1</h3><div class="settings-switch-row"><label class="toggle"><input type="checkbox" id="acEnabled"><span><strong>Automatischen Sensorabgleich aktivieren</strong><small>Ablaufvorschau und DPI-520-Lesetest</small></span></label></div><button type="button" id="acOpen" hidden>Autoabgleich öffnen</button>';host.append(group);
- const d=document.createElement('dialog');d.id='acDialog';
- d.innerHTML='<h2>Automatischer Sensorabgleich · Beta 1</h2><p>2 Druckpunkte, keine Temperaturkorrektur. Vorschau und lesender Verbindungstest; reale Drucksteuerung, SSC-Kalibrierung und NVM-Schreiben sind noch gesperrt.</p><section><h3>Sensorprofil</h3><div class="ac-grid"><label>Nenndruck 0 bis [bar rel.]<input id="acMax" type="number" min="0" step="any" value="6"></label><label>Temperatur [°C]<input id="acTemp" type="number" value="25"></label><label>Messpunkt 1 [%]<input id="acLow" type="number" min="0" max="100" value="10"></label><label>Messpunkt 2 [%]<input id="acHigh" type="number" min="0" max="100" value="90"></label><label>Ausgang<select id="acOutput"><option>Analog</option><option>Digital</option></select></label></div><ol id="acPlan"></ol><div class="ac-actions"><button type="button" id="acDemo">Ablauf simulieren</button><button type="button" id="acAbort" disabled>Simulation abbrechen</button></div></section><section><h3>DPI 520 · RS232-Lesetest</h3><p>Nur mit isolierter Druckversorgung und bestätigter Druckfreiheit. DPI 520: HOST-Anschluss, Direct Mode, passende Schnittstellenparameter und CR/LF-Terminator. Kein XON/XOFF in dieser Beta.</p><div class="ac-grid"><label>Baudrate<select id="acBaud"><option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option></select></label><label>Datenbits<select id="acBits"><option>7</option><option selected>8</option></select></label><label>Parität<select id="acParity"><option value="none">Keine</option><option value="even">Gerade</option><option value="odd">Ungerade</option></select></label><label>Stopbits<select id="acStop"><option>1</option><option>2</option></select></label><label>Flusskontrolle<select id="acFlow"><option value="none">Keine</option><option value="hardware">RTS/CTS</option></select></label></div><label class="ac-check"><input type="checkbox" id="acSafe"> Druckversorgung isoliert, Druckfreiheit und HOST-Anschluss geprüft. Sensor separat verbunden, DPI-USB-Port eindeutig identifiziert.</label><button type="button" id="acRead">DPI-USB auswählen und Rohantwort lesen</button><pre id="acRaw">—</pre><small>Es wird ausschliesslich CR gesendet. Keine validierte Druckmessung. Nach Nutzung Sensorport beim Neustart explizit auswählen.</small></section><p id="acStatus" role="status" aria-live="polite">Bereit.</p><button type="button" id="acClose">Schliessen</button>';
- document.body.append(d);const style=document.createElement('style');style.textContent='#acDialog{width:min(750px,94vw);max-height:90vh;overflow:auto;padding:22px;border:1px solid #8196aa;border-radius:14px;background:Canvas;color:CanvasText}#acDialog::backdrop{background:#0007}#acDialog section{border:1px solid #8196aa55;border-radius:9px;padding:14px;margin:12px 0}#acDialog .ac-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}#acDialog .ac-grid label{display:grid;gap:4px}#acDialog .ac-actions{display:flex;flex-wrap:wrap;gap:8px}#acDialog .ac-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0}#acDialog .ac-check input{width:auto}#acDialog li{padding:4px}#acDialog li[data-state=active]{font-weight:700;color:#1682cb}#acDialog li[data-state=done]{color:#218457}#acDialog pre{white-space:pre-wrap;overflow-wrap:anywhere}';document.head.append(style);
- $('acEnabled').addEventListener('change',()=>{enabled=$('acEnabled').checked;save(key,enabled);ui()});$('acOpen').addEventListener('click',openDialog);$('acClose').addEventListener('click',()=>d.close());d.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
- $('acRead').addEventListener('click',probe);$('acDemo').addEventListener('click',demo);$('acAbort').addEventListener('click',()=>{run++;status('Simulation abgebrochen. Keine Hardwareaktion.')});
- for(const id of ['acMax','acLow','acHigh','acTemp'])$(id).addEventListener('input',render);
- function tile(){const grid=document.querySelector('#gwPage0 .gw-columns');if(!grid||$('acTile'))return;const b=document.createElement('button');b.type='button';b.id='acTile';b.className='gw-choice';b.innerHTML='<span class="gw-choice-icon">⚙</span><strong>Automatischer Sensorabgleich</strong><small>Beta · Ablaufvorschau und DPI-Lesetest</small>';b.hidden=!enabled;b.addEventListener('click',openDialog);grid.prepend(b)}
+ const section=document.createElement('section');section.className='settings-group';section.innerHTML='<h3>Automatisierung · Beta 2</h3><div class="settings-switch-row"><label class="toggle"><input type="checkbox" id="acEnabled"><span><strong>Automatischen Sensorabgleich aktivieren</strong><small>DPI 520 / PACE 5000 / 6000 · beaufsichtigter RAM-Abgleich</small></span></label></div><button type="button" id="acOpen" hidden>Autoabgleich öffnen</button>';host.append(section);
+ const d=document.createElement('dialog');d.id='acDialog';d.innerHTML='<h2>Automatischer Sensorabgleich · Beta 2</h2><p>2 Druckpunkte, ohne Temperaturkorrektur, echte Drucksteuerung und RAM-Abgleich. NVM bleibt unverändert. Nur beaufsichtigter Prüfplatz.</p><section><h3>Sensorprofil und Nachmessung</h3><div class="ac-grid"><label>Nenndruck 0 bis [bar rel.]<input id="acMax" type="number" min="0" step="any" value="6"></label><label>Referenztemperatur [°C]<input id="acTemp" type="number" value="25"></label><label>DSP-Endwert [± Digits]<input id="acLimit" type="number" value="28000" min="1000" max="30000"></label><label>Samples<input id="acSamples" type="number" value="12" min="3" max="100"></label><label>Prüfpunkte<select id="acCount"><option value="3">3 · 0 / 50 / 100 %</option><option value="5" selected>5 · 0 / 25 / 50 / 75 / 100 %</option></select></label><label>Toleranz [% FS]<input id="acTol" type="number" step="any" value="0.1"></label><label>Drucktoleranz [% FS]<input id="acPressureTol" type="number" step="any" value="0.02"></label><label>Stabilität [s]<input id="acHold" type="number" value="2"></label><label>Timeout [s]<input id="acTimeout" type="number" value="60"></label></div><ol id="acPlan"></ol></section><section><h3>Druckregler</h3><div class="ac-grid"><label>Gerät<select id="acDevice"><option value="dpi">DPI 520 · Direct Mode</option><option value="pace">PACE 5000 / 6000 · SCPI</option></select></label><label>Baudrate<select id="acBaud"><option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option><option>38400</option><option>115200</option></select></label><label>Datenbits<select id="acBits"><option>7</option><option selected>8</option></select></label><label>Parität<select id="acParity"><option value="none">Keine</option><option value="even">Gerade</option><option value="odd">Ungerade</option></select></label><label>Stopbits<select id="acStop"><option>1</option><option>2</option></select></label><label>Flusskontrolle<select id="acFlow"><option value="none">Keine</option><option value="hardware">RTS/CTS</option></select></label><label>PACE Terminator<select id="acTerm"><option value="lf">LF</option><option value="cr">CR</option><option value="crlf">CR/LF</option></select></label></div><p>Druckregler am Gerät auf bar relativ, passende RS232-Einstellungen, CR/LF-Antwort; PACE Modul 1 mit SCPI, DPI HOST/Direct Mode. Sensoradapter zuerst ohne DPI/PACE-USB verbinden.</p><label class="ac-check"><input type="checkbox" id="acSafe"> Sensor-Nenndruck, Druckgrenze und unabhängige mechanische Druckbegrenzung/Entlastung geprüft; Druckregler-Port eindeutig identifiziert. Ich beaufsichtige den Versuch.</label><div class="ac-actions"><button type="button" class="primary" id="acStart">USB auswählen und Autoabgleich starten</button><button type="button" id="acAbort" disabled>Abbrechen / Entlastung anfordern</button></div><p id="acLive">— bar</p><p id="acStatus" role="status" aria-live="polite">Bereit.</p></section><section><h3>Abgleichprotokoll</h3><p id="acSummary"></p><div class="ac-scroll"><table id="acTable"><thead><tr><th>Prüfpunkt</th><th>Soll bar</th><th>Referenz bar</th><th>Sensor bar</th><th>Δ bar</th><th>Δ % FS</th><th>Stabil s</th><th>Status</th></tr></thead><tbody id="acResults"></tbody></table></div><div class="ac-actions"><button type="button" id="acPrint" disabled>Protokoll / PDF</button><button type="button" id="acExport" disabled>Komplettes Diagnosepaket</button></div></section><button type="button" id="acClose">Schliessen</button>';
+ document.body.append(d);const style=document.createElement('style');style.textContent='#acDialog{width:min(900px,94vw);max-height:90vh;overflow:auto;padding:22px;border:1px solid #8196aa;border-radius:14px;background:Canvas;color:CanvasText}#acDialog::backdrop{background:#0007}#acDialog section{border:1px solid #8196aa55;border-radius:9px;padding:14px;margin:12px 0}#acDialog .ac-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}#acDialog .ac-grid label{display:grid;gap:4px}#acDialog .ac-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}#acDialog .ac-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0}#acDialog .ac-check input{width:auto}#acDialog .ac-scroll{overflow:auto}#acDialog table{width:100%;font-variant-numeric:tabular-nums;font-size:12px}#acDialog td,#acDialog th{padding:6px;text-align:right}#acLive{font-size:22px;font-weight:700}#acStatus{white-space:pre-wrap}';document.head.append(style);
+ $('acEnabled').addEventListener('change',()=>{enabled=$('acEnabled').checked;save(key,enabled);ui()});$('acOpen').addEventListener('click',openDialog);$('acClose').addEventListener('click',()=>d.close());d.addEventListener('cancel',e=>{if(busy)e.preventDefault()});$('acStart').addEventListener('click',connectAndRun);$('acAbort').addEventListener('click',()=>{aborted=true;status('Abbruch angefordert. Bei Gefahr sofort extern entlasten.');});$('acExport').addEventListener('click',exportDebug);$('acPrint').addEventListener('click',printReport);
+ for(const el of d.querySelectorAll('input,select'))el.addEventListener('input',()=>{if(!busy)render()});
+ function tile(){const grid=document.querySelector('#gwPage0 .gw-columns');if(!grid||$('acTile'))return;const b=document.createElement('button');b.type='button';b.id='acTile';b.className='gw-choice';b.innerHTML='<span class="gw-choice-icon">⚙</span><strong>Automatischer Sensorabgleich</strong><small>DPI / PACE · beaufsichtigter RAM-Abgleich</small>';b.hidden=!enabled;b.addEventListener('click',openDialog);grid.prepend(b)}
  tile();new MutationObserver(tile).observe(document.body,{childList:true,subtree:true});render();ui()
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
