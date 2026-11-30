@@ -7330,7 +7330,9 @@ if(typeof document!=='undefined') (function UI(){
   if(!loggerOwner){st.calTask=true;stopLive()}
   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
   const samples=[],errors=[];
-  const ref=effectiveMeasurementReference(),refSignature=JSON.stringify(ref);
+  const ref=autoPressure?options.reference:effectiveMeasurementReference();
+  if(!ref||(autoPressure&&(ref.uid!==expected?.uid||ref.session!==expected?.session)))throw Error('DSP-Referenz gehört nicht zur Prüfsitzung');
+  const refSignature=JSON.stringify(ref);
   const readOptional=async(address)=>{
    try{return P.sign16(await readReg(address))}
    catch(e){errors.push({at:new Date().toISOString(),register:'0x'+h(address),message:e.message});return null}
@@ -7362,7 +7364,7 @@ if(typeof document!=='undefined') (function UI(){
     error.rawSamples=samples.slice();error.partialReadErrors=errors.slice();throw error;
    }
    if(autoPressure&&(!sameAutoSensor()||await readCalibrationUid()!==expected.uid)){const error=Error('Sensor während automatischer Druckprüfung gewechselt');error.rawSamples=samples.slice();throw error;}
-   if(JSON.stringify(effectiveMeasurementReference())!==refSignature){
+   if(JSON.stringify(autoPressure?options.reference:effectiveMeasurementReference())!==refSignature){
     const error=Error('Sensor oder DSP-Referenz während der Messung geändert. Messung erneut starten.');
     error.rawSamples=samples.slice();throw error;
    }
