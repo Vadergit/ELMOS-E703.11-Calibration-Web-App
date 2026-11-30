@@ -199,18 +199,21 @@ const ELMOS_READABLE_CSV=(()=>{
   const hasPressure=rows.some(p=>finite(pointChannel(p,'sensorPressure')));
   const hasDigital=rows.some(p=>p.dspReference||finite(pointChannel(p,'sensorPercent')));
   const hasReference=rows.some(p=>finite(p.reference?.pressure));
+  const auto=record.testConfiguration?.automatic===true;const hasReferenceT=auto&&rows.some(p=>finite(p.reference?.temperature));
   const unit=rows.find(p=>p.sensorSnapshot?.pressureUnit)?.sensorSnapshot?.pressureUnit||'';
   const channelLabel={adcS:'ADC_S',adcT:'ADC_T',adcTC:'ADC_TC',dspS:'DSP_S',dspT:'DSP_T'};
   const headings=['Nr.','Zeit','Samples',...selected.map(key=>channelLabel[key]+' [Digits]')];
   if(hasPressure)headings.push('Sensordruck'+(unit?' ['+unit+']':''));
   if(hasDigital)headings.push('Sensor [%]','DSP-Endwert [Digits]','DSP-Quelle','AODO_F','AODO_O','NVM CRC');
-  if(hasReference)headings.push('Referenzdruck'+(unit?' ['+unit+']':''));
+  if(hasReference)headings.push('Referenzdruck'+(auto?' [bar]':unit?' ['+unit+']':''));
+  if(hasReferenceT)headings.push('Referenztemperatur [°C]');if(auto)headings.push('Zyklus','Profilpunkt','Wiederholung','Soll Druck [bar]','Soll Temperatur [°C]','Druckrichtung');
   const data=rows.map((p,i)=>{
    const row=[p.index??i+1,clock(p.endedAt||p.startedAt),p.samples?.length||0,
     ...selected.map(key=>number(pointChannel(p,key),3))];
    if(hasPressure)row.push(number(pointChannel(p,'sensorPressure')));
    if(hasDigital)row.push(number(pointChannel(p,'sensorPercent')),number(p.dspReference?.limit,0),p.dspReference?.source||'',number(p.dspReference?.aodo?.gain,9),number(p.dspReference?.aodo?.offset,9),p.dspReference?.crc??'');
    if(hasReference)row.push(number(p.reference?.pressure));
+   if(hasReferenceT)row.push(number(p.reference?.temperature));if(auto){const a=p.automaticProfile||{};row.push(a.cycle??'',Number.isInteger(a.step)?a.step+1:'',a.repeat??'',number(a.targetBar),number(a.targetC),a.direction||'')}
    return row;
   });
   const settings=record.testConfiguration||{};
