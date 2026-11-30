@@ -23,3 +23,13 @@ test('series preferences persist and unchecked plan returns to planning; NVM use
 test('optional USER-ID is visible before NVM preparation and edits invalidate the old write plan',()=>{assert.ok(guide.includes("moveId('nvmUserIdField','gwNvmIdentification')"));assert.ok(guide.indexOf('id="gwNvmIdentification"')<guide.indexOf('id="gwNvmPrepare"'));assert.ok(app.includes("bridgeSupply,userId:requestedNvmUserId()"));assert.match(app,/\$\('nvmUserId'\)\.addEventListener\('input',\(\)=>\{[\s\S]*?st\.calImage=null/);assert.ok(app.includes("modified[30]!==(requestedNvmUserId()??initial[30])"));const fn=new Function('$',app.slice(app.indexOf(' function requestedNvmUserId()'),app.indexOf(' async function readNvmBridgeSupply'))+'return requestedNvmUserId');assert.equal(fn(()=>({value:''}))(),undefined);assert.equal(fn(()=>({value:'00AF'}))(),175);assert.throws(()=>fn(()=>({value:'NAME'}))(),/Hex/);});
 
 test('sensor swap separates instructions and all ten saved options without changing action IDs',()=>{const swap=guide.slice(guide.indexOf('<section id="gwSwapPage"'),guide.indexOf('</section>',guide.indexOf('<section id="gwSwapPage"')));assert.ok(swap.indexOf('gw-swap-instructions')<swap.indexOf('gw-swap-settings'));assert.ok(swap.indexOf('id="gwSwapConnect"')<swap.indexOf('gw-swap-settings'));assert.ok(swap.indexOf('seriesOptionMarkup()')>swap.indexOf('gw-swap-settings'));assert.ok(swap.includes('id="gwSwapChoose"'));assert.ok(swap.includes('id="gwSwapCancel"'));const css=read('guided.css');assert.ok(css.includes('#gwSwapPage[hidden]{display:none!important}'));assert.ok(css.includes('.gw-swap-settings .gw-series-grid{grid-template-columns:minmax(0,1fr)'));});
+
+test('new calibration clears stale NVM feedback; success summary requires real NVM state',()=>{
+ const panel={hidden:false,dataset:{state:'success'}},label={textContent:'old success'},bar={hidden:false,removeAttribute(k){this.removed=k}};
+ const f=new Function('$',app.slice(app.indexOf(' function clearNvmWriteFeedback('),app.indexOf(' function nvmWriteFeedback('))+'return clearNvmWriteFeedback') (id=>({nvmWriteStatus:panel,nvmWriteStatusText:label,nvmWriteBar:bar})[id]);
+ f();assert.equal(panel.hidden,true);assert.equal(panel.dataset.state,undefined);assert.equal(label.textContent,'');assert.equal(bar.hidden,true);assert.equal(bar.removed,'value');
+ assert.match(app,/const erasePoints=\(\)=>\{\s*clearNvmWriteFeedback\(\)/);
+ assert.match(app,/!st\.nvmDone&&\['success','warn'\]\.includes\(writeFeedback\?\.dataset\.state\)/);
+ assert.match(guide,/s\.nvmDone\?'NVM erfolgreich verifiziert':ready\?/);
+ assert.match(read('guided.css'),/#gwPage9 \.gw-nvm-compact\{max-width:760px/);
+});

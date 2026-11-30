@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**App v0.7.284:** Vorhandene Sensor-ID aus UID-/sitzungsgebundenem, CRC-geprüftem NVM vorbelegen, bei nicht zugewiesener ID leer lassen. Manuelle Eingabe bleibt erhalten; Sensorwechsel und neuer Abgleich setzen alte Eingaben und Schreibstatus zurück. Geführte NVM-Seite kompakter; keine Änderung an NVM-Schreibfreigaben.
+
 **App v0.7.283:** SSP3-Abschluss ohne zusätzliche Neustartprüfung nach erfolgreich geschriebenem und vollständig verifiziertem NVM. DIY- und Demo-Neustartprüfung sowie alle Schreibschutz-/Vorabprüfungen bleiben unverändert. Elektrische Funktionsprüfung bleibt erforderlich.
 
 **Wiki v4.14:** dreispaltige Dokumentation, 56 Artikel, 84 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 56 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.

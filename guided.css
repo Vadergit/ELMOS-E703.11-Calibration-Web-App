@@ -560,3 +560,20 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 .cal-point-edit-actions .cal-point-delete{background:var(--paper);color:var(--red);border:1px solid var(--line);padding:7px 12px;font-size:12px;font-weight:650}
 .cal-point-edit-actions .cal-point-delete:hover:not(:disabled){border-color:var(--red);background:var(--paper)}
 #guidedWorkspace .gw-next-invalid{background:var(--paper);border-color:var(--yellow);color:var(--ink)}
+
+/* v0.7.284 – focused NVM form, no full-width readiness banner. */
+#guidedWorkspace #gwPage9 .gw-nvm-compact{max-width:760px;width:100%;box-sizing:border-box;gap:16px;align-content:start;padding:18px 20px}
+#guidedWorkspace #gwPage9 .gw-nvm-section{min-width:0;display:grid;gap:10px;align-content:start}
+#guidedWorkspace #gwPage9 .gw-nvm-section h3{margin:0;font-size:15px}
+#guidedWorkspace #gwPage9 .gw-nvm-save{padding-top:15px;border-top:1px solid var(--line)}
+#guidedWorkspace #gwPage9 #nvmUserIdField{grid-template-columns:minmax(0,240px) max-content;justify-content:start;align-items:start;gap:6px 16px}
+#guidedWorkspace #gwPage9 #nvmUserIdField .nvm-id-mode{border:0;padding:0;align-self:start}
+#guidedWorkspace #gwPage9 #nvmUserIdField #nvmUserId{width:100%}
+#guidedWorkspace #gwPage9 .gw-nvm-summary{justify-self:start;width:fit-content;max-width:100%;box-sizing:border-box;border:0;background:transparent;padding:0;font-size:13px}
+#guidedWorkspace #gwPage9 .gw-nvm-summary.is-ready::before{content:'✓';display:inline-block;margin-right:7px;font-weight:800}
+#guidedWorkspace #gwPage9 #gwNvmWrite{display:grid;justify-items:start;gap:8px;min-width:0}
+#guidedWorkspace #gwPage9 #nvmWriteStatus{width:auto;max-width:100%;box-sizing:border-box;margin:0;overflow-wrap:anywhere}
+#guidedWorkspace #gwPage9 #nvmProgram{max-width:100%;white-space:normal;text-align:left}
+#guidedWorkspace #gwPage9.gw-nvm-done #nvmProgram,#guidedWorkspace #gwPage9.gw-nvm-done #gwNvmPrepare{display:none}
+#guidedWorkspace #gwPage9 .gw-nvm-warning{font-size:12px;color:var(--muted);margin:0;max-width:55ch}
+@media(max-width:600px){#guidedWorkspace #gwPage9 #nvmUserIdField{grid-template-columns:minmax(0,1fr);gap:8px}#guidedWorkspace #gwPage9 .gw-nvm-compact{padding:14px}}

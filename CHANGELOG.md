@@ -1,3 +1,7 @@
+## v0.7.284 – Sensor-ID und geführte NVM-Seite
+
+Sensor-ID automatisch aus dem vollständig geprüften NVM der aktuellen UID/Sitzung vorbelegt, 0 bleibt nach bestehender Konvention leer. Manuelle Eingaben werden nicht überschrieben; neue Sensorverbindung und neuer Abgleich setzen die Eingabe zurück. Alte NVM-Schreibmeldungen werden beim neuen Vorgang entfernt. Kompakteres NVM-Formular mit klaren Zuständen und Formatumschaltung neben der ID. Keine Änderung an NVM-Schreibschutz oder SSP3-/DIY-Neustartlogik. Hardwaretest ausstehend.
+
 ## v0.7.283 – SSP3-Abgleichabschluss ohne zusätzliche Kaltstartprüfung
 
 Nach erfolgreicher vollständiger NVM-Rücklesung wechselt der geführte SSP3-Abgleich direkt zur Abschlussprüfung, ohne manuelle Kaltstartbestätigung oder erneuten Verbindungszwang. Kein vorgetäuschter Post-Boot-Nachweis; klassische manuelle Diagnose, DIY-/Demo-Neustartprüfung, NVM-Schreibschutz und elektrische Freigabe bleiben unverändert. Hardwaretest ausstehend.

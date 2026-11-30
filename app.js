@@ -2284,6 +2284,9 @@ if(typeof document!=='undefined') (function UI(){
  }
  function renderFlowState(){
   if(!expert||!uiReady)return; // initial UI rendering must not use incomplete module APIs
+  syncNvmUserIdFromBackup();
+  const writeFeedback=$('nvmWriteStatus');
+  if(!st.nvmDone&&['success','warn'].includes(writeFeedback?.dataset.state))clearNvmWriteFeedback();
   if($('calRestoreDraft')){
    const available=!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex);
    $('calRestoreDraft').hidden=!available||st.calpoints.length>0;
@@ -2503,6 +2506,7 @@ if(typeof document!=='undefined') (function UI(){
 
  
  const erasePoints=()=>{
+  clearNvmWriteFeedback();
   st.points={lo:null,hi:null};st.verify=null;st.calpoints=[];st.calfit=null;st.calImage=null;st.calStaged=false;st.calVerified=false;st.calValidation=[];
   renderCalPoints();$('lowVal').textContent='Noch nicht erfasst';$('highVal').textContent='Noch nicht erfasst';$('hub').textContent='—';$('middle').textContent='—';$('usage').textContent='—';
   $('calCoeffList').textContent='Noch nicht berechnet.';$('calVerifyList').textContent='Noch keine unabhängigen Prüfpunkte.';
@@ -3963,6 +3967,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   cancelAutoReconnect();
   st.liveUserIdProof=null;
+  resetNvmUserId();clearNvmWriteFeedback();
   st.reinitRunning=true;st.ramRecoveryAttempted=false;st.ramRecoveryRetryable=false;
   st.psscRamRecovery=false;st.coldStartAfeRestored=false;st.calibrationPreflight=null;
   st.startupTrials=[];
@@ -4117,6 +4122,7 @@ if(typeof document!=='undefined') (function UI(){
   autoReconnectSuppressed=false;cancelAutoReconnect();
   autoPortInfo=port?.getInfo?.()||null;
   st.liveUserIdProof=null;
+  resetNvmUserId();clearNvmWriteFeedback();
   st.sessionIndex++;debugTrace=newDebugTrace();st.sessionStartedAt=new Date().toISOString();debugAppend('events',{kind:'sessionStart',step:currentStep});st.calibrationPreflight=null;
   st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
   st.psscRamRecovery=false;st.coldStartAfeRestored=false;st.calibrationPreflight=null;
@@ -4239,6 +4245,7 @@ if(typeof document!=='undefined') (function UI(){
     uid:null,uidShownForInput:null,restorePlan:null,expertOutputPlan:null,outputOnlyPlan:null
    });
    $('nvmRestartStatus').hidden=true;
+   resetNvmUserId();clearNvmWriteFeedback();
    show('connMsg','USB-Verbindung getrennt.','success');
    return true;
   }catch(e){
@@ -5208,6 +5215,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   const changed=parseNvmUserId(input.value,input.dataset.format)!==parseNvmUserId(previous,input.dataset.format);
   input.dataset.accepted=input.value;
+  if(changed)input.dataset.userEdited='1';
   refreshNvmUserIdPreview();
   return changed;
  }
@@ -5259,7 +5267,23 @@ if(typeof document!=='undefined') (function UI(){
   // No input event: switching the representation does not change the NVM word.
  }
  function resetNvmUserId(){
+  const input=$('nvmUserId');
+  delete input.dataset.sensorContext;
+  delete input.dataset.userEdited;
   setNvmUserIdFormat('decimal',undefined);
+ }
+ // Display only: never infer a saved ID from a previous sensor or an unverified image.
+ function syncNvmUserIdFromBackup(){
+  const input=$('nvmUserId');if(!input)return;
+  const context=st.port&&st.chip&&!st.closing&&!st.sensorLost&&st.uid?.hex?`${st.sessionIndex}:${st.uid.hex}`:'';
+  if(input.dataset.sensorContext!==context){
+   resetNvmUserId();input.dataset.sensorContext=context;
+  }
+  if(!context||input.dataset.userEdited==='1'||st.nvmDone||!hasCurrentNvmBackup())return;
+  const word=st.nvmBackup[30];
+  // Existing application convention: zero means no assigned Sensor-ID.
+  const value=Number.isInteger(word)&&word>0&&word<=65535?word:undefined;
+  if(requestedNvmUserId()!==value)setNvmUserIdFormat(input.dataset.format,value);
  }
  async function readNvmBridgeSupply(expectedWord){
   const ram=await readReg(R_BRIDGE);
@@ -5448,6 +5472,12 @@ if(typeof document!=='undefined') (function UI(){
    st.calImage=null;
    ca('nvmMsg','Vorbereitung fehlgeschlagen: '+e.message,'error');
   }finally{renderFlowState()}
+ }
+ function clearNvmWriteFeedback(){
+  const panel=$('nvmWriteStatus'),label=$('nvmWriteStatusText'),bar=$('nvmWriteBar');
+  if(!panel||!label||!bar)return;
+  panel.hidden=true;delete panel.dataset.state;label.textContent='';
+  bar.hidden=true;bar.removeAttribute('value');
  }
  function nvmWriteFeedback(message,state='progress',done=null,total=null){
   const panel=$('nvmWriteStatus'),label=$('nvmWriteStatusText'),bar=$('nvmWriteBar');
@@ -7378,6 +7408,7 @@ if(typeof document!=='undefined') (function UI(){
    onWait?.(null);
    priorPause=st.manualLivePause;
    if(demoEnabled){
+    resetNvmUserId();clearNvmWriteFeedback();
     demoPort.clearPtcProfile();demoPort.reboot();
     st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.nvmDone=false;st.trend=[];st.history=[];erasePoints();
     resetDspRiskForNewCalibration();

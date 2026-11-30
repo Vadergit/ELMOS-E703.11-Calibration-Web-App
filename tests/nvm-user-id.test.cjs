@@ -9,8 +9,9 @@ function setup(){
  for(const id of ['nvmUserId','nvmUserIdLabel','nvmUserIdError','nvmUserIdFormat','nvmUserIdPreviewLabel','nvmUserIdPreview','nvmUserIdSwitch'])elements[id]={value:'',dataset:{format:'decimal'},disabled:false,setAttribute(k,v){this[k]=v}};
  const start=source.indexOf(' function validNvmUserIdInput('),end=source.indexOf(' async function readNvmBridgeSupply(',start);
  assert.ok(start>=0&&end>start);
- const api=vm.runInNewContext(source.slice(start,end)+'\n;({validNvmUserIdInput,guardNvmUserIdBeforeInput,acceptNvmUserIdInput,parseNvmUserId,formatNvmUserId,requestedNvmUserId,refreshNvmUserIdPreview,switchNvmUserIdFormat,resetNvmUserId})',{$:id=>elements[id]});
- return {api,elements};
+ const st={port:{},chip:true,sessionIndex:1,uid:{hex:'A'},nvmBackup:Array(64).fill(0)};let verified=false;
+ const api=vm.runInNewContext(source.slice(start,end)+'\n;({validNvmUserIdInput,guardNvmUserIdBeforeInput,acceptNvmUserIdInput,parseNvmUserId,formatNvmUserId,requestedNvmUserId,refreshNvmUserIdPreview,switchNvmUserIdFormat,resetNvmUserId,syncNvmUserIdFromBackup})',{$:id=>elements[id],st,hasCurrentNvmBackup:()=>verified});
+ return {api,elements,st,setVerified:v=>verified=v};
 }
 test('all 65536 USER-ID values round trip in both formats',()=>{
  const {api:a}=setup();
@@ -52,4 +53,19 @@ test('invalid typing and paste are rejected without changing the last accepted I
  input.value='00AF';assert.equal(a.acceptNvmUserIdInput(),false);
  input.value='';assert.equal(a.acceptNvmUserIdInput(),true);assert.equal(a.requestedNvmUserId(),undefined);
  a.resetNvmUserId();assert.equal(e.nvmUserIdLabel.textContent,'Sensor-ID – Dezimal');
+});
+
+test('only current verified NVM prefills ID; edits survive scans, new sensor clears and uses its own ID',()=>{
+ const {api:a,elements:e,st,setVerified}=setup(),input=e.nvmUserId;
+ st.nvmBackup[30]=5;a.syncNvmUserIdFromBackup();assert.equal(input.value,'');
+ setVerified(true);a.syncNvmUserIdFromBackup();assert.equal(input.value,'5');assert.equal(e.nvmUserIdPreview.textContent,'0x0005');
+ input.value='7';assert.equal(a.acceptNvmUserIdInput(),true);a.syncNvmUserIdFromBackup();assert.equal(input.value,'7');
+ a.switchNvmUserIdFormat();a.syncNvmUserIdFromBackup();assert.equal(input.value,'0007');
+ input.value='';a.acceptNvmUserIdInput();a.syncNvmUserIdFromBackup();assert.equal(input.value,'');
+ st.uid.hex='B';setVerified(false);a.syncNvmUserIdFromBackup();assert.equal(input.value,'');assert.equal(input.dataset.format,'decimal');
+ st.nvmBackup[30]=0;setVerified(true);a.syncNvmUserIdFromBackup();assert.equal(input.value,'');
+ st.nvmBackup[30]=65535;a.syncNvmUserIdFromBackup();assert.equal(input.value,'65535');
+ st.chip=false;a.syncNvmUserIdFromBackup();assert.equal(input.value,'');
+ st.chip=true;st.sessionIndex++;st.nvmBackup[30]=9;a.syncNvmUserIdFromBackup();assert.equal(input.value,'9');
+ a.resetNvmUserId();a.syncNvmUserIdFromBackup();assert.equal(input.value,'9');
 });
