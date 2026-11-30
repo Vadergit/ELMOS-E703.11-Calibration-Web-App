@@ -52,6 +52,17 @@ function setupDialog(id,closeId,header,snapshot){
  d.addEventListener('cancel',e=>{e.preventDefault();if(canDismiss())close.click()});
  d.addEventListener('close',()=>{startedOutside=false});
 }
+// Move only when necessary: preserve manual order, focus and keyboard tab order.
+function prioritizeAutomationCards(){
+ const grid=document.querySelector('#gwPage0 .gw-columns');
+ if(!grid)return;
+ const cards=['acTile','autoVerifyHome','autoLoggingHome','clTile']
+  .map(id=>$(id)).filter(el=>el&&el.parentElement===grid);
+ cards.forEach((card,index)=>{
+  const current=grid.children[index];
+  if(current!==card)grid.insertBefore(card,current||null);
+ });
+}
 function markAutomation(id){
  const el=$(id);if(!el||el.classList.contains('automation-marked'))return;
  el.classList.add('automation-marked');
@@ -85,6 +96,7 @@ function mount(){
   entry('autoVerifyEntry','verify',$('arViewSubtitle'));
   entry('autoLoggingEntry','logging',document.querySelector('#tlConfig h3'));
   for(const id of ['acTile','clTile','autoVerifyHome','autoLoggingHome','autoVerifyEntry','autoLoggingEntry'])markAutomation(id);
+  prioritizeAutomationCards();
   for(const spec of dialogSpecs)setupDialog(...spec);
   const v=$('autoVerifyEntry');if(v){const hide=window.ELMOS_ARCHIVE?.view!=='verification'||window.ELMOS_ARCHIVE?.active;if(v.hidden!==!!hide)v.hidden=!!hide}
  }
