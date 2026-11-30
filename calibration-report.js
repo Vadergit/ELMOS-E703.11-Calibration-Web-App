@@ -170,6 +170,16 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
    [tr('Ausser Toleranz','Out of tolerance'),verifications.filter(x=>x.data.pass===false).length],
    [tr('Fehlermeldungen','Errors'),errors.length]
   ].map(([label,value])=>'<div class="metric"><strong>'+escape(value)+'</strong><small>'+escape(label)+'</small></div>').join('');
+  const climate=(record.events||[]).filter(e=>e.kind==='climate_summary').at(-1)?.data;
+  const climateChecks=(record.events||[]).filter(e=>e.kind==='climate_ram_verification').map(e=>e.data).filter(x=>x?.phase);
+  const climateRows=climateChecks.map(x=>'<tr><td>'+escape(x.phase)+'</td><td>'+escape(n(x.c,2))+'</td><td>'+escape(n(x.bar,6))+'</td><td>'+escape(n(x.measuredT,3))+'</td><td>'+escape(n(x.tempError,3))+'</td><td>'+escape(n(x.measuredP,6))+'</td><td>'+escape(n(x.pressureError,6))+'</td><td>'+badge(x.pass)+'</td></tr>').join('');
+  const climateHtml=climate?'<h2>'+escape(tr('Automatischer TK0/TKE-Abgleich','Automated TK0/TKE calibration'))+'</h2><div class="grid">'+
+   field('CTS',climate.cts?.protocol)+field(tr('Druckregler','Pressure controller'),climate.pressure?.id)+
+   field('PGA1',climate.afe?.pga1)+field('PGA2',climate.afe?.pga2)+field(tr('Offset-Code','Offset code'),climate.afe?.settings?.offset)+
+   field(tr('ADC min / max [Digits]','ADC min / max [digits]'),n(climate.afe?.matrixMin,0)+' / '+n(climate.afe?.matrixMax,0))+
+   field(tr('ADC-Hub [Digits]','ADC span [digits]'),n(climate.afe?.matrixHub,0))+field('NVM',String(climate.nvmWritten??false))+
+   '</div><p class="muted">'+escape(tr('Referenzen: gemessener Kammer- und Druckregler-Istwert, keine externe Analogspannungsmessung.','References: measured chamber and pressure controller readings, no external analog voltage measurement.'))+'</p>'+
+   '<table><thead><tr><th>Phase</th><th>Ref. °C</th><th>Ref. bar</th><th>DSP_T °C</th><th>Δ °C</th><th>DSP_S bar</th><th>Δ bar</th><th>'+escape(tr('Ergebnis','Result'))+'</th></tr></thead><tbody>'+climateRows+'</tbody></table>':'';
   return '<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
    escape(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Calibration_'+(record.chipUID||'Unknown')+'_'+(record.id||''))+
    '</title><style>'+css+'</style></head><body>'+
@@ -200,6 +210,7 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
    escape(tr('Abweichung','Deviation'))+'</th><th>% FS</th><th>'+
    escape(tr('Toleranz','Tolerance'))+'</th><th>'+escape(tr('Ergebnis','Result'))+
    '</th></tr></thead><tbody>'+verificationRows+'</tbody></table>'+
+   climateHtml+
    (errors.length?'<h2>'+escape(tr('Fehlermeldungen und Auffälligkeiten','Errors and observations'))+
    '</h2><table><thead><tr><th>#</th><th>'+escape(tr('Zeit','Time'))+'</th><th>'+
    escape(tr('Schritt','Stage'))+'</th><th>'+escape(tr('Meldung','Message'))+
