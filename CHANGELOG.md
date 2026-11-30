@@ -1,3 +1,7 @@
+## v0.7.283 – SSP3-Abgleichabschluss ohne zusätzliche Kaltstartprüfung
+
+Nach erfolgreicher vollständiger NVM-Rücklesung wechselt der geführte SSP3-Abgleich direkt zur Abschlussprüfung, ohne manuelle Kaltstartbestätigung oder erneuten Verbindungszwang. Kein vorgetäuschter Post-Boot-Nachweis; klassische manuelle Diagnose, DIY-/Demo-Neustartprüfung, NVM-Schreibschutz und elektrische Freigabe bleiben unverändert. Hardwaretest ausstehend.
+
 ## v0.7.282 – Brückenrechner V2 Beta 45
 
 Beta 45: STATUS.bs_fail ist ein gespeichertes W1C-Ereignis. Nur vor der ersten Messprofiländerung und bei bestätigtem Kaltstart, gleicher UID sowie unauffälligem HW_DIAG wird ausschliesslich Bit 7 im STATUS quittiert. Vorher drei Zustandsprüfungen, danach fünf über 500 ms; wiederkehrendes Ereignis oder Hardwarefehler sperren die Matrix. Keine erneute Quittierung während der Matrix oder Wiederherstellung. Bei gültigem Kaltstartnachweis kein unnötiger Neustart; kurze Vergleichsmatrix liest Originalprofil ohne zusätzlichen Idle/Start. Originale Diagnosefilter- und AFE-Wörter im JSON. Keine Änderung an Firmware, Widerstandsmodell, SVDD/RPGA2 oder NVM. Hardware-Retest ausstehend.

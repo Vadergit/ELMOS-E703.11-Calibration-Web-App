@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**App v0.7.283:** SSP3-Abschluss ohne zusätzliche Neustartprüfung nach erfolgreich geschriebenem und vollständig verifiziertem NVM. DIY- und Demo-Neustartprüfung sowie alle Schreibschutz-/Vorabprüfungen bleiben unverändert. Elektrische Funktionsprüfung bleibt erforderlich.
+
 **Wiki v4.14:** dreispaltige Dokumentation, 56 Artikel, 84 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 56 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.
 
 
@@ -161,7 +163,7 @@ Die erweiterten Temperaturpfade verfügen über DLL-Referenzdaten und separate S
 1. Kalibrierung dauerhaft ins NVM schreiben und alle 64 Wörter zurücklesen und prüfen.
 2. Bei ESP32-C3 und Arduino Pro Micro automatisch einen Kaltstart über den integrierten Lastschalter auslösen (GPIO10 bzw. D7). Die Lastschaltersteuerung ist fest aktiv; frühere deaktivierte Einstellungen werden nicht übernommen.
 3. Chip-UID, NVM, CRC8/CRC16, Bootregister, Brückenspannung und bei echtem Kalibrierabgleich die relevanten DSP-/Profilregister prüfen.
-4. Automatisch zur Abschlussprüfung wechseln und den tatsächlichen Neustartstatus anzeigen. Beim SSP3 bleibt die manuelle Kaltstartprüfung möglich. Fehler werden nicht als erfolgreiche Prüfung gewertet.
+4. Automatisch zur Abschlussprüfung wechseln und den tatsächlichen Neustartstatus anzeigen. Beim realen SSP3 endet der geführte Abgleich nach erfolgreicher vollständiger NVM-Rücklesung; keine manuelle Kaltstartbestätigung und kein erneuter Verbindungszwang. Die separate manuelle Prüfung bleibt in der klassischen Ansicht verfügbar. Fehler werden nicht als erfolgreiche Prüfung gewertet.
 
 Die elektrische Ausgangsmessung am Sensor bleibt erforderlich. Die automatische Neustartprüfung ersetzt keine Hardwarefreigabe. Die vollständige Testsuite nach dem Merge, die reale Hardwareprüfung der Erweiterungen und die Pages-Veröffentlichung wurden noch nicht verifiziert.
 

@@ -169,10 +169,17 @@ const ELMOS_GUIDED_PLAN=(()=>{
   const marks=points.map((p,i)=>({x:left+(right-left)*(i+.5)/points.length,y:Number.isFinite(p.error)?y(p.error):null}));
   return {width,height,left,right,top,bottom,extent,zero:y(0),upper:y(tolerance),lower:y(-tolerance),marks};
  }
+ // Real SSP3: programming readback is sufficient for software completion.
+ // Demo retains simulated reboot coverage; DIY retains the existing extra check.
+ function skipsPostBoot(s){return s.adapter==='ssp3'&&!s.demo;}
  function finishPresentation(s){
+  if(skipsPostBoot(s)){
+   const verified=!!(s.nvmDone&&s.chip);
+   return {verified,showRestart:false,status:verified?'NVM gespeichert und vollständig verifiziert.':s.nvmDone?'NVM gespeichert; Sensor nicht verbunden.':'NVM-Schreibbestätigung fehlt. Keine Hardwarefreigabe.',warning:'Elektrischen Ausgang im normalen Betriebsmodus vor Freigabe extern messen.'};
+  }
   const verified=!!(s.nvmDone&&s.postBootVerified&&s.chip);
   return {verified,showRestart:!verified,status:verified?'NVM und Kaltstartprüfung erfolgreich.':s.nvmDone?'NVM gespeichert. Kaltstartprüfung ausstehend.':'NVM-Schreibbestätigung fehlt. Keine Hardwarefreigabe.',warning:verified?'Elektrischen Ausgang vor Freigabe extern messen.':'Kaltstart bestätigen und Ausgang extern messen.'};
  }
- return {create,presets,captureDelta,captureSpans,summarizeSpans,sortReferences,fixedFitModel,verificationPlot,verificationSeriesPlot,finishPresentation};
+ return {create,presets,captureDelta,captureSpans,summarizeSpans,sortReferences,fixedFitModel,verificationPlot,verificationSeriesPlot,skipsPostBoot,finishPresentation};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_GUIDED_PLAN;
