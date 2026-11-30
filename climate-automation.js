@@ -78,12 +78,12 @@ async function start(){
   if(calibration){
    // Existing calibration preflight binds all points to one plan. Nominal references
    // are used, with bounded actual deviations recorded before and after acquisition.
-   await S().autoClimatePlan(session,{lo:0,hi:o.span,temps:p.temps,limit:o.limit,samples:o.samples,tolerance:o.span*o.pressureError/100,fitMode:o.fit});
+   await S().autoClimatePlan(session,{lo:0,hi:o.span,temps:p.temps,limit:o.limit,samples:o.samples,tolerance:o.span*o.pressureError/100,fitMode:o.fit,verifyCount:6});
    let temp=null;
    for(const step of p.steps){if(step.temperature!==temp){await thermal(o,step.temperature);temp=step.temperature}await pressureAt(o,step.pressure,temp);const r=await bracket(o,step,()=>typeof step.slot==='string'?S().autoCapture(session,step.slot):S().autoClimateExtra(session,step.slot));const item={targetC:step.temperature,c:r.c,targetBar:step.pressure,bar:r.bar,adcT:r.value.adc_t,adcS:r.value.adc_s,point:r.value};record.rows.push(item);row(item);await A().event('climate_calibration_reference',{step,...r})}
    check();record.fit=await S().autoFitRam(session);
    record.verification=[];
-   for(const [i,target] of [0,o.span/2,o.span].entries()){const step={temperature:temp,pressure:target};await pressureAt(o,target,temp);const r=await bracket(o,step,()=>S().autoVerify(session,i,target,temp));record.verification.push(r);await A().event('climate_ram_verification',{step,...r})}
+   let slot=0;for(const t of [p.temps[1],p.temps[0]]){if(t!==temp){await thermal(o,t);temp=t}for(const target of [0,o.span/2,o.span]){const step={temperature:t,pressure:target};await pressureAt(o,target,t);const r=await bracket(o,step,()=>S().autoVerify(session,slot++,target,t));record.verification.push(r);await A().event('climate_ram_verification',{step,...r})}}
    record.status='ram-verified';status('DSP-RAM geprüft; NVM unverändert')
   }else{
    let temp=null,cycle=null;
