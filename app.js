@@ -4619,8 +4619,13 @@ if(typeof document!=='undefined') (function UI(){
  }
  function updateDspChartReference(){
   const limit=selectedDspChartReference();
-  for(const id of ['gwAfeDspTarget','classicAfeDspTarget']){const el=$(id);if(el){const text=limit===null?'—':'±'+fmt(limit)+' Digits';if(el.textContent!==text)el.textContent=text;}}
-  return limit;
+  const adcTarget=window.ELMOS_GUIDED_AUTO_AFE?.chartTarget?.()??null;
+  const guidedTarget=adcTarget??limit;
+  const label=$('gwAfeTargetLabel'),hint=$('gwAfeTargetHint');
+  if(label)label.textContent=adcTarget!==null?'ADC_S-Ziel:':'DSP-Ziel:';
+  if(hint)hint.textContent=adcTarget!==null?'(Auto-AFE-Ziel, keine Sättigungsgrenze)':'(Referenz, keine ADC-Grenze)';
+  for(const [id,value] of [['gwAfeDspTarget',guidedTarget],['classicAfeDspTarget',limit]]){const el=$(id);if(el){const text=value===null?'—':'±'+fmt(value)+' Digits';if(el.textContent!==text)el.textContent=text;}}
+  return $('chart')?.closest('#gwAfeChartHost')?guidedTarget:limit;
  }
  function draw(){const dspReference=updateDspChartReference();const c=$('chart');if(!c||c.closest('[hidden]'))return;const d=window.devicePixelRatio||1,w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(w<20)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h}const g=c.getContext('2d');g.clearRect(0,0,w,h);
  const dark=document.documentElement.dataset.theme==='dark';const x0=55*d,y0=10*d,yh=h-20*d,y=v=>y0+(32767-v)/65535*(yh-y0);g.font=`${11*d}px sans-serif`;for(const v of [32767,0,-32768]){g.beginPath();g.strokeStyle=v?(dark?'#718096':'#b8c5d2'):(dark?'#536e84':'#d7e4ef');g.setLineDash([]);g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke();g.setLineDash([]);g.fillStyle=dark?'#d7e5f0':'#74849a';g.fillText((v>0?'+':'')+v,5*d,y(v)+4*d)}if(dspReference!==null){g.save();g.strokeStyle=dark?'#c5a5fa':'#8261b4';g.lineWidth=1.5*d;g.setLineDash([6*d,4*d]);for(const v of [dspReference,-dspReference]){g.beginPath();g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke();}g.restore();}const prediction=ptcDev?window.ELMOS_PTC_DEV_UI?.pressureBand?.():null;if(prediction){g.save();g.fillStyle='rgba(222,173,46,.18)';g.fillRect(x0,y(Math.min(32767,prediction.max)),w-x0-8*d,y(Math.max(-32768,prediction.min))-y(Math.min(32767,prediction.max)));g.strokeStyle='#d9a72e';g.setLineDash([4*d,3*d]);for(const v of [prediction.min,prediction.max])if(v>=-32768&&v<=32767){g.beginPath();g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke()}g.restore()}if(st.trend.length<1)return;const left=Date.now()-60000,x=t=>x0+(w-x0-10*d)*Math.max(0,Math.min(1,(t-left)/60000));g.beginPath();g.strokeStyle=dark?'#9bddff':'#2867a6';g.lineWidth=2*d;st.trend.forEach((p,i)=>i?g.lineTo(x(p.x),y(p.y)):g.moveTo(x(p.x),y(p.y)));g.stroke()}
