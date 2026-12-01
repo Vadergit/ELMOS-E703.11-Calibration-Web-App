@@ -636,3 +636,10 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedNvmWorkspace .guided-tool-toolbar{gap:8px}
 #guidedNvmWorkspace #guidedNvmBack{margin-left:auto}
 #guidedNvmWorkspace #guidedNvmBack[hidden]{display:none!important}
+
+/* v0.7.293 – identical workspace-level task selection on every mask. */
+#guidedWorkspace .gw-heading-actions{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-left:auto}
+#guidedWorkspace .gw-heading-actions button.workspace-home,#guidedNvmWorkspace .guided-tool-toolbar button.workspace-home{background:#eaf3fc;color:#185984;border-color:#b6d4e9;font-weight:750;margin-left:auto}
+#guidedNvmWorkspace .guided-tool-toolbar{flex-wrap:wrap}
+#guidedNvmWorkspace #guidedNvmBack{margin-left:0}
+#guidedNvmWorkspace .guided-tool-toolbar button.workspace-home{margin-left:auto}

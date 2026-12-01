@@ -53,7 +53,7 @@ test('all main views offer the same global task chooser',()=>{
  assert.doesNotMatch(html,/Zum USB-Start/);
  for(const id of ['guidedHomeConfirm','guidedHomeAbort','guidedHomeStay','guidedHomeConfirmStatus'])
   assert.match(html,new RegExp('id="'+id+'"'));
- assert.match(html,/home-navigation\.js\?v=0\.7\.292/);
+ assert.match(html,/home-navigation\.js\?v=0\.7\.293/);
  assert.match(read('guided.js'),/window\.ELMOS_HOME_NAVIGATION\?\.requestHome\?\.\(\)/);
  assert.match(read('guided.js'),/window\.ELMOS_HOME_NAVIGATION\?\.requestClassic\?\.\(\)/);
  assert.match(read('guided.js'),/classList\.toggle\('guided-task-open',stage!==0\|\|connectionOpen\|\|swapping\)/);
@@ -155,3 +155,5 @@ test('modal Home uses the existing close guard and never closes an active automa
  m.window.ELMOS_AUTO_RUN.isBusy=()=>false;
  assert.equal(m.code.requestDialogHome(button),true);assert.ok(m.events.indexOf('safe-modal-close')<m.events.indexOf('reset-home'));
 });
+
+test('each classic panel and guided workspaces have a local top-right Home button',()=>{const panels=[...html.matchAll(/<section class="card panel(?: nvm-compact)?" data-panel="(\d+)"(?: hidden)?><div class="workspace-heading">([^]*?)<\/h2><\/div>([^]*?)<\/div>/g)];assert.equal(panels.length,11);for(const p of panels)assert.match(p[3],/data-workspace-home[^>]*>↩ Aufgabenauswahl/);assert.match(html,/<div class="guided-tool-toolbar">[^]*?data-workspace-home[^>]*>↩ Aufgabenauswahl/);assert.match(read('guided.js'),/id="gwWorkspaceHome" data-workspace-home hidden/);assert.match(read('guided.js'),/\$\('gwWorkspaceHome'\)\.hidden=stage===0&&!connectionOpen&&!swapping/);assert.match(script,/event\.target\.closest\?\.\('\[data-workspace-home\]'\)\)\{event\.preventDefault\(\);requestHome\(\);\}/);});

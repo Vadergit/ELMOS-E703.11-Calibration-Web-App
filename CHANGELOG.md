@@ -1,3 +1,7 @@
+## v0.7.293 – Einheitliche Aufgabenauswahl innerhalb jeder Arbeitsmaske
+
+Zusätzlich zum globalen Header gibt es in allen klassischen Arbeitsmasken, im geführten Assistenten inklusive Test / Logging, in Verbindung & Diagnose und im Sensorbrücken-Rechner einen gleich gestalteten lokalen Button oben rechts. Archiv und Nachmessung verwenden denselben Stil. Alle lokalen Buttons rufen die bestehende sichere Home-Navigation auf. Keine Änderung an Berechnungen, Sensorzugriffen oder Schreiblogik.
+
 ## v0.7.292 – Einheitliche Aufgabenauswahl
 
 Durchgängiger Button «Aufgabenauswahl» oben rechts, auch für klassische EEPROM-/Diagnoseansicht, Sensorbrücken-Rechner, Archiv, Nachmessung, Test / Logging und automatische Werkzeugdialoge. Separate Diagnose-/Hilfeseiten verlinken explizit die Kachelansicht. Bestehende Abbruch-, Archivierungs- und Schreibschutzprüfungen bleiben aktiv; laufende Geräteautomatisierung blockiert die Navigation.
