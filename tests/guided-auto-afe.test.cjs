@@ -1,0 +1,9 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),M=require('../guided-auto-afe.js');
+const base={pga1:0,pga2:0,offset:0,bridgeInvert:0};
+test('Auto-AFE maximizes predicted hub within ±32000',()=>{const a=M.candidates({lo:-1800,hi:2100,offsetSlope:3500,base});assert.ok(a.length);assert.ok(a[0].hub>=4000);assert.ok(a.every(c=>c.peak<=32000&&c.hi>c.lo));assert.ok(a.every(c=>c.hub<=a[0].hub));});
+test('Negative bridge slope uses polarity inversion',()=>{const a=M.candidates({lo:2100,hi:-1800,offsetSlope:3500,base});assert.ok(a.length);assert.equal(a[0].gain.bridgeInvert,1);});
+test('Nonzero offset is removed before gain scaling and model reconstructs endpoints',()=>{const b={...base,offset:1};const a=M.candidates({lo:5200,hi:9100,offsetSlope:3500,base:b});assert.ok(a.length);const c=a[0],s=c.gain.bridgeInvert===b.bridgeInvert?1:-1;assert.ok(Math.abs(c.lo-((5200/2-3500)/3.5*s*M.g1[c.gain.pga1]+c.gain.offset*3500)*M.g2[c.gain.pga2])<1e-8);});
+test('Reduced ADC target stays within requested reserve',()=>{const a=M.candidates({lo:-1800,hi:2100,offsetSlope:3500,base,limit:25000});assert.ok(a.length);assert.ok(a.every(c=>c.peak<=25000));});
+test('Clipped, inverted, inadequate or model-inconsistent verification never passes',()=>{const p={lo:-20000,hi:20000,hub:40000};assert.equal(M.verify(-20000,20000,p).ok,true);assert.equal(M.verify(-32768,20000,p).ok,false);assert.equal(M.verify(20000,-20000,p).ok,false);assert.equal(M.verify(0,1000,p).ok,false);assert.equal(M.verify(-20000,26000,p).ok,false);assert.equal(M.verify(-20000,32100,p).ok,false);});
+test('Invalid baseline and offset slope are rejected',()=>{assert.throws(()=>M.candidates({lo:-32768,hi:2000,offsetSlope:3500,base}));assert.throws(()=>M.candidates({lo:-100,hi:100,offsetSlope:0,base}));});
