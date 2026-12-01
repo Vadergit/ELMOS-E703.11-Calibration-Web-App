@@ -1,0 +1,52 @@
+name: Build and publish isolated v0.20 combined DEV firmware
+on:
+  push:
+    branches: [recovery-r4-lab]
+    paths:
+      - "firmware/esp32c3_combined/**"
+      - ".github/workflows/combined-v020.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    if: github.ref == 'refs/heads/recovery-r4-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Compile combined bridge and recovery
+        run: |
+          set -euo pipefail
+          mkdir -p build/combined
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --libraries firmware/libraries --output-dir build/combined firmware/esp32c3_combined
+          dest=firmware/releases/esp32-c3/v0.20-combined-dev
+          mkdir -p "$dest"
+          cp build/combined/esp32c3_combined.ino.bin "$dest/application.bin"
+          cp build/combined/esp32c3_combined.ino.bootloader.bin "$dest/bootloader.bin"
+          cp build/combined/esp32c3_combined.ino.partitions.bin "$dest/partitions.bin"
+          cp firmware/releases/esp32-c3/v0.10/boot_app0.bin "$dest/boot_app0.bin"
+          cat > "$dest/manifest.json" <<'MANIFEST'
+          {"name":"ELMOS Universal Bridge + Recovery R5 (DEV)","version":"0.20","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}
+          MANIFEST
+          printf '%s\n' 'DEV firmware: normal bridge commands retained; explicit Recovery R5 mode is experimental and only for expendable test hardware. NVM repair requires UID and CRC confirmation. Hardware validation pending.' > "$dest/WARNING.txt"
+          (cd "$dest" && sha256sum *.bin > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ESP32-C3-Combined-v0.20-DEV
+          path: firmware/releases/esp32-c3/v0.20-combined-dev
+          if-no-files-found: error
+      - name: Publish only to isolated recovery branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add firmware/releases/esp32-c3/v0.20-combined-dev
+          if ! git diff --cached --quiet; then
+            git commit -m "lab: publish compiled combined v0.20 binaries [skip ci]"
+            git push origin HEAD:recovery-r4-lab
+          fi
