@@ -1,0 +1,43 @@
+name: Publish verified R4 troubleshooting binaries (lab branch only)
+on:
+  push:
+    branches: [recovery-r4-lab]
+    paths:
+      - ".github/workflows/publish-recovery-r4.yml"
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/recovery-r4-lab'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ESP32-C3-Recovery-R4-v0.18-TROUBLESHOOTING-ONLY
+          run-id: 46738478677
+          github-token: ${{ github.token }}
+          path: build/recovery
+      - name: Verify and publish exact compiled binaries
+        run: |
+          set -euo pipefail
+          sha256sum -c build/recovery/SHA256SUMS.txt
+          dest=firmware/releases/esp32-c3/v0.18-r4-troubleshooting
+          mkdir -p "$dest"
+          cp build/recovery/esp32c3_recovery_r4.ino.bin "$dest/application.bin"
+          cp build/recovery/esp32c3_recovery_r4.ino.bootloader.bin "$dest/bootloader.bin"
+          cp build/recovery/esp32c3_recovery_r4.ino.partitions.bin "$dest/partitions.bin"
+          cp build/recovery/boot_app0.bin "$dest/boot_app0.bin"
+          cp build/recovery/WARNING.txt "$dest/WARNING.txt"
+          cat > "$dest/manifest.json" <<'MANIFEST'
+          {"name":"ELMOS R4 — TROUBLESHOOTING ONLY","version":"0.18-R4","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}
+          MANIFEST
+          (cd "$dest" && sha256sum *.bin > SHA256SUMS.txt)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$dest"
+          if ! git diff --cached --quiet; then
+            git commit -m "lab: publish verified R4 troubleshooting firmware binaries [skip ci]"
+            git push origin HEAD:recovery-r4-lab
+          fi
