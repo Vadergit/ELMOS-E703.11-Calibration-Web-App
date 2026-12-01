@@ -51,7 +51,7 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
   const auto=mode==='auto';$('gwAutoAfeMode').value=mode;$('gwAutoAfeMode').disabled=busy;
   $('gwAutoAfePanel').hidden=!auto;$('gwAFEPanel').hidden=auto;$('gwGain').hidden=auto;
   if(!auto)return;
-  $('gwAutoAfeSupply').value=String(supply);$('gwAutoAfeLimit').value=String(limit);
+  $('gwAutoAfeSupply').value=String(supply);if(document.activeElement!==$('gwAutoAfeLimit'))$('gwAutoAfeLimit').value=String(limit);
   $('gwAutoAfeSupply').disabled=busy||phase>0;$('gwAutoAfeLimit').disabled=busy||phase===2||phase===3;
   $('gwAutoAfeRestart').disabled=busy||phase===0;$('gwAutoAfeCapture').disabled=busy||phase===4||!identity();
   const instructions=['0 % Druck anlegen und stabilisieren lassen. Die Software stellt die Messverstärkung ein und ermittelt den Nullpunkt.','100 % Druck anlegen und stabilisieren lassen. Die Software misst den Hub und optimiert PGA, Offset und Polarität.','0 % Druck erneut anlegen. Die optimierte Einstellung wird am Nullpunkt überprüft.','100 % Druck erneut anlegen. Die optimierte Einstellung wird am Endpunkt überprüft.','AFE bestätigt. Reserve beurteilen oder Zielbereich reduzieren und erneut prüfen. Die DSP-Skalierung bleibt unabhängig.'];
