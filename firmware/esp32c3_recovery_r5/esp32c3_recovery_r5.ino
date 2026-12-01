@@ -152,8 +152,6 @@ static bool attempt(const Trial &t){
   return false;
 }
 static bool scan(){
-  Serial.println("PHASE proven-R4-695");
-  for(unsigned i=0;i<5;i++){if(cancelCheck())return false;if(attempt({125000,100,1500,50,0,0,0x6C05,0}))return true;}
   // First try without disturbing the sensor, then prioritize known sequences.
   Serial.println("PHASE current-access");
   plc::gapOverrideUs=3500;
@@ -161,6 +159,8 @@ static bool scan(){
     if(cancelCheck())return false;
     if(identity(addr,rate))return true;
   }
+  Serial.println("PHASE proven-R4-695");
+  for(unsigned i=0;i<5;i++){if(cancelCheck())return false;if(attempt({125000,100,1500,50,0,0,0x6C05,0}))return true;}
   Serial.println("PHASE legacy-and-field-cfg");
   for(unsigned rate:rates)for(uint16_t cfg:modes){
     if(cancelCheck())return false;
@@ -293,10 +293,11 @@ static void executeRepair(const char *command){
   found=false;uint16_t u[3]{};
   const unsigned tryRates[]={rate,125000,100000,187500,25000,50000,150000,200000};
   for(unsigned r:tryRates){
-    if(readIdentityAt(addr,r,u)&&!memcmp(u,expectedUid,sizeof(u))){
+    memset(u,0,sizeof(u));bool valid=readIdentityAt(addr,r,u);
+    if(valid&&!memcmp(u,expectedUid,sizeof(u))){
       found=true;foundSlave=addr;foundRate=r;memcpy(foundUid,u,sizeof(u));break;
     }
-    if(validUid(u)&&memcmp(u,expectedUid,sizeof(u)))break;
+    if(valid&&memcmp(u,expectedUid,sizeof(u)))break;
   }
   uint16_t cfg=0,p0=0,p1=0;
   if(!found||!readImage(current)||memcmp(current,target,sizeof(current))||
