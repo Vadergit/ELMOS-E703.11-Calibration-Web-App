@@ -7073,6 +7073,7 @@ if(typeof document!=='undefined') (function UI(){
  function owLabProgress(label,n,total){owLabDetail=label+': '+n+'/'+total; $('owLabState').textContent=owLabDetail; if(n===total||n%8===0)owLabEvent(owLabDetail);}
  function owLabRender(){
   const r=owLabRecord,phase=r?.phase||'idle';
+  $('owLabTitle').textContent='DEV R3 · Kommunikation & Recovery';
   $('owLabSettings').hidden=false;
   const writerName=(r?.writerAdapter||'ssp3')==='bridge'?'ESP32 v0.14':'SSP3';
   const compareName=(r?.writerAdapter||'ssp3')==='bridge'?'SSP3':'ESP32 v0.14';
@@ -7118,6 +7119,7 @@ if(typeof document!=='undefined') (function UI(){
   else if(phase==='complete')$('owLabState').textContent=r?.restored?(r.reproCoverageComplete?'Testmatrix abgeschlossen':'Test beendet – Teilprüfungen ggf. offen')+' · Original-NVM wiederhergestellt. Diagnose herunterladen.':'Test beendet · Diagnose herunterladen.';
   else if(!r)$('owLabState').textContent='Bereit. Testprint anschliessen und Kompletttest starten.';
   $('owLabStageList').textContent=owLabBusy?'Automatische Prüfung · '+(r?.matrix?.length||0)+' Startversuche · '+(r?.reproStages?.length||0)+' Testprofile':r?'Testprofile: '+(r.reproStages?.length||0)+' · Startversuche: '+((r.matrix?.length||0)+(r.endurance?.attempts.length||0))+' · NVM-Schreibtests: '+(r.worstWrites?.length||0):'';
+  if(r&&!owLabBusy)$('owLabStageList').textContent='Letzter Test: '+(r.reproRevision===3?'R3':'R2/älter')+' · '+$('owLabStageList').textContent;
 
  }
  function owLabAssertIdle(){
@@ -7931,7 +7933,7 @@ if(typeof document!=='undefined') (function UI(){
  try{
  $('owLabMode').value='repro';
  $('owLabStart').textContent='Kompletttest starten';
- $('owLabTitle').textContent='DEV · Kommunikation & Recovery';
+ $('owLabTitle').textContent='DEV R3 · Kommunikation & Recovery';
  $('expertMode').addEventListener('change',owLabRender);
 
  $('owLabOpen').addEventListener('click',openReproLab);
