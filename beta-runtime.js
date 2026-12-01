@@ -28,17 +28,42 @@
   const h=document.createElement('h3');h.textContent='Experimentelle Funktionen';section.append(h);
   const current=registry.snapshot();
   function toggle(label,checked){const row=document.createElement('div');row.className='settings-switch-row';const l=document.createElement('label');l.className='toggle';const i=document.createElement('input');i.type='checkbox';i.checked=checked;const s=document.createElement('span');s.textContent=label;l.append(i,s);row.append(l);return {row,i}}
-  const master=toggle('Beta-Funktionen freischalten',current.master&&!failed);section.append(master.row);
+  const master=toggle('Beta-Funktionen freischalten',current.master);section.append(master.row);
   const list=document.createElement('div');const controls={};
   for(const [id,label] of Object.entries(labels)){const t=toggle(label,current.flags[id]);controls[id]=t.i;list.append(t.row)}
-  list.hidden=!master.i.checked;section.append(list);master.i.onchange=()=>{list.hidden=!master.i.checked};
-  const note=document.createElement('p');note.className='settings-caption';note.textContent=failed?'Beta-Start fehlgeschlagen. Standardversion geladen. Einstellungen erneut anwenden, um Beta erneut zu versuchen.':'Änderungen gelten nach Neuladen. Druckfunktionen benötigen DPI oder PACE; Temperaturfunktionen benötigen CTS. Nur beaufsichtigte Prüfstände. Hardwarevalidierung ausstehend.';section.append(note);
-  const apply=document.createElement('button');apply.type='button';apply.className='primary';apply.textContent='Übernehmen und neu laden';section.append(apply);
+  list.hidden=!master.i.checked;section.append(list);
+  const note=document.createElement('p');note.className='settings-caption';note.setAttribute('role','status');section.append(note);
+  const apply=document.createElement('button');apply.type='button';apply.className='primary';apply.textContent='Jetzt neu laden';section.append(apply);
+  let saved=current;
+  const readSelection=()=>({master:master.i.checked,flags:Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.checked]))});
+  const syncSelection=()=>{master.i.checked=saved.master;for(const [k,v] of Object.entries(controls))v.checked=saved.flags[k]===true;list.hidden=!master.i.checked};
+  const running=()=>{const s=window.ELMOS_GUIDED_API?.state?.();return !s||s.connectionBusy||window.ELMOS_ARCHIVE?.active||window.ELMOS_GUIDED?.hasPendingOperation?.()||otherBusy('none')||document.querySelector('#acDialog[open],#atDialog[open],#clDialog[open]')};
+  const connected=()=>{const s=window.ELMOS_GUIDED_API?.state?.();return !!(s?.usbConnected||s?.chip)};
+  function updateNote(){
+   if(failed){note.textContent='Beta-Start fehlgeschlagen. Deine Auswahl bleibt gespeichert; die Standardversion ist als Rückfall aktiv. Zum erneuten Versuch jetzt neu laden.';return}
+   const changed=JSON.stringify(saved)!==JSON.stringify(current);
+   const missing=saved.master&&(['autoCalibration','pressureVerify','pressureLog'].some(k=>saved.flags[k])&&!saved.flags.dpi&&!saved.flags.pace||['climateCal','climateVerify','climateLog'].some(k=>saved.flags[k])&&!saved.flags.cts);
+   note.textContent=(changed?'Auswahl gespeichert. Wirksam nach dem nächsten Neuladen. ':'Auswahl gespeichert. ')+(missing?'Bitte benötigte Geräteanbindung auswählen. ':'')+(connected()?'Vor dem Neuladen Sensor trennen. ':'')+'Nur beaufsichtigte Prüfstände. Hardwarevalidierung ausstehend.';
+  }
+  function saveSelection(){
+   if(running()){syncSelection();note.textContent='Während eines laufenden Vorgangs können Beta-Einstellungen nicht geändert werden.';return false}
+   const next=readSelection();
+   try{
+    storage.setItem(key,JSON.stringify(next));
+    const verified=JSON.parse(storage.getItem(key)||'null');
+    if(JSON.stringify(verified)!==JSON.stringify(next))throw Error('Speicherung nicht bestätigt');
+    saved=next;
+    try{sessionStorage.removeItem(fallbackKey)}catch{}
+    list.hidden=!saved.master;updateNote();return true;
+   }catch(e){syncSelection();note.textContent='Beta-Einstellungen konnten nicht gespeichert werden: '+e.message;return false}
+  }
+  master.i.addEventListener('change',saveSelection);
+  for(const control of Object.values(controls))control.addEventListener('change',saveSelection);
   apply.onclick=()=>{
-   const s=window.ELMOS_GUIDED_API?.state?.();if(!s||s.usbConnected||s.chip||s.connectionBusy||window.ELMOS_ARCHIVE?.active||window.ELMOS_GUIDED?.hasPendingOperation?.()||otherBusy('none')||document.querySelector('#acDialog[open],#atDialog[open],#clDialog[open]')){note.textContent='Zuerst laufende Vorgänge abschliessen, Geräte sicher entlasten / stoppen und Sensorverbindung trennen.';return}
-   const flags=Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.checked]));if(master.i.checked&&(['autoCalibration','pressureVerify','pressureLog'].some(k=>flags[k])&&!flags.dpi&&!flags.pace||['climateCal','climateVerify','climateLog'].some(k=>flags[k])&&!flags.cts)){note.textContent='Bitte benötigte Geräteanbindung aktivieren.';return}
-   try{storage.setItem(key,JSON.stringify({master:master.i.checked,flags}));sessionStorage.removeItem(fallbackKey);location.reload()}catch(e){note.textContent='Beta-Einstellungen konnten nicht gespeichert werden: '+e.message}
+   if(running()||connected()){note.textContent='Zuerst laufende Vorgänge abschliessen, Geräte sicher entlasten / stoppen und Sensorverbindung trennen.';return}
+   if(saveSelection()){try{sessionStorage.removeItem(fallbackKey)}catch{}location.reload()}
   };
+  updateNote();
   const anchor=host.querySelector('.settings-resources');host.insertBefore(section,anchor||null);
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
