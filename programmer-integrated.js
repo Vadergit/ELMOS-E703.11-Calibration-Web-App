@@ -190,7 +190,7 @@ function report(message,{phase:next,percent=null,complete=false,result=''}={}){
  if(next!==undefined)phase=Math.max(phase,next);
  if(status.textContent!==message)status.textContent=message;
  progressPanel.dataset.result=complete?'success':result;
- const title=complete?'Installation abgeschlossen':result==='error'?'Installation nicht bestätigt':result==='warn'?'Manuelle Wiederverbindung nötig':phase?'Schritt '+phase+'/5 · '+phaseNames[phase]:phaseNames[0];
+ const title=complete?'Installation abgeschlossen':result==='error'?'Installation nicht bestätigt':result==='warn'?(phase?'Manuelle Wiederverbindung nötig':'Hinweis vor der Installation'):phase?'Schritt '+phase+'/5 · '+phaseNames[phase]:phaseNames[0];
  $('programmerPhase').textContent=title;
  const known=Number.isFinite(percent)&&percent>=0;
  $('programmerPercent').textContent=complete?'100 %':known?Math.min(100,percent)+' %':busy&&!result?'Läuft …':'';
@@ -206,7 +206,9 @@ function report(message,{phase:next,percent=null,complete=false,result=''}={}){
 function resetProgress(){phase=0;report('Bereit.');}
 function refresh(){
  const info=api()?.info();
- $('programmerConnection').textContent=info?.port?(info.board||'USB-Port offen')+' · vorhandener COM-Port wird übernommen':'Kein USB-Port verbunden · einmalige Auswahl beim Start.';
+ $('programmerConnection').textContent=info?.port?
+  (info.board||(info.usbFamily==='esp'?'ESP32-C3 USB erkannt':info.usbFamily==='pro'?'Pro Micro USB erkannt':'USB-Port offen'))+' · '+(info.board?'vorhandener COM-Port wird übernommen':'Erstinstallation möglich – vorhandener COM-Port wird übernommen'):
+  'Kein USB-Port verbunden · einmalige Auswahl beim Start.';
  const reason=api()?.eligibility(board.value)||(!api()?'Integration in diesem App-Modus nicht verfügbar.':'');
  $('programmerVersionLabel').hidden=board.value!=='esp';$('programmerClockLabel').hidden=board.value!=='pro';
  $('programmerPinoutEsp').hidden=board.value!=='esp';
@@ -215,7 +217,11 @@ function refresh(){
   $('programmerClose').disabled=busy;
  for(const el of [board,version,clock,confirm])el.disabled=busy;
  start.disabled=busy||!!reason||!confirm.checked||(board.value==='pro'&&!clock.value);
- if(!busy&&reason&&phase===0)report(reason,{result:'warn'});
+ if(!busy&&phase===0){
+  if(reason)report(reason,{result:'warn'});
+  else if(info?.port&&!info.board&&info.usbFamily===board.value)report('Board per USB erkannt. Eine vorhandene ELMOS-Firmware ist für die Erstinstallation nicht erforderlich.');
+  else report('Bereit.');
+ }
 }
 function requestBoot(){
  return new Promise((resolve,reject)=>{
@@ -229,10 +235,16 @@ function requestBoot(){
 }
 $('programmerOpen')?.addEventListener('click',()=>{
  const info=api()?.info();
- if(info?.board==='Arduino Pro Micro')board.value='pro';else board.value='esp';
+ if(info?.usbFamily==='pro'||info?.board==='Arduino Pro Micro')board.value='pro';else board.value='esp';
  confirm.checked=false;resetProgress();refresh();if(!dialog.open){dialog.showModal();api()?.setViewOpen?.(true);}
 });
 for(const el of [board,version,clock,confirm])el.addEventListener('change',()=>{resetProgress();refresh()});
+// Refresh eligibility after an already-running sensor probe finishes, or a
+// USB device is attached/removed while the dialog is idle.
+const refreshIdle=()=>{if(dialog.open&&!busy)refresh()};
+setInterval(refreshIdle,500);
+navigator.serial?.addEventListener('connect',refreshIdle);
+navigator.serial?.addEventListener('disconnect',refreshIdle);
 dialog.addEventListener('close',()=>api()?.setViewOpen?.(false));
 $('programmerClose').addEventListener('click',()=>{if(!busy)dialog.close()});
 dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
@@ -244,7 +256,7 @@ start.addEventListener('click',async()=>{
  busy=true;phase=0;report('USB-Port und Firmware-Auswahl werden vorbereitet',{phase:1});refresh();
  try{
   // Request permission directly from the user gesture only when necessary.
-  const port=host.info().port||await navigator.serial.requestPort({filters:family==='esp'?espFilters:runtimeFilters});
+  const port=host.info().port||await navigator.serial.requestPort({filters:family==='esp'?espFilters:[...runtimeFilters,...bootFilters]});
   report('Firmware-Dateien werden vorbereitet · bestehende Verbindung bleibt bis zur Übergabe offen',{phase:1});
   const install=family==='esp'?await prepareEsp(v):await preparePro(mhz,requestBoot);
   const result=await host.run({board:family,port,version:v,report,install:p=>install(p,report)});

@@ -1,3 +1,7 @@
+## v0.7.298 – Integrierter DIY-Programmer und Erstinstallation
+
+Programmer unter Einstellungen mit eigenem Fortschritt und sichtbaren Board-Pinouts. Auch fabrikneue ESP32-C3 und Pro Micro mit passender USB-Kennung ohne ELMOS-Firmware können installiert werden. Automatische Sensorprobes werden bei fehlendem Firmware-Handshake pausiert, der vorhandene USB-Port bleibt verfügbar. Bootloader-/Chipprüfung und Versionsprüfung bleiben erforderlich. Firmware-Binärdateien und Sensor-NVM-Logik unverändert. Bei jeder veröffentlichten App-Änderung die sichtbare App-Patchversion und Release-Cache-Keys erhöhen.
+
 ## Wiki v4.17 – Auto-AFE: Funktion, Ablauf und Berechnung
 
 DE/EN: Auto-AFE-Artikel nach Bedienung, Berechnungsmodell, Kandidatenauswahl, Rechenbeispiel und Bestätigung gegliedert. Unnötige Aussage zur Prüfplatzausrüstung entfernt. Rechenbeispiel mit aktuellem Auto-AFE-Modell geprüft. App und Firmware unverändert.

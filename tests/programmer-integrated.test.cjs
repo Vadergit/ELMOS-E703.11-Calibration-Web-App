@@ -7,7 +7,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('programmer is a settings action, not a new window',()=>{
  const html=read('index.html');
  assert.match(html,/<button[^>]+id="programmerOpen"/);
- assert.match(html,/programmer-integrated\.js\?v=3/);
+ assert.match(html,/programmer-integrated\.js\?v=4/);
  assert.doesNotMatch(html,/<a href="firmware-update\.html"[^>]*class="settings-resource-link"/);
 });
 test('exclusive firmware handover closes original port before installer and restores same port',()=>{
@@ -32,22 +32,22 @@ test('flasher checks chip, avoids eraseAll, and offers bootloader permission onl
 });
 
 const vm=require('node:vm');
-function harness({busy=false,closeOk=true,missing=false,wrongVersion=false,flashFails=false}={}){
- const src=read('app.js'),start=src.indexOf(' function programmerEligibility(board)'),end=src.indexOf(' function recoveryEligibility(){',start);
+function harness({busy=false,closeOk=true,missing=false,wrongVersion=false,flashFails=false,fresh=false,wrongUsb=false,selectedBoard='esp'}={}){
+ const src=read('app.js'),start=src.indexOf(' function programmerUsbFamily(port)'),end=src.indexOf(' function recoveryEligibility(){',start);
  assert.ok(start>=0&&end>start);
- const events=[],port={readable:{},writable:{}};
- const st={port,adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',chip:true,readerAlive:true,cmdQueue:Promise.resolve(),manualLivePause:false};
+ const events=[],port={readable:{},writable:{},getInfo:()=>wrongUsb?{usbVendorId:0x0403,usbProductId:0x6001}:{usbVendorId:0x303a,usbProductId:0x1001}};
+ const st={port,adapterKind:'bridge',bridgeBoard:fresh?null:'ESP32-C3 SuperMini',chip:!fresh,adapterNoReply:fresh,readerAlive:true,cmdQueue:Promise.resolve(),manualLivePause:false};
  const context={window:{},st,demoEnabled:false,uiReady:true,programmerBusy:false,programmerProgressReporter:null,recoveryNeedsRefresh:false,
  webSerialAvailable:()=>true,recoveryBlocked:()=>false,recoveryBusy:()=>busy,shouldConfirmPageLeave:()=>false,
  cancelAutoReconnect:()=>events.push('cancelAuto'),clearTimeout:()=>{},postConnectProfileTimer:null,
  stopLive:()=>events.push('stop'),startLive:()=>events.push('live'),renderStatus:()=>{},logging:()=>{},
  disconnect:async()=>{events.push('disconnect');if(!closeOk)return false;st.port=null;port.readable=port.writable=null;st.chip=false;return true;},
  navigator:{serial:{getPorts:async()=>missing?[]:[port]}},sleep:async()=>{},$:()=>({}),
- connect:async p=>{assert.equal(p,port);events.push('connect');st.port=p;st.readerAlive=true;st.chip=true;port.readable=port.writable={};},
+ connect:async p=>{assert.equal(p,port);events.push('connect');st.port=p;st.readerAlive=true;st.chip=true;st.adapterNoReply=false;st.bridgeBoard='ESP32-C3 SuperMini';port.readable=port.writable={};},
  exchange:async cmd=>{assert.equal(cmd,'.VERSION');events.push('version');return wrongVersion?'# ESP32-C3 v0.17':'# ESP32-C3 v0.20';},
  autoReconnectSuppressed:false};
  vm.runInNewContext(src.slice(start,end),context);
- const run=()=>context.window.ELMOS_PROGRAMMER.run({board:'esp',port,version:'0.20',report:()=>{},install:async p=>{
+ const run=()=>context.window.ELMOS_PROGRAMMER.run({board:selectedBoard,port,version:'0.20',report:()=>{},install:async p=>{
   assert.equal(p,port);assert.equal(st.port,null);assert.equal(context.programmerBusy,true);events.push('flash');if(flashFails)throw Error('flash error');
  }});
  return {events,context,st,run};
@@ -116,4 +116,32 @@ test('integrated programmer shows original numbered pinout for selected board wi
  assert.match(js,/\$\('programmerPinoutPro'\)\.hidden=board\.value!=='pro'/);
  assert.match(js,/<aside class="programmer-pinouts"/);
  assert.doesNotMatch(js,/<details><summary>Anschlusspläne/);
+});
+
+test('new ESP32 without ELMOS firmware can flash the already-open USB port',async()=>{
+ const h=harness({fresh:true});
+ assert.equal(h.context.window.ELMOS_PROGRAMMER.info().awaitingFirmware,true);
+ assert.equal(h.context.window.ELMOS_PROGRAMMER.eligibility('esp'),'');
+ assert.equal((await h.run()).connected,true);
+ assert.ok(h.events.includes('flash'));
+});
+test('unconfirmed incompatible port or wrong board selection cannot flash',async()=>{
+ for(const options of [{fresh:true,wrongUsb:true},{fresh:true,selectedBoard:'pro'}]){
+  const h=harness(options);await assert.rejects(h.run(),/passt nicht/);
+  assert.ok(!h.events.includes('flash'));
+ }
+});
+test('unprogrammed known USB board is excluded from background sensor retries',()=>{
+ const app=read('app.js');
+ assert.match(app,/!programmerViewOpen&&!programmerAwaitingFirmware\(\)/);
+ assert.match(app,/n===3\|\|programmerAwaitingFirmware\(\)\)break/);
+ assert.match(app,/if\(programmerAwaitingFirmware\(\)\)\{\s*cancelAutoReconnect/);
+ assert.match(app,/vid===0x303a&&pid===0x1001/);
+ assert.match(app,/\[0x9203,0x9204,0x9205,0x9206\]/);
+});
+test('visible patch version and installer cache key advanced',()=>{
+ const html=read('index.html');
+ assert.match(html,/data-app-version="0\.7\.298"/);
+ assert.match(html,/E703\.11 · PSSC · v0\.7\.298/);
+ assert.match(html,/programmer-integrated\.js\?v=4&amp;release=0\.7\.298/);
 });

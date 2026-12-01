@@ -187,7 +187,7 @@ if(typeof document!=='undefined') (function UI(){
  let autoPortInfo=null;
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  return !programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  return !programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -395,10 +395,10 @@ if(typeof document!=='undefined') (function UI(){
   banner.hidden=!visible;
   if(!visible)return;
   if(autoInfo){
-   const active=autoReconnectEnabled&&!autoReconnectSuppressed;
+   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!programmerAwaitingFirmware();
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
-   const autoText=!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+   const autoText=programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
     'Auto-Connect: Aktiv · Sensorerkennung läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
@@ -412,6 +412,7 @@ if(typeof document!=='undefined') (function UI(){
    st.magicRunning||st.startupRunning||st.diagRunning);
   const adapter=st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3';
   const statusText=working?'Verbindung wird geprüft und initialisiert …':
+   programmerAwaitingFirmware()?'DIY-Programmer per USB erkannt, ELMOS-Firmware nicht bestätigt. Unter Einstellungen → DIY-Programmer-Firmware installieren.':
    st.adapterNoReply?`Der ${adapter} antwortet nicht auf USB-Befehle. USB-Port neu öffnen und prüfen, ob ein anderes Programm den Port verwendet.`:
    st.sensorLost?`Sensor-Kommunikation unterbrochen. Der ${adapter} bleibt über USB erreichbar. Bei Bedarf neu initialisieren.`:
    `Noch keine bestätigte Sensorantwort. Der ${adapter} ist über USB verbunden. Sensoranschluss prüfen.`;
@@ -2546,17 +2547,32 @@ if(typeof document!=='undefined') (function UI(){
  // Firmware installation needs a closed physical port (bootloader changes baud
  // and may re-enumerate USB). The main page retains the exact granted object.
  // No sensor NVM operation is part of this installer.
+ function programmerUsbFamily(port){
+  const {usbVendorId:vid,usbProductId:pid}=port?.getInfo?.()||{};
+  if(vid===0x303a&&pid===0x1001)return 'esp';
+  if(([0x2341,0x2a03].includes(vid)&&[0x8036,0x0036].includes(pid))||
+     (vid===0x1b4f&&[0x9203,0x9204,0x9205,0x9206].includes(pid)))return 'pro';
+  return null;
+ }
+ function programmerPortFamily(port){
+  if(port===st.port&&st.adapterKind==='bridge'&&st.bridgeBoard==='ESP32-C3 SuperMini')return 'esp';
+  if(port===st.port&&st.adapterKind==='bridge'&&st.bridgeBoard==='Arduino Pro Micro')return 'pro';
+  return programmerUsbFamily(port);
+ }
+ function programmerAwaitingFirmware(){
+  return !!(st.port&&!st.bridgeBoard&&st.adapterNoReply&&programmerUsbFamily(st.port));
+ }
  function programmerEligibility(board){
   if(demoEnabled||!webSerialAvailable()||!uiReady)return 'Programmer benötigt Chrome/Edge, HTTPS und eine initialisierte Hardware-App.';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))
    return 'Zuerst laufende Vorgänge und ungesicherte Abgleichdaten abschliessen bzw. einen neuen Sensor starten.';
-  if(st.port&&st.adapterKind!=='bridge')return 'SSP3-Firmware wird nicht unterstützt. SSP3 zuerst trennen.';
-  if(st.port&&st.bridgeBoard!==(board==='esp'?'ESP32-C3 SuperMini':'Arduino Pro Micro'))
-   return 'Der verbundene Programmer ist nicht als gewähltes Board bestätigt. USB-Verbindung zuerst manuell trennen.';
+  if(!['esp','pro'].includes(board))return 'Unbekannter Programmer.';
+  if(st.port&&programmerPortFamily(st.port)!==board)
+   return 'Der offene USB-Port passt nicht zum gewählten Programmer. Bitte passenden Programmer wählen oder den anderen USB-Port trennen.';
   return '';
  }
  window.ELMOS_PROGRAMMER=Object.freeze({
-  info:()=>({port:st.port,board:st.bridgeBoard,firmware:st.firmware,adapter:st.adapterKind}),
+  info:()=>({port:st.port,board:st.port?st.bridgeBoard:null,firmware:st.firmware,adapter:st.adapterKind,usbFamily:st.port?programmerPortFamily(st.port):null,awaitingFirmware:programmerAwaitingFirmware()}),
   eligibility:programmerEligibility,
   setViewOpen(open){
    programmerViewOpen=!!open;
@@ -2567,6 +2583,7 @@ if(typeof document!=='undefined') (function UI(){
   async run({board,port,version,install,report}){
    const reason=programmerEligibility(board);if(reason)throw Error(reason);
    if(!port||(st.port&&st.port!==port))throw Error('USB-Port stimmt nicht mit der bestehenden Verbindung überein.');
+   if(programmerPortFamily(port)!==board)throw Error('USB-Kennung passt nicht zum gewählten Programmer. Kein Flash-Schreiben.');
    programmerBusy=true;cancelAutoReconnect();clearTimeout(postConnectProfileTimer);
    const resumeLive=st.port?!st.manualLivePause:true;
    let released=false,installed=false;
@@ -4274,7 +4291,7 @@ if(typeof document!=='undefined') (function UI(){
    let result;
    for(let n=1;n<=3;n++){
     result=await withProgress('Verbindung wird aufgebaut · USB '+n+'/3',progress=>connectOperation(port,progress),true);
-    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===3)break;
+    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===3||programmerAwaitingFirmware())break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
     cancelAutoReconnect();
@@ -4330,7 +4347,7 @@ if(typeof document!=='undefined') (function UI(){
    if(st.adapterKind==='bridge'){
     st.plcHostFormat='legacy';
     let bridgeReady;
-    try{bridgeReady=await bridgeHello()}catch(error){if(/timeout|zeitüberschreitung|keine antwort|no response/i.test(error.message))st.adapterNoReply=true;throw error;}
+    try{bridgeReady=await bridgeHello()}catch(error){if(programmerUsbFamily(port)||/timeout|zeitüberschreitung|keine antwort|no response/i.test(error.message))st.adapterNoReply=true;throw error;}
     if(!bridgeReady)return;
     if(st.iface==='i2c'&&!st.bridgeI2c)throw Error('I²C benötigt ESP32-C3 v0.10 oder Pro Micro v0.27. Für diese Bridge kannst du 1-Wire wählen.');
     if(st.iface==='spi')throw Error('Diese USB-Bridge unterstützt kein SPI. Wähle 1-Wire oder I²C.');
@@ -4395,7 +4412,10 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){
    if(st.closing||st.port!==port)return;
    logging('Handshake: '+e.message);
-   show('connMsg','USB offen. Initialisierung fehlgeschlagen: '+e.message,'warn');
+   if(programmerAwaitingFirmware()){
+    cancelAutoReconnect();
+    show('connMsg','DIY-Programmer per USB verbunden, ELMOS-Firmware noch nicht bestätigt. Unter Einstellungen → DIY-Programmer-Firmware installieren oder aktualisieren.','warn');
+   }else show('connMsg','USB offen. Initialisierung fehlgeschlagen: '+e.message,'warn');
   }finally{
    // Also recover after the USB bridge connected with no DUT attached yet.
    if(st.port===port&&!st.closing&&(!st.chip||!st.uid?.hex))scheduleAutoReconnect(2800);
@@ -4429,7 +4449,7 @@ if(typeof document!=='undefined') (function UI(){
    await port.close();
    window.ELMOS_ARCHIVE?.interrupted('USB-Verbindung getrennt');
    Object.assign(st,{
-    port:null,readerPromise:null,readerAlive:false,chip:false,readOnlySensor:null,sensorLost:false,adapterNoReply:false,reinitRunning:false,afe0:null,sensorPowerEnabled:false,mode:'offline',firmware:'',boot:null,afe:null,
+    port:null,readerPromise:null,readerAlive:false,chip:false,readOnlySensor:null,sensorLost:false,adapterNoReply:false,bridgeBoard:null,reinitRunning:false,afe0:null,sensorPowerEnabled:false,mode:'offline',firmware:'',boot:null,afe:null,
     nvmBackup:null,nvmBackupVerified:false,calImage:null,calVerified:false,calStaged:false,nvmDone:false,
     dsp:null,adc:null,dspError:null,manualLivePause:false,afeWriteActive:false,ramWriteScope:null,
     uid:null,uidShownForInput:null,restorePlan:null,expertOutputPlan:null,outputOnlyPlan:null
@@ -7379,7 +7399,7 @@ if(typeof document!=='undefined') (function UI(){
    scheduleAutoReconnect(1600);
   });
   navigator.serial.addEventListener('connect',async event=>{
-   if(programmerBusy)return;
+   if(programmerBusy||programmerViewOpen)return;
    if(autoReconnectEnabled&&!autoReconnectSuppressed){
     scheduleAutoReconnect(750);
     return;
