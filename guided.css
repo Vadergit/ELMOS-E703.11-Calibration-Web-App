@@ -583,3 +583,17 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedWorkspace #gwPage9 #gwNvmCombined{background:#a23d38;border-color:#a23d38;color:#fff;font-size:14px;padding:11px 16px;max-width:100%;white-space:normal;text-align:left}
 #guidedWorkspace #gwPage9 #gwNvmCombined[hidden]{display:none!important}
 #guidedWorkspace #gwPage9 #gwNvmCombined:disabled{opacity:.5}
+
+/* v0.7.286 – Auto-AFE: prominent pressure instruction and confirmed readback. */
+#guidedWorkspace .gw-auto-afe-prompt{display:grid;gap:5px;padding:14px 18px;margin:14px 0;background:var(--paper);border:1px solid var(--line);border-inline-start:4px solid var(--blue);border-radius:10px}
+#guidedWorkspace .gw-auto-afe-prompt>span{font-size:13px;font-weight:700;color:var(--muted)}
+#guidedWorkspace .gw-auto-afe-prompt>strong{font-size:clamp(30px,4vw,46px);line-height:1.15;color:var(--ink);font-weight:800}
+#guidedWorkspace .gw-auto-afe-prompt>p{margin:0;font-size:13px}
+#guidedWorkspace .gw-auto-afe-prompt.is-complete{border-inline-start-color:var(--green,#23845e)}
+#guidedWorkspace .gw-auto-afe-prompt.is-complete>strong{font-size:24px;color:var(--green,#23845e)}
+#guidedWorkspace .gw-auto-afe-summary h3{margin:8px 0;font-size:15px}
+#guidedWorkspace .gw-auto-afe-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:12px}
+#guidedWorkspace .gw-auto-afe-grid>div{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:4px}
+#guidedWorkspace .gw-auto-afe-grid small{color:var(--muted);font-size:12px}
+#guidedWorkspace .gw-auto-afe-grid strong{font-size:16px;color:var(--ink);overflow-wrap:anywhere}
+#guidedWorkspace #gwAutoAfeSummary[hidden],#guidedWorkspace #gwAutoAfeCapture[hidden],#guidedWorkspace #gwAutoAfeResult[hidden]{display:none!important}

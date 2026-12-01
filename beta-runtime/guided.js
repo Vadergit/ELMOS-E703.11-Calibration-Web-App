@@ -20,7 +20,7 @@ const ELMOS_GUIDED=(()=>{
  ];
  let stage=0,task='calibration',root=null,original=[],mode=false,plan=null,signature=null,taskOpening=false;
  let startWaitCancelled=false,startRecoveryMode=null;
- let selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
+ let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
  let connectionOpen=false,connectionBusy=false,chipResetPending=false;
  const originalCaptureLabels=new Map();
@@ -491,7 +491,7 @@ const ELMOS_GUIDED=(()=>{
   // Re-entering the same matrix returns above, so manual verification edits stay intact.
   const midpoint=p.pmin+(p.pmax-p.pmin)/2;
   if(Number.isFinite(midpoint))fieldValue('calVerifyPressure',Number(midpoint.toPrecision(12)),'input');
-  signature=nextSignature;selectedPoint=0;plan=p;latestCapture=null;lastCaptureRenderKey=null;
+  signature=nextSignature;captureHighFirst=false;selectedPoint=0;plan=p;latestCapture=null;lastCaptureRenderKey=null;
   return p;
  }
  function syncImportedConfig(event){
@@ -633,11 +633,12 @@ const ELMOS_GUIDED=(()=>{
   const at=new Date(record.at);
   return Number.isNaN(at.getTime())?'Zeit unbekannt':at.toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
  }
+ function capturePoints(){return ELMOS_GUIDED_PLAN.guidedCaptureOrder(plan.points,captureHighFirst);}
  function renderCapture(){
   if(!plan)return;
-  const points=plan.points.map((point,index)=>({point,index,record:pointRecord(point)}));
+  const points=capturePoints().map((point,index)=>({point,index,record:pointRecord(point)}));
   const key=JSON.stringify({
-   plan:signature,selectedPoint,
+   plan:signature,selectedPoint,captureHighFirst,
    captured:points.map(({record})=>record?[record.at,record.pressure,record.temperature,record.adc_s,record.adc_t,record.spread,record.sampleCount]:null),
    latest:latestCapture,ready:state().calibrationReady
   });
@@ -742,7 +743,7 @@ const ELMOS_GUIDED=(()=>{
  }
  function observeCapture(){
   if(stage!==4||!plan)return;
-  const target=plan.points[selectedPoint];
+  const target=capturePoints()[selectedPoint];
   const old=pointRecord(target)?.at||null;
   if(pendingCapture)window.clearInterval(pendingCapture);
   let ticks=0;
@@ -753,7 +754,7 @@ const ELMOS_GUIDED=(()=>{
    window.clearInterval(pendingCapture);pendingCapture=null;
    // Acknowledge only measurements confirmed by the existing capture workflow.
    latestCapture={index:target.index,at:record.at};
-   const nextIndex=plan.points.findIndex((p,i)=>i>target.index&&!pointRecord(p));
+   const ordered=capturePoints();let nextIndex=ordered.findIndex((p,i)=>i>target.index&&!pointRecord(p));if(nextIndex<0)nextIndex=ordered.findIndex(p=>!pointRecord(p));
    if(nextIndex>=0&&selectedPoint===target.index)selectedPoint=nextIndex;
    // A single update confirms the new sample and highlights the next action.
    renderCapture();
@@ -1155,6 +1156,7 @@ const ELMOS_GUIDED=(()=>{
  let fixedFitBusy=false;
  function fixedFitPage(){return mode&&stage===5&&task==='calibration'&&!connectionOpen&&!nextSensorPending;}
  function fixedFitModel(){return !!(plan&&ELMOS_GUIDED_PLAN.fixedFitModel(plan)&&appliedPlanForConfig());}
+ function automaticFitReady(){return !!(plan&&appliedPlanForConfig());}
  function canRetryDspLimit(){
   return mode&&task==='calibration'&&(stage===5||stage===6)&&!connectionOpen&&!nextSensorPending&&!!plan&&plan.points.every(p=>pointRecord(p));
  }
@@ -1172,12 +1174,12 @@ const ELMOS_GUIDED=(()=>{
   await runFixedFit(expected,true);
  }
  async function runFixedFit(expected=plan,explicitRetry=false){
-  if(fixedFitBusy||!fixedFitPage()||(!explicitRetry&&!fixedFitModel()))return;
+  if(fixedFitBusy||!fixedFitPage()||(!explicitRetry&&!automaticFitReady()))return;
   const activePlan=plan;
   fixedFitBusy=true;updateUI();
   msg('Koeffizienten werden berechnet und bei erfolgreicher Prüfung ins RAM geschrieben …');
   try{
-   const result=await window.ELMOS_GUIDED_API.runGuidedFixedFit(expected,()=>fixedFitPage()&&plan===activePlan&&fixedFitBusy,explicitRetry);
+   const result=await window.ELMOS_GUIDED_API.runGuidedFixedFit(expected,()=>fixedFitPage()&&plan===activePlan&&fixedFitBusy,explicitRetry,true);
    if(!fixedFitPage()||plan!==activePlan)return;
    if(result.state==='ready'&&state().calStaged){msg('');goto(6);return}
    msg(result.reason||'Berechnung und RAM-Status prüfen.','warn');
@@ -1273,14 +1275,14 @@ const ELMOS_GUIDED=(()=>{
    return;
   }
   if(stage===3){
-   try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();goto(4)}catch(e){msg(e.message,'error')}
+   try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();if(!state().points.length){captureHighFirst=!!window.ELMOS_GUIDED_AUTO_AFE?.completedAtHigh?.();selectedPoint=0;lastCaptureRenderKey=null;}goto(4)}catch(e){msg(e.message,'error')}
    return;
   }
   if(stage===4){
    if(!plan||!plan.points.every(p=>pointRecord(p))){msg('Bitte zuerst alle '+(plan?.total||0)+' Messpunkte erfolgreich aufnehmen.','warn');return}
    if(s.capturePending){msg('Letzter Messpunkt wird noch gespeichert.','warn');return;}
    if(s.calibrationReady===false){msg(s.calibrationReadinessMessage||'Messpunkte prüfen.','warn');return;}
-   goto(5);if(fixedFitModel())await runFixedFit();return;
+   goto(5);if(automaticFitReady())await runFixedFit();else msg('Abgleichplan stimmt nicht mit den aktuellen Einstellungen überein. Bitte prüfen.','warn');return;
   }
   if(stage===5){if(!s.calStaged){msg('Bitte die Koeffizienten zuerst berechnen und ins RAM übertragen.','warn');return}goto(6);return}
   if(stage===6){if(!s.calVerified){msg('Die unabhängige DSP-Prüfung muss erfolgreich abgeschlossen sein.','warn');return}goto(7);return}
@@ -1302,7 +1304,7 @@ const ELMOS_GUIDED=(()=>{
    await window.ELMOS_GUIDED_API.returnToTasks(pending?.previousUid);
    nextSensorPending=null;
    task='calibration';visited=new Set([0]);
-   plan=null;signature=null;seriesPointFields=null;latestCapture=null;lastCaptureRenderKey=null;
+   plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;latestCapture=null;lastCaptureRenderKey=null;
    goto(0);
    if(pending)msg(state().chip?'Serie beendet.':'Serie beendet. Aktuell wurde kein Sensor erkannt.',state().chip?'success':'warn');
   }catch(error){
@@ -1424,7 +1426,7 @@ const ELMOS_GUIDED=(()=>{
   stage=loggingActive?11:0;
   task=loggingActive?'testlog':'calibration';
   visited=loggingActive?new Set([0,11]):new Set([0]);
-  plan=null;signature=null;seriesPointFields=null;selectedPoint=0;latestCapture=null;lastCaptureRenderKey=null;
+  plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;latestCapture=null;lastCaptureRenderKey=null;
   try{build()}catch(e){
    console.error(e);
    for(const {el,type,handler} of subscriptions)el.removeEventListener(type,handler);
@@ -1467,7 +1469,7 @@ const ELMOS_GUIDED=(()=>{
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
   nextSensorPending=null;nextSensorBusy=false;connectionOpen=false;connectionBusy=false;
   task='calibration';stage=0;visited=new Set([0]);
-  plan=null;signature=null;seriesPointFields=null;selectedPoint=0;
+  plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;
   latestCapture=null;lastCaptureRenderKey=null;chipResetPending=false;
   render();
   window.scrollTo({top:0,behavior:'auto'});
@@ -1487,7 +1489,7 @@ const ELMOS_GUIDED=(()=>{
    return;
   }
   // Only an actual COM/USB removal opens the connection and diagnostic tab.
-  plan=null;signature=null;seriesPointFields=null;selectedPoint=0;
+  plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;
   latestCapture=null;lastCaptureRenderKey=null;stage=0;visited=new Set([0]);
   connectionOpen=true;render();
   msg('USB-/COM-Port getrennt. Adapter erneut anschliessen oder USB-Port auswählen.','warn');
@@ -1498,7 +1500,7 @@ const ELMOS_GUIDED=(()=>{
   // The separate "Geführte Startseite" action returns to the task chooser.
   if(!mode||!chipResetPending)return;
   chipResetPending=false;
-  plan=null;signature=null;seriesPointFields=null;selectedPoint=0;
+  plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;
   latestCapture=null;lastCaptureRenderKey=null;stage=0;visited=new Set([0]);
   if(!connectionOpen)render();
   else renderConnectionStatus();
