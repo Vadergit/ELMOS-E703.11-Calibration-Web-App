@@ -1,15 +1,17 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**App v0.7.291:** Auto-AFE ist der Standard im geführten Abgleich; bestätigte Ergebnisse bleiben bei unverändertem Sensorprofil beim Wechsel zu Manuell und zurück erhalten. Geräteautomatisierung bleibt separat aktivierbare Beta. [Auto-AFE-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe/auto-afe-ablauf) · [Automatisierte Prüfplatzabläufe](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#automatisierung).
+
 **App v0.7.285:** Geführter Kalibrierabschluss mit einem roten Button: vollständige NVM-Änderungsprüfung und anschliessende Programmierung nur bei bestehender Schreibfreigabe. Klassische Ansicht, separate Alarm-/Ausgangsaufgaben und alle NVM-Sicherheitsprüfungen unverändert.
 
 **App v0.7.284:** Vorhandene Sensor-ID aus UID-/sitzungsgebundenem, CRC-geprüftem NVM vorbelegen, bei nicht zugewiesener ID leer lassen. Manuelle Eingabe bleibt erhalten; Sensorwechsel und neuer Abgleich setzen alte Eingaben und Schreibstatus zurück. Geführte NVM-Seite kompakter; keine Änderung an NVM-Schreibfreigaben.
 
 **App v0.7.283:** SSP3-Abschluss ohne zusätzliche Neustartprüfung nach erfolgreich geschriebenem und vollständig verifiziertem NVM. DIY- und Demo-Neustartprüfung sowie alle Schreibschutz-/Vorabprüfungen bleiben unverändert. Elektrische Funktionsprüfung bleibt erforderlich.
 
-**Wiki v4.14:** dreispaltige Dokumentation, 56 Artikel, 84 Formelpaare, 64 NVM-Wörter, acht interaktive Modelle, Kapitel-/Registersuche, Favoriten, Druckansicht und vollständige englische Parallelversion mit 56 Artikeln, identischen Kapitel-Links und lokalisierten Rechnern.
+**Wiki v4.15:** 57 Artikel auf Deutsch und Englisch mit identischen Kapitel-Links, Auto-AFE Schritt für Schritt, automatisierte Prüfplatzabläufe (Beta), geführter RAM-Fit, Ausgangs-Istwerte, Sensor-ID, NVM-Abschluss, Brückenrechner V2 Beta 45 und Bridge-Firmware. Bestehende Formeln, Modelle, Registersuche, Favoriten und Druckansicht bleiben erhalten.
 
 
-**[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 56 Artikel, alle 64 NVM-Wörter, 84 Formelpaare, Glossar und interaktive Modellrechner.
+**[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 57 Artikel, alle 64 NVM-Wörter, 84 Formelpaare, Glossar und interaktive Modellrechner.
 
 **[Elmos-Grenzrechner v1.4](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe-grenzen)** – nomineller und optionaler Eckwert-Druck-AFE-Rechner; zulässiger Nullpunkt, maximaler Druckhub, maximale TK0-Abweichung, automatische oder feste PGA1/PGA2-Auswahl, 17 DAC-Stufen, separate PGA1-/ADC-Grenzen. Live-Signalfluss, Nullpunktfenster, PGA1-/ADC-Grenzgrafiken, Temperatur-Hüllkurve, Eingabekacheln mit Einheiten und acht dynamische Formel-/Beispielpaare, Standard-Druckhub 1.75 mV/V sowie explizite DAC-Verschiebung und Restoffset. Keine Hardware- oder DSP-Freigabe. Numerischer Regressionstest: `node wiki-afe-limits.test.cjs`.
 
