@@ -2527,7 +2527,22 @@ if(typeof document!=='undefined') (function UI(){
    window.ELMOS_GUIDED?.hasPendingOperation?.()||window.ELMOS_ARCHIVE?.active||
    st.calStaged||st.calpoints?.length||st.points?.lo||st.points?.hi;
  }
+
+ function recoveryEligibility(){
+  const deny=(code,message)=>({allowed:false,code,message});
+  if(demoEnabled)return deny('demo','SSC Recovery ist im Demo-Modus nicht verfügbar.');
+  if(!st.port||!st.readerAlive)return deny('no-usb','ESP32-C3 SuperMini zuerst mit dem Kalibrierassistenten verbinden.');
+  if(st.adapterKind!=='bridge'||st.bridgeBoard==='Arduino Pro Micro')return deny('unsupported','SSC Recovery wird aktuell nur mit ESP32-C3 SuperMini unterstützt, nicht mit SSP3 oder Pro Micro.');
+  if(recoveryBlocked()||recoveryNeedsRefresh)return deny('busy','Recovery bzw. erneute Sensorprüfung läuft bereits.');
+  if(recoveryBusy())return deny('busy','Laufender Sensorvorgang oder ungesicherte Abgleichdaten. Zuerst abschliessen.');
+  if(st.chip||st.readOnlySensor)return deny('communicating','Kommunikation bereits aufgebaut – keine Recovery nötig.');
+  if(st.adapterNoReply||st.bridgeBoard!=='ESP32-C3 SuperMini')return deny('adapter','ESP32-USB-Kommunikation noch nicht bestätigt. Programmer prüfen.');
+  if(!debugTrace.bridgeInfo?.capabilities?.includes('RECOVERY_R5_EXPLICIT'))return deny('firmware','Kombi-Firmware v0.20 (Standard + Recovery) auf dem ESP32 installieren.');
+  return {allowed:true,code:'ready',message:'ESP32-C3 verbunden · SSC nicht erreichbar. Recovery kann gestartet werden.'};
+ }
+
  async function acquireRecoveryPort(){
+  const eligibility=recoveryEligibility();if(!eligibility.allowed)throw Error(eligibility.message);
   if(recoveryBlocked())throw Error('Recovery besitzt bereits den USB-Zugriff.');
   if(demoEnabled)throw Error('Recovery ist im Demo-Modus nicht verfügbar.');
   if(st.bridgeBoard==='Arduino Pro Micro')throw Error('SSC Recovery benötigt den ESP32-C3 SuperMini mit Kombi-Firmware v0.20.');
@@ -2538,13 +2553,17 @@ if(typeof document!=='undefined') (function UI(){
   try{
    stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
    if(st.port!==physical||!st.readerAlive||st.responseWait||recoveryBusy())throw Error('USB-Zugriff nicht frei; Recovery nicht gestartet.');
+   if(st.chip||st.readOnlySensor)throw Error('Kommunikation bereits aufgebaut – keine Recovery nötig.');
    const lease={physical,controller:null,entered:false,exit:false,tail:'',released:false,rxError:false};
    const readable=new ReadableStream({start(controller){lease.controller=controller},cancel(){lease.controller=null}});
    const writable=new WritableStream({async write(bytes){
     if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
     const command=new TextDecoder().decode(bytes).trim();
     if(!/^(VERSION|RECOVERY START|REPAIR PLAN|REPAIR [0-9A-F]{12} [0-9A-F]{4}|RECOVERY EXIT)$/.test(command))throw Error('Recovery-Befehl nicht freigegeben');
-    if(command==='RECOVERY START')lease.entered=true;
+    if(command==='RECOVERY START'){
+     if(st.chip||st.readOnlySensor)throw Error('Kommunikation bereits aufgebaut – keine Recovery nötig.');
+     lease.entered=true;
+    }
     const writer=physical.writable.getWriter();try{await writer.write(bytes)}finally{writer.releaseLock()}
    }});
    recoveryLease=lease;recoveryAcquiring=false;
@@ -2577,7 +2596,7 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main2" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main3" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
@@ -2589,7 +2608,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   if(!dialog.open)dialog.showModal();
  }
- window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
+ window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ssc-recovery]');if(b){e.preventDefault();openSscRecovery();}});
 
  async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;if(recoveryReceive(value))continue;let txt=new TextDecoder().decode(value);rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
