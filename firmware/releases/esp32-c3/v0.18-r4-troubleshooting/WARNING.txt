@@ -1,0 +1,7 @@
+WARNING — EXPERIMENTAL TROUBLESHOOTING ONLY
+NOT FOR NORMAL USE, CALIBRATION OR PRODUCTION.
+Use only expendable test hardware. Experimental startup sequences,
+repeated power cycles and volatile RAM changes can render the SSC
+inaccessible or potentially damage it. Recovery is not guaranteed.
+E703.11 NVM programming is disabled, but this does not guarantee safety.
+Reinstall the regular bridge firmware after troubleshooting.

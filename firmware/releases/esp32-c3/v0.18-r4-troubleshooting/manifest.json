@@ -1,0 +1,1 @@
+{"name":"ELMOS R4 — TROUBLESHOOTING ONLY","version":"0.18-R4","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}
