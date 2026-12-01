@@ -49,6 +49,16 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   return {before,after,same,back};
  });
  assert.deepEqual(modeResult,{before:['false','true',false],after:['true','false',true],same:'true',back:['false','true',false]});
+ // Global Home works from classic, bridge and archive workspaces.
+ const navContext=await browser.newContext(),navPage=await navContext.newPage();
+ await navPage.goto(origin);await navPage.waitForFunction(()=>window.ELMOS_HOME_NAVIGATION&&window.ELMOS_GUIDED?.isOpen());
+ const home=navPage.locator('#guidedHomeTop');
+ await home.waitFor({state:'visible'});
+ await navPage.locator('[data-gw-task="nvm"]').click();await navPage.locator('#guidedNvmWorkspace').waitFor({state:'visible'});await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navPage.locator('[data-gw-task="archive"]').click();await navPage.locator('#archiveWorkspace').waitFor({state:'visible'});await navPage.locator('#archiveClose').click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await home.waitFor({state:'visible'});await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await navPage.goto(origin+'index.html#aufgabenauswahl');await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navContext.close();
  await restarted.close();
  console.log('Nine browser startup cases plus real UI save, refresh, revisit, restored storage, master toggle and fallback retry passed.');
  }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

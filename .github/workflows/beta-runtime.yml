@@ -16,7 +16,7 @@ jobs:
       - name: Syntax and offline automation tests
         run: |
           for f in beta-runtime.js feature-flags.js beta-runtime/*.js pressure-controller.js temperature-controller.js guided-auto-afe.js auto-calibration.js automatic-pressure-test.js climate-automation.js automation-entry.js; do node --check "$f" || exit 1; done
-          node --test tests/feature-flags.test.cjs tests/beta-runtime.test.cjs tests/auto-calibration.test.js tests/automatic-pressure-test.test.js tests/climate-automation.test.js tests/guided-auto-afe.test.cjs tests/pressure-controller.test.js tests/output-readback.test.cjs
+          node --test tests/feature-flags.test.cjs tests/beta-runtime.test.cjs tests/auto-calibration.test.js tests/automatic-pressure-test.test.js tests/climate-automation.test.js tests/guided-auto-afe.test.cjs tests/pressure-controller.test.js tests/output-readback.test.cjs tests/home-navigation.test.cjs
   beta-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

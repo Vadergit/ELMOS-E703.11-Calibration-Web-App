@@ -1,3 +1,7 @@
+## v0.7.292 – Einheitliche Aufgabenauswahl
+
+Durchgängiger Button «Aufgabenauswahl» oben rechts, auch für klassische EEPROM-/Diagnoseansicht, Sensorbrücken-Rechner, Archiv, Nachmessung, Test / Logging und automatische Werkzeugdialoge. Separate Diagnose-/Hilfeseiten verlinken explizit die Kachelansicht. Bestehende Abbruch-, Archivierungs- und Schreibschutzprüfungen bleiben aktiv; laufende Geräteautomatisierung blockiert die Navigation.
+
 ## Wiki v4.15 – Bedienung und Prüfplatzautomatisierung (01.12.2026)
 
 DE/EN mit 57 Artikeln: Auto-AFE (vier Messungen, Zielgrenze, Reserve, Moduswechsel), automatische RAM-Koeffizientenübernahme, Referenzanzeigen, Ausgangs-Istwerte, Sensor-ID, kombinierter NVM-Abschluss, SSP3-Ausnahme, Bridge-Firmware und Brückenrechner V2 Beta 45. Neues Kapitel zu aktivierbaren Druck-/Temperaturabläufen, Prüfprofilen, Toleranzen, Archiv und Abbruch. Identische Artikel- und Abschnitts-IDs, bestehende Formeln und Modelle unverändert. Keine App-/Firmwareänderung oder neue Hardwarefreigabe.
