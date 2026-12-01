@@ -1233,6 +1233,14 @@ const ELMOS_GUIDED=(()=>{
   if(stage===0){
    if(task==='inspect'){close({preservePreference:true});if(mode)return;window.ELMOS_GUIDED_API?.navigate?.(7);return}
    if(task==='testlog'){goto(11);return}
+   // Folder permission must be acquired during the user's click, before the asynchronous NVM read.
+   if(['calibration','output','alarms'].includes(task)){
+    try{
+     if(!window.ELMOS_ARCHIVE?.prepareCalibrationFolder)throw Error('Archivmodul nicht geladen. Bitte Webseite neu laden.');
+     msg('Archivordner und Schreibzugriff prüfen …','warn');
+     await window.ELMOS_ARCHIVE.prepareCalibrationFolder();
+    }catch(e){msg('Archivierung vor dem Abgleich erforderlich: '+e.message,'error');return}
+   }
    if(task==='calibration'){
     msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn');
     try{await window.ELMOS_GUIDED_API.prepareNewCalibration({seriesRetryArchiveId,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
