@@ -1295,7 +1295,7 @@ const ELMOS_GUIDED=(()=>{
    return;
   }
   if(stage===3){
-   try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();if(!state().points.length){captureHighFirst=!!window.ELMOS_GUIDED_AUTO_AFE?.completedAtHigh?.();selectedPoint=0;lastCaptureRenderKey=null;}goto(4)}catch(e){msg(e.message,'error')}
+   try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();if(!state().points.length){captureHighFirst=false; /* Auto-AFE now finishes at Pmin. */selectedPoint=0;lastCaptureRenderKey=null;}goto(4)}catch(e){msg(e.message,'error')}
    return;
   }
   if(stage===4){
