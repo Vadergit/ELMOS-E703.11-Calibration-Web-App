@@ -1,3 +1,7 @@
+## v0.7.296 – Auto-AFE in drei Druckschritten
+
+Die automatische Druck-AFE benötigt nur noch 0 % → 100 % → 0 %. Der real gemessene optimierte obere Endpunkt wird gespeichert und gemeinsam mit dem abschliessend gemessenen Nullpunkt geprüft. Die Kalibrierpunktaufnahme startet wieder beim unteren Referenzdruck. Sicherheitsprüfungen und Moduswechsel bleiben erhalten. Wiki (DE/EN) und Regressionstests angepasst.
+
 ## v0.7.295 – Temperatur-AFE und PTC-Diagnose
 
 Sichtbarer Fortschrittsindikator während der Temperatur-AFE. Die PTC-Prüfung vergleicht ADC_T bei gleichem Druck und unterschiedlichen Referenztemperaturen; Diagnosegrenze 32 Digits bzw. das Doppelte der beobachteten Streuung bei mindestens 5 K Referenzdifferenz. Keine Anforderung an die Temperaturabhängigkeit von ADC_S. Der unvollständige Wechsel auf Druck ohne TK-Kompensation entfällt; ein reiner Druckabgleich wird bewusst als neuer Abgleich geplant. Bestehende RAM-/NVM-Prüfungen bleiben erhalten.
