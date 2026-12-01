@@ -1,0 +1,132 @@
+'use strict';
+// Guided pressure AFE only. Pure candidate model + manual reference pressure workflow.
+// Never writes NVM; all RAM access goes through existing guarded app APIs.
+const ELMOS_AUTO_AFE_MODEL=(()=>{
+ const g1=[3.5,6,8.5,11],g2=[2,2.22,2.5,2.86,3.33,4,5,6.67,10];
+ const valid=v=>Number.isFinite(v)&&v>-32768&&v<32767;
+ const peak=(a,b)=>Math.max(Math.abs(a),Math.abs(b));
+ const same=(a,b)=>!!a&&!!b&&['pga1','pga2','offset','bridgeInvert'].every(k=>a[k]===b[k]);
+ function candidates({lo,hi,offsetSlope,base,limit=32000}){
+  if(!valid(lo)||!valid(hi)||Math.abs(hi-lo)<10||!Number.isFinite(offsetSlope)||Math.abs(offsetSlope)<10||!Number.isInteger(limit)||limit<4000||limit>32000)throw Error('AFE-Modell nicht ausreichend bestätigt.');
+  const scale=g2[base.pga2],a=(lo/scale-base.offset*offsetSlope)/g1[base.pga1],b=(hi/scale-base.offset*offsetSlope)/g1[base.pga1];
+  const invert=hi>lo?base.bridgeInvert:1-base.bridgeInvert,sign=invert===base.bridgeInvert?1:-1;
+  const result=[];
+  for(let i=0;i<g1.length;i++)for(let j=0;j<g2.length;j++)for(let o=-8;o<=8;o++){
+   const x=(a*sign*g1[i]+o*offsetSlope)*g2[j],y=(b*sign*g1[i]+o*offsetSlope)*g2[j];
+   if(y>x&&peak(x,y)<=limit&&y-x>=4000)result.push({gain:{pga1:i,pga2:j,offset:o,bridgeInvert:invert},lo:x,hi:y,hub:y-x,peak:peak(x,y)});
+  }
+  return result.sort((a,b)=>b.hub-a.hub||a.peak-b.peak||b.gain.pga1-a.gain.pga1);
+ }
+ function verify(lo,hi,plan,limit=32000){
+  const hub=hi-lo,reserve=Math.min(lo+32768,32767-hi);
+  const predicted=plan?.hub??hub;
+  const deviation=Math.max(Math.abs(lo-(plan?.lo??lo)),Math.abs(hi-(plan?.hi??hi)));
+  return {ok:valid(lo)&&valid(hi)&&hub>=4000&&peak(lo,hi)<=limit&&deviation<=Math.max(500,predicted*0.05),lo,hi,hub,reserve,deviation};
+ }
+ return {g1,g2,valid,peak,same,candidates,verify};
+})();
+if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_AUTO_AFE_MODEL;
+if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
+ const M=ELMOS_AUTO_AFE_MODEL,$=id=>document.getElementById(id),api=()=>window.ELMOS_GUIDED_API;
+ let mode='manual',phase=0,busy=false,run=null,error='',limit=32000,supply=0;
+ const fmt=n=>Number.isFinite(n)?Math.round(n).toLocaleString('de-CH'):'—';
+ function identity(){const s=api()?.autoSession?.();return s?.chip&&s.uid?s:null;}
+ function current(){const s=identity();if(!run||!s||s.uid!==run.session.uid||s.session!==run.session.session)throw Error('Sensor oder Verbindung geändert. Auto-AFE neu starten.');return s;}
+ function profileMatches(s){return s&&run&&s.uid===run.session.uid&&s.session===run.session.session&&s.svdd===supply&&JSON.stringify(s.filter)===JSON.stringify(run.filter)&&M.same(s.afe,run.gain);}
+ function reset(){if(busy)return;mode='manual';phase=0;run=null;error='';limit=32000;supply=0;render();}
+ function restart(){if(busy)return;phase=0;run=null;error='';render();}
+ function isBusy(){return busy;}
+ function ready(){return mode!=='auto'||(!busy&&phase===4&&profileMatches(identity()));}
+ function requireComplete(){if(!ready())throw Error('Auto-AFE zuerst vollständig mit 0 % und 100 % verifizieren oder auf Manuell wechseln.');}
+ function mount(){
+  const host=$('gwAutoAfe');if(!host)return;
+  host.innerHTML='<div class="gw-fields"><label>AFE-Modus<select id="gwAutoAfeMode"><option value="manual">Manuell</option><option value="auto">Auto-AFE · geführt</option></select></label></div><section id="gwAutoAfePanel" hidden><div class="gw-fields gw-3"><label>Brückenspannung<select id="gwAutoAfeSupply"><option value="0">2,4 V</option><option value="2">2,0 V</option><option value="1">1,6 V</option></select></label><label>ADC_S-Ziel (± Digits)<input id="gwAutoAfeLimit" type="number" min="4000" max="32000" step="100" value="32000"></label></div><p id="gwAutoAfeStep" class="gw-subheading"></p><p id="gwAutoAfeInstruction" class="gw-fieldnote"></p><div class="gw-panel-actions"><button type="button" id="gwAutoAfeCapture" class="primary">Messpunkt aufnehmen</button><button type="button" id="gwAutoAfeRestart">Neu starten</button></div><p id="gwAutoAfeResult" class="gw-fieldnote" role="status" aria-live="polite"></p><p id="gwAutoAfeError" class="gw-afe-quality is-warning" role="alert" hidden></p><details><summary>Messdetails</summary><p id="gwAutoAfeDetails" class="gw-fieldnote"></p><small>Nur RAM. Keine Drucksteuerung und kein NVM-Schreiben. Reale Referenzdrücke anlegen. Die Reserve gilt für die gemessenen Druckpunkte und Temperatur; Betriebsgrenzen separat prüfen.</small></details></section>';
+  $('gwAutoAfeMode').onchange=e=>{if(busy)return;if(phase>0&&phase<4&&!window.confirm('Auto-AFE verlassen? Die zuletzt bestätigte RAM-Einstellung bleibt erhalten.')){e.target.value=mode;return;}mode=e.target.value;phase=0;run=null;error='';render();};
+  $('gwAutoAfeSupply').onchange=e=>{supply=Number(e.target.value);restart();};
+  $('gwAutoAfeLimit').onchange=e=>{const v=Number(e.target.value);if(!Number.isInteger(v)||v<4000||v>32000){e.target.value=String(limit);return;}limit=v;if(phase===4){phase=1;error='Neuen Zielbereich prüfen: 100 % anlegen. Ursprüngliche Rohpunkte werden erneut für die Auslegung verwendet.';}else if(phase>0)restart();render();};
+  $('gwAutoAfeCapture').onclick=()=>void capture();$('gwAutoAfeRestart').onclick=restart;render();
+ }
+ function render(){
+  const host=$('gwAutoAfe');if(!host||!$('gwAutoAfeMode'))return;
+  const auto=mode==='auto';$('gwAutoAfeMode').value=mode;$('gwAutoAfeMode').disabled=busy;
+  $('gwAutoAfePanel').hidden=!auto;$('gwAFEPanel').hidden=auto;$('gwGain').hidden=auto;
+  if(!auto)return;
+  $('gwAutoAfeSupply').value=String(supply);$('gwAutoAfeLimit').value=String(limit);
+  $('gwAutoAfeSupply').disabled=busy||phase>0;$('gwAutoAfeLimit').disabled=busy||(phase>0&&phase<4);
+  $('gwAutoAfeRestart').disabled=busy||phase===0;$('gwAutoAfeCapture').disabled=busy||phase===4||!identity();
+  const instructions=['0 % Druck anlegen und stabilisieren lassen. Die Software stellt die Messverstärkung ein und ermittelt den Nullpunkt.','100 % Druck anlegen und stabilisieren lassen. Die Software misst den Hub und optimiert PGA, Offset und Polarität.','0 % Druck erneut anlegen. Die optimierte Einstellung wird am Nullpunkt überprüft.','100 % Druck erneut anlegen. Die optimierte Einstellung wird am Endpunkt überprüft.','AFE bestätigt. Reserve beurteilen oder Zielbereich reduzieren und erneut prüfen.'];
+  $('gwAutoAfeStep').textContent=phase===4?'Auto-AFE abgeschlossen':'Schritt '+(phase+1)+' von 4';
+  $('gwAutoAfeInstruction').textContent=instructions[phase];
+  $('gwAutoAfeCapture').textContent=busy?'Messung / AFE-Optimierung läuft …':phase===4?'Abgeschlossen':'Messpunkt aufnehmen';
+  $('gwAutoAfeError').hidden=!error;$('gwAutoAfeError').textContent=error;
+  const r=run?.verified,c=run?.candidate;
+  $('gwAutoAfeResult').textContent=r&&phase===4?'ADC_S: '+fmt(r.lo)+' / '+fmt(r.hi)+' Digits · Hub '+fmt(r.hub)+' · kleinste digitale Reserve '+fmt(r.reserve)+' Digits':c?'Vorschlag: '+fmt(c.lo)+' / '+fmt(c.hi)+' Digits · jetzt real überprüfen.':'Ziel: möglichst grosser Hub bis ±'+fmt(limit)+' Digits.';
+  $('gwAutoAfeDetails').textContent=run?'PGA1 '+M.g1[run.gain?.pga1??0]+'× · PGA2 '+M.g2[run.gain?.pga2??0]+'× · Offset '+((run.gain?.offset??0)*50)+' mV/V · '+(run.gain?.bridgeInvert?'invertiert':'normal')+' · Ausgangsmessung '+fmt(run.lo)+' / '+fmt(run.hi)+' Digits':'Noch keine Messwerte.';
+ }
+ async function setGain(g){
+  current();const result=await api().autoSetGain(run.session,g);current();
+  if(!M.same(result,g))throw Error('AFE-Rücklesung stimmt nicht überein.');
+  run.gain=result;return result;
+ }
+ async function read({allowClip=false}={}){
+  current();const r=await api().autoAfeSample(run.session,run.gain,supply,run.filter);current();
+  if(!allowClip&&!M.valid(r.adc))throw Error('ADC_S gesättigt. Kleinere Aussteuerung erforderlich.');
+  if(!r.stable)throw Error('Drucksignal noch instabil (Streuung '+fmt(r.spread)+' Digits). Druck stabilisieren und Messpunkt erneut aufnehmen.');
+  return r.adc;
+ }
+ async function initial(){
+  const s=identity();if(!s||s.demo)throw Error('Auto-AFE benötigt aktuell einen realen verbundenen Sensor.');
+  const st=api().state();if(st.points?.length||st.calStaged||st.nvmDone||st.connectionBusy)throw Error('Auto-AFE nur vor der Aufnahme von Kalibrierpunkten starten.');
+  if(!s.backupVerified)throw Error('Original-NVM zuerst vollständig sichern.');
+  if(!Array.isArray(s.filter)||s.filter.length!==3)throw Error('ADC-Filterprofil nicht bestätigt.');
+  run={session:s,filter:s.filter.slice(),gain:{...s.afe},original:{...s.afe},originalSupply:s.svdd};
+  await api().autoSetSupply(s,supply);current();
+  const base={...s.afe,pga1:0,pga2:0};
+  // Probe the existing offset first; if clipped, scan bounded valid offsets at Pmin.
+  const offsets=Array.from({length:17},(_,i)=>i-8).sort((a,b)=>Math.abs(a-base.offset)-Math.abs(b-base.offset));
+  let lo=null;
+  for(const offset of offsets){await setGain({...base,offset});const value=await read({allowClip:true});if(M.valid(value)&&Math.abs(value)<30000){lo=value;break;}}
+  if(lo===null)throw Error('Bei minimaler Verstärkung kein gültiger Nullpunkt gefunden. Sensor/Offset prüfen.');
+  const g={...run.gain};
+  let slope=null;
+  for(const d of [1,-1]){if(g.offset+d<-8||g.offset+d>8)continue;await setGain({...g,offset:g.offset+d});const v=await read({allowClip:true});if(M.valid(v)&&Math.abs(v-lo)>=10){slope=(v-lo)/(d*M.g2[g.pga2]);break;}}
+  await setGain(g);const confirmed=await read();
+  if(slope===null||Math.abs(confirmed-lo)>Math.max(100,Math.abs(lo)*0.01))throw Error('Offset-Schritt bzw. Nullpunkt nicht reproduzierbar. Druck stabilisieren und neu starten.');
+  run.base=g;run.lo=confirmed;run.offsetSlope=slope;phase=1;
+ }
+ async function optimize(){
+  // Re-applying a known base is necessary after a reduced-target request.
+  await setGain(run.base);const hi=await read();run.hi=hi;
+  const all=M.candidates({lo:run.lo,hi,offsetSlope:run.offsetSlope,base:run.base,limit});
+  if(!all.length)throw Error('Keine geeignete AFE-Kombination. Signalhub, Sensor und Offset prüfen.');
+  let accepted=null;
+  for(const c of all.slice(0,12)){
+   await setGain(c.gain);const v=await read({allowClip:true});
+   if(M.valid(v)&&Math.abs(v)<=limit&&Math.abs(v-c.hi)<=Math.max(500,c.hub*0.05)){accepted=c;break;}
+  }
+  if(!accepted){await setGain(run.base);throw Error('Prognose konnte am realen Endpunkt nicht bestätigt werden. AFE manuell prüfen.');}
+  run.candidate=accepted;run.verified=null;phase=2;
+ }
+ async function capture(){
+  if(busy||mode!=='auto'||phase===4)return;busy=true;error='';render();
+  try{
+   if(phase===0)await initial();
+   else{
+    const s=current();if(!profileMatches(s))throw Error('AFE, SVDD oder Filter verändert. Auto-AFE neu starten.');
+    if(phase===1)await optimize();
+    else if(phase===2){run.verifyLo=await read();phase=3;}
+    else if(phase===3){const hi=await read(),v=M.verify(run.verifyLo,hi,run.candidate,limit);run.verified=v;
+     if(!v.ok){phase=1;error='Prüfung nicht bestanden. Aktueller Hub '+fmt(v.hub)+' Digits. Zielbereich reduzieren oder neu starten; keine Freigabe.';return;}
+     phase=4;await window.ELMOS_ARCHIVE?.event('guided_auto_afe_verified',{uid:run.session.uid,settings:run.gain,svddCode:supply,limit,...v});
+    }
+   }
+  }catch(e){error=String(e?.message||e);if(phase===0){run=null;}else if(!profileMatches(identity())){phase=0;run=null;}}
+  finally{busy=false;render();}
+ }
+ function sync(){
+  if(busy)return;
+  if(mode==='auto'&&run&&!profileMatches(identity())){phase=0;run=null;error='Sensor oder AFE-Einstellung geändert. Auto-AFE neu starten.';}
+  render();
+ }
+ return {mount,reset,sync,isBusy,ready,requireComplete};
+})();
