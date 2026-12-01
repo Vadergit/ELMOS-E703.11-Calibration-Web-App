@@ -162,6 +162,21 @@ const ELMOS_ARCHIVE=(()=>{
   await refresh();
   return true;
  }
+ // Called directly from the task click, before sensor I/O can consume user activation.
+ async function prepareCalibrationFolder(){
+  const activation=window.navigator?.userActivation;
+  if(!S.dir){
+   if(activation?.isActive===false)throw Error('Archivordner unter Einstellungen auswählen und Schreibzugriff freigeben.');
+   await chooseFolder();
+  }else if(activation?.isActive!==false){
+   const dir=S.dir;
+   // Do not await queryPermission before requesting permission: the gesture is required.
+   const access=await dir.requestPermission({mode:'readwrite'});
+   if(S.dir!==dir||access!=='granted')throw Error('Bitte Schreibzugriff für den Archivordner freigeben.');
+  }
+  if(!await permitted(false))throw Error('Bitte Schreibzugriff für den Archivordner unter Einstellungen freigeben.');
+  return true;
+ }
  async function ensureFolder(){
   if(!S.dir)await chooseFolder();
   if(!await permitted(true))throw Error('Bitte Schreibberechtigung für den Archivordner erteilen.');
@@ -1835,7 +1850,7 @@ const ELMOS_ARCHIVE=(()=>{
   S.finishedReview=null;
  }
  return {init,open,openVerification:()=>open('verification'),close,begin,beginAutomaticVerification,beginAutomaticLogging,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,exportVerificationPdf,exportCalibrationPdf,setPhotos,flush,finalise,interrupted,
-  chooseFolder,grantFolderAccess,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
+  chooseFolder,grantFolderAccess,prepareCalibrationFolder,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
   get active(){return !!S.record},get current(){return S.record},get view(){return S.view},
   get isMeasuring(){return S.measuring},get isFinishing(){return S.finishing},refresh};
 })();
