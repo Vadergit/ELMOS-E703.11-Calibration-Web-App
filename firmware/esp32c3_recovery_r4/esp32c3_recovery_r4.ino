@@ -1,6 +1,10 @@
 /*
  ELMOS E703.11 Recovery Lab R4 / ESP32-C3 SuperMini.
- Dedicated diagnostic firmware. No NVM programming, no NVM unlock.
+ WARNING: EXPERIMENTAL TROUBLESHOOTING ONLY — NOT FOR NORMAL USE.
+ Experimental startup sequences and volatile RAM writes can leave the SSC
+ inaccessible or potentially damage it. Use only expendable test hardware.
+ Never use for production, calibration or routine operation. No NVM programming
+ or NVM unlock is implemented; this does not guarantee safety or recovery.
  Native USB CDC 115200. GPIO4 single-wire through suitable AODO interface;
  GPIO10 controls wired load switch. SPLIT only if separate transceiver wired.
  Based on existing v0.17 PLC transport. Do not use on production sensors.
@@ -191,6 +195,7 @@ static void run(bool split){
   running=true;stopRequested=false;trials=frames=crcErrors=edgeFrames=0;
   plc::singlePin=!split;plc::configurePins();
   Serial.printf("BEGIN R4 version=%s io=%s cpu_hz=%lu NVM_PROGRAMMING=DISABLED VDD_PHYSICAL_MEASUREMENT=NONE\n",VERSION,split?"SPLIT":"GPIO4",(unsigned long)esp_clk_cpu_freq());
+  Serial.println("WARNING TROUBLESHOOTING_ONLY: Experimental recovery may render SSC inaccessible or damage it. Never use on production sensors.");
   bool ok=scan();
   if(ok){Serial.println("PHASE snapshot; no further resets");snapshot();}
   Serial.printf("END result=%s trials=%u crc_valid_reads=%u crc_errors=%u reads_with_edges=%u\n",ok?"UID_RECOVERED":stopRequested?"CANCELLED":"NO_VERIFIED_UID",trials,frames,crcErrors,edgeFrames);
@@ -206,7 +211,7 @@ void loop(){
       if(!strcmp(line,"RECOVERY START"))run(false);
       else if(!strcmp(line,"RECOVERY START SPLIT"))run(true);
       else if(!strcmp(line,"SNAPSHOT"))snapshot();
-      else if(!strcmp(line,"VERSION")||!strcmp(line,".VERSION"))Serial.println("ELMOS ESP32-C3 Recovery Lab 0.18-R4 NVM_PROGRAMMING=DISABLED");
+      else if(!strcmp(line,"VERSION")||!strcmp(line,".VERSION"))Serial.println("ELMOS ESP32-C3 Recovery Lab 0.18-R4 NVM_PROGRAMMING=DISABLED TROUBLESHOOTING_ONLY");
       else Serial.println("COMMANDS RECOVERY START | RECOVERY START SPLIT | SNAPSHOT | VERSION");
     }else if(lineLen<sizeof(line)-1)line[lineLen++]=c;
   }
