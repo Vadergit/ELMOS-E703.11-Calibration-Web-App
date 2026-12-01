@@ -1,3 +1,7 @@
+## Wiki v4.15 – Bedienung und Prüfplatzautomatisierung (01.12.2026)
+
+DE/EN mit 57 Artikeln: Auto-AFE (vier Messungen, Zielgrenze, Reserve, Moduswechsel), automatische RAM-Koeffizientenübernahme, Referenzanzeigen, Ausgangs-Istwerte, Sensor-ID, kombinierter NVM-Abschluss, SSP3-Ausnahme, Bridge-Firmware und Brückenrechner V2 Beta 45. Neues Kapitel zu aktivierbaren Druck-/Temperaturabläufen, Prüfprofilen, Toleranzen, Archiv und Abbruch. Identische Artikel- und Abschnitts-IDs, bestehende Formeln und Modelle unverändert. Keine App-/Firmwareänderung oder neue Hardwarefreigabe.
+
 ## v0.7.291 – Bestätigten Auto-AFE beim Moduswechsel erhalten
 
 Wechsel zwischen Auto-AFE und Manuell erhält die bestätigten Messwerte bei unverändertem Sensor, Sitzung, PGA/Offset/Polarität, SVDD und Filterprofil. Bei Abweichung oder explizitem Neustart wird die Bestätigung verworfen. Keine RAM- oder NVM-Schreibaktion beim Moduswechsel. Bestehende Messreihen lassen die bestätigte Ansicht zu, nicht aber einen neuen Auto-AFE.
