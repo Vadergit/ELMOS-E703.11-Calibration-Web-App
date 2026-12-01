@@ -20,7 +20,7 @@ const ELMOS_GUIDED=(()=>{
  ];
  let stage=0,task='calibration',root=null,original=[],mode=false,plan=null,signature=null,taskOpening=false;
  let startWaitCancelled=false,startRecoveryMode=null;
- let selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
+ let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
  let connectionOpen=false,connectionBusy=false,chipResetPending=false;
  const originalCaptureLabels=new Map();
@@ -128,7 +128,7 @@ const ELMOS_GUIDED=(()=>{
     </div>`+
     '<div id="gwSetupPreview" class="gw-summary gw-setup-summary"></div></div>'+
    '<div id="gwPage3" class="gw-page gw-afe-page" hidden><div class="gw-columns gw-afe-layout">'+
-    '<section class="gw-tile gw-control gw-afe-controls"><div class="gw-section-head"><span class="gw-section-no">01</span><div><h3>Verstärkung und Offset</h3><p>Änderungen werden direkt ins Chip-RAM übernommen</p></div></div><div id="gwAFEPanel"></div><div id="gwGain"></div><div id="gwAFEMsg"></div><div id="gwConfigAFE"></div><div id="gwPtcControls"></div><details class="gw-afe-guide"><summary>AFE richtig einstellen</summary><ol><li>Minimalen und maximalen Referenzdruck anlegen.</li><li>PGA1, Offset und PGA2 anpassen. Ziel: grosser Hub ohne Übersteuerung.</li><li>Digitalen Darstellungsbereich und analogen Linearbereich beachten. Die erforderliche Reserve hängt vom Sensor und seiner Temperaturdrift ab.</li></ol><small>Änderst du die AFE nach einer Messung, müssen bereits erfasste Messpunkte neu aufgenommen werden.</small></details></section>'+
+    '<section class="gw-tile gw-control gw-afe-controls"><div class="gw-section-head"><span class="gw-section-no">01</span><div><h3>Verstärkung und Offset</h3><p>Änderungen werden direkt ins Chip-RAM übernommen</p></div></div><div id="gwAutoAfe"></div><div id="gwAFEPanel"></div><div id="gwPtcControls"></div><div id="gwGain"></div><div id="gwAFEMsg"></div><div id="gwConfigAFE"></div><details class="gw-afe-guide"><summary>AFE richtig einstellen</summary><ol><li>Minimalen und maximalen Referenzdruck anlegen.</li><li>PGA1, Offset und PGA2 anpassen. Ziel: grosser Hub ohne Übersteuerung.</li><li>Digitalen Darstellungsbereich und analogen Linearbereich beachten. Die erforderliche Reserve hängt vom Sensor und seiner Temperaturdrift ab.</li></ol><small>Änderst du die AFE nach einer Messung, müssen bereits erfasste Messpunkte neu aufgenommen werden.</small></details></section>'+
     '<section class="gw-tile gw-afe-monitor"><div class="gw-monitor-head"><div><h3>ADC_S · Live-Verlauf</h3><p>Rohsignal der Druckmesskette · letzte 60 Sekunden</p></div><span id="gwAfeLiveBadge" class="gw-live-badge">Warte auf Werte</span></div><div class="gw-afe-current"><strong id="gwAfeAdcValue" aria-live="off">—</strong><span>Digits</span></div><div class="gw-afe-chart" id="gwAfeChartHost"></div><div class="gw-chart-legend"><span class="gw-legend-limit">16-Bit-Darstellungsgrenzen</span><span class="gw-legend-dsp">DSP-Ziel: <b id="gwAfeDspTarget">—</b> (Referenz, keine ADC-Grenze)</span><span class="gw-legend-zero">Nulllinie</span><span class="gw-legend-line">ADC_S live</span></div>'+
     '<div class="gw-afe-kpis"><div><span>Minimum</span><strong id="gwAfeMin">—</strong></div><div><span>Maximum</span><strong id="gwAfeMax">—</strong></div><div><span>Hub (Max − Min)</span><strong id="gwAfeHub">—</strong></div></div>'+
     '<div class="gw-monitor-actions"><div id="gwAfeLiveActions"></div><button type="button" id="gwAfeReset" class="gw-secondary-btn">Min/Max zurücksetzen</button></div><div id="gwAfeQuality" class="gw-afe-quality" role="status">Min/Max werden ab dem Start dieses AFE-Schritts erfasst.</div><div id="gwAfeMessage"></div><div id="gwPtcPlot"></div></section></div></div>'+
@@ -204,6 +204,7 @@ const ELMOS_GUIDED=(()=>{
   moveId('configPreview','gwConfigStatus');
   const stepper=document.querySelector('.afe-step-panel');move(stepper,'gwAFEPanel');
   moveId('gainInfo','gwGain');moveId('writeMsg','gwAFEMsg');moveId('configAfePending','gwConfigAFE');
+  window.ELMOS_GUIDED_AUTO_AFE?.mount?.();
   moveId('chart','gwAfeChartHost');
   for(const id of ['readNow','live','srcLabel'])moveId(id,'gwAfeLiveActions');
   moveId('adcMsg','gwAfeMessage');
@@ -267,7 +268,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwSwapChoose').addEventListener('click',()=>connectNextSensor(true));
   $('gwSwapCancel').addEventListener('click',returnToTasks);
   root.querySelectorAll('[data-series-option]').forEach(el=>el.addEventListener('change',saveSeriesOptions));
-  $('gwConnectionToggle').addEventListener('click',()=>{if(!fixedFitBusy)(connectionOpen?closeConnectionPanel():openConnectionPanel())});
+  $('gwConnectionToggle').addEventListener('click',()=>{if(!fixedFitBusy&&!window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())(connectionOpen?closeConnectionPanel():openConnectionPanel())});
   const initial=state();
   $('gwQuickBoard').value=initial.adapter==='bridge'?(/pro micro/i.test(initial.bridgeBoard||'')?'promicro':'esp32'):'ssp3';
   $('gwQuickInterface').value=initial.iface==='i2c'?'i2c':'plc';
@@ -313,7 +314,7 @@ const ELMOS_GUIDED=(()=>{
    $('gwUseAlarms').checked=false;$('gwAlarmConfigArea').hidden=true;
    window.ELMOS_GUIDED_API?.skipAlarms?.();goto(9);
   });
-  document.querySelectorAll('[data-gw-side]').forEach(button=>button.addEventListener('click',()=>{const index=Number(button.dataset.gwSide);if(!fixedFitBusy&&visited.has(index)){stage=index;render()}}));
+  document.querySelectorAll('[data-gw-side]').forEach(button=>button.addEventListener('click',()=>{const index=Number(button.dataset.gwSide);if(!fixedFitBusy&&!window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()&&visited.has(index)){stage=index;render()}}));
   for(const id of ['calTOrder','calFitMode'])subscribe($(id),'change',syncFitModelVisibility);
   subscribe(document,'elmos-config-applied',syncImportedConfig);
   subscribe($('expertMode'),'change',renderOutputOptions);
@@ -490,7 +491,7 @@ const ELMOS_GUIDED=(()=>{
   // Re-entering the same matrix returns above, so manual verification edits stay intact.
   const midpoint=p.pmin+(p.pmax-p.pmin)/2;
   if(Number.isFinite(midpoint))fieldValue('calVerifyPressure',Number(midpoint.toPrecision(12)),'input');
-  signature=nextSignature;selectedPoint=0;plan=p;latestCapture=null;lastCaptureRenderKey=null;
+  signature=nextSignature;captureHighFirst=false;selectedPoint=0;plan=p;latestCapture=null;lastCaptureRenderKey=null;
   return p;
  }
  function syncImportedConfig(event){
@@ -632,6 +633,7 @@ const ELMOS_GUIDED=(()=>{
   const at=new Date(record.at);
   return Number.isNaN(at.getTime())?'Zeit unbekannt':at.toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
  }
+ function capturePoints(){return ELMOS_GUIDED_PLAN.guidedCaptureOrder(plan.points,captureHighFirst);}
  function captureReference(point){
   const extra=point.extraSlot??point.index;
   const pId=point.slot==='lo'?'pmin':point.slot==='hi'?'pmax':'calExtra'+extra+'Pressure';
@@ -641,9 +643,9 @@ const ELMOS_GUIDED=(()=>{
  }
  function renderCapture(){
   if(!plan)return;
-  const points=plan.points.map((point,index)=>({point,index,record:pointRecord(point)}));
+  const points=capturePoints().map((point,index)=>({point,index,record:pointRecord(point)}));
   const key=JSON.stringify({
-   plan:signature,selectedPoint,
+   plan:signature,selectedPoint,captureHighFirst,
    references:points.map(({point})=>captureReference(point)),
    captured:points.map(({record})=>record?[record.at,record.pressure,record.temperature,record.adc_s,record.adc_t,record.spread,record.sampleCount]:null),
    latest:latestCapture,ready:state().calibrationReady
@@ -759,7 +761,7 @@ const ELMOS_GUIDED=(()=>{
  }
  function observeCapture(){
   if(stage!==4||!plan)return;
-  const target=plan.points[selectedPoint];
+  const target=capturePoints()[selectedPoint];
   const old=pointRecord(target)?.at||null;
   if(pendingCapture)window.clearInterval(pendingCapture);
   let ticks=0;
@@ -770,7 +772,7 @@ const ELMOS_GUIDED=(()=>{
    window.clearInterval(pendingCapture);pendingCapture=null;
    // Acknowledge only measurements confirmed by the existing capture workflow.
    latestCapture={index:target.index,at:record.at};
-   const nextIndex=plan.points.findIndex((p,i)=>i>target.index&&!pointRecord(p));
+   const ordered=capturePoints();let nextIndex=ordered.findIndex((p,i)=>i>target.index&&!pointRecord(p));if(nextIndex<0)nextIndex=ordered.findIndex(p=>!pointRecord(p));
    if(nextIndex>=0&&selectedPoint===target.index)selectedPoint=nextIndex;
    // A single update confirms the new sample and highlights the next action.
    renderCapture();
@@ -1046,8 +1048,11 @@ const ELMOS_GUIDED=(()=>{
    const text=stage===5?s.calStaged?'Koeffizienten im RAM bestätigt':'Noch keine bestätigte RAM-Übernahme':stage===6?s.calVerified?'DSP-Prüfung abgeschlossen':'DSP-Prüfung ausstehend':stage===7?(outputNavigationReady(s)?'Ausgangskonfiguration geprüft und vorgemerkt':s.outputScalingRequired?'Ausgangsskalierung für den aktuellen DSP-Bereich bestätigen':'Ausgangskonfiguration prüfen und vormerken'):s.nvmDone?'NVM-Schreiben bestätigt':'NVM-Schreiben noch nicht bestätigt';
    setText('gwFooterHint',text);
   }
-  const ready=stage===4?!!plan&&!s.capturePending&&s.calibrationReady!==false&&plan.points.every(p=>pointRecord(p)):stage===5?!!s.calStaged:stage===6?!!s.calVerified:stage===7&&task==='calibration'?outputNavigationReady(s):stage===9?!!s.nvmDone:true;
-  $('gwNext').disabled=fixedFitBusy||!s.chip||(stage===10?nextSensorBusy||!s.nvmDone:!ready);
+  const autoAfe=window.ELMOS_GUIDED_AUTO_AFE;
+  if(stage===3)autoAfe?.sync?.();
+  if(autoAfe?.isBusy?.()){$('gwPrevious').disabled=true;$('gwConnectionToggle').disabled=true;for(const side of root.querySelectorAll('[data-gw-side]'))side.disabled=true;}
+  const ready=stage===3?(autoAfe?.ready?.()??true):stage===4?!!plan&&!s.capturePending&&s.calibrationReady!==false&&plan.points.every(p=>pointRecord(p)):stage===5?!!s.calStaged:stage===6?!!s.calVerified:stage===7&&task==='calibration'?outputNavigationReady(s):stage===9?!!s.nvmDone:true;
+  $('gwNext').disabled=fixedFitBusy||!!autoAfe?.isBusy?.()||!s.chip||(stage===10?nextSensorBusy||!s.nvmDone:!ready);
   if(stage===3)updateAfeTelemetry();
   if(stage===10)updateFinishTelemetry();
   if(stage===3||stage===10)apiRedraw();
@@ -1200,6 +1205,8 @@ const ELMOS_GUIDED=(()=>{
   finally{fixedFitBusy=false;if(mode){window.ELMOS_GUIDED_API?.refresh?.();updateUI();}}
  }
  function goto(n){
+  if(window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
+  if(n===0)window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
   if(stage===11&&window.ELMOS_TEST_LOGGER?.isBusy()){
    msg('Bitte zuerst die laufende Testaufzeichnung beenden.','warn');return;
   }
@@ -1233,7 +1240,7 @@ const ELMOS_GUIDED=(()=>{
   try{await next()}finally{taskOpening=false;updateUI()}
  }
  async function next(seriesSettings=null,seriesRetryArchiveId=null){
-  if(fixedFitBusy)return;
+  if(fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
   if(stage===0&&(task==='archive'||task==='verification')){
    if(window.ELMOS_TEST_LOGGER?.isBusy()){
     msg('Bitte zuerst eine laufende Testaufzeichnung beenden.','warn');return;
@@ -1253,6 +1260,7 @@ const ELMOS_GUIDED=(()=>{
    if(task==='inspect'){close({preservePreference:true});if(mode)return;window.ELMOS_GUIDED_API?.navigate?.(7);return}
    if(task==='testlog'){goto(11);return}
    if(task==='calibration'){
+    window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
     msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn');
     try{await window.ELMOS_GUIDED_API.prepareNewCalibration({seriesRetryArchiveId,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
     catch(e){showStartRecovery(null);if(startWaitCancelled&&!seriesSettings){msg('Start abgebrochen.','warn');return;}msg('Neuer Abgleich konnte nicht vorbereitet werden: '+e.message,'error');if(!seriesSettings)showStartRecovery('error');return;}
@@ -1285,7 +1293,7 @@ const ELMOS_GUIDED=(()=>{
    return;
   }
   if(stage===3){
-   try{window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();goto(4)}catch(e){msg(e.message,'error')}
+   try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();if(!state().points.length){captureHighFirst=!!window.ELMOS_GUIDED_AUTO_AFE?.completedAtHigh?.();selectedPoint=0;lastCaptureRenderKey=null;}goto(4)}catch(e){msg(e.message,'error')}
    return;
   }
   if(stage===4){
@@ -1314,7 +1322,7 @@ const ELMOS_GUIDED=(()=>{
    await window.ELMOS_GUIDED_API.returnToTasks(pending?.previousUid);
    nextSensorPending=null;
    task='calibration';visited=new Set([0]);
-   plan=null;signature=null;seriesPointFields=null;latestCapture=null;lastCaptureRenderKey=null;
+   plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;latestCapture=null;lastCaptureRenderKey=null;
    goto(0);
    if(pending)msg(state().chip?'Serie beendet.':'Serie beendet. Aktuell wurde kein Sensor erkannt.',state().chip?'success':'warn');
   }catch(error){
@@ -1378,7 +1386,7 @@ const ELMOS_GUIDED=(()=>{
     plan=applyPlan();
     visited.add(1);visited.add(2);
     nextSensorPending=null;
-    goto(3);
+    window.ELMOS_GUIDED_AUTO_AFE?.reset?.();goto(3);
     const warning=pending.transfer?.warning;
     msg('Messplan übernommen. '+(warning||'Ausgewählte Einstellungen übernommen. Bitte Offset und Signalhub am neuen Sensor prüfen.'),warning?'warn':'success');
    }else{
@@ -1400,7 +1408,7 @@ const ELMOS_GUIDED=(()=>{
   }
  }
  function previous(){
-  if(fixedFitBusy||stage===0)return;
+  if(fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||stage===0)return;
   if(stage===11){goto(0);return}
   if((task==='output'&&stage===7)||(task==='alarms'&&stage===8)){goto(0);return}
   goto(stage-1);
@@ -1436,7 +1444,8 @@ const ELMOS_GUIDED=(()=>{
   stage=loggingActive?11:0;
   task=loggingActive?'testlog':'calibration';
   visited=loggingActive?new Set([0,11]):new Set([0]);
-  plan=null;signature=null;seriesPointFields=null;selectedPoint=0;latestCapture=null;lastCaptureRenderKey=null;
+  plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;latestCapture=null;lastCaptureRenderKey=null;
+  window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
   try{build()}catch(e){
    console.error(e);
    for(const {el,type,handler} of subscriptions)el.removeEventListener(type,handler);
@@ -1452,7 +1461,7 @@ const ELMOS_GUIDED=(()=>{
   window.scrollTo({top:0,behavior:'auto'});
  }
  function close({preservePreference=false}={}){
-  if(!mode||nextSensorPending||fixedFitBusy)return;
+  if(!mode||nextSensorPending||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
   if(window.ELMOS_TEST_LOGGER?.isBusy()){
    msg('Bitte die Testaufzeichnung zuerst beenden, bevor du die Ansicht wechselst.','warn');return;
   }
@@ -1464,6 +1473,9 @@ const ELMOS_GUIDED=(()=>{
   for(const {el,type,handler} of subscriptions)el.removeEventListener(type,handler);
   subscriptions.length=0;
   const fitLabel=$('calFitMode')?.closest('label');if(fitLabel)fitLabel.hidden=false;
+  window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
+  // Unhide the moved classic controls before restoring their original locations.
+  if($('gwAFEPanel'))$('gwAFEPanel').hidden=false;if($('gwGain'))$('gwGain').hidden=false;
   restore();root.hidden=true;root.replaceChildren();
   document.documentElement.classList.remove('guided-active','guided-task-open');
   syncTopMode();
@@ -1473,19 +1485,20 @@ const ELMOS_GUIDED=(()=>{
  // Only called after the central home navigation has safely stopped and archived
  // an unfinished task. Pure navigation: no sensor writes or USB changes.
  function resetForHome(){
-  if(!mode)return false;
+  if(!mode||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return false;
+  window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
   closeNvmCalculator({restoreScroll:false});
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
   nextSensorPending=null;nextSensorBusy=false;connectionOpen=false;connectionBusy=false;
   task='calibration';stage=0;visited=new Set([0]);
-  plan=null;signature=null;seriesPointFields=null;selectedPoint=0;
+  plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;
   latestCapture=null;lastCaptureRenderKey=null;chipResetPending=false;
   render();
   window.scrollTo({top:0,behavior:'auto'});
   return true;
  }
  function hasUnfinishedTask(){return !!(mode&&((stage>0&&stage!==10)||nextSensorPending))}
- function hasPendingOperation(){return !!(mode&&(taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy))}
+ function hasPendingOperation(){return !!(mode&&(taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
  function onSensorReset({portDisconnected=false}={}){
   if(!mode||nextSensorPending)return;
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
@@ -1498,7 +1511,7 @@ const ELMOS_GUIDED=(()=>{
    return;
   }
   // Only an actual COM/USB removal opens the connection and diagnostic tab.
-  plan=null;signature=null;seriesPointFields=null;selectedPoint=0;
+  plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;
   latestCapture=null;lastCaptureRenderKey=null;stage=0;visited=new Set([0]);
   connectionOpen=true;render();
   msg('USB-/COM-Port getrennt. Adapter erneut anschliessen oder USB-Port auswählen.','warn');
@@ -1509,7 +1522,7 @@ const ELMOS_GUIDED=(()=>{
   // The separate "Geführte Startseite" action returns to the task chooser.
   if(!mode||!chipResetPending)return;
   chipResetPending=false;
-  plan=null;signature=null;seriesPointFields=null;selectedPoint=0;
+  plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;
   latestCapture=null;lastCaptureRenderKey=null;stage=0;visited=new Set([0]);
   if(!connectionOpen)render();
   else renderConnectionStatus();
