@@ -130,7 +130,18 @@ async function runFlow(p,v,dir,record){
  const external=v.thermal&&v.source!=='internal';
  await visible(p,'gwPtcSetup',external);
  if(external){
-  await visible(p,'gwPtcFields',v.source==='bridge');await visible(p,'gwEocFields',v.source==='external');
+  // Model assumptions are optional UI inputs; the operating range is retained, not removed.
+  const advanced=check(p,'gwTempAdvanced');
+  assert.equal(await advanced.evaluate(e=>e.open),false,'Temperature model must start collapsed');
+  await visible(p,'gwPtcFields',false);await visible(p,'gwEocFields',v.source==='external');
+  assert.equal(await advanced.locator('[data-ptc-key="minTemp"]').isVisible(),false);
+  assert.equal(await advanced.locator('[data-ptc-key="maxTemp"]').isVisible(),false);
+  await advanced.locator('summary').click();
+  await visible(p,'gwPtcFields',v.source==='bridge');
+  assert.equal(await advanced.locator('[data-ptc-key="minTemp"]').inputValue(),'-40');
+  assert.equal(await advanced.locator('[data-ptc-key="maxTemp"]').inputValue(),'125');
+  await advanced.locator('summary').click();
+  assert.equal(await advanced.evaluate(e=>e.open),false);
  }
  await check(p,'calDspLimit').fill('25000');await check(p,'calDspLimit').dispatchEvent('change');
  await snapshot(p,dir,'02-setup',record);
@@ -142,6 +153,9 @@ async function runFlow(p,v,dir,record){
  assert.equal(await p.locator('.ptc-offline-diagnostic').isVisible(),false,'Duplicate temperature calculator visible');
  await ready(p,'gwAfeReset');
  if(external){
+  assert.equal(await p.locator('#gwAFEPanel + #gwPtcControls').count(),1,'Temperature AFE must follow pressure AFE directly');
+  await visible(p,'gwPtcConfigure');
+  assert.equal(await p.evaluate(()=>Boolean(document.getElementById('gwPtcConfigure').compareDocumentPosition(document.getElementById('gwPtcStatus'))&Node.DOCUMENT_POSITION_FOLLOWING)),true,'Temperature action must precede detailed status');
   const help=p.locator('#gwPtcControls [data-ptc-help="method"]');
   await help.click();await visible(p,'ptcHelpDialog');
   const dialog=check(p,'ptcHelpDialog');
