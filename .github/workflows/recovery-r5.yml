@@ -1,0 +1,52 @@
+name: Build and publish isolated R5 troubleshooting firmware
+on:
+  push:
+    branches: [recovery-r4-lab]
+    paths:
+      - "firmware/esp32c3_recovery_r5/**"
+      - ".github/workflows/recovery-r5.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    if: github.ref == 'refs/heads/recovery-r4-lab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Compile isolated R5
+        run: |
+          set -euo pipefail
+          mkdir -p build/r5
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir build/r5 firmware/esp32c3_recovery_r5
+          dest=firmware/releases/esp32-c3/v0.19-r5-troubleshooting
+          mkdir -p "$dest"
+          cp build/r5/esp32c3_recovery_r5.ino.bin "$dest/application.bin"
+          cp build/r5/esp32c3_recovery_r5.ino.bootloader.bin "$dest/bootloader.bin"
+          cp build/r5/esp32c3_recovery_r5.ino.partitions.bin "$dest/partitions.bin"
+          cp firmware/releases/esp32-c3/v0.10/boot_app0.bin "$dest/boot_app0.bin"
+          cat > "$dest/manifest.json" <<'MANIFEST'
+          {"name":"ELMOS R5 — TROUBLESHOOTING ONLY","version":"0.19-R5","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}
+          MANIFEST
+          printf '%s\n' 'WARNING: TROUBLESHOOTING ONLY. Use expendable SSCs. Experimental timings and an explicitly confirmed NVM repair can make the SSC inaccessible or potentially damage it. Permanent PLC reserves AODO even after unplugging the programmer. Analyzer does not program NVM. Repair requires UID and CRC confirmation. Hardware validation pending.' > "$dest/WARNING.txt"
+          (cd "$dest" && sha256sum *.bin > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ESP32-C3-Recovery-R5-v0.19-TROUBLESHOOTING-ONLY
+          path: firmware/releases/esp32-c3/v0.19-r5-troubleshooting
+          if-no-files-found: error
+      - name: Publish only to isolated recovery branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add firmware/releases/esp32-c3/v0.19-r5-troubleshooting
+          if ! git diff --cached --quiet; then
+            git commit -m "lab: publish compiled R5 troubleshooting binaries [skip ci]"
+            git push origin HEAD:recovery-r4-lab
+          fi
