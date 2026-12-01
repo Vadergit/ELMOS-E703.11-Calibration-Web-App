@@ -1150,7 +1150,7 @@ const ELMOS_GUIDED=(()=>{
  }
  let fixedFitBusy=false;
  function fixedFitPage(){return mode&&stage===5&&task==='calibration'&&!connectionOpen&&!nextSensorPending;}
- function fixedFitModel(){return !!(plan&&ELMOS_GUIDED_PLAN.fixedFitModel(plan)&&appliedPlanForConfig());}
+ function fixedFitModel(){return !!(plan&&appliedPlanForConfig());}
  function canRetryDspLimit(){
   return mode&&task==='calibration'&&(stage===5||stage===6)&&!connectionOpen&&!nextSensorPending&&!!plan&&plan.points.every(p=>pointRecord(p));
  }
@@ -1173,7 +1173,7 @@ const ELMOS_GUIDED=(()=>{
   fixedFitBusy=true;updateUI();
   msg('Koeffizienten werden berechnet und bei erfolgreicher Prüfung ins RAM geschrieben …');
   try{
-   const result=await window.ELMOS_GUIDED_API.runGuidedFixedFit(expected,()=>fixedFitPage()&&plan===activePlan&&fixedFitBusy,explicitRetry);
+   const result=await window.ELMOS_GUIDED_API.runGuidedFixedFit(expected,()=>fixedFitPage()&&plan===activePlan&&fixedFitBusy,explicitRetry,true);
    if(!fixedFitPage()||plan!==activePlan)return;
    if(result.state==='ready'&&state().calStaged){msg('');goto(6);return}
    msg(result.reason||'Berechnung und RAM-Status prüfen.','warn');
@@ -1273,7 +1273,7 @@ const ELMOS_GUIDED=(()=>{
    if(!plan||!plan.points.every(p=>pointRecord(p))){msg('Bitte zuerst alle '+(plan?.total||0)+' Messpunkte erfolgreich aufnehmen.','warn');return}
    if(s.capturePending){msg('Letzter Messpunkt wird noch gespeichert.','warn');return;}
    if(s.calibrationReady===false){msg(s.calibrationReadinessMessage||'Messpunkte prüfen.','warn');return;}
-   goto(5);if(fixedFitModel())await runFixedFit();return;
+   goto(5);if(fixedFitModel())await runFixedFit();else msg('Abgleichplan stimmt nicht mit den aktuellen Einstellungen überein. Bitte prüfen.','warn');return;
   }
   if(stage===5){if(!s.calStaged){msg('Bitte die Koeffizienten zuerst berechnen und ins RAM übertragen.','warn');return}goto(6);return}
   if(stage===6){if(!s.calVerified){msg('Die unabhängige DSP-Prüfung muss erfolgreich abgeschlossen sein.','warn');return}goto(7);return}

@@ -7638,7 +7638,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Orchestrate the existing manual calculation and RAM transaction. No new
  // register commands, no reconnect, no automatic NVM write.
- async function runGuidedFixedFit(expected,stillOnPage,explicitRetry=false){
+ async function runGuidedFixedFit(expected,stillOnPage,explicitRetry=false,guidedAuto=false){
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex||null;
   const sameSensor=()=>stillOnPage()&&!!st.chip&&!!port&&st.port===port&&st.sessionIndex===session&&(st.uid?.hex||null)===uid&&!st.closing;
   const busy=()=>!!(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.calCapturePending);
@@ -7646,7 +7646,7 @@ if(typeof document!=='undefined') (function UI(){
   const settings=()=>Number($('calSOrder').value)===expected.orderS&&Number($('calTOrder').value)===expected.orderT&&$('calFitMode').value===expected.fitMode&&Number($('calDspLimit').value)===expected.outputLimit&&st.calpoints.length===expected.total&&calEndpointsReady();
   const result=(state,reason)=>({state,reason});
   const stopped=reason=>result('stopped',reason);
-  if(!explicitRetry&&!ELMOS_GUIDED_PLAN.fixedFitModel(expected))return stopped('Gewähltes Abgleichmodell benötigt die manuelle Koeffizientenprüfung.');
+  if(!explicitRetry&&!guidedAuto&&!ELMOS_GUIDED_PLAN.fixedFitModel(expected))return stopped('Gewähltes Abgleichmodell benötigt die manuelle Koeffizientenprüfung.');
   if(!sameSensor())return stopped('Sensorverbindung oder Abgleichseite hat sich geändert.');
   // A capture publishes its point before the asynchronous archive event has finished.
   // Only wait for capture completion or identified read-only jobs, never force-release a lock.
@@ -7663,7 +7663,7 @@ if(typeof document!=='undefined') (function UI(){
   if(st.calpoints.length!==expected.total)return stopped('Messpunktzahl stimmt nicht: '+st.calpoints.length+' von '+expected.total+'.');
   if(!calEndpointsReady())return stopped(calibrationReadinessReason());
   if(!current()||!settings())return stopped('Sensorvorgang oder Messplan hat sich geändert.');
-  if(st.calStaged&&coefficientSettingsCurrent())return result('stopped','Koeffizienten bereits im RAM. Bitte bisherigen Status prüfen.');
+  if(st.calStaged&&coefficientSettingsCurrent())return $('calRamStageMsg').classList.contains('success')&&!$('dspRiskDialog')?.open?result('ready','RAM bereits bestätigt.'):result('stopped','Koeffizienten bereits im RAM. Bitte bisherigen Status prüfen.');
   const references=JSON.stringify(calibrationReferenceSnapshot()),points=JSON.stringify(st.calpoints);
   calcCoefficients();
   const fit=st.calfit;

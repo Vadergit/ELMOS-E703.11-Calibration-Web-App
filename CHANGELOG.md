@@ -1,3 +1,7 @@
+## v0.7.286 – Geführter Auto-AFE und automatische Koeffizientenübernahme
+
+Grosse Druckanzeige (0 % / 100 %), bestätigte AFE-Einstellungen und ADC-Reserve auf einen Blick. Nach bestätigtem Auto-AFE startet die geführte Messreihe am oberen Druckpunkt der ersten Temperaturstufe; physische Slotzuordnung bleibt identisch. Im geführten Abgleich wird der angewendete Plan automatisch berechnet und bei bestandenen bestehenden Prüfungen ins RAM geschrieben. Warnungen, DSP-Verifikation und NVM-Freigaben bleiben erhalten. Beta-Schalter speichern sofort. Hardwaretest ausstehend.
+
 ## v0.7.285 – Geführtes NVM-Speichern mit einer Aktion
 
 Ein roter Button startet die bestehende vollständige NVM-Planprüfung und danach nur bei gültiger Schreibfreigabe die unveränderte Programmierfunktion. Kein Schreiben bei fehlerhafter Vorbereitung, geänderter UID/Sitzung oder blockierter Freigabe. Klassische und separate Alarm-/Ausgangsabläufe bleiben unverändert. Hardwaretest ausstehend.
