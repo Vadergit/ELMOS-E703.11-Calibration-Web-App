@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const CTS=require('../temperature-controller.js'),climate=require('../climate-automation.js'),core=require('../archive-core.js');
+const CTS=require('../temperature-controller.js'),climate=require('../climate-automation.js'),core=require('../beta-runtime/archive-core.js');
 test('CTS manufacturer frames, reply checksum and address',()=>{
  assert.deepEqual(Array.from(CTS.frame(1,'A0')),[2,129,193,176,240,3]);
  assert.deepEqual(Array.from(CTS.frame(1,'a0 -14.5')),[2,129,225,176,160,173,177,180,174,181,195,3]);

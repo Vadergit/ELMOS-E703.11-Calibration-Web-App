@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {plan,evaluate,metrics}=require('../automatic-pressure-test.js'),core=require('../archive-core.js');
+const {plan,evaluate,metrics}=require('../automatic-pressure-test.js'),core=require('../beta-runtime/archive-core.js');
 const base={max:6,cycles:2,repeats:3,samples:12,dwell:2,repeatDelay:1,spacing:40,hold:2,timeout:60,pressureTol:.02,tolerance:.2,path:'0,25,50,75,100,75,50,25,0',unit:'percent',temp:24};
 test('five-point ascending and descending curve, two cycles',()=>{const p=plan(base,core);assert.equal(p.steps.length,18);assert.equal(p.steps[5].pressure,4.5);assert.equal(p.steps[5].pressureDirection,'down');assert.equal(p.steps[9].cycle,2);assert.equal(p.steps.length*base.repeats*base.samples,648)});
 test('custom pressure path and safe bounds',()=>{assert.deepEqual(plan({...base,unit:'bar',path:'0,1.2,6,0'},core).pressure,[0,1.2,6,0]);for(const patch of [{path:'0,110'},{cycles:0},{samples:101},{unit:'bar',path:'0,7'},{repeats:21},{dwell:-1},{unit:'unknown'}])assert.throws(()=>plan({...base,...patch},core))});
