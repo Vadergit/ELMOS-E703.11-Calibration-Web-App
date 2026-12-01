@@ -7159,7 +7159,7 @@ if(typeof document!=='undefined') (function UI(){
   await owLabCheckpoint('Verbindungsversuch abgeschlossen: '+label);
  }
  function owLabRetryableRead(error){
-  return /PLC_NO_VALID_FRAME|PLC_BAD_CRC|PLC nothing received|CRC8-Prüfung fehlgeschlagen bei Register/i.test(String(error?.message||error));
+  return /PLC_NO_VALID_FRAME|PLC_BAD_CRC|PLC nothing received|CRC8-Prüfung fehlgeschlagen bei Register|antwortet nicht auf PLC/i.test(String(error?.message||error));
  }
  function owLabSessionGuard(){
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,address=st.plcAddress;
@@ -7210,13 +7210,40 @@ if(typeof document!=='undefined') (function UI(){
    on[16]|=0x80;on[59]=(lo<<2)&0xFFFF;on[60]=(hi<<2)&0xFFFF;on[63]=CAL.crc16(on);
    targets['repro-clip-off']=off;targets['repro-clip-on']=on;
   }
+  if(repro){
+   // Field logs: 6C06 -> 6C02, startup_com=1, PAD1 upstream/RW enabled.
+   // Preserve the DUT's address, downstream and all unrelated pad bits.
+   const field=(mode,window=0,pad=0x0180,selection=0x4000)=>{
+    const w=original.slice();
+    w[17]=(w[17]&~7)|mode;
+    w[18]=(w[18]&~0xF000)|selection|(window<<12);
+    w[19]=(w[19]&~0x0180)|pad;
+    w[63]=CAL.crc16(w);return w;
+   };
+   targets['repro-perm4']=field(4,0,0x0180,original[18]&0xC000);
+   targets['repro-perm6']=field(6);
+   targets['repro-timed2']=field(2);
+   targets['repro-field200']=field(2,2);
+   targets['repro-field10']=field(2,1);
+   targets['repro-up-off']=field(2,0,0x0100);
+   targets['repro-rw-off']=field(2,0,0x0080);
+   targets['repro-both-off']=field(2,0,0);
+   try{
+    const base=targets['repro-timed2'];
+    const w=CAL.prepareOutputConfig(base,{mode:'1',scaleEnabled:true,timedOneWire:false,gain:3579/4096,offset:0,pwmPeriod:16384,clipping:{mode:'on',low:0.25,high:4.75,vdd:5}},30000,{interfaceMode:'plc'});
+    w[63]=CAL.crc16(w);targets['repro-field-output']=w;
+    // Exercise a documented field AFE gain/offset code, retaining DUT-specific upper bits and mandatory bit 11.
+    const afe=w.slice();afe[28]=(afe[28]&~0x07FF)|(0x0C4E&0x07FF);
+    decodeSafeAFE(afe[28]);afe[63]=CAL.crc16(afe);targets['repro-field-afe']=afe;
+   }catch(_){/* Invalid output/AFE combination is reported as skipped, not written. */}
+  }
   const allowed=[original,four,ten,...Object.values(targets).filter(valid)];
   const same=(a,b)=>a.every((v,i)=>v===b[i]);
   if(!allowed.some(x=>same(before,x)))throw Error('NVM entspricht keinem freigegebenen Laborabbild.');
   const after=step==='restore'?original.slice():step==='stage10'?ten:step==='worst4'?four:targets[step]||null;
   if(!after||!valid(after))throw Error('Ungültiges Worst-Case-Ziel.');
   const changes=after.flatMap((to,index)=>to===before[index]?[]:[{index,address:index*2,from:before[index],to}]);
-  const mask={17:4,18:0x3000,19:0x0180,63:0xFFFF,...(repro?{16:0x80,59:0xFFFF,60:0xFFFF}:{})};
+  const mask={17:repro?7:4,18:repro?0xF000:0x3000,19:0x0180,63:0xFFFF,...(repro?{16:0x0EC0,22:0xFFFF,28:0x07FF,57:0xFFFF,58:0xFFFF,59:0xFFFF,60:0xFFFF}:{})};
   if(changes.some(x=>!mask[x.index]||((x.from^x.to)&~mask[x.index])))throw Error('Worst Case: nicht freigegebene NVM-Änderung.');
   return {before:before.slice(),after,changes,worstStep:step};
  }
@@ -7282,7 +7309,7 @@ if(typeof document!=='undefined') (function UI(){
    if(!((await read(0x46))&8))throw Error('NVM User-Bereich nicht freigegeben.');
    const order=i=>i===17?62.5:i;
    for(const x of plan.changes.slice().sort((a,b)=>order(a.index)-order(b.index))){
-    if(!(worst?(r.testMode==='repro'?[16,17,18,19,59,60,63]:[17,18,19,63]):[17,18,63]).includes(x.index)||x.to!==plan.after[x.index])throw Error('NVM-Laborwort nicht erlaubt.');
+    if(!(worst?(r.testMode==='repro'?[16,17,18,19,22,28,57,58,59,60,63]:[17,18,19,63]):[17,18,63]).includes(x.index)||x.to!==plan.after[x.index])throw Error('NVM-Laborwort nicht erlaubt.');
     if(!same())throw Error('Sensor vor Schreibbefehl geändert.');
     await maintWrite(0x4A,x.to);r.phase='programming';r.writeStarted=true;owLabDetail='NVM-Wort 0x'+h(x.address)+' wird programmiert';await owLabCheckpoint('Vor NVM-Wort '+x.index+' (Schreibbefehl folgt)');
     if(!same())throw Error('Sensor vor Schreibbefehl geändert.');
@@ -7290,6 +7317,7 @@ if(typeof document!=='undefined') (function UI(){
     if((await nvmWaitIdle(18000,25,80,read))&64)throw Error('CM CRC-Fehler.');
     if(await nvmReadWord(x.address,read)!==x.to)throw Error('NVM-Wort nicht verifiziert: '+x.index);
     owLabEvent('NVM-Wort '+x.index+' geschrieben und rückgelesen.');
+    if(r.testMode==='repro'){const probe=await owLabReproProbe('Nach NVM-Wort '+x.index,read);if(probe.result!=='success')throw Error('Kommunikation nach NVM-Wort '+x.index+' nicht bestätigt.');}
    }
    await maintWrite(0x4E,0);await maintWrite(0x4E,0x8800);await nvmWaitIdle(15000,25,80,read);
    const words=[];for(let i=0;i<64;i++){words.push(await nvmReadWord(i*2,read));owLabProgress('NVM-Rücklesekontrolle',i+1,64);}
@@ -7325,6 +7353,7 @@ if(typeof document!=='undefined') (function UI(){
   r.attempts.push(trace);
   if(!owLabFwMatches(adapter,versions)){owLabEvent('Adapter/Firmware nicht bestätigt – '+label);return 'inconclusive';}
   if(!st.chip||!st.uid?.hex){
+   if(r.testMode==='repro')trace.independentRead=await owLabReproReadOnly('Erkennung fehlgeschlagen: '+label);
    trace.result=owLabNoAnswer(adapter)?'failed':'inconclusive';
    owLabEvent(label+': '+trace.result+' – '+$('connMsg').textContent);return trace.result;
   }
@@ -7337,6 +7366,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!(r.programmed||r.original).every((x,i)=>x===actual[i])){trace.nvmMismatch=true;throw Error('NVM-Abweichung nach Neustart. Test gestoppt; kein weiteres Schreiben.');}
   const cfg=await readReg(0x06),pads=await readReg(0x0A);
   trace.ramAfter={cfg,pads,afe:await readReg(0x1C)};
+  if(r.testMode==='repro'){trace.independentRead=await owLabReproReadOnly(label);trace.nvmAfe=actual[28];trace.afeRamMatchesNvm=trace.ramAfter.afe===actual[28];}
   if(!(cfg&4)||r.worstMode&&(pads&0x0180)!==0x0180||P.plcAddressFromConfig(cfg,pads)!==st.plcAddress){owLabEvent('UID und NVM gelesen, dauerhafte RAM-PLC-Freigabe nicht bestätigt.');return 'inconclusive';}
   trace.result='success';r.postBoot=actual;
   trace.accessPath=st.psscRamRecovery?'RAM-Recovery':st.coldStartAfeRestored?'RAM-Messstart':'regulärer Zugriff';
@@ -7402,7 +7432,8 @@ if(typeof document!=='undefined') (function UI(){
      const trace=r.attempts.at(-1);
      entry.result=result;
      entry.accessPath=trace?.accessPath||null;
-     entry.nvmVerified=result==='success';
+     if(r.testMode==='repro')entry.independentRead=trace?.independentRead||null;
+     entry.nvmVerified=!!trace?.postBoot&&CAL.sameNvmImage(trace.postBoot,baseline);
      entry.effectiveBaud=st.bridgeEffectiveBaud??null;
      entry.cookie=st.magicResult?.readVerified?'Registerzugriff nach Cookie bestätigt':st.magicResult?'nicht bestätigt':'nicht separat nachgewiesen';
      if(adapter==='ssp3'&&st.magicResult)entry.accessPath=st.magicResult.readVerified?'Magic-Cookie-Fallback':entry.accessPath;
@@ -7542,6 +7573,53 @@ if(typeof document!=='undefined') (function UI(){
   }
   await owLabTest(port,adapter,versions,adapter==='ssp3'?'SSP3':'v0.14');
  }
+ function owLabReproClassify(x){
+  if(!x.usb)return 'usb-unavailable';
+  if(x.uidValid&&x.afeValid)return 'uid-and-afe-confirmed';
+  if(x.uidValid)return 'uid-confirmed-afe-not-ready';
+  if(x.crcOk)return 'crc-valid-identity-unconfirmed';
+  if(x.badCrc)return 'crc-error';
+  if(x.edges)return 'edges-no-valid-frame';
+  return 'no-confirmed-frame';
+ }
+ async function owLabReproReadOnly(label){
+  const r=owLabRecord,entry={label,at:new Date().toISOString(),usb:!!st.port&&!!st.readerAlive&&!st.adapterNoReply,addresses:[]};
+  const rx=(st.bridgePlcAttempts||[]).flatMap(x=>x.addressProbes||[]);
+  entry.edges=rx.some(x=>x.edges>0);entry.badCrc=rx.some(x=>x.result==='PLC_BAD_CRC');entry.crcOk=rx.some(x=>x.result==='CRC_OK');
+  if(entry.usb&&st.iface==='plc'){
+   const old=st.plcAddress,session=st.sessionIndex,port=st.port;
+   const candidates=st.chip&&st.uid?.hex?[old]:[...new Set([old,0x6C,0x7C])];
+   try{
+    for(const address of candidates){
+     if(st.port!==port||st.sessionIndex!==session||st.closing)break;
+     st.plcAddress=address;
+     const p={address:'0x'+h(address),registers:{},errors:{}};
+     entry.addresses.push(p);
+     for(const reg of [0x1C,0x38,0x52,0x50,0x06,0x0A,0x04,0x36,0x2A,0x46]){
+      if(st.port!==port||st.sessionIndex!==session||st.closing)break;
+      try{p.registers[reg]=await readReg(reg,900);entry.crcOk=true;}
+      catch(e){p.errors[reg]=String(e.message||e);if(/CRC8-Prüfung/.test(p.errors[reg]))entry.badCrc=true;
+       if(reg===0x1C&&!entry.crcOk&&!entry.edges)break;}
+     }
+     const w=p.registers,v=w[0x38],hi=w[0x52],lo=w[0x50];
+     p.uidValid=Number.isInteger(v)&&Number.isInteger(hi)&&Number.isInteger(lo)&&(v&0xFFF8)===0x0020&&!!(hi||lo)&&!(hi===65535&&lo===65535);
+     if(p.uidValid){
+      p.uid=h(v,2)+h(hi,2)+h(lo,2);entry.uidValid=true;
+      if(r.uid&&p.uid!==r.uid)throw Error('Andere Chip-UID bei unabhängiger Diagnose.');
+     }
+     p.afe=w[0x1C]??null;p.afeBit11=p.afe===null?null:!!(p.afe&0x0800);
+     try{if(p.afe===null)throw Error('AFE nicht gelesen');decodeSafeAFE(p.afe);p.afeValid=true;}catch(e){p.afeValid=false;p.afeError=e.message;}
+     if(p.uidValid&&p.afeValid)entry.afeValid=true;
+    }
+   }finally{if(st.port===port&&st.sessionIndex===session)st.plcAddress=old;}
+  }
+  entry.result=owLabReproClassify(entry);
+  (r.independentReads??=[]).push(entry);return entry;
+ }
+ function owLabReproClassifierTests(){
+  const cases=[['USB aus',{},'usb-unavailable'],['Keine Flanken',{usb:true},'no-confirmed-frame'],['Flanken',{usb:true,edges:true},'edges-no-valid-frame'],['CRC falsch',{usb:true,badCrc:true},'crc-error'],['AFE=0 CRC gültig',{usb:true,crcOk:true},'crc-valid-identity-unconfirmed'],['AFE=0 UID gültig',{usb:true,crcOk:true,uidValid:true},'uid-confirmed-afe-not-ready'],['UID/AFE gültig',{usb:true,crcOk:true,uidValid:true,afeValid:true},'uid-and-afe-confirmed']];
+  return cases.map(([label,input,expected])=>({label,expected,actual:owLabReproClassify(input),pass:owLabReproClassify(input)===expected,simulated:true}));
+ }
  async function owLabReproProbe(label,read=readReg){
   const r=owLabRecord,entry={at:new Date().toISOString(),label,result:'inconclusive'};
   (r.reproProbes??=[]).push(entry);
@@ -7591,7 +7669,8 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function owLabReproStart(port){
   const r=owLabRecord,adapter=r.writerAdapter,versions=owLabWorstVersions(adapter);
-  r.reproStages=[];r.reproProbes=[];
+  r.reproRevision=3;r.reproStages=[];r.reproProbes=[];r.independentReads=[];r.classifierTests=owLabReproClassifierTests();
+  r.coverageLimits=['Kein vollständiges fremdes NVM / keine fremden DSP- oder Werkskoeffizienten','AFE=0 wird klassifiziert/simuliert, nicht absichtlich ins NVM geschrieben','Nur der angeschlossene Programmer; kein automatischer physischer Adapterwechsel','I2C nicht automatisch getestet: separate Verdrahtung erforderlich','VDD/AODO und Magic-Cookie-Flanken nicht elektrisch gemessen'];
   await owLabReopen(port,adapter,'Reproduktion: Originalverbindung');
   owLabWorstWriterAssert(adapter);
   if(r.uid&&r.uid!==st.uid.hex)throw Error('Andere Chip-UID.');
@@ -7599,7 +7678,7 @@ if(typeof document!=='undefined') (function UI(){
   owLabSetStage('backup','Testprint prüfen · 64 NVM-Wörter und CRC lesen');
   r.original=await owLabRead();r.originalStartup=CAL.oneWireStartupStatus(r.original);
   owLabWorstPlan(r.original,r.original,'restore');
-  await owLabCheckpoint('Original dauerhaft gesichert; nur PLC-/Startup-Bits, Clipping und CRC dürfen geändert werden.');
+  await owLabCheckpoint('Original dauerhaft gesichert; freigegebene PLC-/Startup-, AODO-, AFE-Code- und CRC-Felder dürfen geändert werden.');
   await owLabDrainLive();
   st.calTask=true;st.writing=true;st.ramWriteScope='nvm';
   try{
@@ -7611,26 +7690,81 @@ if(typeof document!=='undefined') (function UI(){
   }finally{st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();}
   try{
    await owLabMatrix(port,adapter,versions,'Original',false,true);
-   const phases=[['repro-bit','Nur PLC-Bit 2 aus'],['repro-200','200 ms, Upstream/Register unverändert'],['repro-10','10 ms, Upstream/Register unverändert'],['repro-4','4 ms, Upstream/Register unverändert'],['repro-clip-off','4 ms, Clipping aus'],['repro-clip-on','4 ms, Clipping 0.25–4.75 V (nominal 5 V)'],['repro-4','4 ms, Original-Clipping wiederherstellen'],['repro-worst4','4 ms, Upstream/Register aus']];
+   const phases=[
+    ['repro-perm4','Permanent PLC, Interface-Code 4'],
+    ['repro-perm6','Feldprofil: permanentes PLC / Interface-Code 6'],
+    ['repro-timed2','Feldübergang 6 → 2: 4 ms'],
+    ['repro-field200','Feldprofil: 200 ms'],['repro-field10','Feldprofil: 10 ms'],
+    ['repro-timed2','Feldprofil: 4 ms / beide Freigaben aktiv'],
+    ['repro-up-off','4 ms / Upstream aus'],['repro-rw-off','4 ms / Registerzugriff aus'],
+    ['repro-both-off','4 ms / beide Freigaben aus'],
+    ['repro-clip-off','4 ms / Clipping aus'],['repro-clip-on','4 ms / Clipping 0.25–4.75 V (nominal 5 V)'],
+    ['repro-field-output','Feldprofil / AODO-Modus, Skalierung und Clipping'],
+    ['repro-field-afe','Feldprofil / gültige AFE-Gain-Offset-Codes'],
+    ['repro-perm6','Feldübergang Wiederholung 2: permanent'],['repro-timed2','Feldübergang Wiederholung 2: 4 ms'],
+    ['repro-perm6','Feldübergang Wiederholung 3: permanent'],['repro-timed2','Feldübergang Wiederholung 3: 4 ms']
+   ];
    for(const [step,label] of phases){
     const entry={step,label,result:'pending'};r.reproStages.push(entry);
     const target=(()=>{try{return owLabWorstPlan(r.programmed||r.original,r.original,step)}catch(e){entry.result='skipped: '+e.message;return null}})();
     if(!target){await owLabCheckpoint(label+' übersprungen: ungültiges Ziel');continue;}
     const current=await owLabReproConnect(port,adapter,'Vor '+label);
     const plan=owLabWorstPlan(current,r.original,step);
+    entry.before={cfg:current[17],pads0:current[18],pads1:current[19],afe:current[28],crc:current[63]};entry.target={cfg:plan.after[17],pads0:plan.after[18],pads1:plan.after[19],afe:plan.after[28],crc:plan.after[63]};entry.changedWords=plan.changes.map(x=>x.index);entry.exactFieldTransition=current[17]===0x6C06&&plan.after[17]===0x6C02&&current[18]===0x4000&&plan.after[18]===0x4000&&current[19]===0x099F&&plan.after[19]===0x099F;
     if(plan.changes.length){r.planned=plan.after;r.changes=plan.changes;await owLabCheckpoint(label+' – exakter Änderungsplan');owLabSetStage('program',label);await owLabWrite(plan);}
     else{r.programmed=current.slice();r.verified=true;owLabEvent(label+': Ziel bereits vorhanden; kein Schreibvorgang.');}
     r.phase='worst-hold';await owLabCheckpoint(label+' – Recovery-Matrix folgt');
     await owLabMatrix(port,adapter,versions,label);
-    entry.matrix={...r.matrixSummary};entry.result=entry.matrix.successes?'recovered ('+entry.matrix.successes+'/'+entry.matrix.total+')':'no-confirmed-recovery';
+    entry.matrix={...r.matrixSummary};entry.result=entry.matrix.successes?(plan.changes.length?'programmed/recovered ':'already-present/recovered ')+'('+entry.matrix.successes+'/'+entry.matrix.total+')':'no-confirmed-recovery';
     await owLabCheckpoint(label+': '+entry.result);
     if(!entry.matrix.successes)throw Error('Keine bestätigte Recovery für '+label+'; keine weitere Testprogrammierung.');
    }
+   await owLabReproEndurance(port,adapter);
   }catch(e){
    owLabEvent('Reproduktionsmatrix beendet: '+e.message);
    if(['programming','write-uncertain'].includes(r.phase)||/Andere Chip-UID|NVM-Abweichung/.test(e.message))throw e;
   }
   await owLabReproRestore(port,adapter);
+ }
+ async function owLabReproEndurance(port,adapter){
+  const r=owLabRecord,versions=owLabWorstVersions(adapter);
+  r.endurance={target:100,attempts:[],live:[],nvmWrites:0};
+  await owLabCheckpoint('Dauertest: 100 Wiederverbindungen ohne NVM-Programmierung.');
+  for(let i=1;i<=100;i++){
+   owLabSetStage('restart','Dauertest: Wiederverbindung '+i+'/100');
+   const e={repeat:i,at:new Date().toISOString(),result:'inconclusive'},start=Date.now();
+   r.endurance.attempts.push(e);
+   try{
+    await owLabDisconnect();await sleep(1000);await owLabConnect(port,adapter);
+    e.startAttempts=debugValue(st.bridgePlcAttempts||[]);e.ssp3Trials=debugValue(st.startupTrials||[]);e.uid=st.uid?.hex||null;
+    if(e.uid&&e.uid!==r.uid)throw Error('Andere Chip-UID im Dauertest.');
+    if(owLabFwMatches(adapter,versions)&&st.chip&&e.uid===r.uid){
+     e.afe=await readReg(0x1C);e.cfg=await readReg(0x06);e.adc=await readReg(0x2A);
+     e.result='uid-and-registers-confirmed';
+     if(i%10===0||i===100){
+      const w=await owLabRead();
+      if(!CAL.sameNvmImage(w,r.programmed||r.original))throw Error('NVM-Abweichung im Dauertest.');
+      e.nvmVerified=true;
+     }
+    }else{e.result='no-confirmed-uid';e.diagnostic=await owLabReproReadOnly('Dauertest '+i);}
+   }catch(error){e.error=String(error.message||error);if(/Andere Chip-UID|NVM-Abweichung/.test(e.error))throw error;}
+   e.durationMs=Date.now()-start;
+   if(i%10===0||i===100)await owLabCheckpoint('Dauertest '+i+'/100 protokolliert');
+  }
+  await owLabReproConnect(port,adapter,'Dauertest: Live-Register');
+  owLabSetStage('verify','Live-Kommunikation 120 Sekunden prüfen');
+  const until=Date.now()+120000;
+  while(Date.now()<until){
+   const e={at:new Date().toISOString()};
+   try{
+    if(st.uid?.hex!==r.uid)throw Error('Andere Chip-UID im Live-Test.');
+    e.adc=await readReg(0x2A);e.afe=await readReg(0x1C);e.status=await readReg(0x36);e.ok=true;
+   }catch(error){e.error=String(error.message||error);e.ok=false;if(/Andere Chip-UID/.test(e.error))throw error;}
+   r.endurance.live.push(e);
+   if(r.endurance.live.length%30===0)await owLabCheckpoint('Live-Test: '+r.endurance.live.length+' Messungen');
+   await sleep(500);
+  }
+  await owLabCheckpoint('Dauertest und Live-Kommunikation abgeschlossen.');
  }
  async function owLabWorstVerify(port,adapter,versions,label,count=3){
   const r=owLabRecord;
