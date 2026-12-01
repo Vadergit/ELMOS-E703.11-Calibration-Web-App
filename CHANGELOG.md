@@ -1,3 +1,7 @@
+## v0.7.289 – AFE-Modus direkt umschalten
+
+Kompakte Umschaltbuttons für Manuell und Auto-AFE im geführten Abgleich. Aktiver Modus sichtbar, erneuter Klick auf aktiven Modus setzt keine Messung zurück. Bestätigung beim Verlassen eines laufenden Auto-AFE und Sperre während Messvorgängen bleiben erhalten. Keine Änderung an Messung, Berechnung oder Schreiblogik.
+
 ## v0.7.288 – Klare Sollwerte bei geführter Messpunktaufnahme
 
 Solldruck gross und Solltemperatur bei Temperaturabgleich gleichwertig anzeigen; bei reinem Druckabgleich die Referenztemperatur kompakter darstellen. Anzeige folgt den tatsächlichen Eingabefeldern und aktualisiert sich bei Auswahl und Änderung. Messpunktzuordnung, Berechnung und Schreiblogik unverändert.

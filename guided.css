@@ -620,3 +620,14 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedWorkspace .gw-reference-targets strong{font-size:clamp(28px,3.5vw,42px);line-height:1.12;font-weight:800;color:var(--ink,#173d55);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #guidedWorkspace .gw-reference-targets .is-reference strong{font-size:20px;font-weight:650}
 #guidedWorkspace .gw-point-nav button.gw-selected .gw-point-nav-label{font-size:15px}
+
+/* v0.7.289 – compact, accessible AFE mode switch. */
+#guidedWorkspace .gw-afe-mode{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px}
+#guidedWorkspace .gw-afe-mode>span{font-size:12px;font-weight:700;color:var(--muted,#506a80)}
+#guidedWorkspace .gw-afe-mode-switch{display:inline-flex;align-items:stretch;gap:3px;padding:3px;border:1px solid var(--line,#cbd9e6);border-radius:10px;background:var(--paper,#fff);max-width:100%}
+#guidedWorkspace .gw-afe-mode-switch button{display:flex;align-items:center;justify-content:center;gap:7px;padding:7px 14px;min-height:34px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted,#506a80);font-size:13px;font-weight:650;box-shadow:none;white-space:nowrap}
+#guidedWorkspace .gw-afe-mode-switch button small{font-size:10px;font-weight:500;opacity:.85}
+#guidedWorkspace .gw-afe-mode-switch button[aria-pressed="true"]{background:#07516b;color:#fff;border-color:#07516b}
+#guidedWorkspace .gw-afe-mode-switch button[aria-pressed="false"]:hover:not(:disabled){background:var(--card,#edf2f7);color:var(--ink,#173d55)}
+#guidedWorkspace .gw-afe-mode-switch button:focus-visible{outline:2px solid #438cc4;outline-offset:2px}
+#guidedWorkspace .gw-afe-mode-switch button:disabled{opacity:.65;cursor:not-allowed}

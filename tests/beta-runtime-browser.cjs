@@ -40,6 +40,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await p.evaluate(()=>sessionStorage.setItem('elmos.beta.startup-failed.v1','1'));await p.reload();await settings(p);
  assert.equal(await master(p).isChecked(),true);assert.equal(await afe(p).isChecked(),true);assert.equal(await p.evaluate(()=>window.ELMOS_BETA.active),false);
  await p.locator('#betaFeatureSettings').getByRole('button',{name:'Jetzt neu laden'}).click();await p.waitForFunction(()=>window.ELMOS_BETA?.on('autoAfe'));await settings(p);assert.equal(await master(p).isChecked(),true);
+ const modeResult=await p.evaluate(()=>{
+  const manual=document.querySelector('#gwAutoAfeMode [data-afe-mode="manual"]'),auto=document.querySelector('#gwAutoAfeMode [data-afe-mode="auto"]');
+  if(!manual||!auto)throw Error('AFE mode switch missing');
+  const before=[manual.getAttribute('aria-pressed'),auto.getAttribute('aria-pressed'),document.querySelector('#gwAutoAfePanel').hidden];
+  auto.click();const after=[manual.getAttribute('aria-pressed'),auto.getAttribute('aria-pressed'),document.querySelector('#gwAutoAfePanel').hidden];
+  auto.click();const same=auto.getAttribute('aria-pressed');manual.click();const back=[manual.getAttribute('aria-pressed'),auto.getAttribute('aria-pressed'),document.querySelector('#gwAutoAfePanel').hidden];
+  return {before,after,same,back};
+ });
+ assert.deepEqual(modeResult,{before:['true','false',true],after:['false','true',false],same:'true',back:['true','false',true]});
  await restarted.close();
  console.log('Nine browser startup cases plus real UI save, refresh, revisit, restored storage, master toggle and fallback retry passed.');
  }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
