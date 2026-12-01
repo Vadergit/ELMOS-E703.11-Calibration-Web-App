@@ -1,3 +1,7 @@
+## v0.7.291 – Bestätigten Auto-AFE beim Moduswechsel erhalten
+
+Wechsel zwischen Auto-AFE und Manuell erhält die bestätigten Messwerte bei unverändertem Sensor, Sitzung, PGA/Offset/Polarität, SVDD und Filterprofil. Bei Abweichung oder explizitem Neustart wird die Bestätigung verworfen. Keine RAM- oder NVM-Schreibaktion beim Moduswechsel. Bestehende Messreihen lassen die bestätigte Ansicht zu, nicht aber einen neuen Auto-AFE.
+
 ## v0.7.290 – Auto-AFE als Standardfunktion
 
 Auto-AFE im geführten Abgleich standardmässig vorausgewählt, ohne Beta-Freischaltung. Manuell bleibt direkt wählbar; laufende Messungen sperren den Wechsel. Demo und bestehende Messreihen bleiben im manuellen Modus, da Auto-AFE einen freien realen Sensor benötigt. Gemeinsamer Guided-Code für Standard und experimentelle Geräteautomatisierung. Bestehende AFE-RAM-Prüfungen und NVM-Schutz unverändert; Hardware-Retest ausstehend.
