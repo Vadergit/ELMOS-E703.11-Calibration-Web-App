@@ -4634,7 +4634,7 @@ if(typeof document!=='undefined') (function UI(){
    if((postBoot||expertRead)&&await restoreCalibrationDisplayProfile(words))
     logging('Anzeigebereich aus UID-/NVM-gebundener Referenz wiederhergestellt.');
    expert.refreshOutputReadOnly();expert.refreshEEPROMViewer();
-   const shouldArchive=expertRead||(!preview&&$('nvmAutoBackup').checked);
+   const shouldArchive=!options?.labNoArchive&&(expertRead||(!preview&&$('nvmAutoBackup').checked));
    if(shouldArchive)expert.afterNvmScan();
    ca('backupMsg','NVM vollständig gelesen: 64 Wörter, CRC8 und CRC16 geprüft.'+
     (preview?' Noch kein dauerhaftes Backup angelegt; das geschieht bei der endgültigen Programmierung nur auf Wunsch.':
@@ -7073,7 +7073,7 @@ if(typeof document!=='undefined') (function UI(){
  function owLabProgress(label,n,total){owLabDetail=label+': '+n+'/'+total; $('owLabState').textContent=owLabDetail; if(n===total||n%8===0)owLabEvent(owLabDetail);}
  function owLabRender(){
   const r=owLabRecord,phase=r?.phase||'idle';
-  $('owLabSettings').hidden=!$('expertMode').checked;
+  $('owLabSettings').hidden=false;
   const writerName=(r?.writerAdapter||'ssp3')==='bridge'?'ESP32 v0.14':'SSP3';
   const compareName=(r?.writerAdapter||'ssp3')==='bridge'?'SSP3':'ESP32 v0.14';
   const status=owLabBusy?'Läuft automatisch · '+(owLabDetail||owLabStage):phase==='worst-bridge'?'4-ms-NVM verifiziert. Sensor ohne Programmer starten, Analogausgang extern prüfen und dann '+(r?.compareOther===false?writerName:compareName)+' anschliessen.':phase==='worst-restore'||phase==='worst-hold'||r?.worstMode&&phase==='written'?'Programmer für Wiederherstellung auswählen und anschliessen. Fortsetzen prüft UID und aktuelles NVM, stellt danach das Original wieder her.':phase==='await-ssp3'?'Sensor am originalen SSP3 anschliessen. Fortsetzen liest und prüft zuerst das vollständige Original-NVM und dieselbe UID; programmiert nur bei gültigem Änderungsplan.':phase==='await-v14'?'Denselben Sensor an ESP32 v0.14 anschliessen. Kein weiteres NVM-Schreiben.':phase==='await-new'?'v0.14 ohne bestätigte Sensorantwort. v0.16 installieren und fortsetzen. Kein weiteres NVM-Schreiben.':phase==='await-manual'?'Automatischer Start nicht bestätigt. Sensor sicher stromlos machen und wieder anschliessen; dann Fortsetzen. Kein NVM-Schreiben.':phase==='write-uncertain'?'Schreibzustand unklar. Nicht neu starten oder erneut programmieren. Protokoll exportieren.':phase==='written'?(r?.readOnlyBaseline?'Original-NVM gesichert, nicht programmiert. Fortsetzen startet nur die Wiederverbindung.':'NVM verifiziert. Fortsetzen startet nur die Wiederverbindung.'):phase==='programming'?'Unterbrochene Programmierung. Kein Neustart; Protokoll sichern.':r?('Test '+(r.uid||'—')+' · '+phase):'Bereit. Programmer auswählen und Start drücken.';
@@ -7106,10 +7106,24 @@ if(typeof document!=='undefined') (function UI(){
   if(r?.worstMode&&phase!=='complete')$('owLabFinish').hidden=true;
   $('owLabClose').disabled=owLabBusy;
   $('owLabExport').disabled=!r||!owLabLoaded;
-  $('owLabExport').textContent='Vollständiges Testprotokoll exportieren ('+owLabJournal.length+' Einträge)';
+  $('owLabExport').textContent='Diagnose herunterladen';
+  // Only two test actions are exposed. Legacy controls are kept in a hidden
+  // container solely because the shared lab state machine still references them.
+  const retry=r?.testMode==='repro'&&r.verified&&r.original&&['worst-hold','worst-restore','written'].includes(phase);
+  $('owLabStart').disabled=owLabBusy||!owLabLoaded||(owLabPending()&&!retry);
+  $('owLabStart').textContent=owLabBusy?'Kompletttest läuft …':retry?'Recovery erneut starten':'Kompletttest starten';
+  if(owLabBusy)$('owLabState').textContent='Test läuft · '+(owLabDetail||owLabStage);
+  else if(retry)$('owLabState').textContent='Recovery nicht abgeschlossen. Diagnose herunterladen oder Recovery mit demselben Print erneut starten.';
+  else if(phase==='write-uncertain'||phase==='programming')$('owLabState').textContent='Schreibzustand unklar. Kein weiterer Schreibbefehl. Diagnose herunterladen.';
+  else if(phase==='complete')$('owLabState').textContent=r?.restored?'Test beendet · Original-NVM wiederhergestellt. Diagnose herunterladen.':'Test beendet · Diagnose herunterladen.';
+  else if(!r)$('owLabState').textContent='Bereit. Testprint anschliessen und Kompletttest starten.';
+  $('owLabStageList').textContent=owLabBusy?'Automatische Prüfung · '+(r?.matrix?.length||0)+' Startversuche · '+(r?.reproStages?.length||0)+' Testprofile':r?'Testprofile: '+(r.reproStages?.length||0)+' · Startversuche: '+(r.matrix?.length||0)+' · NVM-Schreibtests: '+(r.worstWrites?.length||0):'';
+
  }
  function owLabAssertIdle(){
-  if(demoEnabled||!$('expertMode').checked)throw Error('Nur im echten Expertenmodus verfügbar.');
+  if(demoEnabled)throw Error('Für den Hardwaretest Demo-Modus ausschalten.');
+  if(!webSerialAvailable())throw Error(webSerialMessage());
+  if(usbConnectBusy)throw Error('USB-Verbindung wird aufgebaut. Danach Kompletttest starten.');
   if(autoReconnectBusy||st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.reinitRunning||st.powerCycleRunning||
      st.magicRunning||st.startupRunning||st.diagRunning||st.ramMeasurementStarting||st.bridgeReadBusy||
      st.calStaged||st.calpoints.length||window.ELMOS_ARCHIVE?.active||window.ELMOS_TEST_LOGGER?.isBusy())
@@ -7169,7 +7183,7 @@ if(typeof document!=='undefined') (function UI(){
   const same=owLabSessionGuard(),read=owLabReadRegister(same);
   for(let n=1;n<=2;n++){
    if(!same())throw Error('USB-Sitzung oder Chip-UID geändert; NVM-Lesen abgebrochen.');
-   const ok=await nvmScan({expertRead:true,postBoot:true,labRead:read,labProgress:(n,total)=>owLabProgress('NVM-Sicherung',n,total)});
+   const ok=await nvmScan({expertRead:true,postBoot:true,labNoArchive:owLabRecord?.testMode==='repro',labRead:read,labProgress:(n,total)=>owLabProgress('NVM-Sicherung',n,total)});
    if(ok&&same()&&hasCurrentNvmBackup())return st.nvmBackup.slice();
    const detail=$('backupMsg').textContent||$('nvmMsg').textContent||'Aktuelle 64-Wort-NVM-Sicherung nicht bestätigt.';
    const error=Error(detail);
@@ -7243,7 +7257,7 @@ if(typeof document!=='undefined') (function UI(){
    throw Error('NVM unverändert. '+(ssp?'SSP3-Kaltstart, UID, PLC-Adresse oder RAM/NVM-Kompatibilität nicht bestätigt.':'Firmware-Kaltstart, aktuelles NVM, PLC-Adresse und kompatibles RAM müssen bestätigt sein.'));
   // Persist original and intended image before any maintenance write.
   r.phase='prepared';await owLabCheckpoint('Vorprüfung: noch kein NVM-Wort geschrieben.');
-  if(!expert.archiveCurrentNvm('One-Wire Labortest: Original-NVM'))throw Error('Original-Backup nicht gespeichert.');
+  if(r.testMode!=='repro'&&!expert.archiveCurrentNvm('One-Wire Labortest: Original-NVM'))throw Error('Original-Backup nicht gespeichert.');
   // Original-NVM is already durably stored in the run database and included in the final export.
   st.nvmWorking=true;st.writing=true;st.calTask=true;st.ramWriteScope='nvm';stopLive();
   let started=false,verified=false;
@@ -7698,14 +7712,21 @@ if(typeof document!=='undefined') (function UI(){
    if(!owLabLoaded)throw Error('Testprotokoll wird noch geladen.');
    if(action==='start'){
     if(owLabPending())throw Error('Offenen Test fortsetzen oder Protokoll exportieren.');
-    const testMode=$('owLabMode')?.value||'matrix';
+    const testMode='repro';
     const worstMode=['worst','repro'].includes(testMode);
-    adapter=owLabAdapter();
+    adapter=st.port&&['ssp3','bridge'].includes(st.adapterKind)?st.adapterKind:($('adapterType').value==='bridge'?'bridge':'ssp3');
     const compareOther=testMode==='worst'&&!!$('owLabWorstCompare')?.checked;
     const readOnly=!worstMode&&(!!$('owLabReadOnly')?.checked||['quick','endurance'].includes(testMode));
     if(owLabRecord?.verified&&owLabRecord.uid===st.uid?.hex&&!readOnly&&!worstMode)throw Error('Sensor bereits programmiert. Adaptervergleich statt erneutem NVM-Schreiben verwenden.');
-    if(!window.confirm('Entbehrlicher Testsensor, schaltbare Versorgung und AODO geprüft? '+(worstMode?'Worst Case: NVM am '+(adapter==='bridge'?'ESP32 v0.14':'SSP3')+' tatsächlich schreiben, 4 ms mit Upstream/Registerzugriff aus, '+(compareOther?'zweiten Programmer vergleichen, ':'')+'Original wiederherstellen. Bei Fehler kann der Sensor nicht erreichbar bleiben.':readOnly?'Nur vorhandenes NVM-Profil testen; keine NVM-Programmierung.':'Bei permanentem PLC einmalige 4-ms-NVM-Umstellung nach geprüfter Sicherung.')))return;
-    port=st.port&&owLabMatches(adapter)?st.port:await navigator.serial.requestPort();
+    // The single visible start button explicitly authorizes the destructive DEV test.
+    // A browser USB chooser is only needed if there is no current connection.
+    port=st.port||await navigator.serial.requestPort();
+    if(!st.port){
+     const vid=port.getInfo?.().usbVendorId;
+     if(vid===0x0403)adapter='ssp3';
+     else if(vid===0x303A||vid===0x2341||vid===0x1A86||vid===0x10C4)adapter='bridge';
+    }
+    $('owLabAdapter').value=adapter;
     if(owLabRecord&&owLabRecord.runId)await owLabStore();
     owLabRecord={schema:1,runId:new Date().toISOString()+'-'+Math.random().toString(36).slice(2),appVersion:document.body.dataset.appVersion,uid:owLabMatches(adapter)?st.uid?.hex||null:null,baselineAdapter:adapter,testMode,worstMode,writerAdapter:worstMode?adapter:null,compareOther,matrixEnabled:true,matrixReadOnly:readOnly,matrix:[],phase:'preparing',createdAt:new Date().toISOString(),original:null,planned:null,changes:[],attempts:[],snapshots:[],events:[]};
     owLabJournal=[];owLabStorageError='';
@@ -7716,7 +7737,7 @@ if(typeof document!=='undefined') (function UI(){
     if(owLabRecord.worstMode&&owLabRecord.phase!=='complete'){
      if(action!=='continue')throw Error('Worst-Case-Test zuerst fortsetzen oder Original wiederherstellen.');
      const writer=owLabRecord.writerAdapter||'ssp3';
-     adapter=owLabRecord.phase==='worst-bridge'?(owLabRecord.compareOther===false?writer:writer==='bridge'?'ssp3':'bridge'):($('owLabRestoreAdapter')?.value||writer);
+     adapter=owLabRecord.testMode==='repro'?(st.port&&['ssp3','bridge'].includes(st.adapterKind)?st.adapterKind:writer):owLabRecord.phase==='worst-bridge'?(owLabRecord.compareOther===false?writer:writer==='bridge'?'ssp3':'bridge'):($('owLabRestoreAdapter')?.value||writer);
     }else if(action==='compare'){
      if(!owLabHasBaseline())throw Error('Kein verifiziertes Referenz-NVM vorhanden.');
      const target=$('owLabCompareAdapter').value;
@@ -7769,19 +7790,19 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Optional lab initialization must never prevent the normal USB startup.
  try{
- const reproOption=document.createElement('option');reproOption.value='repro';reproOption.textContent='Kommunikationsfehler reproduzieren – Kompletttest + Recovery';$('owLabMode').prepend(reproOption);$('owLabMode').value='repro';
- const reproInfo=document.createElement('p');reproInfo.className='callout warn';reproInfo.textContent='DEV · Reproduktion R1: Original sichern, CM-Abschlussbefehl prüfen, PLC-Bit einzeln, 200/10/4-ms-Profile und Clipping aus/ein testen, Magic Cookie/Recovery-Matrix ausführen und Original automatisch wiederherstellen. Nur entbehrlicher Testprint. Keine Übernahme fremder Werksdaten oder Kalibrierkoeffizienten. Bei unklarem Schreibzustand sofort Stopp.';
- $('owLabMode').closest('label').after(reproInfo);
+ $('owLabMode').value='repro';
  $('owLabStart').textContent='Kompletttest starten';
  $('owLabTitle').textContent='DEV · Kommunikation & Recovery';
  $('expertMode').addEventListener('change',owLabRender);
- $('owLabOpen').addEventListener('click',()=>{toggleSettings(false);$('owLabAdapter').value=st.adapterKind==='ssp3'?'ssp3':'bridge';owLabRender();$('owLabDialog').showModal();void owLabLoad().then(owLabRender)});
+ function openReproLab(){toggleSettings(false);$('owLabAdapter').value=st.port?st.adapterKind:$('adapterType').value;$('owLabMode').value='repro';owLabRender();if(!$('owLabDialog').open)$('owLabDialog').showModal();void owLabLoad().then(owLabRender);}
+ $('owLabOpen').addEventListener('click',openReproLab);
+ window.addEventListener('hashchange',()=>{if(location.hash==='#kommunikation-test'&&uiReady)openReproLab();});
  $('owLabAdapter').addEventListener('change',owLabRender);
  $('owLabMode')?.addEventListener('change',owLabRender);
  $('owLabCompare').addEventListener('click',()=>owLabRun('compare'));
  $('owLabClose').addEventListener('click',()=>{if(!owLabBusy)$('owLabDialog').close()});
  $('owLabDialog').addEventListener('cancel',e=>{if(owLabBusy)e.preventDefault()});
- $('owLabStart').addEventListener('click',()=>owLabRun('start'));
+ $('owLabStart').addEventListener('click',()=>owLabRun(owLabPending()?'continue':'start'));
  $('owLabContinue').addEventListener('click',()=>owLabRun('continue'));
  $('owLabManual').addEventListener('click',()=>{if(window.confirm('Sensorversorgung sicher trennen und wieder anschliessen; ESP32 v0.14 unverändert lassen. Danach wird der Start erneut geprüft.'))owLabRun('manual')});
  $('owLabFinish').addEventListener('click',async()=>{if(owLabBusy||!owLabRecord||owLabRecord.worstMode&&!owLabRecord.restored||!window.confirm('Test ohne weitere Programmierung abschliessen? Protokoll bleibt exportierbar.'))return;owLabRecord.phase='complete';owLabSetStage('done','Test durch Benutzer abgeschlossen.');try{await owLabCheckpoint('Test abgeschlossen')}catch(e){owLabStorageError=e.message}owLabRender()});
@@ -7806,5 +7827,6 @@ if(typeof document!=='undefined') (function UI(){
   return;
  }
  // Start automatic USB access only after all modules and the initial UI are ready.
- if(!demoEnabled&&webSerialAvailable())setTimeout(()=>auto().catch(()=>{}),350);
+ if(location.hash==='#kommunikation-test')openReproLab();
+ else if(!demoEnabled&&webSerialAvailable())setTimeout(()=>auto().catch(()=>{}),350);
 })();
