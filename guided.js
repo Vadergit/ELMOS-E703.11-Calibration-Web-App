@@ -1137,12 +1137,13 @@ const ELMOS_GUIDED=(()=>{
   node.parentNode.replaceChild(marker,node);
   calculatorOrigin=marker;calculatorTitle=document.title;calculatorScroll=window.scrollY;
   host.appendChild(node);
-  $('guidedNvmBack').textContent=stage===0&&!connectionOpen?'← Zurück zur Aufgabenauswahl':'← Zurück zum Assistenten';
+  $('guidedNvmBack').hidden=stage===0&&!connectionOpen;
+  $('guidedNvmBack').textContent='← Zurück zum Assistenten';
   workspace.hidden=false;document.documentElement.classList.add('guided-nvm-active');
   document.title='Sensorbrücken-Rechner · ELMOS E703.11';
   window.ELMOS_GUIDED_API?.refreshNvmCalculator?.();
   window.scrollTo({top:0,behavior:'auto'});
-  $('guidedNvmBack').focus({preventScroll:true});
+  ($('guidedNvmBack').hidden?$('guidedHomeTop'):$('guidedNvmBack')).focus({preventScroll:true});
   return true;
  }
  function closeNvmCalculator({restoreScroll=true}={}){
@@ -1532,6 +1533,11 @@ const ELMOS_GUIDED=(()=>{
   $('guidedLaunch')?.addEventListener('click',open);
   $('guidedLaunchTop')?.addEventListener('click',toggleTopView);
   const restorePreferredView=()=>{
+   if(location.hash==='#aufgabenauswahl'){
+    if(!mode)open();
+    if(mode&&resetForHome())history.replaceState(history.state,'',location.pathname+location.search);
+    return;
+   }
    if(location.hash==='#nvm-rechner'){if(rememberedView()!=='classic'){if(!mode)open();if(mode)openNvmCalculator();}else syncTopMode();return}
    // No saved choice: use the guided start screen. An explicit classic choice
    // always wins, including after a reload and reconnect.

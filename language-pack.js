@@ -620,6 +620,8 @@ window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
  "Kalibrierarchiv": "Calibration archive",
  "Vollständig lokal · archivierte Abgleiche, Tests und Prüfprotokolle durchsuchen": "Fully local · Browse archived calibrations, tests and verification reports",
  "Zur Webseite zurück": "Back to web app",
+ "↩ Aufgabenauswahl": "↩ Task selection",
+ "Zur Aufgabenauswahl": "To task selection",
  "Archivordner auswählen": "Select archive folder",
  "Noch kein Archivordner gewählt": "No archive folder selected",
  "Ordner einlesen": "Read folder",

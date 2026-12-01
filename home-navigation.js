@@ -13,7 +13,8 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   const safety=api()?.navigationSafety?.()||{};
   const recording=!!logger()?.isBusy?.();
   const measuring=!!safety.measuring||!!archive()?.isMeasuring;
-  const critical=!!safety.critical||!!archive()?.isFinishing||!!guided()?.hasPendingOperation?.();
+  const automationBusy=!!window.ELMOS_AUTO_RUN?.isBusy?.()||!!window.ELMOS_AUTO_TEST?.isBusy?.()||!!window.ELMOS_CLIMATE?.isBusy?.();
+  const critical=!!safety.critical||!!archive()?.isFinishing||!!guided()?.hasPendingOperation?.()||automationBusy;
   const unfinished=!!archive()?.active||!!guided()?.hasUnfinishedTask?.()||recording||measuring;
   return {critical,recording,measuring,unfinished,archiveType:archive()?.current?.type||null};
  }
@@ -128,7 +129,20 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    if(stay)stay.disabled=false;
   }
  }
+ function requestDialogHome(button){
+  const close=$(button.dataset.taskHomeClose),dialog=button.closest('dialog');
+  if(!close||!dialog?.open)return false;
+  if(situation().critical)return requestHome();
+  if(close.disabled){window.alert('Ein Vorgang läuft noch. Bitte zuerst sicher abschliessen.');return false;}
+  close.click();
+  if(dialog.open)return false;
+  return requestHome();
+ }
  function init(){
+  document.addEventListener('click',event=>{
+   const button=event.target.closest?.('[data-task-home-close]');
+   if(button){event.preventDefault();requestDialogHome(button);}
+  });
   $('guidedHomeTop')?.addEventListener('click',()=>requestHome());
   $('guidedHomeStay')?.addEventListener('click',closeDialog);
   $('guidedHomeAbort')?.addEventListener('click',()=>{void abortAndGoHome()});
@@ -136,7 +150,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    if(navigating)event.preventDefault();
   });
  }
- return {init,requestHome,requestClassic,situation,abortAndGoHome};
+ return {init,requestHome,requestClassic,requestDialogHome,situation,abortAndGoHome};
 })();
 if(typeof window!=='undefined')window.ELMOS_HOME_NAVIGATION=ELMOS_HOME_NAVIGATION;
 if(typeof document!=='undefined'){
