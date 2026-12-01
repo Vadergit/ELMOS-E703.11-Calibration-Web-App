@@ -7189,13 +7189,20 @@ if(typeof document!=='undefined') (function UI(){
   const repro=owLabRecord?.testMode==='repro';
   const bit=original.slice();bit[17]&=~4;bit[63]=CAL.crc16(bit);
   const targets=repro?{'repro-bit':bit,'repro-200':build(2,false),'repro-10':build(1,false),'repro-4':build(0,false),'repro-worst4':four}:{};
+  if(repro&&!(original[16]&0x100&&original[61]&0xF)){
+   // Same 4-ms PLC configuration, only the documented AODO limit bit and Q0.13 thresholds differ.
+   const off=build(0,false);off[16]&=~0x80;off[63]=CAL.crc16(off);
+   const on=off.slice(),{lo,hi}=CAL.clippingThresholds(0.25,4.75,5);
+   on[16]|=0x80;on[59]=(lo<<2)&0xFFFF;on[60]=(hi<<2)&0xFFFF;on[63]=CAL.crc16(on);
+   targets['repro-clip-off']=off;targets['repro-clip-on']=on;
+  }
   const allowed=[original,four,ten,...Object.values(targets).filter(valid)];
   const same=(a,b)=>a.every((v,i)=>v===b[i]);
   if(!allowed.some(x=>same(before,x)))throw Error('NVM entspricht keinem freigegebenen Laborabbild.');
   const after=step==='restore'?original.slice():step==='stage10'?ten:step==='worst4'?four:targets[step]||null;
   if(!after||!valid(after))throw Error('Ungültiges Worst-Case-Ziel.');
   const changes=after.flatMap((to,index)=>to===before[index]?[]:[{index,address:index*2,from:before[index],to}]);
-  const mask={17:4,18:0x3000,19:0x0180,63:0xFFFF};
+  const mask={17:4,18:0x3000,19:0x0180,63:0xFFFF,...(repro?{16:0x80,59:0xFFFF,60:0xFFFF}:{})};
   if(changes.some(x=>!mask[x.index]||((x.from^x.to)&~mask[x.index])))throw Error('Worst Case: nicht freigegebene NVM-Änderung.');
   return {before:before.slice(),after,changes,worstStep:step};
  }
@@ -7261,7 +7268,7 @@ if(typeof document!=='undefined') (function UI(){
    if(!((await read(0x46))&8))throw Error('NVM User-Bereich nicht freigegeben.');
    const order=i=>i===17?62.5:i;
    for(const x of plan.changes.slice().sort((a,b)=>order(a.index)-order(b.index))){
-    if(!(worst?[17,18,19,63]:[17,18,63]).includes(x.index)||x.to!==plan.after[x.index])throw Error('NVM-Laborwort nicht erlaubt.');
+    if(!(worst?(r.testMode==='repro'?[16,17,18,19,59,60,63]:[17,18,19,63]):[17,18,63]).includes(x.index)||x.to!==plan.after[x.index])throw Error('NVM-Laborwort nicht erlaubt.');
     if(!same())throw Error('Sensor vor Schreibbefehl geändert.');
     await maintWrite(0x4A,x.to);r.phase='programming';r.writeStarted=true;owLabDetail='NVM-Wort 0x'+h(x.address)+' wird programmiert';await owLabCheckpoint('Vor NVM-Wort '+x.index+' (Schreibbefehl folgt)');
     if(!same())throw Error('Sensor vor Schreibbefehl geändert.');
@@ -7578,7 +7585,7 @@ if(typeof document!=='undefined') (function UI(){
   owLabSetStage('backup','Original-NVM 64 Wörter + CRC sichern');
   r.original=await owLabRead();r.originalStartup=CAL.oneWireStartupStatus(r.original);
   owLabWorstPlan(r.original,r.original,'restore');
-  await owLabCheckpoint('Original dauerhaft gesichert; nur PLC-/Startup-Bits und CRC dürfen geändert werden.');
+  await owLabCheckpoint('Original dauerhaft gesichert; nur PLC-/Startup-Bits, Clipping und CRC dürfen geändert werden.');
   await owLabDrainLive();
   st.calTask=true;st.writing=true;st.ramWriteScope='nvm';
   try{
@@ -7590,7 +7597,7 @@ if(typeof document!=='undefined') (function UI(){
   }finally{st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();}
   try{
    await owLabMatrix(port,adapter,versions,'Original',false,true);
-   const phases=[['repro-bit','Nur PLC-Bit 2 aus'],['repro-200','200 ms, Upstream/Register unverändert'],['repro-10','10 ms, Upstream/Register unverändert'],['repro-4','4 ms, Upstream/Register unverändert'],['repro-worst4','4 ms, Upstream/Register aus']];
+   const phases=[['repro-bit','Nur PLC-Bit 2 aus'],['repro-200','200 ms, Upstream/Register unverändert'],['repro-10','10 ms, Upstream/Register unverändert'],['repro-4','4 ms, Upstream/Register unverändert'],['repro-clip-off','4 ms, Clipping aus'],['repro-clip-on','4 ms, Clipping 0.25–4.75 V (nominal 5 V)'],['repro-4','4 ms, Original-Clipping wiederherstellen'],['repro-worst4','4 ms, Upstream/Register aus']];
    for(const [step,label] of phases){
     const entry={step,label,result:'pending'};r.reproStages.push(entry);
     const target=(()=>{try{return owLabWorstPlan(r.programmed||r.original,r.original,step)}catch(e){entry.result='skipped: '+e.message;return null}})();
@@ -7763,7 +7770,7 @@ if(typeof document!=='undefined') (function UI(){
  // Optional lab initialization must never prevent the normal USB startup.
  try{
  const reproOption=document.createElement('option');reproOption.value='repro';reproOption.textContent='Kommunikationsfehler reproduzieren – Kompletttest + Recovery';$('owLabMode').prepend(reproOption);$('owLabMode').value='repro';
- const reproInfo=document.createElement('p');reproInfo.className='callout warn';reproInfo.textContent='DEV · Reproduktion R1: Original sichern, CM-Abschlussbefehl prüfen, PLC-Bit einzeln und 200/10/4-ms-Profile testen, Magic Cookie/Recovery-Matrix ausführen und Original automatisch wiederherstellen. Nur entbehrlicher Testprint. Keine Übernahme fremder Werksdaten oder Kalibrierkoeffizienten. Bei unklarem Schreibzustand sofort Stopp.';
+ const reproInfo=document.createElement('p');reproInfo.className='callout warn';reproInfo.textContent='DEV · Reproduktion R1: Original sichern, CM-Abschlussbefehl prüfen, PLC-Bit einzeln, 200/10/4-ms-Profile und Clipping aus/ein testen, Magic Cookie/Recovery-Matrix ausführen und Original automatisch wiederherstellen. Nur entbehrlicher Testprint. Keine Übernahme fremder Werksdaten oder Kalibrierkoeffizienten. Bei unklarem Schreibzustand sofort Stopp.';
  $('owLabMode').closest('label').after(reproInfo);
  $('owLabStart').textContent='Kompletttest starten';
  $('owLabTitle').textContent='DEV · Kommunikation & Recovery';
