@@ -4768,7 +4768,14 @@ if(typeof document!=='undefined') (function UI(){
    const proof=!demoEnabled&&(ptcFit||extFit)?assertPreflightForFit():null;
    const words=ptcFit?devTemperatureWords():null;
    const factory=ptcFit?{afe2:words.afe2,cfgEn:demoEnabled?8:words.cfgEn,g01:demoEnabled?0:proof.words[11],g2off:demoEnabled?0:proof.words[12]}:null;
-   const solution=ptcFit?ELMOS_TEMPERATURE_AFE.fitBridgeOffline(st.calpoints,options,factory,CAL.fit):CAL.fit(st.calpoints,options);
+   if(ptcFit){
+     const response=ELMOS_TEMPERATURE_AFE.bridgeTemperatureResponse(st.calpoints);
+     if(response&&!response.valid){
+      const error=Error('PTC-Temperatursignal zu klein: ADC_T-Hub '+fmt(response.hub)+' Digits bei '+response.deltaT.toFixed(1)+' K Temperaturänderung am gleichen Druck. Erwartet wird eine klar messbare Änderung (Diagnosegrenze '+fmt(response.minimum)+' Digits). Tatsächliche Sensortemperatur, PTC-Paste/Parallelpfad und Temperatur-AFE prüfen. Temperaturmesspunkte danach erneut aufnehmen.');
+      error.code='PTC_TEMPERATURE_RESPONSE';throw error;
+     }
+    }
+    const solution=ptcFit?ELMOS_TEMPERATURE_AFE.fitBridgeOffline(st.calpoints,options,factory,CAL.fit):CAL.fit(st.calpoints,options);
    if(ptcFit&&!demoEnabled){solution.offlineOnly=false;solution.experimentalHardware=true;}
    if(extFit){solution.temperatureSource='external';if(!demoEnabled)solution.experimentalHardware=true;}
    solution.displayReference=Object.freeze({min:pmin,max:pmax,unit:pressureUnit(),
@@ -4806,15 +4813,17 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){
    invalidateCalculation('Berechnung fehlgeschlagen: '+e.message);
    show('calFitMsg','Berechnung fehlgeschlagen: '+e.message,'error');
-   const name=e.coefficient?.name||'';
-   const tempCoefficient=/^T(?:_F|_O|[0-3])$/.test(name)||(/^S\d+$/.test(name)&&Number(name.slice(1))%4!==0);
-   if(fitRequest?.orderT>0&&(tempCoefficient||/ADC_T|Temperatur|T-Normalisierung/i.test(e.message))){
-    const vals=st.calpoints.map(p=>Number(p.adc_t)).filter(Number.isFinite);
-    const span=vals.length?Math.max(...vals)-Math.min(...vals):null;
-    $('calTempFallbackText').textContent='Die angeforderte Temperaturkompensation ist mit diesen Messdaten nicht darstellbar oder nicht stabil ('+e.message+'). '+(span===null?'':'ADC_T-Hub: '+fmt(span)+' Digits. ')+'Du kannst ausdrücklich auf einen Druckabgleich bei einer Referenztemperatur wechseln. TK0/TKE sind dann NICHT kompensiert; bisherige T-Register bleiben unverändert. Die aufgenommenen Messpunkte bleiben erhalten und RAM/DSP-Verifikation bleibt Pflicht.';
-    $('calTempFallback').hidden=false;
-   }
-   if(e.code==='COEFFICIENT_OUT_OF_RANGE'&&/^S\d+$/.test(e.coefficient?.name||'')&&fitRequest){
+   // A failed temperature fit is not a safe implicit change to the pressure-only profile.
+    const name=e.coefficient?.name||'';
+    const tempCoefficient=/^T(?:_F|_O|[0-3])$/.test(name)||(/^S\d+$/.test(name)&&Number(name.slice(1))%4!==0);
+    if(fitRequest?.orderT>0&&(e.code==='PTC_TEMPERATURE_RESPONSE'||tempCoefficient||/ADC_T|Temperatur|T-Normalisierung/i.test(e.message))){
+     const bridge=selectedTemperatureSource()==='bridge';
+     const vals=st.calpoints.map(p=>Number(p.adc_t)).filter(Number.isFinite);
+     const span=vals.length?Math.max(...vals)-Math.min(...vals):null;
+     $('calTempFallbackText').textContent=(bridge?'Brückentemperatur / PTC: Temperaturmessquelle und tatsächliche Temperaturstufen prüfen. ':'Temperaturmessquelle und tatsächliche Temperaturstufen prüfen. Eine temperaturstabile Druckbrücke ist kein Fehler. ')+(span===null?'':'ADC_T-Gesamthub: '+fmt(span)+' Digits. ')+'Bei einem ungültigen Temperatursignal Temperaturmesspunkte korrigieren. Für einen bewusst reinen Druckabgleich einen neuen Abgleich ohne TK-Kompensation planen. Keine automatische Umschaltung des Messprofils.';
+     $('calTempFallback').hidden=false;
+    }
+    if(e.code==='COEFFICIENT_OUT_OF_RANGE'&&/^S\d+$/.test(e.coefficient?.name||'')&&fitRequest){
     const proposal=CAL.suggestDspLimit(st.calpoints,fitRequest);
     if(proposal){
      $('calDspProposal').dataset.suggestedLimit=String(proposal.outputLimit);
@@ -6169,11 +6178,7 @@ if(typeof document!=='undefined') (function UI(){
   $('calTempFallback').hidden=true;
   invalidateCalculation('Polynomordnung verändert. Neu berechnen und anschliessend neu ins RAM übertragen.');
  });
- $('calTempFallbackApply').addEventListener('click',()=>{
-  $('calTOrder').value='0';
-  invalidateCalculation('Temperaturkompensation bewusst deaktiviert; Druckfit neu berechnen.');
-  calcCoefficients();
- });
+
  alignTk0Ui();
  function updateDSPOutputLimit(){
   const limit=Number($('calDspLimit').value);
