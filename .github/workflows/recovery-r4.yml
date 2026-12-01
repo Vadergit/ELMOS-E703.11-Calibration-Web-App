@@ -1,0 +1,34 @@
+name: Build isolated ESP32-C3 recovery R4
+on:
+  push:
+    branches: [recovery-r4-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Compile recovery-only firmware
+        run: |
+          set -euo pipefail
+          mkdir -p build/recovery
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir build/recovery firmware/esp32c3_recovery_r4
+          test -s build/recovery/esp32c3_recovery_r4.ino.bin
+          test -s build/recovery/esp32c3_recovery_r4.ino.bootloader.bin
+          test -s build/recovery/esp32c3_recovery_r4.ino.partitions.bin
+          cp firmware/releases/esp32-c3/v0.10/boot_app0.bin build/recovery/boot_app0.bin
+          printf '%s\n' 'ESP32-C3 only, bootloader 0x0, partitions 0x8000, boot_app0 0xe000, app 0x10000. No NVM programming of E703.11.' > build/recovery/FLASH.txt
+          sha256sum build/recovery/*.bin > build/recovery/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ESP32-C3-Recovery-R4-v0.18
+          path: build/recovery/
+          if-no-files-found: error
