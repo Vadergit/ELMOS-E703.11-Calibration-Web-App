@@ -79,7 +79,7 @@ async function preparePro(clock,requestBoot){
 const dialog=document.createElement('dialog');
 dialog.id='programmerDialog';dialog.className='card';
 dialog.setAttribute('aria-labelledby','programmerTitle');
-dialog.style.cssText='width:min(680px,94vw);max-height:88vh;overflow:auto;margin:auto;padding:22px;scrollbar-gutter:stable';
+dialog.style.cssText='width:min(1080px,94vw);max-height:90vh;overflow:auto;margin:auto;padding:22px;scrollbar-gutter:stable';
 const progressStyle=document.createElement('style');
 progressStyle.textContent=`
 #programmerDialog::backdrop{background:color-mix(in srgb,Canvas 82%,#6e8194);}
@@ -105,10 +105,82 @@ progressStyle.textContent=`
 #programmerDialog #programmerBar:indeterminate{background:linear-gradient(90deg,transparent 0%,#1681bd 35%,#1681bd 65%,transparent 100%) 0 0/45% 100% no-repeat,color-mix(in srgb,CanvasText 14%,Canvas);animation:programmer-working 1.5s ease-in-out infinite alternate;}
 @keyframes programmer-working{from{background-position:0 0,0 0;}to{background-position:100% 0,0 0;}}
 @media(prefers-reduced-motion:reduce){#programmerDialog #programmerBar:indeterminate{animation:none;}}
+#programmerDialog .programmer-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,0.9fr);align-items:start;gap:22px;}
+#programmerDialog .programmer-main,#programmerDialog .programmer-pinouts{min-width:0;}
+#programmerDialog .programmer-pinouts{border:1px solid color-mix(in srgb,CanvasText 17%,transparent);border-radius:12px;padding:16px;background:color-mix(in srgb,Canvas 97%,CanvasText);}
+#programmerDialog .programmer-pinouts h3{margin:0 0 8px;font-size:17px;}
+#programmerDialog .programmer-pinouts h4{margin:0;font-size:15px;}
+#programmerDialog .programmer-pinouts [hidden]{display:none!important;}
+#programmerDialog .programmer-pinouts figure{margin:12px 0;padding:10px;background:color-mix(in srgb,Canvas 95%,CanvasText);border-radius:8px;}
+#programmerDialog .programmer-pinouts .image-area{display:grid;place-items:center;}
+#programmerDialog .programmer-pinouts .board-photo{position:relative;width:min(100%,var(--photo-width));}
+#programmerDialog .programmer-pinouts .esp-photo{--photo-width:250px;}
+#programmerDialog .programmer-pinouts .pro-photo{--photo-width:370px;}
+#programmerDialog .programmer-pinouts .board-photo img{display:block;width:100%;height:auto;border-radius:5px;}
+#programmerDialog .programmer-pinouts .pin{--pin-color:#374151;display:inline-grid;place-items:center;box-sizing:border-box;width:20px;height:20px;flex:none;border-radius:50%;color:#fff;background:var(--pin-color);font:700 11px/1 system-ui,sans-serif;}
+#programmerDialog .programmer-pinouts .board-photo .pin{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);border:1px solid #fff;box-shadow:0 0 0 1px #17232c;}
+#programmerDialog .programmer-pinouts .pin.aodo{--pin-color:#b42318;}
+#programmerDialog .programmer-pinouts .pin.sda{--pin-color:#1454a7;}
+#programmerDialog .programmer-pinouts .pin.scl{--pin-color:#087367;}
+#programmerDialog .programmer-pinouts .pin.power{--pin-color:#713cab;}
+#programmerDialog .programmer-pinouts figcaption,#programmerDialog .programmer-pinouts .note{font-size:12px;line-height:1.45;margin:8px 0 0;}
+#programmerDialog .programmer-pinouts table{width:100%;border-collapse:collapse;font-size:12px;line-height:1.4;}
+#programmerDialog .programmer-pinouts th,#programmerDialog .programmer-pinouts td{padding:7px 5px;border-bottom:1px solid color-mix(in srgb,CanvasText 14%,transparent);text-align:left;vertical-align:middle;}
+#programmerDialog .programmer-pinouts th[scope="row"]{white-space:nowrap;}
+#programmerDialog .programmer-pinouts th .pin{margin-right:5px;vertical-align:middle;}
+#programmerDialog .programmer-pinouts .pinout-help{margin-top:10px;font-size:12px;}
+#programmerDialog .programmer-pinouts .pinout-help p{margin:6px 0;}
+@media(max-width:820px){#programmerDialog .programmer-layout{grid-template-columns:minmax(0,1fr);gap:12px;}}
 @media(max-width:480px){#programmerDialog .programmer-steps span{font-size:10px;}#programmerDialog .programmer-progress{padding:12px;}}
 `;
 document.head.append(progressStyle);
-dialog.innerHTML='<div class="flex" style="justify-content:space-between;align-items:center;gap:12px"><h2 id="programmerTitle">DIY-Programmer-Firmware</h2><button type="button" id="programmerClose">Schliessen</button></div><p class="muted small" id="programmerConnection"></p><div class="settings-group"><label>Programmer <select id="programmerBoard"><option value="esp">ESP32-C3 SuperMini</option><option value="pro">Arduino Pro Micro</option></select></label><label id="programmerVersionLabel">Firmware <select id="programmerVersion"><option value="0.20">v0.20 · Standard + SSC Recovery (Labor)</option><option value="0.17">v0.17 · Standard (Labor)</option><option value="0.16">v0.16 · One-Wire-Test</option><option value="0.14">v0.14 · Rückfallversion</option></select></label><label id="programmerClockLabel" hidden>Ausführung <select id="programmerClock"><option value="">Bitte wählen</option><option value="16">5 V / 16 MHz</option><option value="8">3,3 V / 8 MHz</option></select></label><p class="small muted">Nur Firmware des DIY-Adapters. Keine Sensor-NVM-Programmierung. Abgleichdaten vorher sichern, Sensor möglichst abstecken. USB beim Flashen nicht entfernen. Laborfirmware nicht vollständig hardwarevalidiert.</p><label class="toggle"><input type="checkbox" id="programmerConfirm"><span>Ich habe den richtigen Programmer gewählt und alle Abgleichdaten gesichert.</span></label><div class="flex" style="gap:8px;flex-wrap:wrap"><button type="button" id="programmerStart" class="primary">Firmware installieren</button><button type="button" id="programmerBoot" hidden>Bootloader auswählen</button><button type="button" id="programmerCancelBoot" hidden>Abbrechen</button></div></div><section id="programmerProgress" class="programmer-progress" aria-label="Firmware-Fortschritt"><div class="programmer-progress-head"><strong id="programmerPhase">Bereit zur Installation</strong><span id="programmerPercent"></span></div><div class="programmer-steps" aria-label="Ablaufschritte"><span>Vorbereiten</span><span>Installieren</span><span>Neustart</span><span>Verbinden</span><span>Prüfen</span></div><progress id="programmerBar" max="100" value="0" aria-label="Fortschritt des aktuellen Schritts"></progress><p id="programmerStatus" role="status" aria-live="polite">Bereit.</p></section><details><summary>Anschlusspläne und manuelle Installation</summary><p class="small">Bei einem noch nicht erteilten USB-Zugriff oder einem neuen Bootloader-Port kann ein Browser-Auswahldialog erforderlich sein.</p><a href="docs/ESP32_C3_PLC_TEST.md" target="_blank" rel="noopener">ESP32-C3 Anschlussplan</a> · <a href="docs/PRO_MICRO_PLC_TEST.md" target="_blank" rel="noopener">Pro Micro Anschlussplan</a><p class="small">Nur wenn keine USB-Verbindung im Kalibrierassistenten offen ist: <a href="firmware-update.html" target="_blank" rel="noopener" id="programmerStandalone">Standalone-Installer</a>.</p></details>';
+dialog.innerHTML=`<div class="flex" style="justify-content:space-between;align-items:center;gap:12px"><h2 id="programmerTitle">DIY-Programmer-Firmware</h2><button type="button" id="programmerClose">Schliessen</button></div><p class="muted small" id="programmerConnection"></p><div class="programmer-layout"><div class="programmer-main"><div class="settings-group"><label>Programmer <select id="programmerBoard"><option value="esp">ESP32-C3 SuperMini</option><option value="pro">Arduino Pro Micro</option></select></label><label id="programmerVersionLabel">Firmware <select id="programmerVersion"><option value="0.20">v0.20 · Standard + SSC Recovery</option><option value="0.17">v0.17 · Standard</option><option value="0.16">v0.16 · One-Wire-Test</option><option value="0.14">v0.14 · Rückfallversion</option></select></label><label id="programmerClockLabel" hidden>Ausführung <select id="programmerClock"><option value="">Bitte wählen</option><option value="16">5 V / 16 MHz</option><option value="8">3,3 V / 8 MHz</option></select></label><p class="small muted">Nur Firmware des DIY-Adapters. Keine Sensor-NVM-Programmierung. Abgleichdaten vorher sichern, Sensor möglichst abstecken. USB beim Flashen nicht entfernen. Firmware noch nicht vollständig hardwarevalidiert.</p><label class="toggle"><input type="checkbox" id="programmerConfirm"><span>Ich habe den richtigen Programmer gewählt und alle Abgleichdaten gesichert.</span></label><div class="flex" style="gap:8px;flex-wrap:wrap"><button type="button" id="programmerStart" class="primary">Firmware installieren</button><button type="button" id="programmerBoot" hidden>Bootloader auswählen</button><button type="button" id="programmerCancelBoot" hidden>Abbrechen</button></div></div><section id="programmerProgress" class="programmer-progress" aria-label="Firmware-Fortschritt"><div class="programmer-progress-head"><strong id="programmerPhase">Bereit zur Installation</strong><span id="programmerPercent"></span></div><div class="programmer-steps" aria-label="Ablaufschritte"><span>Vorbereiten</span><span>Installieren</span><span>Neustart</span><span>Verbinden</span><span>Prüfen</span></div><progress id="programmerBar" max="100" value="0" aria-label="Fortschritt des aktuellen Schritts"></progress><p id="programmerStatus" role="status" aria-live="polite">Bereit.</p></section><details><summary>Manuelle Installation</summary><p class="small">Bei einem neuen Bootloader-Port kann ein Browser-Auswahldialog erforderlich sein.</p><p class="small" id="programmerStandalone">Nur ohne offene USB-Verbindung im Kalibrierassistenten: <a href="firmware-update.html" target="_blank" rel="noopener">Standalone-Installer</a>.</p></details></div><aside class="programmer-pinouts" aria-labelledby="programmerPinoutTitle"><h3 id="programmerPinoutTitle">Anschlussplan &amp; Pinout</h3><section id="programmerPinoutEsp"><h4>ESP32-C3 SuperMini</h4><figure>
+      <div class="image-area">
+        <div class="board-photo esp-photo">
+          <img src="assets/boards/esp32-c3-supermini.png" width="464" height="388" alt="ESP32-C3 SuperMini von oben, USB-C-Anschluss oben">
+          <span class="pin aodo" style="--x:75.3%;--y:41.3%" aria-hidden="true">1</span>
+          <span class="pin sda" style="--x:24.1%;--y:22%" aria-hidden="true">2</span>
+          <span class="pin scl" style="--x:24.1%;--y:31.8%" aria-hidden="true">3</span>
+          <span class="pin power" style="--x:24.1%;--y:61.1%" aria-hidden="true">4</span>
+          <span class="pin" style="--x:75.3%;--y:22%" aria-hidden="true">5</span>
+        </div>
+      </div>
+      <figcaption>USB-C oben. Die Nummern kennzeichnen die Anschlüsse in der Tabelle.</figcaption>
+    </figure>
+<table aria-label="Anschlüsse ESP32-C3 SuperMini">
+      <thead><tr><th scope="col">ESP32-C3</th><th scope="col">Elmos E703.11</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><span class="pin aodo" aria-hidden="true">1</span>GPIO4</th><td>AODO (Pin 14) · One-Wire</td></tr>
+        <tr><th scope="row"><span class="pin sda" aria-hidden="true">2</span>GPIO6</th><td>SDA (Pin 11) · I²C</td></tr>
+        <tr><th scope="row"><span class="pin scl" aria-hidden="true">3</span>GPIO7</th><td>SCL (Pin 10) · I²C</td></tr>
+        <tr><th scope="row"><span class="pin power" aria-hidden="true">4</span>GPIO10</th><td>Optional: Enable am Lastschalter für Sensor-VDD</td></tr>
+        <tr><th scope="row"><span class="pin " aria-hidden="true">5</span>GND</th><td>Sensor-GND</td></tr>
+      </tbody>
+    </table>
+<p class="note">Sensorversorgung und Signalpegel: 3,3 V. Bei I²C-Auswahl über NCS/SA0 den Sensor-Pin 9 mit GND verbinden.</p><div class="pinout-help"><a href="docs/ESP32_C3_PLC_TEST.md" target="_blank" rel="noopener">Ausführliche Anschlussanleitung</a></div></section><section id="programmerPinoutPro" hidden><h4>Arduino Pro Micro</h4><figure>
+      <div class="image-area">
+        <div class="board-photo pro-photo">
+          <img src="assets/boards/pro-micro.png" width="679" height="349" alt="Pro Micro von oben, USB-Anschluss links">
+          <span class="pin aodo" style="--x:60.2%;--y:92%" aria-hidden="true">1</span>
+          <span class="pin sda" style="--x:45.7%;--y:92%" aria-hidden="true">2</span>
+          <span class="pin scl" style="--x:53%;--y:92%" aria-hidden="true">3</span>
+          <span class="pin power" style="--x:82%;--y:92%" aria-hidden="true">4</span>
+          <span class="pin" style="--x:38.3%;--y:92%" aria-hidden="true">5</span>
+        </div>
+      </div>
+      <figcaption>USB links. Die Nummern kennzeichnen die Anschlüsse in der Tabelle.</figcaption>
+    </figure>
+<table aria-label="Anschlüsse Pro Micro">
+      <thead><tr><th scope="col">Pro Micro</th><th scope="col">Elmos E703.11</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><span class="pin aodo" aria-hidden="true">1</span>D4</th><td>AODO (Pin 14) · One-Wire</td></tr>
+        <tr><th scope="row"><span class="pin sda" aria-hidden="true">2</span>D2</th><td>SDA (Pin 11) · I²C</td></tr>
+        <tr><th scope="row"><span class="pin scl" aria-hidden="true">3</span>D3</th><td>SCL (Pin 10) · I²C</td></tr>
+        <tr><th scope="row"><span class="pin power" aria-hidden="true">4</span>D7</th><td>Optional: Enable am Lastschalter für Sensor-VDD</td></tr>
+        <tr><th scope="row"><span class="pin " aria-hidden="true">5</span>GND</th><td>Sensor-GND</td></tr>
+      </tbody>
+    </table>
+<p class="note">Sensorversorgung und Signalpegel passend zur Pro-Micro-Version: 3,3 V (8 MHz) oder 5 V (16 MHz).</p><div class="pinout-help"><a href="docs/PRO_MICRO_PLC_TEST.md" target="_blank" rel="noopener">Ausführliche Anschlussanleitung</a></div></section><div class="pinout-help"><p><strong>One-Wire:</strong> AODO und gemeinsame Masse anschliessen; Sensor passend versorgen.</p><p><strong>I²C:</strong> SDA, SCL und gemeinsame Masse anschliessen. Für dauerhaftes Speichern muss der Sensor nach dem Einschalten direkt über I²C antworten. Sensor-VDD bei Bedarf über einen Lastschalter schalten. Der Enable-Pin ist kein direkter Versorgungsanschluss.</p></div></aside></div>`;
 document.body.append(dialog);
 const status=$('programmerStatus'), board=$('programmerBoard'),version=$('programmerVersion'),clock=$('programmerClock'),confirm=$('programmerConfirm'),start=$('programmerStart');
 let busy=false,phase=0;
@@ -137,6 +209,8 @@ function refresh(){
  $('programmerConnection').textContent=info?.port?(info.board||'USB-Port offen')+' · vorhandener COM-Port wird übernommen':'Kein USB-Port verbunden · einmalige Auswahl beim Start.';
  const reason=api()?.eligibility(board.value)||(!api()?'Integration in diesem App-Modus nicht verfügbar.':'');
  $('programmerVersionLabel').hidden=board.value!=='esp';$('programmerClockLabel').hidden=board.value!=='pro';
+ $('programmerPinoutEsp').hidden=board.value!=='esp';
+ $('programmerPinoutPro').hidden=board.value!=='pro';
  $('programmerStandalone').hidden=!!info?.port||busy;
   $('programmerClose').disabled=busy;
  for(const el of [board,version,clock,confirm])el.disabled=busy;

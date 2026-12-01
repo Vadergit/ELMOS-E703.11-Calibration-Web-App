@@ -7,7 +7,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('programmer is a settings action, not a new window',()=>{
  const html=read('index.html');
  assert.match(html,/<button[^>]+id="programmerOpen"/);
- assert.match(html,/programmer-integrated\.js\?v=2/);
+ assert.match(html,/programmer-integrated\.js\?v=3/);
  assert.doesNotMatch(html,/<a href="firmware-update\.html"[^>]*class="settings-resource-link"/);
 });
 test('exclusive firmware handover closes original port before installer and restores same port',()=>{
@@ -95,4 +95,25 @@ test('programmer has one persistent step panel, thicker progress and opaque stab
  assert.match(js,/Schritt '\+phase\+'\/5/);
  assert.match(js,/percent:total>0/);
  assert.doesNotMatch(js,/programmerProgress'\)\.hidden/);
+});
+
+test('integrated programmer shows original numbered pinout for selected board without expanding details',()=>{
+ const js=read('programmer-integrated.js'),original=read('firmware-update.html');
+ assert.doesNotMatch(js,/v0\.(20|17)[^<]*\(Labor\)/);
+ assert.match(js,/Firmware noch nicht vollständig hardwarevalidiert/);
+ for(const [name,id,asset] of [['esp32','Esp','esp32-c3-supermini'],['pro-micro','Pro','pro-micro']]){
+  const start=original.indexOf('<section class="board" aria-labelledby="'+name+'">');
+  const end=original.indexOf('</section>',start);
+  const board=original.slice(start,end);
+  const figure=board.match(/<figure>[\s\S]*?<\/figure>/)[0];
+  const table=board.match(/<table[\s\S]*?<\/table>/)[0];
+  assert.ok(js.includes(figure),'Original labelled board photo preserved');
+  assert.ok(js.includes(table),'Original complete pin mapping preserved');
+  assert.ok(fs.existsSync(path.join(__dirname,'..','assets','boards',asset+'.png')));
+  assert.match(js,new RegExp('id="programmerPinout'+id+'"'));
+ }
+ assert.match(js,/\$\('programmerPinoutEsp'\)\.hidden=board\.value!=='esp'/);
+ assert.match(js,/\$\('programmerPinoutPro'\)\.hidden=board\.value!=='pro'/);
+ assert.match(js,/<aside class="programmer-pinouts"/);
+ assert.doesNotMatch(js,/<details><summary>Anschlusspläne/);
 });
