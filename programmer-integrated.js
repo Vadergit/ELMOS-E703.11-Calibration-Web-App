@@ -190,7 +190,7 @@ function report(message,{phase:next,percent=null,complete=false,result=''}={}){
  if(next!==undefined)phase=Math.max(phase,next);
  if(status.textContent!==message)status.textContent=message;
  progressPanel.dataset.result=complete?'success':result;
- const title=complete?'Installation abgeschlossen':result==='error'?'Installation nicht bestätigt':result==='warn'?(phase?'Manuelle Wiederverbindung nötig':'Hinweis vor der Installation'):phase?'Schritt '+phase+'/5 · '+phaseNames[phase]:phaseNames[0];
+ const title=complete?'Installation abgeschlossen':result==='error'?'Installation nicht bestätigt':result==='warn'?(phase?'USB-Kabel ab- und wieder anstecken':'Hinweis vor der Installation'):phase?'Schritt '+phase+'/5 · '+phaseNames[phase]:phaseNames[0];
  $('programmerPhase').textContent=title;
  const known=Number.isFinite(percent)&&percent>=0;
  $('programmerPercent').textContent=complete?'100 %':known?Math.min(100,percent)+' %':busy&&!result?'Läuft …':'';
@@ -260,7 +260,7 @@ start.addEventListener('click',async()=>{
   report('Firmware-Dateien werden vorbereitet · bestehende Verbindung bleibt bis zur Übergabe offen',{phase:1});
   const install=family==='esp'?await prepareEsp(v):await preparePro(mhz,requestBoot);
   const result=await host.run({board:family,port,version:v,report,install:p=>install(p,report)});
-  if(!result.connected)report('Firmware geschrieben. Ursprünglicher USB-Port noch nicht verfügbar. Fenster schliessen und USB neu verbinden; Versionsprüfung ausstehend.',{result:'warn'});
+  if(!result.connected)report('Firmware geschrieben. USB-Kabel am Programmer abziehen, kurz warten und wieder einstecken. Anschliessend dieses Fenster schliessen und den Programmer im Kalibrierassistenten verbinden. Kein erneutes Flashen nötig. Die Firmware-Versionsprüfung steht noch aus.',{result:'warn'});
  }catch(e){report('Programmer: '+(e.message||e),{result:'error'});}
  finally{busy=false;confirm.checked=false;refresh();}
 });

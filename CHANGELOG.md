@@ -1,3 +1,7 @@
+## v0.7.299 – USB-Neustart nach Programmer-Installation
+
+Wenn der automatische USB-Wiederverbindungsversuch nach dem Flashen nicht gelingt, fordert der integrierte Installer ausdrücklich zum physischen Abziehen und erneuten Einstecken des USB-Kabels auf. Kein erneutes Flashen nötig; Versionsprüfung bleibt als ausstehend gekennzeichnet. Firmware, Reset- und Kommunikationslogik unverändert.
+
 ## v0.7.298 – Integrierter DIY-Programmer und Erstinstallation
 
 Programmer unter Einstellungen mit eigenem Fortschritt und sichtbaren Board-Pinouts. Auch fabrikneue ESP32-C3 und Pro Micro mit passender USB-Kennung ohne ELMOS-Firmware können installiert werden. Automatische Sensorprobes werden bei fehlendem Firmware-Handshake pausiert, der vorhandene USB-Port bleibt verfügbar. Bootloader-/Chipprüfung und Versionsprüfung bleiben erforderlich. Firmware-Binärdateien und Sensor-NVM-Logik unverändert. Bei jeder veröffentlichten App-Änderung die sichtbare App-Patchversion und Release-Cache-Keys erhöhen.

@@ -7,7 +7,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('programmer is a settings action, not a new window',()=>{
  const html=read('index.html');
  assert.match(html,/<button[^>]+id="programmerOpen"/);
- assert.match(html,/programmer-integrated\.js\?v=4/);
+ assert.match(html,/programmer-integrated\.js\?v=5/);
  assert.doesNotMatch(html,/<a href="firmware-update\.html"[^>]*class="settings-resource-link"/);
 });
 test('exclusive firmware handover closes original port before installer and restores same port',()=>{
@@ -141,7 +141,14 @@ test('unprogrammed known USB board is excluded from background sensor retries',(
 });
 test('visible patch version and installer cache key advanced',()=>{
  const html=read('index.html');
- assert.match(html,/data-app-version="0\.7\.298"/);
- assert.match(html,/E703\.11 · PSSC · v0\.7\.298/);
- assert.match(html,/programmer-integrated\.js\?v=4&amp;release=0\.7\.298/);
+ assert.match(html,/data-app-version="0\.7\.299"/);
+ assert.match(html,/E703\.11 · PSSC · v0\.7\.299/);
+ assert.match(html,/programmer-integrated\.js\?v=5&amp;release=0\.7\.299/);
+});
+
+test('completed flash with missing USB port explicitly instructs physical USB power cycle, not another flash',()=>{
+ const js=read('programmer-integrated.js');
+ assert.match(js,/USB-Kabel ab- und wieder anstecken/);
+ assert.match(js,/Firmware geschrieben\. USB-Kabel am Programmer abziehen, kurz warten und wieder einstecken/);
+ assert.match(js,/Kein erneutes Flashen nötig\. Die Firmware-Versionsprüfung steht noch aus/);
 });
