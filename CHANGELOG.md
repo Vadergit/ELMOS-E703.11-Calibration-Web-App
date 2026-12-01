@@ -1,3 +1,7 @@
+## v0.7.292 – Einheitliche Aufgabenauswahl
+
+Durchgängiger Button «Aufgabenauswahl» oben rechts, auch für klassische EEPROM-/Diagnoseansicht, Sensorbrücken-Rechner, Archiv, Nachmessung, Test / Logging und automatische Werkzeugdialoge. Separate Diagnose-/Hilfeseiten verlinken explizit die Kachelansicht. Bestehende Abbruch-, Archivierungs- und Schreibschutzprüfungen bleiben aktiv; laufende Geräteautomatisierung blockiert die Navigation.
+
 ## v0.7.291 – Bestätigten Auto-AFE beim Moduswechsel erhalten
 
 Wechsel zwischen Auto-AFE und Manuell erhält die bestätigten Messwerte bei unverändertem Sensor, Sitzung, PGA/Offset/Polarität, SVDD und Filterprofil. Bei Abweichung oder explizitem Neustart wird die Bestätigung verworfen. Keine RAM- oder NVM-Schreibaktion beim Moduswechsel. Bestehende Messreihen lassen die bestätigte Ansicht zu, nicht aber einen neuen Auto-AFE.
