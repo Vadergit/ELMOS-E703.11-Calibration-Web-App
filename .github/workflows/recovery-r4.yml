@@ -1,4 +1,4 @@
-name: Build isolated ESP32-C3 recovery R4
+name: Build isolated ESP32-C3 recovery R4 (troubleshooting only)
 on:
   push:
     branches: [recovery-r4-lab]
@@ -26,9 +26,18 @@ jobs:
           test -s build/recovery/esp32c3_recovery_r4.ino.partitions.bin
           cp firmware/releases/esp32-c3/v0.10/boot_app0.bin build/recovery/boot_app0.bin
           printf '%s\n' 'ESP32-C3 only, bootloader 0x0, partitions 0x8000, boot_app0 0xe000, app 0x10000. No NVM programming of E703.11.' > build/recovery/FLASH.txt
+          cat > build/recovery/WARNING.txt <<'WARNING'
+          WARNING — EXPERIMENTAL TROUBLESHOOTING ONLY
+          NOT FOR NORMAL USE, CALIBRATION OR PRODUCTION.
+          Use only expendable test hardware. Experimental startup sequences,
+          repeated power cycles and volatile RAM changes can render the SSC
+          inaccessible or potentially damage it. Recovery is not guaranteed.
+          E703.11 NVM programming is disabled, but this does not guarantee safety.
+          Reinstall the regular bridge firmware after troubleshooting.
+          WARNING
           sha256sum build/recovery/*.bin > build/recovery/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ESP32-C3-Recovery-R4-v0.18
+          name: ESP32-C3-Recovery-R4-v0.18-TROUBLESHOOTING-ONLY
           path: build/recovery/
           if-no-files-found: error
