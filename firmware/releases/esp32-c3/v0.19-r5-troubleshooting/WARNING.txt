@@ -1,0 +1,1 @@
+WARNING: TROUBLESHOOTING ONLY. Use expendable SSCs. Experimental timings and an explicitly confirmed NVM repair can make the SSC inaccessible or potentially damage it. Permanent PLC reserves AODO even after unplugging the programmer. Analyzer does not program NVM. Repair requires UID and CRC confirmation. Hardware validation pending.
