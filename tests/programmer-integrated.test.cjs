@@ -30,3 +30,48 @@ test('flasher checks chip, avoids eraseAll, and offers bootloader permission onl
  assert.match(js,/host\.info\(\)\.port\|\|await navigator\.serial\.requestPort/);
  assert.match(js,/await flashCaterina/);
 });
+
+const vm=require('node:vm');
+function harness({busy=false,closeOk=true,missing=false,wrongVersion=false,flashFails=false}={}){
+ const src=read('app.js'),start=src.indexOf(' function programmerEligibility(board)'),end=src.indexOf(' function recoveryEligibility(){',start);
+ assert.ok(start>=0&&end>start);
+ const events=[],port={readable:{},writable:{}};
+ const st={port,adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',chip:true,readerAlive:true,cmdQueue:Promise.resolve(),manualLivePause:false};
+ const context={window:{},st,demoEnabled:false,uiReady:true,programmerBusy:false,recoveryNeedsRefresh:false,
+ webSerialAvailable:()=>true,recoveryBlocked:()=>false,recoveryBusy:()=>busy,shouldConfirmPageLeave:()=>false,
+ cancelAutoReconnect:()=>events.push('cancelAuto'),clearTimeout:()=>{},postConnectProfileTimer:null,
+ stopLive:()=>events.push('stop'),startLive:()=>events.push('live'),renderStatus:()=>{},logging:()=>{},
+ disconnect:async()=>{events.push('disconnect');if(!closeOk)return false;st.port=null;port.readable=port.writable=null;st.chip=false;return true;},
+ navigator:{serial:{getPorts:async()=>missing?[]:[port]}},sleep:async()=>{},$:()=>({}),
+ connect:async p=>{assert.equal(p,port);events.push('connect');st.port=p;st.readerAlive=true;st.chip=true;port.readable=port.writable={};},
+ exchange:async cmd=>{assert.equal(cmd,'.VERSION');events.push('version');return wrongVersion?'# ESP32-C3 v0.17':'# ESP32-C3 v0.20';},
+ autoReconnectSuppressed:false};
+ vm.runInNewContext(src.slice(start,end),context);
+ const run=()=>context.window.ELMOS_PROGRAMMER.run({board:'esp',port,version:'0.20',report:()=>{},install:async p=>{
+  assert.equal(p,port);assert.equal(st.port,null);assert.equal(context.programmerBusy,true);events.push('flash');if(flashFails)throw Error('flash error');
+ }});
+ return {events,context,st,run};
+}
+test('simulated successful update releases, flashes, reconnects exact port and verifies version in order',async()=>{
+ const h=harness();const result=await h.run();
+ assert.equal(result.connected,true);assert.equal(result.version,'0.20');
+ assert.deepEqual(h.events,['cancelAuto','stop','disconnect','flash','connect','version','live']);
+ assert.equal(h.context.programmerBusy,false);
+});
+test('pending operation or failed port release never starts a flash',async()=>{
+ for(const options of [{busy:true},{closeOk:false}]){
+  const h=harness(options);await assert.rejects(h.run());
+  assert.ok(!h.events.includes('flash'));assert.equal(h.context.programmerBusy,false);
+ }
+});
+test('missing original port does not reconnect to another device or claim verified version',async()=>{
+ const h=harness({missing:true});const result=await h.run();
+ assert.equal(result.connected,false);assert.ok(!h.events.includes('connect'));
+ assert.equal(h.context.autoReconnectSuppressed,true);
+});
+test('flash failure or mismatched version releases the busy state and does not report success',async()=>{
+ for(const options of [{wrongVersion:true},{flashFails:true}]){
+  const h=harness(options);await assert.rejects(h.run());
+  assert.equal(h.context.programmerBusy,false);
+ }
+});

@@ -1,0 +1,30 @@
+name: Integrated DIY programmer
+on:
+  push:
+    paths:
+      - 'app.js'
+      - 'index.html'
+      - 'programmer-integrated.js'
+      - 'pro-micro-installer.js'
+      - 'tests/programmer-integrated.test.cjs'
+      - '.github/workflows/programmer-integrated.yml'
+  pull_request:
+    paths:
+      - 'app.js'
+      - 'index.html'
+      - 'programmer-integrated.js'
+      - 'pro-micro-installer.js'
+      - 'tests/programmer-integrated.test.cjs'
+      - '.github/workflows/programmer-integrated.yml'
+  workflow_dispatch:
+jobs:
+  programmer-handover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app.js
+      - run: node --input-type=module --check < programmer-integrated.js
+      - run: node --test tests/programmer-integrated.test.cjs
