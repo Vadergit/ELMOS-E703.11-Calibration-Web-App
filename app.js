@@ -187,7 +187,7 @@ if(typeof document!=='undefined') (function UI(){
  let autoPortInfo=null;
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  return uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  return !recoveryBlocked()&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -2514,16 +2514,94 @@ if(typeof document!=='undefined') (function UI(){
  };
 
  const rawLine=s=>{debugAppend('usb',{direction:String(s).startsWith('TX ')?'TX':String(s).startsWith('RX ')?'RX':'other',message:String(s)});if(window.ELMOS_ARCHIVE?.active&&(st.calTask||st.writing||st.nvmWorking))window.ELMOS_ARCHIVE.trace(s);st.log.push(now()+'  '+s);if(st.log.length>500)st.log.shift();$('usbLog').textContent=st.log.slice(-90).join('\n')};
- async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;let txt=new TextDecoder().decode(value);rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
+
+ // SSC Recovery shares this page's physical Web Serial connection. A modal
+ // owns an exclusive raw-stream lease; the existing reader is never replaced.
+ let recoveryLease=null,recoveryAcquiring=false,recoveryNeedsRefresh=false;
+ const recoveryBlocked=()=>recoveryLease||recoveryAcquiring;
+ function recoveryBusy(){
+  return st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||st.powerCycleRunning||
+   st.diagRunning||st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.afeWriteActive||
+   st.ramMeasurementStarting||st.bridgeReadBusy||usbConnectBusy||postConnectProfileBusy||
+   newCalibrationBusy||autoReconnectBusy||owLabBusy||window.ELMOS_TEST_LOGGER?.isBusy()||
+   window.ELMOS_GUIDED?.hasPendingOperation?.()||window.ELMOS_ARCHIVE?.active||
+   st.calStaged||st.calpoints?.length||st.points?.lo||st.points?.hi;
+ }
+ async function acquireRecoveryPort(){
+  if(recoveryBlocked())throw Error('Recovery besitzt bereits den USB-Zugriff.');
+  if(demoEnabled)throw Error('Recovery ist im Demo-Modus nicht verfügbar.');
+  if(!st.port||!st.readerAlive||st.adapterKind!=='bridge')throw Error('Zuerst ESP32-C3 mit dem Kalibrierassistenten verbinden. Der bereits gewählte Port wird danach übernommen.');
+  if(recoveryBusy())throw Error('Zuerst laufende Messungen, Archiv oder Abgleich abschliessen. Keine ungesicherten Messpunkte verwerfen.');
+  const physical=st.port;
+  recoveryAcquiring=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;cancelAutoReconnect();clearTimeout(postConnectProfileTimer);
+  try{
+   stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
+   if(st.port!==physical||!st.readerAlive||st.responseWait||recoveryBusy())throw Error('USB-Zugriff nicht frei; Recovery nicht gestartet.');
+   const lease={physical,controller:null,entered:false,exit:false,tail:'',released:false,rxError:false};
+   const readable=new ReadableStream({start(controller){lease.controller=controller},cancel(){lease.controller=null}});
+   const writable=new WritableStream({async write(bytes){
+    if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
+    const command=new TextDecoder().decode(bytes).trim();
+    if(!/^(VERSION|RECOVERY START|REPAIR PLAN|REPAIR [0-9A-F]{12} [0-9A-F]{4}|RECOVERY EXIT)$/.test(command))throw Error('Recovery-Befehl nicht freigegeben');
+    if(command==='RECOVERY START')lease.entered=true;
+    const writer=physical.writable.getWriter();try{await writer.write(bytes)}finally{writer.releaseLock()}
+   }});
+   recoveryLease=lease;recoveryAcquiring=false;
+   logging('SSC Recovery: bestehender USB-Port exklusiv übernommen; Live-Abfragen pausiert.');
+   show('connMsg','SSC Recovery läuft am bestehenden USB-Anschluss.','warn');
+   return {readable,writable,async open(){},async close(){
+    if(recoveryLease!==lease)return;
+    if(lease.entered&&!lease.exit)throw Error('Recovery-Modus nicht bestätigt beendet. USB bleibt gesperrt; Diagnose exportieren.');
+    recoveryLease=null;lease.released=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;
+    // All prior chip data and write proofs are stale after experimental resets.
+    if(lease.entered){
+     recoveryNeedsRefresh=true;
+     if(st.chip)markSensorUnavailable('SSC Recovery abgeschlossen; erneute Identifikation erforderlich.');
+     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,calibrationPreflight:null,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,calImage:null,calStaged:false,calVerified:false,nvmDone:false,plcAddressVerified:false});
+     cancelAutoReconnect();renderStatus();show('connMsg','Recovery beendet. USB bleibt verbunden; Sensor wird nach Schliessen neu geprüft.','success');
+    }else if(st.chip&&!st.manualLivePause)startLive();
+   }};
+  }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(st.chip&&!st.manualLivePause)startLive();throw e;}
+ }
+ function recoveryReceive(bytes){
+  const l=recoveryLease;if(!l)return false;
+  l.tail+=new TextDecoder().decode(bytes);
+  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(line==='RECOVERY_EXIT_OK STANDARD_MODE')l.exit=true;}
+  if(l.tail.length>8192)l.tail=l.tail.slice(-8192);
+  if(l.controller)try{l.controller.enqueue(bytes.slice())}catch(e){l.controller=null;}
+  return true;
+ }
+ function openSscRecovery(){
+  if(demoEnabled){show('connMsg','SSC Recovery benötigt echte Hardware.','warn');return;}
+  let dialog=$('sscRecoveryDialog');
+  if(!dialog){
+   dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main1" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   document.body.append(dialog);
+   const close=async()=>{
+    if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
+    dialog.close();
+    if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive)await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}
+   };
+   $('sscRecoveryClose').addEventListener('click',()=>void close());
+   dialog.addEventListener('cancel',e=>{e.preventDefault();void close()});
+  }
+  if(!dialog.open)dialog.showModal();
+ }
+ window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
+ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ssc-recovery]');if(b){e.preventDefault();openSscRecovery();}});
+
+ async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;if(recoveryReceive(value))continue;let txt=new TextDecoder().decode(value);rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
    if(st.port===port&&!st.closing)logging('USB-Lesefehler: '+e.message);
   }finally{
    if(st.port===port&&!st.closing){
+    if(recoveryLease){recoveryLease.rxError=true;try{recoveryLease.controller?.error(Error('USB-Lesekanal beendet'))}catch(_){}recoveryLease.controller=null;}
     st.readerAlive=false;st.adapterNoReply=true;st.chip=false;stopLive();renderStatus();
     show('connMsg','USB-Lesekanal zum SSP3 ist beendet. Kein zuverlässiger Adapterzugriff mehr. «SSP3-Port neu öffnen» verwenden.','warn');
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){return serialize(async()=>{if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error('USB-Verbindung nicht geöffnet');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+text.slice(0,18))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+text);await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
+ async function exchange(text,timeout=2500){return serialize(async()=>{if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error('USB-Verbindung nicht geöffnet');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+text.slice(0,18))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+text);await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -3947,6 +4025,7 @@ if(typeof document!=='undefined') (function UI(){
   return withProgress('Sensor wird initialisiert',()=>reinitializeSensorOperation(options),true);
  }
  async function reinitializeSensorOperation({newCalibrationStart=null}={}){
+  if(recoveryBlocked())throw Error('SSC Recovery aktiv');
   const port=st.port;
   if(!port||st.closing||st.reinitRunning)return;
   // Manual recovery has priority over background auto probes. Stop future
@@ -4214,6 +4293,7 @@ if(typeof document!=='undefined') (function UI(){
   renderStatus();
  }
  async function disconnect(){
+  if(recoveryBlocked())return false;
   const port=st.port;
   if(!port||st.closing)return false;
   if(st.nvmWorking||st.calTask||st.writing||st.powerCycleRunning||st.ramMeasurementStarting){
@@ -7145,7 +7225,7 @@ if(typeof document!=='undefined') (function UI(){
   return hardwareBusy||unsavedCalibration||unsavedProgramPlan;
  }
  window.addEventListener('beforeunload',e=>{
-  if(!shouldConfirmPageLeave(st))return;
+  if(!recoveryBlocked()&&!shouldConfirmPageLeave(st))return;
   e.preventDefault();
   e.returnValue=''; // Edge/Chromium compatibility; the browser controls the dialog text.
  });

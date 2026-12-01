@@ -101,10 +101,13 @@
   <div class="boards">
 
   <section class="board" aria-labelledby="esp32">
-    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.17 / v0.16 / v0.14</span></h2>
+    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.20 / v0.17 / v0.16 / v0.14</span></h2>
     <p>One-Wire und I²C. Wähle im USB-Dialog den ESP32-C3 SuperMini.</p>
     <p class="note"><strong>Neu in v0.14 (Labor):</strong> I²C-Erkennung auch für Sensoradressen 0x79–0x7F, einschliesslich 0x7D. Beide Adresspaare 0x6C/0x6D und 0x7C/0x7D am Sensor getestet. USB-Antworten werden vollständig gesendet, bevor der nächste Befehl verarbeitet wird. Die installierbare Firmware ist kompiliert. <strong>Der tatsächliche NVM-Schreibvorgang am Sensor ist noch nicht hardwarevalidiert.</strong> Nur mit einem entbehrlichen Testchip testen. Vor dem Firmwareupdate alle noch nicht gespeicherten Kalibrierdaten und das Original-NVM sichern. <a href="docs/ESP32_C3_PLC_TEST.md">Technische Details</a>.</p>
     <div class="actions">
+    <p class="note"><strong>v0.20 – Kombi-Firmware:</strong> Standard One-Wire/I²C und SSC Recovery ohne Firmwarewechsel. Recovery ist experimentell, nur für entbehrliche Testhardware; NVM-Reparatur kann den SSC unzugänglich machen. Kombi-Hardwarevalidierung noch nicht vollständig abgeschlossen.</p>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.20-combined-dev/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.20 installieren (Standard + Recovery)</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+    <p class="note">SSC Recovery direkt in der Aufgabenauswahl des Kalibrierassistenten öffnen.</p>
     <p class="note"><strong>v0.17:</strong> One-Wire unverändert aus der späteren v0.14-Quelle; I²C inklusive direktem Kaltstart und User-NVM-Schutz erhalten. Keine experimentellen One-Wire-Timing-Varianten. Hardware-Retest ausstehend; vor dem Update Original-NVM und Abgleichdaten sichern.</p>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.17/manifest.json">
       <button type="button" slot="activate" disabled>ESP32 v0.17 installieren</button>
