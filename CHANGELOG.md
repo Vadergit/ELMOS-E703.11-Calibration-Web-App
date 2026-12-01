@@ -1,3 +1,7 @@
+## v0.7.297 – ADC_S-Ziel im Auto-AFE-Livegraph
+
+Die gestrichelten Ziellinien und die Legende im geführten Auto-AFE verwenden den gewählten ADC_S-Zielwert und aktualisieren sich bei der Eingabe. Im manuellen und klassischen Modus bleibt die DSP-Referenz unverändert. Die 16-Bit-Grenzen und die Kalibrierlogik bleiben gleich.
+
 ## v0.7.296 – Auto-AFE in drei Druckschritten
 
 Die automatische Druck-AFE benötigt nur noch 0 % → 100 % → 0 %. Der real gemessene optimierte obere Endpunkt wird gespeichert und gemeinsam mit dem abschliessend gemessenen Nullpunkt geprüft. Die Kalibrierpunktaufnahme startet wieder beim unteren Referenzdruck. Sicherheitsprüfungen und Moduswechsel bleiben erhalten. Wiki (DE/EN) und Regressionstests angepasst.
