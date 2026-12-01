@@ -7680,7 +7680,39 @@ if(typeof document!=='undefined') (function UI(){
   runGuidedFixedFit,
   isSensorPort:port=>!!port&&st.port===port,
   exportFullDebug,
-  autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
+  autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
+  autoSetSupply:async(expected,code)=>{
+   if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!hasCurrentNvmBackup()||st.calTask||st.writing||st.nvmWorking||st.calpoints.length||st.calStaged)throw Error('Auto-AFE: freie, gesicherte Sensorsession erforderlich.');
+   const port=st.port;
+   if(await readCalibrationUid()!==expected.uid||st.port!==port||st.sessionIndex!==expected.session)throw Error('Sensor geändert.');
+   if(!await commitBridgeSupply(code)||st.port!==port||st.sessionIndex!==expected.session||bridgeSupplyCode(st.afe0)!==code)throw Error('Brückenspannung nicht bestätigt.');
+   return code;
+  },
+  autoAfeSample:async(expected,gain,supply,filter)=>{
+   if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!hasCurrentNvmBackup()||st.calTask||st.writing||st.nvmWorking||st.closing||st.measurementPeriod===0)throw Error('Auto-AFE: Sensor nicht frei oder keine gültige Messverbindung.');
+   const port=st.port,resume=st.live&&!st.manualLivePause;
+   const sameSession=()=>st.port===port&&st.chip&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing;
+   const checkProfile=async()=>{
+    if(!sameSession()||await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert.');
+    const actual=decodeSafeAFE(await readReg(R_AFE));
+    if(!['pga1','pga2','offset','bridgeInvert'].every(k=>actual[k]===gain[k])||bridgeSupplyCode(await readReg(R_BRIDGE))!==supply||!Array.isArray(filter)||!(await readFilterProfile()).every((w,i)=>w===filter[i]))throw Error('AFE, Brückenspannung oder Filter nicht bestätigt.');
+   };
+   stopLive();st.calTask=true;renderStatus();
+   try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+    await checkProfile();
+    const values=[];
+    for(let i=0;i<7;i++){
+     if(!sameSession())throw Error('Sensor geändert.');
+     await sleep(i===0?350:120);
+     await triggerSingleMeasurement({capture:true});
+     values.push(P.sign16(await readReg(0x2A)));
+    }
+    await checkProfile();
+    const ordered=values.slice().sort((a,b)=>a-b),adc=ordered[3],spread=ordered[6]-ordered[0],clipped=values.some(v=>v<=-32768||v>=32767);
+    return {adc:clipped?(values.some(v=>v<=-32768)?-32768:32767):adc,spread,stable:spread<=Math.max(35,Math.abs(adc)*0.002),values,clipped};
+   }finally{st.calTask=false;renderStatus();if(resume&&sameSession())startLive();}
+  },
   autoFreshSample:async(expected)=>{
    if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor/Session nicht frei oder geändert');
    const resume=st.live;stopLive();try{
