@@ -141,7 +141,8 @@ const ELMOS_HOME_NAVIGATION=(()=>{
  function init(){
   document.addEventListener('click',event=>{
    const button=event.target.closest?.('[data-task-home-close]');
-   if(button){event.preventDefault();requestDialogHome(button);}
+   if(button){event.preventDefault();requestDialogHome(button);return;}
+   if(event.target.closest?.('[data-workspace-home]')){event.preventDefault();requestHome();}
   });
   $('guidedHomeTop')?.addEventListener('click',()=>requestHome());
   $('guidedHomeStay')?.addEventListener('click',closeDialog);

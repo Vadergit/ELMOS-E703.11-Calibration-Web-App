@@ -54,9 +54,12 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await navPage.goto(origin);await navPage.waitForFunction(()=>window.ELMOS_HOME_NAVIGATION&&window.ELMOS_GUIDED?.isOpen());
  const home=navPage.locator('#guidedHomeTop');
  await home.waitFor({state:'visible'});
- await navPage.locator('[data-gw-task="nvm"]').click();await navPage.locator('#guidedNvmWorkspace').waitFor({state:'visible'});await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navPage.locator('[data-gw-task="nvm"]').click();await navPage.locator('#guidedNvmWorkspace').waitFor({state:'visible'});const bridgeHome=navPage.locator('#guidedNvmWorkspace [data-workspace-home]');await bridgeHome.waitFor({state:'visible'});await bridgeHome.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
  await navPage.locator('[data-gw-task="archive"]').click();await navPage.locator('#archiveWorkspace').waitFor({state:'visible'});await navPage.locator('#archiveClose').click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
- await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await home.waitFor({state:'visible'});await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await home.waitFor({state:'visible'});
+ for(const n of [7,8,10]){await navPage.evaluate(n=>window.ELMOS_GUIDED_API.navigate(n),n);const local=navPage.locator('[data-panel="'+n+'"] [data-workspace-home]');await local.waitFor({state:'visible'});await local.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());}
+ await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navPage.locator('#gwConnectionToggle').click();await navPage.locator('#gwWorkspaceHome').waitFor({state:'visible'});await navPage.locator('#gwWorkspaceHome').click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
  await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await navPage.goto(origin+'index.html#aufgabenauswahl');await navPage.locator('#gwPage0').waitFor({state:'visible'});
  await navContext.close();
  await restarted.close();
