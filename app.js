@@ -7596,7 +7596,7 @@ if(typeof document!=='undefined') (function UI(){
   owLabWorstWriterAssert(adapter);
   if(r.uid&&r.uid!==st.uid.hex)throw Error('Andere Chip-UID.');
   r.uid=st.uid.hex;r.writerFirmware=owLabFirmware();
-  owLabSetStage('backup','Original-NVM 64 Wörter + CRC sichern');
+  owLabSetStage('backup','Testprint prüfen · 64 NVM-Wörter und CRC lesen');
   r.original=await owLabRead();r.originalStartup=CAL.oneWireStartupStatus(r.original);
   owLabWorstPlan(r.original,r.original,'restore');
   await owLabCheckpoint('Original dauerhaft gesichert; nur PLC-/Startup-Bits, Clipping und CRC dürfen geändert werden.');
@@ -7788,13 +7788,14 @@ if(typeof document!=='undefined') (function UI(){
    if(message)$('owLabState').textContent=message+(owLabStorageError?' · '+owLabStorageError:'');
   }
  }
+ function openReproLab(){toggleSettings(false);$('owLabAdapter').value=st.port?st.adapterKind:$('adapterType').value;$('owLabMode').value='repro';owLabRender();if(!$('owLabDialog').open)$('owLabDialog').showModal();void owLabLoad().then(owLabRender);}
  // Optional lab initialization must never prevent the normal USB startup.
  try{
  $('owLabMode').value='repro';
  $('owLabStart').textContent='Kompletttest starten';
  $('owLabTitle').textContent='DEV · Kommunikation & Recovery';
  $('expertMode').addEventListener('change',owLabRender);
- function openReproLab(){toggleSettings(false);$('owLabAdapter').value=st.port?st.adapterKind:$('adapterType').value;$('owLabMode').value='repro';owLabRender();if(!$('owLabDialog').open)$('owLabDialog').showModal();void owLabLoad().then(owLabRender);}
+
  $('owLabOpen').addEventListener('click',openReproLab);
  window.addEventListener('hashchange',()=>{if(location.hash==='#kommunikation-test'&&uiReady)openReproLab();});
  $('owLabAdapter').addEventListener('change',owLabRender);
@@ -7806,7 +7807,7 @@ if(typeof document!=='undefined') (function UI(){
  $('owLabContinue').addEventListener('click',()=>owLabRun('continue'));
  $('owLabManual').addEventListener('click',()=>{if(window.confirm('Sensorversorgung sicher trennen und wieder anschliessen; ESP32 v0.14 unverändert lassen. Danach wird der Start erneut geprüft.'))owLabRun('manual')});
  $('owLabFinish').addEventListener('click',async()=>{if(owLabBusy||!owLabRecord||owLabRecord.worstMode&&!owLabRecord.restored||!window.confirm('Test ohne weitere Programmierung abschliessen? Protokoll bleibt exportierbar.'))return;owLabRecord.phase='complete';owLabSetStage('done','Test durch Benutzer abgeschlossen.');try{await owLabCheckpoint('Test abgeschlossen')}catch(e){owLabStorageError=e.message}owLabRender()});
- $('owLabExport').addEventListener('click',()=>{if(owLabRecord)download('ELMOS_OneWire_Lab_'+(owLabRecord.uid||'Diagnose')+'.json',JSON.stringify({schema:2,record:owLabRecord,journal:owLabJournal,storageError:owLabStorageError,exportedWhileRunning:owLabBusy,exportStage:owLabStage,exportDetail:owLabDetail,limitations:['VDD physikalisch nicht gemessen','Interne Magic-Cookie-Bits/Flanken der Firmware v0.14 über USB nicht sichtbar','Journal enthält alle während des Labortests erfassten Host-USB-Einträge und Registerlesungen. Bei Browserabsturz sind nur gespeicherte Checkpoints verfügbar.']},null,2))});
+ $('owLabExport').addEventListener('click',()=>{if(owLabRecord)download('ELMOS_Kommunikation_Diagnose_'+(owLabRecord.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',JSON.stringify({schema:2,record:owLabRecord,journal:owLabJournal,storageError:owLabStorageError,exportedWhileRunning:owLabBusy,exportStage:owLabStage,exportDetail:owLabDetail,limitations:['VDD physikalisch nicht gemessen','Interne Magic-Cookie-Bits/Flanken der Firmware v0.14 über USB nicht sichtbar','Journal enthält alle während des Labortests erfassten Host-USB-Einträge und Registerlesungen. Bei Browserabsturz sind nur gespeicherte Checkpoints verfügbar.']},null,2))});
  owLabRender();
  }catch(error){
   debugAppend('errors',{kind:'labUiInit',message:String(error.message||error),stack:error.stack});
@@ -7827,6 +7828,6 @@ if(typeof document!=='undefined') (function UI(){
   return;
  }
  // Start automatic USB access only after all modules and the initial UI are ready.
- if(location.hash==='#kommunikation-test')openReproLab();
+ if(location.hash==='#kommunikation-test'){try{openReproLab()}catch(e){show('connMsg','DEV-Kommunikationstest: '+e.message,'error')}}
  else if(!demoEnabled&&webSerialAvailable())setTimeout(()=>auto().catch(()=>{}),350);
 })();
