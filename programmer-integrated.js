@@ -83,6 +83,12 @@ dialog.style.cssText='width:min(1080px,94vw);max-height:90vh;overflow:auto;margi
 const progressStyle=document.createElement('style');
 progressStyle.textContent=`
 #programmerDialog::backdrop{background:color-mix(in srgb,Canvas 82%,#6e8194);}
+#programmerRestartDialog{box-sizing:border-box;width:min(460px,90vw);max-height:85vh;overflow:auto;margin:auto;padding:24px;border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:14px;background:Canvas;color:CanvasText;box-shadow:0 12px 42px #0003;}
+#programmerRestartDialog::backdrop{background:rgba(20,36,50,.52);}
+#programmerRestartDialog h2{font-size:22px;line-height:1.25;margin:0 0 12px;}
+#programmerRestartDialog p,#programmerRestartDialog li{line-height:1.5;}
+#programmerRestartDialog ol{padding-left:22px;margin:12px 0 18px;}
+#programmerRestartDialog button{width:100%;margin-top:10px;}
 #programmerDialog h2{margin:0;font-size:clamp(20px,3vw,26px);}
 #programmerDialog .programmer-progress{margin:16px 0;padding:16px;border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:12px;background:color-mix(in srgb,Canvas 94%,CanvasText);min-height:154px;box-sizing:border-box;}
 #programmerDialog .programmer-progress[data-result="success"]{border-color:#26865c;}
@@ -182,6 +188,18 @@ dialog.innerHTML=`<div class="flex" style="justify-content:space-between;align-i
     </table>
 <p class="note">Sensorversorgung und Signalpegel passend zur Pro-Micro-Version: 3,3 V (8 MHz) oder 5 V (16 MHz).</p><div class="pinout-help"><a href="docs/PRO_MICRO_PLC_TEST.md" target="_blank" rel="noopener">Ausführliche Anschlussanleitung</a></div></section><div class="pinout-help"><p><strong>One-Wire:</strong> AODO und gemeinsame Masse anschliessen; Sensor passend versorgen.</p><p><strong>I²C:</strong> SDA, SCL und gemeinsame Masse anschliessen. Für dauerhaftes Speichern muss der Sensor nach dem Einschalten direkt über I²C antworten. Sensor-VDD bei Bedarf über einen Lastschalter schalten. Der Enable-Pin ist kein direkter Versorgungsanschluss.</p></div></aside></div>`;
 document.body.append(dialog);
+const restartDialog=document.createElement('dialog');
+restartDialog.id='programmerRestartDialog';
+restartDialog.setAttribute('aria-labelledby','programmerRestartTitle');
+restartDialog.setAttribute('aria-describedby','programmerRestartDescription');
+restartDialog.innerHTML='<h2 id="programmerRestartTitle">USB-Kabel ab- und wieder anstecken</h2><p id="programmerRestartDescription"><strong>Firmware wurde geschrieben.</strong> Der Programmer antwortet nach dem Neustart noch nicht. Ein physischer USB-Neustart ist nötig.</p><ol><li>USB-Kabel am Programmer abziehen.</li><li>Kurz warten und wieder einstecken.</li><li>Danach unten bestätigen und im Kalibrierassistenten verbinden.</li></ol><p><strong>Kein erneutes Flashen nötig.</strong> Die Firmware-Version ist noch nicht bestätigt.</p><button type="button" class="primary" id="programmerRestartDone" autofocus>USB wieder eingesteckt – weiter</button>';
+document.body.append(restartDialog);
+restartDialog.addEventListener('cancel',e=>e.preventDefault());
+$('programmerRestartDone').addEventListener('click',()=>{
+ restartDialog.close();
+ if(dialog.open)dialog.close();
+});
+function showRestartPrompt(){if(!restartDialog.open)restartDialog.showModal();}
 const status=$('programmerStatus'), board=$('programmerBoard'),version=$('programmerVersion'),clock=$('programmerClock'),confirm=$('programmerConfirm'),start=$('programmerStart');
 let busy=false,phase=0;
 const phaseNames=['Bereit zur Installation','Vorbereitung','Firmware installieren','Programmer neu starten','USB-Verbindung wiederherstellen','Firmware-Version prüfen'];
@@ -253,6 +271,7 @@ start.addEventListener('click',async()=>{
  if(busy||start.disabled)return;
  const host=api(),family=board.value,v=family==='esp'?version.value:'0.29',mhz=clock.value;
  const error=host?.eligibility(family);if(error){report(error,{result:'error'});return;}
+ let needsUsbRestart=false;
  busy=true;phase=0;report('USB-Port und Firmware-Auswahl werden vorbereitet',{phase:1});refresh();
  try{
   // Request permission directly from the user gesture only when necessary.
@@ -260,7 +279,10 @@ start.addEventListener('click',async()=>{
   report('Firmware-Dateien werden vorbereitet · bestehende Verbindung bleibt bis zur Übergabe offen',{phase:1});
   const install=family==='esp'?await prepareEsp(v):await preparePro(mhz,requestBoot);
   const result=await host.run({board:family,port,version:v,report,install:p=>install(p,report)});
-  if(!result.connected)report('Firmware geschrieben. USB-Kabel am Programmer abziehen, kurz warten und wieder einstecken. Anschliessend dieses Fenster schliessen und den Programmer im Kalibrierassistenten verbinden. Kein erneutes Flashen nötig. Die Firmware-Versionsprüfung steht noch aus.',{result:'warn'});
+  if(!result.connected){
+   needsUsbRestart=true;
+   report('Firmware geschrieben. USB-Kabel am Programmer abziehen, kurz warten und wieder einstecken. Anschliessend dieses Fenster schliessen und den Programmer im Kalibrierassistenten verbinden. Kein erneutes Flashen nötig. Die Firmware-Versionsprüfung steht noch aus.',{result:'warn'});
+  }
  }catch(e){report('Programmer: '+(e.message||e),{result:'error'});}
- finally{busy=false;confirm.checked=false;refresh();}
+ finally{busy=false;confirm.checked=false;refresh();if(needsUsbRestart)showRestartPrompt();}
 });

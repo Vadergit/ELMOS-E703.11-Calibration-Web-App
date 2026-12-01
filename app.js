@@ -2601,7 +2601,8 @@ if(typeof document!=='undefined') (function UI(){
     report('Firmware geschrieben · warte auf den ursprünglichen USB-Port',{phase:3});
     // Only use the exact previously granted runtime port. Never guess a
     // different device from VID/PID when two identical boards are attached.
-    for(let i=0;i<16;i++){
+    // Wait briefly for USB enumeration; perform at most one handshake.
+    for(let i=0;i<6;i++){
      await sleep(i===0?1000:500);
      const ports=await navigator.serial.getPorts();
      if(!ports.includes(port))continue;
@@ -2613,13 +2614,20 @@ if(typeof document!=='undefined') (function UI(){
      finally{programmerProgressReporter=null;}
      if(st.port===port&&st.readerAlive&&!st.adapterNoReply&&st.bridgeBoard===(board==='esp'?'ESP32-C3 SuperMini':'Arduino Pro Micro')){
       report('USB verbunden · Firmware-Version wird gelesen',{phase:5});
-      const response=await exchange('.VERSION',2500);
+      let response;
+      try{response=await exchange('.VERSION',2500);}
+      catch(error){
+       logging('Programmer Versionsabfrage nach Neustart: '+error.message);
+       if(st.port===port)await disconnect();
+       break;
+      }
       const actual=response.match(/\bv(\d+\.\d+(?:\.\d+)?)\b/i)?.[1];
       if(actual!==version)throw Error('Firmware geschrieben, aber Versionsprüfung fehlgeschlagen: '+(actual||response.trim().slice(0,100)));
       report('Firmware v'+actual+' bestätigt · USB verbunden'+(st.chip?' · Sensor erkannt':' · Sensor nicht erkannt'),{phase:5,complete:true});
       return {connected:true,version:actual};
      }
-     if(st.port===port&&!await disconnect())break;
+     if(st.port===port)await disconnect();
+     break; // No repeated open/close cycle after a failed firmware handshake.
     }
     return {connected:false,version};
    }finally{
@@ -4291,7 +4299,7 @@ if(typeof document!=='undefined') (function UI(){
    let result;
    for(let n=1;n<=3;n++){
     result=await withProgress('Verbindung wird aufgebaut · USB '+n+'/3',progress=>connectOperation(port,progress),true);
-    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===3||programmerAwaitingFirmware())break;
+    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===3||programmerAwaitingFirmware()||programmerBusy)break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
     cancelAutoReconnect();

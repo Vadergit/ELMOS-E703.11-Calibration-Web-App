@@ -1,3 +1,7 @@
+## v0.7.300 – Eindeutiger USB-Neustart nach dem Flashen
+
+Nach der Firmwareinstallation kurze USB-Erkennung (bis zu 3,5 s Wartezeit) und höchstens ein automatischer Verbindungsaufbau statt wiederholter Handshakes. Wenn die Verbindung oder Versionsabfrage nicht gelingt, erscheint ein separat zu bestätigendes Pop-up zum physischen Ab- und erneuten Anstecken des USB-Kabels. Flashen wird nicht wiederholt. Die Firmware-Version bleibt bis zur Prüfung unbestätigt. Keine Änderung an Firmware-Binärdateien oder Sensor-NVM-Schreiblogik.
+
 ## v0.7.299 – USB-Neustart nach Programmer-Installation
 
 Wenn der automatische USB-Wiederverbindungsversuch nach dem Flashen nicht gelingt, fordert der integrierte Installer ausdrücklich zum physischen Abziehen und erneuten Einstecken des USB-Kabels auf. Kein erneutes Flashen nötig; Versionsprüfung bleibt als ausstehend gekennzeichnet. Firmware, Reset- und Kommunikationslogik unverändert.
