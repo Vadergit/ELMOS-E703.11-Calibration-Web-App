@@ -7184,11 +7184,15 @@ if(typeof document!=='undefined') (function UI(){
  function owLabWorstPlan(before,original,step){
   const valid=w=>Array.isArray(w)&&w.length===64&&w.every(x=>Number.isInteger(x)&&x>=0&&x<=65535)&&CAL.crc16(w)===w[63]&&CAL.crc8(w)===(w[15]>>>8)&&CAL.oneWireStartupStatus(w).ok;
   if(!valid(before)||!valid(original)||![1,2,3].includes(CAL.oneWireStartupStatus(original).mode))throw Error('Worst Case benötigt CRC-geprüftes, analoges Referenz-NVM mit aktivem Startweg.');
-  const build=windowCode=>{const w=original.slice();w[17]&=~4;w[18]=(w[18]&~0x3000)|(windowCode<<12);w[19]&=~0x0180;w[63]=CAL.crc16(w);return w;};
+  const build=(windowCode,restricted=true)=>{const w=original.slice();w[17]&=~4;w[18]=(w[18]&~0x3000)|(windowCode<<12);if(restricted)w[19]&=~0x0180;w[63]=CAL.crc16(w);return w;};
   const four=build(0),ten=build(1);
+  const repro=owLabRecord?.testMode==='repro';
+  const bit=original.slice();bit[17]&=~4;bit[63]=CAL.crc16(bit);
+  const targets=repro?{'repro-bit':bit,'repro-200':build(2,false),'repro-10':build(1,false),'repro-4':build(0,false),'repro-worst4':four}:{};
+  const allowed=[original,four,ten,...Object.values(targets).filter(valid)];
   const same=(a,b)=>a.every((v,i)=>v===b[i]);
-  if(![original,four,ten].some(x=>same(before,x)))throw Error('NVM entspricht keinem freigegebenen Laborabbild.');
-  const after=step==='restore'?original.slice():step==='stage10'?ten:step==='worst4'?four:null;
+  if(!allowed.some(x=>same(before,x)))throw Error('NVM entspricht keinem freigegebenen Laborabbild.');
+  const after=step==='restore'?original.slice():step==='stage10'?ten:step==='worst4'?four:targets[step]||null;
   if(!after||!valid(after))throw Error('Ungültiges Worst-Case-Ziel.');
   const changes=after.flatMap((to,index)=>to===before[index]?[]:[{index,address:index*2,from:before[index],to}]);
   const mask={17:4,18:0x3000,19:0x0180,63:0xFFFF};
@@ -7196,7 +7200,7 @@ if(typeof document!=='undefined') (function UI(){
   return {before:before.slice(),after,changes,worstStep:step};
  }
  function owLabWorstWriterChecks(adapter){
-  const checks={adapter:owLabMatches(adapter)&&st.adapterKind===adapter,interface:st.iface==='plc',chip:!!st.chip,uid:!!st.uid?.hex,reader:!!st.readerAlive,plcAddress:!!st.plcAddressVerified,coldStart:owLabCold(adapter),firmware:owLabFwMatches(adapter,adapter==='bridge'?['0.14']:null)};
+  const checks={adapter:owLabMatches(adapter)&&st.adapterKind===adapter,interface:st.iface==='plc',chip:!!st.chip,uid:!!st.uid?.hex,reader:!!st.readerAlive,plcAddress:!!st.plcAddressVerified,coldStart:owLabCold(adapter),firmware:owLabFwMatches(adapter,owLabWorstVersions(adapter))};
   if(adapter==='ssp3')checks.psscRecovery=psscRecoveryProven();
   else Object.assign(checks,{esp32:st.bridgeBoard==='ESP32-C3 SuperMini',sensorPower:st.sensorPowerEnabled===true,genericRam:st.bridgeGenericRam===true,userNvm:st.bridgeUserNvm===true,outputNvm:st.bridgeOutputNvm===true,combinedRecovery:bridgeCombinedRecoveryReady(),noAfeRepair:!st.coldStartAfeRestored});
   return {adapter,firmware:owLabFirmware(),firmwareDescription:st.firmware,uid:st.uid?.hex??null,checks,failed:Object.keys(checks).filter(key=>!checks[key])};
@@ -7277,7 +7281,9 @@ if(typeof document!=='undefined') (function UI(){
    r.phase=started?'write-uncertain':'prewrite-failed';owLabEvent('Abbruch: '+e.message);throw e;
   }finally{
    try{
+    if(r.testMode==='repro'&&verified)await owLabReproProbe('Vor CM_CMD=0x0000 (abschliessende Schreibsperre)',read);
     await maintWrite(0x4E,0);
+    if(r.testMode==='repro'&&verified)await owLabReproProbe('Nach CM_CMD=0x0000 (vor USB-Trennung)',read);
     if(!ssp){const reply=await exchange('NVM DISARM');if(!/NVM DISARMED/i.test(reply))throw Error('NVM DISARM nicht bestätigt.');}
    }catch(e){verified=false;r.verified=false;r.phase='write-uncertain';owLabEvent('Schreibsperre nicht bestätigt: '+e.message);}
    st.ramWriteScope=null;st.nvmWorking=false;st.writing=false;st.calTask=false;renderStatus();
@@ -7333,6 +7339,7 @@ if(typeof document!=='undefined') (function UI(){
   const coverage=['dauerhaft','4 ms','10 ms','200 ms','aus'].map(profile=>{const summaries=(r.matrixSummaries||[]).filter(x=>x.profile===profile);return profile+': '+(summaries.length?summaries.map(x=>x.firmwareLabel+' '+(x.blocked?'nicht durchgeführt':x.successes+'/'+x.total+' erfolgreich')).join(', '):'offen');});
   const durations=entries.map(x=>x.durationMs).filter(Number.isFinite);
   const timing=durations.length?'\nDauer pro Versuch: min '+(Math.min(...durations)/1000).toFixed(2)+' s · Mittel '+(durations.reduce((a,b)=>a+b,0)/durations.length/1000).toFixed(2)+' s · max '+(Math.max(...durations)/1000).toFixed(2)+' s':'';
+  if(r.testMode==='repro')return 'Kommunikations-Reproduktion · 1 Versuch je Startvariante\n'+(r.reproStages||[]).map(x=>x.label+': '+x.result).join('\n')+'\n'+lines.join('\n')+'\nOriginal wiederhergestellt: '+(r.restored?'ja, 64/64 bestätigt':'nicht bestätigt');
   if(r.worstMode)return 'Worst Case – NVM-Schritte: '+(r.worstWrites||[]).map(x=>x.step+' ('+(x.adapter||'ssp3')+', '+x.changes.length+' Wörter, CRC geprüft)').join(', ')+'\n'+(r.worstChecks||[]).map(x=>x.label+' #'+x.repeat+': '+x.result).join('\n')+'\nSchreibtest: '+(r.writerWorstPassed?'bestätigt':'nicht bestätigt')+' · Adaptervergleich: '+(r.compareOther===false?'nicht gewählt':r.compareWorstPassed||r.bridgeWorstPassed?'bestätigt':'nicht bestätigt')+' · Original wiederhergestellt: '+(r.restored?'ja':'nicht bestätigt');
   return 'Testmatrix ('+(r.testMode==='quick'?'5 Standardstarts':r.testMode==='endurance'?'100 Standardstarts':'3 Wiederholungen je Variante')+'; kein Abbruch nach erstem Erfolg)\n'+(lines.join('\n')||'Noch keine Matrixmessung.')+timing+'\n\nProfilabdeckung:\n'+coverage.join('\n')+'\nNur vorhandenes Profil bzw. freigegebene 4-ms-Umstellung wird geprüft.';
  }
@@ -7345,7 +7352,7 @@ if(typeof document!=='undefined') (function UI(){
    owLabSetStage('done','Kein Startup-Fenster aktiv; NVM nur gelesen. Kaltstartmatrix nicht durchgeführt.');await owLabCheckpoint('Matrix aus Sicherheitsgründen übersprungen');return;
   }
   r.matrix??=[];
-  const repetitions=r.testMode==='quick'?5:r.testMode==='endurance'?100:3;
+  const repetitions=r.testMode==='repro'?1:r.testMode==='quick'?5:r.testMode==='endurance'?100:3;
   const variants=['quick','endurance'].includes(r.testMode)?[{id:'auto',mode:'auto'}]:owLabVariants(adapter);
   let successes=0,failed=0,unknown=0;
   for(const variant of variants){
@@ -7402,7 +7409,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   r.matrixSummary={profile,adapter,firmwareLabel:label,total:variants.length*repetitions,successes,failed,inconclusive:unknown,prewrite};
   (r.matrixSummaries??=[]).push({...r.matrixSummary});
-  r.phase=prewrite?'prepared':'complete';
+  r.phase=r.testMode==='repro'?'worst-hold':prewrite?'prepared':'complete';
   owLabSetStage(prewrite?'backup':'done','Matrix '+profile+' abgeschlossen: '+successes+' erfolgreich, '+failed+' fehlgeschlagen, '+unknown+' nicht eindeutig. Nicht gleichbedeutend mit bestandenem Magic-Cookie-Test.');
   await owLabCheckpoint('Testmatrix abgeschlossen');
   if(!st.chip&&st.port)await owLabDisconnect();
@@ -7514,6 +7521,96 @@ if(typeof document!=='undefined') (function UI(){
   }
   await owLabTest(port,adapter,versions,adapter==='ssp3'?'SSP3':'v0.14');
  }
+ async function owLabReproProbe(label,read=readReg){
+  const r=owLabRecord,entry={at:new Date().toISOString(),label,result:'inconclusive'};
+  (r.reproProbes??=[]).push(entry);
+  try{const uid=h(await read(0x38),2)+h(await read(0x52),2)+h(await read(0x50),2);entry.uid=uid;entry.cfg=await read(0x06);entry.cmStatus=await read(0x46);entry.result=uid===r.uid?'success':'uid-mismatch';}
+  catch(e){entry.error=String(e.message||e);entry.result='no-confirmed-response';}
+  owLabEvent(label+': '+entry.result,entry);
+  return entry;
+ }
+ async function owLabReproConnect(port,adapter,label){
+  const r=owLabRecord,versions=owLabWorstVersions(adapter);
+  const successful=(r.matrix||[]).filter(x=>x.adapter===adapter&&x.result==='success').map(x=>x.variant).reverse();
+  const variants=owLabVariants(adapter);
+  const choices=[null,...[...new Set([...successful,...variants.map(v=>v.id)])].map(id=>variants.find(v=>v.id===id)).filter(v=>v&&v.mode!=='auto')];
+  for(const variant of choices){
+   const old=$('plcBaud').value;
+   try{
+    owLabVariant=variant?{...variant,adapter}:null;
+    if(adapter==='bridge'&&variant?.rate)$('plcBaud').value=String(variant.rate);
+    await owLabReopen(port,adapter,label+' / '+(variant?.id||'auto'));
+    if(st.uid?.hex&&st.uid.hex!==r.uid)throw Error('Andere Chip-UID; kein Schreiben.');
+    if(owLabFwMatches(adapter,versions)&&st.uid?.hex===r.uid&&owLabWorstWriterReady(adapter)){
+     const actual=await owLabRead();
+     if(!CAL.sameNvmImage(actual,r.programmed||r.original))throw Error('NVM-Abweichung; kein Schreiben.');
+     return actual;
+    }
+   }catch(e){if(!owLabRetryableRead(e))throw e;owLabEvent('Recovery-Lesefehler: '+e.message);}
+   finally{owLabVariant=null;$('plcBaud').value=old;}
+  }
+  throw Error('Kein sicherer Recovery-Schreibzugriff bestätigt. Original nicht wiederhergestellt; JSON exportieren.');
+ }
+ async function owLabReproRestore(port,adapter){
+  const r=owLabRecord;
+  if(!r.original||!r.uid||['programming','write-uncertain'].includes(r.phase))throw Error('Unklarer Schreibzustand; keine automatische Wiederherstellung.');
+  r.restoreAdapter=adapter;r.phase='worst-hold';
+  await owLabCheckpoint('Original wiederherstellen: UID und vollständiges aktuelles NVM prüfen.');
+  const current=await owLabReproConnect(port,adapter,'Recovery vor Restore');
+  const plan=owLabWorstPlan(current,r.original,'restore');
+  if(plan.changes.length){r.planned=plan.after;r.changes=plan.changes;await owLabCheckpoint('Restore-Plan gesichert');await owLabWrite(plan);}
+  else{r.programmed=current.slice();r.verified=true;}
+  r.phase='worst-hold';await owLabCheckpoint('Original im NVM rückgelesen; Neustartprüfung folgt.');
+  await owLabReproConnect(port,adapter,'Original nach Neustart');
+  r.postBoot=await owLabRead();
+  if(!CAL.sameNvmImage(r.postBoot,r.original))throw Error('Original nach Neustart nicht bestätigt.');
+  r.restored=true;r.phase='complete';
+  owLabSetStage('done','Kompletttest beendet. Original-NVM 64/64 nach Wiederverbindung bestätigt; Einzelergebnisse im JSON.');
+  await owLabCheckpoint('Original wiederhergestellt.');
+ }
+ async function owLabReproStart(port){
+  const r=owLabRecord,adapter=r.writerAdapter,versions=owLabWorstVersions(adapter);
+  r.reproStages=[];r.reproProbes=[];
+  await owLabReopen(port,adapter,'Reproduktion: Originalverbindung');
+  owLabWorstWriterAssert(adapter);
+  if(r.uid&&r.uid!==st.uid.hex)throw Error('Andere Chip-UID.');
+  r.uid=st.uid.hex;r.writerFirmware=owLabFirmware();
+  owLabSetStage('backup','Original-NVM 64 Wörter + CRC sichern');
+  r.original=await owLabRead();r.originalStartup=CAL.oneWireStartupStatus(r.original);
+  owLabWorstPlan(r.original,r.original,'restore');
+  await owLabCheckpoint('Original dauerhaft gesichert; nur PLC-/Startup-Bits und CRC dürfen geändert werden.');
+  await owLabDrainLive();
+  st.calTask=true;st.writing=true;st.ramWriteScope='nvm';
+  try{
+   const before=await owLabReproProbe('Isolierter CM-Abschluss: vorher');
+   if(before.result!=='success')throw Error('Keine bestätigte Sensorantwort vor CM-Test.');
+   await maintWrite(0x4E,0);
+   const after=await owLabReproProbe('Isolierter CM-Abschluss: nachher');
+   if(after.result==='uid-mismatch')throw Error('Andere Chip-UID.');
+  }finally{st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();}
+  try{
+   await owLabMatrix(port,adapter,versions,'Original',false,true);
+   const phases=[['repro-bit','Nur PLC-Bit 2 aus'],['repro-200','200 ms, Upstream/Register unverändert'],['repro-10','10 ms, Upstream/Register unverändert'],['repro-4','4 ms, Upstream/Register unverändert'],['repro-worst4','4 ms, Upstream/Register aus']];
+   for(const [step,label] of phases){
+    const entry={step,label,result:'pending'};r.reproStages.push(entry);
+    const target=(()=>{try{return owLabWorstPlan(r.programmed||r.original,r.original,step)}catch(e){entry.result='skipped: '+e.message;return null}})();
+    if(!target){await owLabCheckpoint(label+' übersprungen: ungültiges Ziel');continue;}
+    const current=await owLabReproConnect(port,adapter,'Vor '+label);
+    const plan=owLabWorstPlan(current,r.original,step);
+    if(plan.changes.length){r.planned=plan.after;r.changes=plan.changes;await owLabCheckpoint(label+' – exakter Änderungsplan');owLabSetStage('program',label);await owLabWrite(plan);}
+    else{r.programmed=current.slice();r.verified=true;owLabEvent(label+': Ziel bereits vorhanden; kein Schreibvorgang.');}
+    r.phase='worst-hold';await owLabCheckpoint(label+' – Recovery-Matrix folgt');
+    await owLabMatrix(port,adapter,versions,label);
+    entry.matrix={...r.matrixSummary};entry.result=entry.matrix.successes?'recovered ('+entry.matrix.successes+'/'+entry.matrix.total+')':'no-confirmed-recovery';
+    await owLabCheckpoint(label+': '+entry.result);
+    if(!entry.matrix.successes)throw Error('Keine bestätigte Recovery für '+label+'; keine weitere Testprogrammierung.');
+   }
+  }catch(e){
+   owLabEvent('Reproduktionsmatrix beendet: '+e.message);
+   if(['programming','write-uncertain'].includes(r.phase)||/Andere Chip-UID|NVM-Abweichung/.test(e.message))throw e;
+  }
+  await owLabReproRestore(port,adapter);
+ }
  async function owLabWorstVerify(port,adapter,versions,label,count=3){
   const r=owLabRecord;
   let successes=0;
@@ -7530,7 +7627,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   if(successes!==count)throw Error(label+': '+successes+'/'+count+' Wiederverbindungen bestätigt.');
  }
- const owLabWorstVersions=adapter=>adapter==='bridge'?['0.14']:null;
+ const owLabWorstVersions=adapter=>adapter==='bridge'?(owLabRecord?.testMode==='repro'?['0.14','0.15','0.16','0.17']:['0.14']):null;
  const owLabWorstName=adapter=>adapter==='bridge'?'ESP32 v0.14':'SSP3';
  async function owLabWorstWriteStep(port,step,adapter=owLabRecord.writerAdapter||'ssp3'){
   const r=owLabRecord,base=r.programmed||r.original,versions=owLabWorstVersions(adapter),name=owLabWorstName(adapter);
@@ -7595,9 +7692,9 @@ if(typeof document!=='undefined') (function UI(){
    if(action==='start'){
     if(owLabPending())throw Error('Offenen Test fortsetzen oder Protokoll exportieren.');
     const testMode=$('owLabMode')?.value||'matrix';
-    const worstMode=testMode==='worst';
+    const worstMode=['worst','repro'].includes(testMode);
     adapter=owLabAdapter();
-    const compareOther=worstMode&&!!$('owLabWorstCompare')?.checked;
+    const compareOther=testMode==='worst'&&!!$('owLabWorstCompare')?.checked;
     const readOnly=!worstMode&&(!!$('owLabReadOnly')?.checked||['quick','endurance'].includes(testMode));
     if(owLabRecord?.verified&&owLabRecord.uid===st.uid?.hex&&!readOnly&&!worstMode)throw Error('Sensor bereits programmiert. Adaptervergleich statt erneutem NVM-Schreiben verwenden.');
     if(!window.confirm('Entbehrlicher Testsensor, schaltbare Versorgung und AODO geprüft? '+(worstMode?'Worst Case: NVM am '+(adapter==='bridge'?'ESP32 v0.14':'SSP3')+' tatsächlich schreiben, 4 ms mit Upstream/Registerzugriff aus, '+(compareOther?'zweiten Programmer vergleichen, ':'')+'Original wiederherstellen. Bei Fehler kann der Sensor nicht erreichbar bleiben.':readOnly?'Nur vorhandenes NVM-Profil testen; keine NVM-Programmierung.':'Bei permanentem PLC einmalige 4-ms-NVM-Umstellung nach geprüfter Sicherung.')))return;
@@ -7631,7 +7728,9 @@ if(typeof document!=='undefined') (function UI(){
    }
    owLabBusy=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;autoReconnectEnabled=false;cancelAutoReconnect();owLabRender();
    await owLabCheckpoint(action==='start'?'Geführten Hardwaretest gestartet.':'Test fortgesetzt: '+action);
-   if(owLabRecord.worstMode&&action==='start')await owLabWorstStart(port);
+   if(owLabRecord.testMode==='repro'&&action==='start')await owLabReproStart(port);
+   else if(owLabRecord.testMode==='repro'&&owLabRecord.phase!=='complete')await owLabReproRestore(port,adapter);
+   else if(owLabRecord.worstMode&&action==='start')await owLabWorstStart(port);
    else if(owLabRecord.worstMode&&owLabRecord.phase!=='complete')await owLabWorstContinue(port,adapter);
    else if(action==='start'||owLabRecord.phase==='await-ssp3'){
     await owLabPrepareAndProgram(port,adapter,action!=='start');
@@ -7655,7 +7754,7 @@ if(typeof document!=='undefined') (function UI(){
     owLabSnapshot('Ende der Testphase');
     try{await owLabCheckpoint('Phase abgeschlossen: '+owLabRecord.phase)}catch(e){owLabStorageError='Lokale Speicherung fehlgeschlagen: '+e.message+' – jetzt JSON exportieren.';}
     owLabBusy=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;autoReconnectEnabled=oldAuto;autoReconnectSuppressed=true;cancelAutoReconnect();
-    if(owLabRecord.phase!=='write-uncertain'&&owLabRecord.phase!=='programming'&&st.chip)startLive();
+    if(owLabRecord.phase!=='write-uncertain'&&owLabRecord.phase!=='programming'&&!(owLabRecord.testMode==='repro'&&!owLabRecord.restored&&owLabRecord.writeStarted)&&st.chip)startLive();
     owLabRender();
    }
    if(message)$('owLabState').textContent=message+(owLabStorageError?' · '+owLabStorageError:'');
@@ -7663,6 +7762,11 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Optional lab initialization must never prevent the normal USB startup.
  try{
+ const reproOption=document.createElement('option');reproOption.value='repro';reproOption.textContent='Kommunikationsfehler reproduzieren – Kompletttest + Recovery';$('owLabMode').prepend(reproOption);$('owLabMode').value='repro';
+ const reproInfo=document.createElement('p');reproInfo.className='callout warn';reproInfo.textContent='DEV · Reproduktion R1: Original sichern, CM-Abschlussbefehl prüfen, PLC-Bit einzeln und 200/10/4-ms-Profile testen, Magic Cookie/Recovery-Matrix ausführen und Original automatisch wiederherstellen. Nur entbehrlicher Testprint. Keine Übernahme fremder Werksdaten oder Kalibrierkoeffizienten. Bei unklarem Schreibzustand sofort Stopp.';
+ $('owLabMode').closest('label').after(reproInfo);
+ $('owLabStart').textContent='Kompletttest starten';
+ $('owLabTitle').textContent='DEV · Kommunikation & Recovery';
  $('expertMode').addEventListener('change',owLabRender);
  $('owLabOpen').addEventListener('click',()=>{toggleSettings(false);$('owLabAdapter').value=st.adapterKind==='ssp3'?'ssp3':'bridge';owLabRender();$('owLabDialog').showModal();void owLabLoad().then(owLabRender)});
  $('owLabAdapter').addEventListener('change',owLabRender);
