@@ -46,14 +46,16 @@ const ELMOS_EXPERT=(()=>{
    try{
     const port=st.port,session=st.sessionIndex;
     const en=await readReg(0x04),ao=await readReg(0x10);
-    const gainRaw=await readReg(0xA2),offsetRaw=await readReg(0xA0);
+    let gainRaw=null,offsetRaw=null;
+    try{gainRaw=await readReg(0xA2);offsetRaw=await readReg(0xA0)}catch(error){if(en&64)throw error;}
     // LIMIT registers are optional readback, not permission to change clipping.
     let lo=null,hi=null;
     try{lo=await readReg(0xA4);hi=await readReg(0xA6)}catch(_){}
     if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==hex||!st.chip)throw Error('Sensorverbindung während Ausgangslesung geändert');
     if(lastOutputUid!==hex){
      if(lastOutputUid!==null){outputEdited=false;modeChoiceEdited=false;manualScaling=false;}
-     lastOutputUid=hex;targetHydrated=false;
+     lastOutputUid=hex;targetHydrated=false;targetNote='';
+     if(!outputEdited){const vdd=Number($('psscVdd').value);if(Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5){$('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));}}
     }
     outputReadback={uid:hex,port,session,en,ao,gainRaw,offsetRaw,lo,hi};
     if(!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
@@ -71,7 +73,7 @@ const ELMOS_EXPERT=(()=>{
     refreshOutputReadback();
     renderOutputMode();
     show('expertOutputMsg','Ausgangsregister gelesen. Istwerte und Zielwerte sind getrennt. Bitte Ausgangskonfiguration prüfen und vormerken.','success');
-   }catch(e){show('expertOutputMsg','Chip-UID erkannt. Ausgangsregister konnten noch nicht vollständig gelesen werden: '+e.message,'warn')}
+   }catch(e){outputReadback=null;refreshOutputReadback();show('expertOutputMsg','Chip-UID erkannt. Ausgangsregister konnten noch nicht vollständig gelesen werden: '+e.message,'warn')}
    return st.uid
   }
   async function onDetect(){try{await identify()}catch(e){st.uid=null;renderBackups();show('expertUidStatus','Chipkennung konnte nicht gelesen werden: '+e.message,'warn')}}
@@ -377,7 +379,7 @@ const ELMOS_EXPERT=(()=>{
     low:$('outputClipLow').valueAsNumber,high:$('outputClipHigh').valueAsNumber,
     vdd:Number($('psscVdd').value)}:undefined});
 
-  let manualScaling=false,modeChoiceEdited=false,outputEdited=false,outputReadback=null,lastOutputUid=null,targetHydrated=false;
+  let manualScaling=false,modeChoiceEdited=false,outputEdited=false,outputReadback=null,lastOutputUid=null,targetHydrated=false,targetNote='';
   const isAnalog=mode=>['1','2','3'].includes(String(mode));
   function currentLimit(){
    if(st.calStaged&&st.calfit)return st.calfit.outputLimit;
@@ -407,10 +409,12 @@ const ELMOS_EXPERT=(()=>{
       $('psscS1').value=String(Number(Math.min(vdd*.9,s1).toFixed(5)));
      }else{
       $('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));
-      if(actual)actual.textContent+=' · Ausserhalb linearer Zielgrenzen: sichere 10–90-%-Sollwerte vorgeschlagen.';
+      targetNote='Ausserhalb linearer Zielgrenzen: 10–90-%-Sollwerte vorgeschlagen.';
      }
      targetHydrated=true;
     }
+    if(actual&&targetNote)actual.textContent+=' · '+targetNote;
+    if(actual&&!d.endpoint&&d.mode>=1&&d.mode<=3)actual.textContent+=' · S0/S1-Eingaben sind Sollwerte, keine ausgelesenen Spannungen.';
    }
   }
   function invalidateOutputPlan(){
