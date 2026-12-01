@@ -7115,9 +7115,9 @@ if(typeof document!=='undefined') (function UI(){
   if(owLabBusy)$('owLabState').textContent='Test läuft · '+(owLabDetail||owLabStage);
   else if(retry)$('owLabState').textContent='Recovery nicht abgeschlossen. Diagnose herunterladen oder Recovery mit demselben Print erneut starten.';
   else if(phase==='write-uncertain'||phase==='programming')$('owLabState').textContent='Schreibzustand unklar. Kein weiterer Schreibbefehl. Diagnose herunterladen.';
-  else if(phase==='complete')$('owLabState').textContent=r?.restored?'Test beendet · Original-NVM wiederhergestellt. Diagnose herunterladen.':'Test beendet · Diagnose herunterladen.';
+  else if(phase==='complete')$('owLabState').textContent=r?.restored?(r.reproCoverageComplete?'Testmatrix abgeschlossen':'Test beendet – Teilprüfungen ggf. offen')+' · Original-NVM wiederhergestellt. Diagnose herunterladen.':'Test beendet · Diagnose herunterladen.';
   else if(!r)$('owLabState').textContent='Bereit. Testprint anschliessen und Kompletttest starten.';
-  $('owLabStageList').textContent=owLabBusy?'Automatische Prüfung · '+(r?.matrix?.length||0)+' Startversuche · '+(r?.reproStages?.length||0)+' Testprofile':r?'Testprofile: '+(r.reproStages?.length||0)+' · Startversuche: '+(r.matrix?.length||0)+' · NVM-Schreibtests: '+(r.worstWrites?.length||0):'';
+  $('owLabStageList').textContent=owLabBusy?'Automatische Prüfung · '+(r?.matrix?.length||0)+' Startversuche · '+(r?.reproStages?.length||0)+' Testprofile':r?'Testprofile: '+(r.reproStages?.length||0)+' · Startversuche: '+((r.matrix?.length||0)+(r.endurance?.attempts.length||0))+' · NVM-Schreibtests: '+(r.worstWrites?.length||0):'';
 
  }
  function owLabAssertIdle(){
@@ -7235,6 +7235,8 @@ if(typeof document!=='undefined') (function UI(){
     // Exercise a documented field AFE gain/offset code, retaining DUT-specific upper bits and mandatory bit 11.
     const afe=w.slice();afe[28]=(afe[28]&~0x07FF)|(0x0C4E&0x07FF);
     decodeSafeAFE(afe[28]);afe[63]=CAL.crc16(afe);targets['repro-field-afe']=afe;
+    const permanent=afe.slice();permanent[17]|=4;permanent[63]=CAL.crc16(permanent);
+    targets['repro-field-afe-perm']=permanent;
    }catch(_){/* Invalid output/AFE combination is reported as skipped, not written. */}
   }
   const allowed=[original,four,ten,...Object.values(targets).filter(valid)];
@@ -7664,7 +7666,8 @@ if(typeof document!=='undefined') (function UI(){
   r.postBoot=await owLabRead();
   if(!CAL.sameNvmImage(r.postBoot,r.original))throw Error('Original nach Neustart nicht bestätigt.');
   r.restored=true;r.phase='complete';
-  owLabSetStage('done','Kompletttest beendet. Original-NVM 64/64 nach Wiederverbindung bestätigt; Einzelergebnisse im JSON.');
+  r.reproCoverageComplete=r.reproRevision===3&&r.reproStages?.length===17&&r.reproStages.every(x=>/recovered/.test(x.result))&&r.endurance?.attempts.length===100&&r.endurance?.live.length>0;
+  owLabSetStage('done',(r.reproCoverageComplete?'Testmatrix vollständig abgearbeitet. ':'Test beendet – Teilprüfungen offen oder nicht bestätigt. ')+'Original-NVM 64/64 nach Wiederverbindung bestätigt; Einzelergebnisse im JSON.');
   await owLabCheckpoint('Original wiederhergestellt.');
  }
  async function owLabReproStart(port){
@@ -7702,7 +7705,7 @@ if(typeof document!=='undefined') (function UI(){
     ['repro-field-output','Feldprofil / AODO-Modus, Skalierung und Clipping'],
     ['repro-field-afe','Feldprofil / gültige AFE-Gain-Offset-Codes'],
     ['repro-perm6','Feldübergang Wiederholung 2: permanent'],['repro-timed2','Feldübergang Wiederholung 2: 4 ms'],
-    ['repro-perm6','Feldübergang Wiederholung 3: permanent'],['repro-timed2','Feldübergang Wiederholung 3: 4 ms']
+    ['repro-field-afe-perm','Feldübergang Wiederholung 3: AFE/AODO-Feldprofil permanent'],['repro-field-afe','Feldübergang Wiederholung 3: AFE/AODO-Feldprofil 4 ms']
    ];
    for(const [step,label] of phases){
     const entry={step,label,result:'pending'};r.reproStages.push(entry);
@@ -7742,12 +7745,13 @@ if(typeof document!=='undefined') (function UI(){
      e.afe=await readReg(0x1C);e.cfg=await readReg(0x06);e.adc=await readReg(0x2A);
      e.result='uid-and-registers-confirmed';
      if(i%10===0||i===100){
+      e.nvmVerified=false;
       const w=await owLabRead();
       if(!CAL.sameNvmImage(w,r.programmed||r.original))throw Error('NVM-Abweichung im Dauertest.');
       e.nvmVerified=true;
      }
     }else{e.result='no-confirmed-uid';e.diagnostic=await owLabReproReadOnly('Dauertest '+i);}
-   }catch(error){e.error=String(error.message||error);if(/Andere Chip-UID|NVM-Abweichung/.test(e.error))throw error;}
+   }catch(error){e.error=String(error.message||error);e.result='inconclusive';if(/Andere Chip-UID|NVM-Abweichung/.test(e.error))throw error;}
    e.durationMs=Date.now()-start;
    if(i%10===0||i===100)await owLabCheckpoint('Dauertest '+i+'/100 protokolliert');
   }
