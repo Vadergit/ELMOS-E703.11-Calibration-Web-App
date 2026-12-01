@@ -53,7 +53,7 @@ test('all main views offer the same global task chooser',()=>{
  assert.doesNotMatch(html,/Zum USB-Start/);
  for(const id of ['guidedHomeConfirm','guidedHomeAbort','guidedHomeStay','guidedHomeConfirmStatus'])
   assert.match(html,new RegExp('id="'+id+'"'));
- assert.match(html,/home-navigation\.js\?v=0\.7\.294/);
+ assert.match(html,/home-navigation\.js\?v=0\.7\.295/);
  assert.match(read('guided.js'),/window\.ELMOS_HOME_NAVIGATION\?\.requestHome\?\.\(\)/);
  assert.match(read('guided.js'),/window\.ELMOS_HOME_NAVIGATION\?\.requestClassic\?\.\(\)/);
  assert.match(read('guided.js'),/classList\.toggle\('guided-task-open',stage!==0\|\|connectionOpen\|\|swapping\)/);
