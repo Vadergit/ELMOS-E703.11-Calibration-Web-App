@@ -187,7 +187,7 @@ if(typeof document!=='undefined') (function UI(){
  let autoPortInfo=null;
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  return !recoveryBlocked()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  return !programmerBusy&&!recoveryBlocked()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -2518,6 +2518,7 @@ if(typeof document!=='undefined') (function UI(){
  // SSC Recovery shares this page's physical Web Serial connection. A modal
  // owns an exclusive raw-stream lease; the existing reader is never replaced.
  let recoveryLease=null,recoveryAcquiring=false,recoveryNeedsRefresh=false;
+ let programmerBusy=false;
  const recoveryBlocked=()=>recoveryLease||recoveryAcquiring;
  function recoveryBusy(){
   return st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||st.powerCycleRunning||
@@ -2528,12 +2529,77 @@ if(typeof document!=='undefined') (function UI(){
    st.calStaged||st.calpoints?.length||st.points?.lo||st.points?.hi;
  }
 
+
+ // Firmware installation needs a closed physical port (bootloader changes baud
+ // and may re-enumerate USB). The main page retains the exact granted object.
+ // No sensor NVM operation is part of this installer.
+ function programmerEligibility(board){
+  if(demoEnabled||!webSerialAvailable()||!uiReady)return 'Programmer benötigt Chrome/Edge, HTTPS und eine initialisierte Hardware-App.';
+  if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))
+   return 'Zuerst laufende Vorgänge und ungesicherte Abgleichdaten abschliessen bzw. einen neuen Sensor starten.';
+  if(st.port&&st.adapterKind!=='bridge')return 'SSP3-Firmware wird nicht unterstützt. SSP3 zuerst trennen.';
+  if(st.port&&st.bridgeBoard!==(board==='esp'?'ESP32-C3 SuperMini':'Arduino Pro Micro'))
+   return 'Der verbundene Programmer ist nicht als gewähltes Board bestätigt. USB-Verbindung zuerst manuell trennen.';
+  return '';
+ }
+ window.ELMOS_PROGRAMMER=Object.freeze({
+  info:()=>({port:st.port,board:st.bridgeBoard,firmware:st.firmware,adapter:st.adapterKind}),
+  eligibility:programmerEligibility,
+  async run({board,port,version,install,report}){
+   const reason=programmerEligibility(board);if(reason)throw Error(reason);
+   if(!port||(st.port&&st.port!==port))throw Error('USB-Port stimmt nicht mit der bestehenden Verbindung überein.');
+   programmerBusy=true;cancelAutoReconnect();clearTimeout(postConnectProfileTimer);
+   const resumeLive=st.port?!st.manualLivePause:true;
+   let released=false,installed=false;
+   try{
+    if(st.port){
+     report('Live-Abfragen werden pausiert · COM-Port wird freigegeben');
+     stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
+     if(st.port!==port||st.responseWait||recoveryBusy()||shouldConfirmPageLeave(st))throw Error('USB-Zugriff nicht frei. Kein Firmware-Schreiben gestartet.');
+     if(!await disconnect())throw Error('COM-Port konnte nicht freigegeben werden.');
+    }
+    released=true;
+    report('Programmer-Firmware wird installiert');
+    await install(port);
+    installed=true;
+    report('Firmware geschrieben · warte auf den ursprünglichen USB-Port');
+    // Only use the exact previously granted runtime port. Never guess a
+    // different device from VID/PID when two identical boards are attached.
+    for(let i=0;i<16;i++){
+     await sleep(i===0?1000:500);
+     const ports=await navigator.serial.getPorts();
+     if(!ports.includes(port))continue;
+     if(port.readable||port.writable)continue;
+     $('adapterType').value='bridge';
+     try{await connect(port)}catch(error){logging('Programmer Rückverbindung: '+error.message)}
+     if(st.port===port&&st.readerAlive&&!st.adapterNoReply&&st.bridgeBoard===(board==='esp'?'ESP32-C3 SuperMini':'Arduino Pro Micro')){
+      const response=await exchange('.VERSION',2500);
+      const actual=response.match(/\bv(\d+\.\d+(?:\.\d+)?)\b/i)?.[1];
+      if(actual!==version)throw Error('Firmware geschrieben, aber Versionsprüfung fehlgeschlagen: '+(actual||response.trim().slice(0,100)));
+      report('Firmware v'+actual+' bestätigt · USB verbunden'+(st.chip?' · Sensor erkannt':' · Sensor nicht erkannt'));
+      return {connected:true,version:actual};
+     }
+     if(st.port===port&&!await disconnect())break;
+    }
+    return {connected:false,version};
+   }finally{
+    programmerBusy=false;
+    if(st.port&&st.chip&&resumeLive&&!st.closing)startLive();
+    if(st.port&&!resumeLive)st.manualLivePause=true;
+    // No automatic probing of another device on failure or after flashing.
+    if(released&&!st.port){autoReconnectSuppressed=true;cancelAutoReconnect();}
+    if(!installed&&released)logging('Programmer: Installation nicht bestätigt; kein automatischer Sensorzugriff.');
+    renderStatus();
+   }
+  }
+ });
+
  function recoveryEligibility(){
   const deny=(code,message)=>({allowed:false,code,message});
   if(demoEnabled)return deny('demo','SSC Recovery ist im Demo-Modus nicht verfügbar.');
   if(!st.port||!st.readerAlive)return deny('no-usb','ESP32-C3 SuperMini zuerst mit dem Kalibrierassistenten verbinden.');
   if(st.adapterKind!=='bridge'||st.bridgeBoard==='Arduino Pro Micro')return deny('unsupported','SSC Recovery wird aktuell nur mit ESP32-C3 SuperMini unterstützt, nicht mit SSP3 oder Pro Micro.');
-  if(recoveryBlocked()||recoveryNeedsRefresh)return deny('busy','Recovery bzw. erneute Sensorprüfung läuft bereits.');
+  if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh)return deny('busy','Recovery bzw. erneute Sensorprüfung läuft bereits.');
   if(st.chip||st.readOnlySensor)return deny('communicating','Kommunikation bereits aufgebaut – keine Recovery nötig.');
   if(recoveryBusy())return deny('busy','Laufender Sensorvorgang oder ungesicherte Abgleichdaten. Zuerst abschliessen.');
   if(st.adapterNoReply||st.bridgeBoard!=='ESP32-C3 SuperMini')return deny('adapter','ESP32-USB-Kommunikation noch nicht bestätigt. Programmer prüfen.');
@@ -4509,7 +4575,7 @@ if(typeof document!=='undefined') (function UI(){
   return s;
  }
  function startLive(){
-  if(window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
+  if(programmerBusy||window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
   st.live=true;st.consecutiveErrors=0;
   livePacing?.reset();
   logging('Live-Messung gestartet: ADC_S zyklisch, ADC_T/ADC_TC/DSP_S/DSP_T verteilt; kein NVM-Schreiben.');
@@ -7245,7 +7311,7 @@ if(typeof document!=='undefined') (function UI(){
   return hardwareBusy||unsavedCalibration||unsavedProgramPlan;
  }
  window.addEventListener('beforeunload',e=>{
-  if(!recoveryBlocked()&&!shouldConfirmPageLeave(st))return;
+  if(!programmerBusy&&!recoveryBlocked()&&!shouldConfirmPageLeave(st))return;
   e.preventDefault();
   e.returnValue=''; // Edge/Chromium compatibility; the browser controls the dialog text.
  });
@@ -7289,6 +7355,7 @@ if(typeof document!=='undefined') (function UI(){
    scheduleAutoReconnect(1600);
   });
   navigator.serial.addEventListener('connect',async event=>{
+   if(programmerBusy)return;
    if(autoReconnectEnabled&&!autoReconnectSuppressed){
     scheduleAutoReconnect(750);
     return;
