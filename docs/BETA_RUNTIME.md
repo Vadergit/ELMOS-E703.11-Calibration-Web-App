@@ -1,3 +1,5 @@
+Auto-AFE ist seit v0.7.290 eine Standardfunktion im geführten Abgleich und standardmässig ausgewählt. Keine Beta-Freischaltung erforderlich; Manuell bleibt verfügbar. Demo und bestehende Messreihen bleiben manuell.
+
 # Experimentelle Funktionen – Testintegration
 
 Main-Einstellungen > Experimentelle Funktionen > Beta-Funktionen freischalten. Einzelne Abläufe und benötigte Geräte auswählen. Jeder Schalter wird sofort lokal gespeichert. Bei getrenntem Sensor neu laden, damit die neue Auswahl wirksam wird. Ohne aktive Flags werden ausschliesslich die ursprünglichen Main-Anwendungsskripte geladen. Die vorhandenen Beta-Module verwenden vorübergehend separate Runtime-Adapter des Automationsbranches, nicht eine zweite HTML-/CSS-Anwendung. Diese Adapter sind vor einer regulären Freigabe in gemeinsame, kleinteilige APIs aufzulösen. Kein pauschaler Merge. Die alte DEV-Verknüpfung bleibt als Rückfalloption.

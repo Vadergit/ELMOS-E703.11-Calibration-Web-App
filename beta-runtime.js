@@ -1,7 +1,7 @@
 'use strict';
 (function(){
  const key='elmos.beta.flags.v1',fallbackKey='elmos.beta.startup-failed.v1';
- const labels={autoAfe:'Automatischer AFE-Abgleich',autoCalibration:'Automatischer Sensorabgleich',pressureVerify:'Automatisierte Druck-Nachmessung',pressureLog:'Automatisiertes Druck-Test / Logging',climateCal:'Temperatur- / kombinierter Abgleich',climateVerify:'Temperatur- / kombinierte Nachmessung',climateLog:'Temperatur- / kombiniertes Logging',dpi:'DPI 520',pace:'PACE 5000 / 6000',cts:'CTS Klimaschrank'};
+ const labels={autoCalibration:'Automatischer Sensorabgleich',pressureVerify:'Automatisierte Druck-Nachmessung',pressureLog:'Automatisiertes Druck-Test / Logging',climateCal:'Temperatur- / kombinierter Abgleich',climateVerify:'Temperatur- / kombinierte Nachmessung',climateLog:'Temperatur- / kombiniertes Logging',dpi:'DPI 520',pace:'PACE 5000 / 6000',cts:'CTS Klimaschrank'};
  let storage;try{storage=window.localStorage}catch{storage={getItem:()=>null,setItem:()=>{throw Error('Browserspeicher nicht verfügbar')}}}
  const registry=window.ELMOS_FEATURE_FLAGS.createFeatureFlags(Object.fromEntries(Object.keys(labels).map(k=>[k,[]])),storage,key);
  let failed=false;try{failed=sessionStorage.getItem(fallbackKey)==='1'}catch{}
@@ -14,7 +14,7 @@
  const pressureTasks=on('autoCalibration')||on('pressureVerify')||on('pressureLog');
  const climateTasks=['climateCal','climateVerify','climateLog'].some(on);
  const hardware=pressureTasks||climateTasks;
- const active=hardware||on('autoAfe');
+ const active=hardware;
  const device=id=>(id==='dpi'||id==='pace')&&raw(id);
  const otherBusy=owner=>!!((owner!=='cal'&&window.ELMOS_AUTO_RUN?.isBusy?.())||(owner!=='test'&&window.ELMOS_AUTO_TEST?.isBusy?.())||(owner!=='climate'&&window.ELMOS_CLIMATE?.isBusy?.())||(owner!=='afe'&&window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())||window.ELMOS_TEST_LOGGER?.isBusy?.());
  function fail(){if(!active)return;try{sessionStorage.setItem(fallbackKey,'1')}catch{return}location.reload()}

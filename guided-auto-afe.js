@@ -28,27 +28,29 @@ const ELMOS_AUTO_AFE_MODEL=(()=>{
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_AUTO_AFE_MODEL;
 if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
  const M=ELMOS_AUTO_AFE_MODEL,$=id=>document.getElementById(id),api=()=>window.ELMOS_GUIDED_API;
- let mode='manual',phase=0,busy=false,run=null,error='',limit=32000,supply=0;
+ let mode='auto',phase=0,busy=false,run=null,error='',limit=32000,supply=0;
  const fmt=n=>Number.isFinite(n)?Math.round(n).toLocaleString('de-CH'):'—';
  function identity(){const s=api()?.autoSession?.();return s?.chip&&s.uid?s:null;}
  function current(){const s=identity();if(!run||!s||s.uid!==run.session.uid||s.session!==run.session.session)throw Error('Sensor oder Verbindung geändert. Auto-AFE neu starten.');return s;}
  function profileMatches(s){return s&&run&&s.uid===run.session.uid&&s.session===run.session.session&&s.svdd===supply&&JSON.stringify(s.filter)===JSON.stringify(run.filter)&&M.same(s.afe,run.gain);}
- function reset(){if(busy)return;mode='manual';phase=0;run=null;error='';limit=32000;supply=0;render();}
+ function reset(){if(busy)return;mode='auto';phase=0;run=null;error='';limit=32000;supply=0;render();}
  function restart(){if(busy)return;phase=0;run=null;error='';render();}
  function isBusy(){return busy;}
  function ready(){return mode!=='auto'||(!busy&&phase===4&&profileMatches(identity()));}
  function requireComplete(){if(!ready())throw Error('Auto-AFE zuerst vollständig mit 0 % und 100 % verifizieren oder auf Manuell wechseln.');}
  function mount(){
   const host=$('gwAutoAfe');if(!host)return;
-  host.innerHTML='<div class="gw-afe-mode"><span id="gwAutoAfeModeLabel">AFE-Modus</span><div id="gwAutoAfeMode" class="gw-afe-mode-switch" role="group" aria-labelledby="gwAutoAfeModeLabel"><button type="button" data-afe-mode="manual" aria-pressed="true">Manuell</button><button type="button" data-afe-mode="auto" aria-pressed="false">Auto-AFE <small>Geführt</small></button></div></div><section id="gwAutoAfePanel" hidden><div class="gw-fields gw-3"><label>Brückenspannung<select id="gwAutoAfeSupply"><option value="0">2,4 V</option><option value="2">2,0 V</option><option value="1">1,6 V</option></select></label><label>ADC_S-Ziel (± Digits)<input id="gwAutoAfeLimit" type="number" min="4000" max="32000" step="100" value="32000"></label></div><div id="gwAutoAfePrompt" class="gw-auto-afe-prompt" aria-live="polite"><span id="gwAutoAfeStep"></span><strong id="gwAutoAfePressure"></strong><p id="gwAutoAfeInstruction"></p></div><div id="gwAutoAfeSummary" class="gw-auto-afe-summary" hidden></div><div class="gw-panel-actions"><button type="button" id="gwAutoAfeCapture" class="primary">Messpunkt aufnehmen</button><button type="button" id="gwAutoAfeRestart">Neu starten</button></div><p id="gwAutoAfeResult" class="gw-fieldnote" role="status" aria-live="polite"></p><p id="gwAutoAfeError" class="gw-afe-quality is-warning" role="alert" hidden></p></section>';
-  for(const button of $('gwAutoAfeMode').querySelectorAll('button[data-afe-mode]'))button.onclick=()=>{const next=button.dataset.afeMode;if(busy||next===mode||!['manual','auto'].includes(next))return;if(phase>0&&phase<4&&!window.confirm('Auto-AFE verlassen? Die zuletzt bestätigte RAM-Einstellung bleibt erhalten.'))return;mode=next;phase=0;run=null;error='';render();};
+  host.innerHTML='<div class="gw-afe-mode"><span id="gwAutoAfeModeLabel">AFE-Modus</span><div id="gwAutoAfeMode" class="gw-afe-mode-switch" role="group" aria-labelledby="gwAutoAfeModeLabel"><button type="button" data-afe-mode="manual" aria-pressed="false">Manuell</button><button type="button" data-afe-mode="auto" aria-pressed="true">Auto-AFE <small>Geführt</small></button></div></div><section id="gwAutoAfePanel" hidden><div class="gw-fields gw-3"><label>Brückenspannung<select id="gwAutoAfeSupply"><option value="0">2,4 V</option><option value="2">2,0 V</option><option value="1">1,6 V</option></select></label><label>ADC_S-Ziel (± Digits)<input id="gwAutoAfeLimit" type="number" min="4000" max="32000" step="100" value="32000"></label></div><div id="gwAutoAfePrompt" class="gw-auto-afe-prompt" aria-live="polite"><span id="gwAutoAfeStep"></span><strong id="gwAutoAfePressure"></strong><p id="gwAutoAfeInstruction"></p></div><div id="gwAutoAfeSummary" class="gw-auto-afe-summary" hidden></div><div class="gw-panel-actions"><button type="button" id="gwAutoAfeCapture" class="primary">Messpunkt aufnehmen</button><button type="button" id="gwAutoAfeRestart">Neu starten</button></div><p id="gwAutoAfeResult" class="gw-fieldnote" role="status" aria-live="polite"></p><p id="gwAutoAfeError" class="gw-afe-quality is-warning" role="alert" hidden></p></section>';
+  for(const button of $('gwAutoAfeMode').querySelectorAll('button[data-afe-mode]'))button.onclick=()=>{const next=button.dataset.afeMode;if(busy||next===mode||!['manual','auto'].includes(next)||next==='auto'&&unavailable())return;if(phase>0&&phase<4&&!window.confirm('Auto-AFE verlassen? Die zuletzt bestätigte RAM-Einstellung bleibt erhalten.'))return;mode=next;phase=0;run=null;error='';render();};
   $('gwAutoAfeSupply').onchange=e=>{supply=Number(e.target.value);restart();};
   $('gwAutoAfeLimit').onchange=e=>{const v=Number(e.target.value);if(!Number.isInteger(v)||v<4000||v>32000){e.target.value=String(limit);return;}limit=v;if(phase===4||phase===1){phase=1;error='Neuen Zielbereich prüfen: 100 % anlegen. Ursprüngliche Rohpunkte werden erneut für die Auslegung verwendet.';}else if(phase>0)restart();render();};
   $('gwAutoAfeCapture').onclick=()=>void capture();$('gwAutoAfeRestart').onclick=restart;render();
  }
+ function unavailable(){const s=api()?.state?.();return !!(s?.demo||s?.points?.length||s?.calStaged||s?.nvmDone);}
  function render(){
   const host=$('gwAutoAfe');if(!host||!$('gwAutoAfeMode'))return;
-  const auto=mode==='auto';for(const button of $('gwAutoAfeMode').querySelectorAll('button[data-afe-mode]')){button.setAttribute('aria-pressed',String(button.dataset.afeMode===mode));button.disabled=busy;}
+  if(mode==='auto'&&!run&&unavailable())mode='manual';
+  const auto=mode==='auto';for(const button of $('gwAutoAfeMode').querySelectorAll('button[data-afe-mode]')){button.setAttribute('aria-pressed',String(button.dataset.afeMode===mode));button.disabled=busy||(button.dataset.afeMode==='auto'&&unavailable());button.title=button.dataset.afeMode==='auto'&&unavailable()?'Auto-AFE nur vor der Messpunktaufnahme an einem realen Sensor verfügbar.':'';}
   $('gwAutoAfePanel').hidden=!auto;$('gwAFEPanel').hidden=auto;$('gwGain').hidden=auto;
   const page=$('gwPage3');page?.classList.toggle('gw-auto-afe-active',auto);page?.classList.toggle('gw-auto-afe-complete',auto&&phase===4);
   if(!auto)return;

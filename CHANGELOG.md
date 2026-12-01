@@ -1,3 +1,7 @@
+## v0.7.290 – Auto-AFE als Standardfunktion
+
+Auto-AFE im geführten Abgleich standardmässig vorausgewählt, ohne Beta-Freischaltung. Manuell bleibt direkt wählbar; laufende Messungen sperren den Wechsel. Demo und bestehende Messreihen bleiben im manuellen Modus, da Auto-AFE einen freien realen Sensor benötigt. Gemeinsamer Guided-Code für Standard und experimentelle Geräteautomatisierung. Bestehende AFE-RAM-Prüfungen und NVM-Schutz unverändert; Hardware-Retest ausstehend.
+
 ## v0.7.289 – AFE-Modus direkt umschalten
 
 Kompakte Umschaltbuttons für Manuell und Auto-AFE im geführten Abgleich. Aktiver Modus sichtbar, erneuter Klick auf aktiven Modus setzt keine Messung zurück. Bestätigung beim Verlassen eines laufenden Auto-AFE und Sperre während Messvorgängen bleiben erhalten. Keine Änderung an Messung, Berechnung oder Schreiblogik.

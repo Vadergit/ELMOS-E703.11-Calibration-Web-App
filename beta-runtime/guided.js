@@ -268,7 +268,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwSwapChoose').addEventListener('click',()=>connectNextSensor(true));
   $('gwSwapCancel').addEventListener('click',returnToTasks);
   root.querySelectorAll('[data-series-option]').forEach(el=>el.addEventListener('change',saveSeriesOptions));
-  $('gwConnectionToggle').addEventListener('click',()=>{if(!fixedFitBusy)(connectionOpen?closeConnectionPanel():openConnectionPanel())});
+  $('gwConnectionToggle').addEventListener('click',()=>{if(!fixedFitBusy&&!window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())(connectionOpen?closeConnectionPanel():openConnectionPanel())});
   const initial=state();
   $('gwQuickBoard').value=initial.adapter==='bridge'?(/pro micro/i.test(initial.bridgeBoard||'')?'promicro':'esp32'):'ssp3';
   $('gwQuickInterface').value=initial.iface==='i2c'?'i2c':'plc';
@@ -314,7 +314,7 @@ const ELMOS_GUIDED=(()=>{
    $('gwUseAlarms').checked=false;$('gwAlarmConfigArea').hidden=true;
    window.ELMOS_GUIDED_API?.skipAlarms?.();goto(9);
   });
-  document.querySelectorAll('[data-gw-side]').forEach(button=>button.addEventListener('click',()=>{const index=Number(button.dataset.gwSide);if(!fixedFitBusy&&visited.has(index)){stage=index;render()}}));
+  document.querySelectorAll('[data-gw-side]').forEach(button=>button.addEventListener('click',()=>{const index=Number(button.dataset.gwSide);if(!fixedFitBusy&&!window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()&&visited.has(index)){stage=index;render()}}));
   for(const id of ['calTOrder','calFitMode'])subscribe($(id),'change',syncFitModelVisibility);
   subscribe(document,'elmos-config-applied',syncImportedConfig);
   subscribe($('expertMode'),'change',renderOutputOptions);
@@ -1386,7 +1386,7 @@ const ELMOS_GUIDED=(()=>{
     plan=applyPlan();
     visited.add(1);visited.add(2);
     nextSensorPending=null;
-    goto(3);
+    window.ELMOS_GUIDED_AUTO_AFE?.reset?.();goto(3);
     const warning=pending.transfer?.warning;
     msg('Messplan übernommen. '+(warning||'Ausgewählte Einstellungen übernommen. Bitte Offset und Signalhub am neuen Sensor prüfen.'),warning?'warn':'success');
    }else{
@@ -1408,7 +1408,7 @@ const ELMOS_GUIDED=(()=>{
   }
  }
  function previous(){
-  if(fixedFitBusy||stage===0)return;
+  if(fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||stage===0)return;
   if(stage===11){goto(0);return}
   if((task==='output'&&stage===7)||(task==='alarms'&&stage===8)){goto(0);return}
   goto(stage-1);
@@ -1445,6 +1445,7 @@ const ELMOS_GUIDED=(()=>{
   task=loggingActive?'testlog':'calibration';
   visited=loggingActive?new Set([0,11]):new Set([0]);
   plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;latestCapture=null;lastCaptureRenderKey=null;
+  window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
   try{build()}catch(e){
    console.error(e);
    for(const {el,type,handler} of subscriptions)el.removeEventListener(type,handler);
@@ -1472,6 +1473,9 @@ const ELMOS_GUIDED=(()=>{
   for(const {el,type,handler} of subscriptions)el.removeEventListener(type,handler);
   subscriptions.length=0;
   const fitLabel=$('calFitMode')?.closest('label');if(fitLabel)fitLabel.hidden=false;
+  window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
+  // Unhide the moved classic controls before restoring their original locations.
+  if($('gwAFEPanel'))$('gwAFEPanel').hidden=false;if($('gwGain'))$('gwGain').hidden=false;
   restore();root.hidden=true;root.replaceChildren();
   document.documentElement.classList.remove('guided-active','guided-task-open');
   syncTopMode();
