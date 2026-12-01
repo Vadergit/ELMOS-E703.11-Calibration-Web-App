@@ -634,11 +634,19 @@ const ELMOS_GUIDED=(()=>{
   return Number.isNaN(at.getTime())?'Zeit unbekannt':at.toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
  }
  function capturePoints(){return ELMOS_GUIDED_PLAN.guidedCaptureOrder(plan.points,captureHighFirst);}
+ function captureReference(point){
+  const extra=point.extraSlot??point.index;
+  const pId=point.slot==='lo'?'pmin':point.slot==='hi'?'pmax':'calExtra'+extra+'Pressure';
+  const tId=point.slot==='lo'?'calLoTemp':point.slot==='hi'?'calHiTemp':'calExtra'+extra+'Temp';
+  const unit=$('calUnit').value==='custom'?($('calUnitOther').value.trim()||'Einheit'):$('calUnit').value;
+  return ELMOS_GUIDED_PLAN.captureReferenceDisplay($(pId).value,$(tId).value,unit,plan.tCount>1);
+ }
  function renderCapture(){
   if(!plan)return;
   const points=capturePoints().map((point,index)=>({point,index,record:pointRecord(point)}));
   const key=JSON.stringify({
    plan:signature,selectedPoint,captureHighFirst,
+   references:points.map(({point})=>captureReference(point)),
    captured:points.map(({record})=>record?[record.at,record.pressure,record.temperature,record.adc_s,record.adc_t,record.spread,record.sampleCount]:null),
    latest:latestCapture,ready:state().calibrationReady
   });
@@ -652,7 +660,8 @@ const ELMOS_GUIDED=(()=>{
    btn.className=(index===selectedPoint?'gw-selected ':'')+(record?'gw-done':'gw-pending');
    btn.setAttribute('aria-current',index===selectedPoint?'step':'false');
    const label=document.createElement('span');label.className='gw-point-nav-label';
-   label.textContent=(record?'✓  ':'')+(index+1)+'. '+point.pressure+' '+plan.unit+(plan.tCount>1?' · '+point.temperature+' °C':'');
+   const reference=captureReference(point);
+   label.textContent=(record?'✓  ':'')+(index+1)+'. '+reference.pressure+(reference.thermal?' · '+reference.temperature:'');
    const status=document.createElement('span');status.className='gw-point-nav-state';
    status.textContent=record?'Aufgenommen · '+captureTime(record):index===selectedPoint?'Jetzt messen':'Noch offen';
    btn.append(label,status);
@@ -706,8 +715,17 @@ const ELMOS_GUIDED=(()=>{
   text.className='gw-next-detail';
   text.textContent=invalid?'Wähle den fehlerhaften Messpunkt, lösche ihn und nimm ihn neu auf.':allDone?'Alle '+plan.total+' Referenzen wurden gespeichert. Weiter zur Koeffizientenberechnung.':
    record?'Bei Bedarf diesen Messpunkt löschen und neu aufnehmen oder einen anderen Punkt wählen.':
-   'Stelle '+currentPoint.pressure+' '+plan.unit+(plan.tCount>1?' und '+currentPoint.temperature+' °C':'')+' ein. Bei stabilen Bedingungen aufnehmen.';
-  current.append(heading,text);
+   'Druck'+(plan.tCount>1?' und Temperatur':'')+' stabilisieren lassen, dann Messpunkt aufnehmen.';
+  current.append(heading);
+  if(!allDone){
+   const reference=captureReference(currentPoint),setpoints=document.createElement('div');
+   setpoints.className='gw-reference-targets';
+   const target=(label,value,cls)=>{const cell=document.createElement('div'),caption=document.createElement('small'),number=document.createElement('strong');cell.className=cls;caption.textContent=label;number.textContent=value;cell.append(caption,number);return cell;};
+   setpoints.append(target('Solldruck',reference.pressure,'gw-reference-pressure'));
+   setpoints.append(target(reference.thermal?'Solltemperatur':'Referenztemperatur',reference.temperature,reference.thermal?'gw-reference-temperature':'gw-reference-temperature is-reference'));
+   current.append(setpoints);
+  }
+  current.append(text);
   const spans=ELMOS_GUIDED_PLAN.captureSpans(points);
   if(spans.length){
    const totals=ELMOS_GUIDED_PLAN.summarizeSpans(spans);

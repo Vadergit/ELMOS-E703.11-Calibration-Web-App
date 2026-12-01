@@ -66,6 +66,11 @@ const ELMOS_GUIDED_PLAN=(()=>{
   const ordered=points.slice().sort((a,b)=>a.temperatureIndex===first&&b.temperatureIndex===first?b.pressureIndex-a.pressureIndex:0);
   return ordered.map((p,index)=>({...p,index,extraSlot:p.slot.startsWith('extra')?(p.extraSlot??p.index):p.extraSlot}));
  }
+ // Format the actual editable reference inputs, not a stale draft plan.
+ function captureReferenceDisplay(pressure,temperature,unit,thermal=false){
+  const fmt=(v,u)=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))?Number(v).toLocaleString('de-CH',{maximumFractionDigits:10})+' '+u:'—';
+  return {pressure:fmt(pressure,unit),temperature:fmt(temperature,'°C'),thermal:!!thermal};
+ }
  function sortReferences(items){
   if(!Array.isArray(items))throw Error('Messpunktliste fehlt');
   const cmp=(a,b)=>{
@@ -187,6 +192,6 @@ const ELMOS_GUIDED_PLAN=(()=>{
   const verified=!!(s.nvmDone&&s.postBootVerified&&s.chip);
   return {verified,showRestart:!verified,status:verified?'NVM und Kaltstartprüfung erfolgreich.':s.nvmDone?'NVM gespeichert. Kaltstartprüfung ausstehend.':'NVM-Schreibbestätigung fehlt. Keine Hardwarefreigabe.',warning:verified?'Elektrischen Ausgang vor Freigabe extern messen.':'Kaltstart bestätigen und Ausgang extern messen.'};
  }
- return {create,presets,guidedCaptureOrder,captureDelta,captureSpans,summarizeSpans,sortReferences,fixedFitModel,verificationPlot,verificationSeriesPlot,skipsPostBoot,finishPresentation};
+ return {create,presets,guidedCaptureOrder,captureReferenceDisplay,captureDelta,captureSpans,summarizeSpans,sortReferences,fixedFitModel,verificationPlot,verificationSeriesPlot,skipsPostBoot,finishPresentation};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_GUIDED_PLAN;
