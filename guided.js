@@ -230,7 +230,7 @@ const ELMOS_GUIDED=(()=>{
   for(const id of ['expertOutputPreset','expertOutputStage','outputNvmRead'])moveId(id,'gwOutputActions');
   moveId('outputClippingFields','gwOutputClipping');
   for(const id of ['outputModeHint','outputTimedOneWireOption','psscScalingPreview','expertOutputMsg','outputOneWireStatus','outputScalingAdvisory','psscOneWireOnlyStatus'])moveId(id,'gwOutputStatuses');
-  moveId('psscCurrentOutputStatus','gwOutputRegisters');
+  moveId('psscCurrentOutputStatus','gwOutputRegisters');moveId('psscOutputActual','gwOutputStatuses');
   moveId('alarmEditorSection','gwAlarmHost');
   move($('alarmSummaryHeading').closest('section'),'gwAlarmDiagnostic');
   moveId('alarmReadEeprom','gwAlarmRead');
@@ -1091,7 +1091,7 @@ const ELMOS_GUIDED=(()=>{
   if(stage===3){$('gwAfeChartHost').appendChild($('chart'));startAfeWindow();window.ELMOS_PTC_DEV_UI?.refresh?.();window.ELMOS_GUIDED_API?.redraw?.();}
   if(stage===10){$('gwFinishChartHost').appendChild($('chart'))}
   if(stage===4)renderCapture();
-  if(stage===7)renderOutputOptions();
+  if(stage===7){window.ELMOS_GUIDED_API?.refreshOutputReadback?.();renderOutputOptions();}
   syncTemperaturePresentation();
   if(stage===8){
    const imported=window.ELMOS_GUIDED_API?.alarmProfile?.();

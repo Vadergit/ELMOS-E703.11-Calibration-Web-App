@@ -7834,6 +7834,7 @@ if(typeof document!=='undefined') (function UI(){
   }),
   navigate:n=>step(n),
   refreshNvmCalculator:()=>expert.refreshEEPROMViewer(),
+  refreshOutputReadback:()=>expert.refreshOutputPreview(),
   closeSettings:()=>toggleSettings(false),
   navigationSafety:()=>({
    critical:!!(st.closing||st.writing||st.nvmWorking||st.nvmAttempting||

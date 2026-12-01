@@ -1,0 +1,6 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),{decodeOutputReadback:D}=require('../expert.js'),CAL=require('../calibration.js');
+const analog={en:(1<<9)|64|128,ao:0x0880,gainRaw:Math.round(0.8*32768/30000*4096),offsetRaw:0,lo:(Math.ceil(8192*(2*.25/5-1))<<2)&65535,hi:(Math.floor(8192*(2*4.75/5-1))<<2)&65535};
+test('read actual AODO scaling and signed clipping; no conflation',()=>{const d=D(analog,5,30000);assert.equal(d.mode,1);assert.equal(d.scaled,true);assert.equal(d.limited,true);assert.ok(Math.abs(d.endpoint[0]-.5)<.001);assert.ok(Math.abs(d.endpoint[1]-4.5)<.001);assert.ok(Math.abs(d.clipping[0]-.25)<.001);assert.ok(Math.abs(d.clipping[1]-4.75)<.001)});
+test('unknown DSP range and inactive scaling',()=>{assert.equal(D(analog,5,null).endpoint,null);const d=D({...analog,en:1<<9},5,30000);assert.equal(d.scaled,false);assert.equal(d.limited,false);assert.ok(d.endpoint[0]<.5&&d.endpoint[1]>4.5);assert.equal(D(analog,NaN,30000).endpoint,null)});
+test('PWM period and signed offset, hysteresis retained in readback',()=>{const p=D({...analog,en:4<<9|64,ao:12345,offsetRaw:0xF800},5,30000);assert.equal(p.pwmPeriod,12345);assert.equal(p.offset,-.5);assert.equal(p.endpoint,null);assert.deepEqual(D({...analog,lo:analog.lo|2,hi:analog.hi|1},5,30000).hysteresis,[2,1]);assert.equal(D({...analog,lo:null},5,30000).clipping,null)});

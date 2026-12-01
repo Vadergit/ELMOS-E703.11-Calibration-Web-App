@@ -1,3 +1,7 @@
+## v0.7.287 – Kompakter Auto-AFE und Ausgangs-Istwerte
+
+Bestätigter Auto-AFE kompakt, redundante Messdetails entfernt, Weiter-Leiste sichtbar gehalten. Ausgangsmodus, Skalierungsregister, PWM-Periode und Clipping aus aktuellem Sensor-RAM lesen. Analoge Spannungen nur aus bestätigter DSP-Spanne und eingestellter VDD berechnen; getrennte Ist-/Sollwerte, explizite Änderungen bleiben erhalten. Clipping standardmässig unverändert (inkl. Hysterese). Keine Änderung an NVM-Encoder oder Schreibfreigaben. Hardwaretest ausstehend.
+
 ## v0.7.286 – Geführter Auto-AFE und automatische Koeffizientenübernahme
 
 Grosse Druckanzeige (0 % / 100 %), bestätigte AFE-Einstellungen und ADC-Reserve auf einen Blick. Nach bestätigtem Auto-AFE startet die geführte Messreihe am oberen Druckpunkt der ersten Temperaturstufe; physische Slotzuordnung bleibt identisch. Im geführten Abgleich wird der angewendete Plan automatisch berechnet und bei bestandenen bestehenden Prüfungen ins RAM geschrieben. Warnungen, DSP-Verifikation und NVM-Freigaben bleiben erhalten. Beta-Schalter speichern sofort. Hardwaretest ausstehend.
