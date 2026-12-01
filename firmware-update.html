@@ -206,6 +206,70 @@
 </main>
 
   <script type="module">
+
+// ESP Web Tools 10.5.2: add a direct exit ONLY to the successful install screen.
+// Keep the original Next action and use the library's own close lifecycle:
+// ew-dialog.close() -> closed -> Improv cleanup -> connect.ts closes USB port.
+function enableEspFlashFinish() {
+  const observed = new Map();
+  function enhance(dialog) {
+    const root = dialog.shadowRoot;
+    if (!root || !dialog.isConnected) return;
+    const message = root.querySelector('ewt-page-message[slot="content"]');
+    const success = (message?.label ?? message?.getAttribute('label')) === 'Installation complete!';
+    const actions = root.querySelector('div[slot="actions"]');
+    const next = actions && [...actions.querySelectorAll('ew-text-button')].find(b => b.textContent.trim() === 'Next');
+    const existing = root.querySelector('[data-elmos-flash-finish]');
+    if (!success || !next) { existing?.remove(); return; }
+    if (existing?.parentNode === actions) return;
+    existing?.remove();
+    const finish = document.createElement('ew-text-button');
+    finish.setAttribute('data-elmos-flash-finish', '');
+    finish.setAttribute('aria-label', 'Fertig – Flasher schliessen');
+    finish.textContent = 'Fertig';
+    finish.addEventListener('click', () => {
+      const current = root.querySelector('ewt-page-message[slot="content"]');
+      const nativeDialog = root.querySelector('ew-dialog');
+      if ((current?.label ?? current?.getAttribute('label')) !== 'Installation complete!' ||
+          !nativeDialog || typeof nativeDialog.close !== 'function') return;
+      finish.disabled = true;
+      // Do not remove the dialog or close the serial port ourselves.
+      // The original library handles both in its existing closed listener.
+      try {
+        Promise.resolve(nativeDialog.close()).catch(error => {
+          finish.disabled = false;
+          console.error('ESP Flasher: Dialog konnte nicht geschlossen werden', error);
+        });
+      } catch (error) {
+        finish.disabled = false;
+        console.error('ESP Flasher: Dialog konnte nicht geschlossen werden', error);
+      }
+    });
+    actions.append(finish);
+  }
+  async function attach(dialog) {
+    if (observed.has(dialog)) return;
+    observed.set(dialog, null);
+    try {
+      await customElements.whenDefined('ewt-install-dialog');
+      await dialog.updateComplete;
+      if (!dialog.isConnected || !dialog.shadowRoot) { observed.delete(dialog); return; }
+      const watcher = new MutationObserver(() => enhance(dialog));
+      watcher.observe(dialog.shadowRoot, {childList:true, subtree:true, attributes:true, attributeFilter:['label']});
+      observed.set(dialog, watcher);
+      enhance(dialog);
+    } catch (error) { observed.delete(dialog); console.warn('ESP Flasher: Abschlussdialog-Erweiterung', error); }
+  }
+  function scan() {
+    for (const [dialog, watcher] of observed) {
+      if (!dialog.isConnected) { watcher?.disconnect(); observed.delete(dialog); }
+    }
+    document.querySelectorAll('ewt-install-dialog').forEach(dialog => void attach(dialog));
+  }
+  new MutationObserver(scan).observe(document.body, {childList:true});
+  scan();
+}
+
     import { setupProMicroInstaller } from './pro-micro-installer.js?v=0.29';
     setupProMicroInstaller();
     const installers = [...document.querySelectorAll('esp-web-install-button')];
@@ -217,6 +281,7 @@
       try {
         await import('https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module');
         await customElements.whenDefined('esp-web-install-button');
+    enableEspFlashFinish();
         installers.forEach(installer => { installer.querySelector('button').disabled = false; });
         status.hidden = true;
       } catch {
