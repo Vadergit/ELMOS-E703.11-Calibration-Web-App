@@ -187,7 +187,7 @@ if(typeof document!=='undefined') (function UI(){
  let autoPortInfo=null;
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  return !recoveryBlocked()&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  return !recoveryBlocked()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -2530,6 +2530,7 @@ if(typeof document!=='undefined') (function UI(){
  async function acquireRecoveryPort(){
   if(recoveryBlocked())throw Error('Recovery besitzt bereits den USB-Zugriff.');
   if(demoEnabled)throw Error('Recovery ist im Demo-Modus nicht verfügbar.');
+  if(st.bridgeBoard==='Arduino Pro Micro')throw Error('SSC Recovery benötigt den ESP32-C3 SuperMini mit Kombi-Firmware v0.20.');
   if(!st.port||!st.readerAlive||st.adapterKind!=='bridge')throw Error('Zuerst ESP32-C3 mit dem Kalibrierassistenten verbinden. Der bereits gewählte Port wird danach übernommen.');
   if(recoveryBusy())throw Error('Zuerst laufende Messungen, Archiv oder Abgleich abschliessen. Keine ungesicherten Messpunkte verwerfen.');
   const physical=st.port;
@@ -2576,12 +2577,12 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main1" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main2" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
     dialog.close();
-    if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive)await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}
+    if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive){st.iface='plc';$('iface').value='plc';lsSet('elmos8-iface','plc');await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}}
    };
    $('sscRecoveryClose').addEventListener('click',()=>void close());
    dialog.addEventListener('cancel',e=>{e.preventDefault();void close()});
