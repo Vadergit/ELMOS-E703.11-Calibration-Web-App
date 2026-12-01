@@ -1,3 +1,7 @@
+## Wiki v4.17 – Auto-AFE: Funktion, Ablauf und Berechnung
+
+DE/EN: Auto-AFE-Artikel nach Bedienung, Berechnungsmodell, Kandidatenauswahl, Rechenbeispiel und Bestätigung gegliedert. Unnötige Aussage zur Prüfplatzausrüstung entfernt. Rechenbeispiel mit aktuellem Auto-AFE-Modell geprüft. App und Firmware unverändert.
+
 ## Wiki v4.16 – Bedienung, Auto-AFE und Temperaturdiagnose (01.12.2026)
 
 DE/EN auf App v0.7.297 abgestimmt: neun Artikel aktualisiert. Einheitliche Aufgabenauswahl und sicherer Abbruch, drei Druckschritte und Pmin zuerst, getrennte ADC_S-/DSP-Ziele mit Zahlenbeispielen, optionale PTC-Auslegung, Temperatur-AFE-Fortschritt, PTC-Hubdiagnose, TK0/TKE auch null und bewusste Planung eines Druckabgleichs ohne TK. Alle 57 Artikel und 118 H3-Abschnitts-IDs erhalten. Keine Änderung an App, Firmware oder Hardwarefreigabe.
