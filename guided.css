@@ -612,3 +612,11 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-afe-chart{height:clamp(120px,24vh,200px)}
 #guidedWorkspace .gw-main:has(#gwPage3.gw-auto-afe-complete:not([hidden])) .gw-footer{position:sticky;bottom:0;z-index:8;background:var(--paper,#fff);padding:8px 0;margin-top:8px}
 #psscOutputActual{font-size:12px;line-height:1.45;margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow-wrap:anywhere}
+
+/* v0.7.288: prominent actual reference setpoints in guided capture. */
+#guidedWorkspace .gw-reference-targets{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 36px;padding:5px 0}
+#guidedWorkspace .gw-reference-targets>div{display:grid;gap:2px;min-width:0}
+#guidedWorkspace .gw-reference-targets small{font-size:12px;font-weight:650;color:var(--muted,#355b7a)}
+#guidedWorkspace .gw-reference-targets strong{font-size:clamp(28px,3.5vw,42px);line-height:1.12;font-weight:800;color:var(--ink,#173d55);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#guidedWorkspace .gw-reference-targets .is-reference strong{font-size:20px;font-weight:650}
+#guidedWorkspace .gw-point-nav button.gw-selected .gw-point-nav-label{font-size:15px}

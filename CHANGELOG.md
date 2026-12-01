@@ -1,3 +1,7 @@
+## v0.7.288 – Klare Sollwerte bei geführter Messpunktaufnahme
+
+Solldruck gross und Solltemperatur bei Temperaturabgleich gleichwertig anzeigen; bei reinem Druckabgleich die Referenztemperatur kompakter darstellen. Anzeige folgt den tatsächlichen Eingabefeldern und aktualisiert sich bei Auswahl und Änderung. Messpunktzuordnung, Berechnung und Schreiblogik unverändert.
+
 ## v0.7.287 – Kompakter Auto-AFE und Ausgangs-Istwerte
 
 Bestätigter Auto-AFE kompakt, redundante Messdetails entfernt, Weiter-Leiste sichtbar gehalten. Ausgangsmodus, Skalierungsregister, PWM-Periode und Clipping aus aktuellem Sensor-RAM lesen. Analoge Spannungen nur aus bestätigter DSP-Spanne und eingestellter VDD berechnen; getrennte Ist-/Sollwerte, explizite Änderungen bleiben erhalten. Clipping standardmässig unverändert (inkl. Hysterese). Keine Änderung an NVM-Encoder oder Schreibfreigaben. Hardwaretest ausstehend.
