@@ -1,3 +1,7 @@
+## Wiki v4.16 – Bedienung, Auto-AFE und Temperaturdiagnose (01.12.2026)
+
+DE/EN auf App v0.7.297 abgestimmt: neun Artikel aktualisiert. Einheitliche Aufgabenauswahl und sicherer Abbruch, drei Druckschritte und Pmin zuerst, getrennte ADC_S-/DSP-Ziele mit Zahlenbeispielen, optionale PTC-Auslegung, Temperatur-AFE-Fortschritt, PTC-Hubdiagnose, TK0/TKE auch null und bewusste Planung eines Druckabgleichs ohne TK. Alle 57 Artikel und 118 H3-Abschnitts-IDs erhalten. Keine Änderung an App, Firmware oder Hardwarefreigabe.
+
 ## v0.7.297 – ADC_S-Ziel im Auto-AFE-Livegraph
 
 Die gestrichelten Ziellinien und die Legende im geführten Auto-AFE verwenden den gewählten ADC_S-Zielwert und aktualisieren sich bei der Eingabe. Im manuellen und klassischen Modus bleibt die DSP-Referenz unverändert. Die 16-Bit-Grenzen und die Kalibrierlogik bleiben gleich.
