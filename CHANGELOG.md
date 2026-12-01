@@ -1,3 +1,7 @@
+## v0.7.294 – Optionale PTC-Auslegung
+
+PTC-Nennwerte und Brückenwiderstand sind standardmässig eingeklappt. Die bisherigen Modellannahmen, der sichtbare Betriebstemperaturbereich, die automatische RPGA-Suche und die Sicherheitsprüfungen bleiben erhalten.
+
 ## v0.7.293 – Einheitliche Aufgabenauswahl innerhalb jeder Arbeitsmaske
 
 Zusätzlich zum globalen Header gibt es in allen klassischen Arbeitsmasken, im geführten Assistenten inklusive Test / Logging, in Verbindung & Diagnose und im Sensorbrücken-Rechner einen gleich gestalteten lokalen Button oben rechts. Archiv und Nachmessung verwenden denselben Stil. Alle lokalen Buttons rufen die bestehende sichere Home-Navigation auf. Keine Änderung an Berechnungen, Sensorzugriffen oder Schreiblogik.
