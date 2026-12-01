@@ -7,7 +7,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('programmer is a settings action, not a new window',()=>{
  const html=read('index.html');
  assert.match(html,/<button[^>]+id="programmerOpen"/);
- assert.match(html,/programmer-integrated\.js\?v=1/);
+ assert.match(html,/programmer-integrated\.js\?v=2/);
  assert.doesNotMatch(html,/<a href="firmware-update\.html"[^>]*class="settings-resource-link"/);
 });
 test('exclusive firmware handover closes original port before installer and restores same port',()=>{
@@ -37,7 +37,7 @@ function harness({busy=false,closeOk=true,missing=false,wrongVersion=false,flash
  assert.ok(start>=0&&end>start);
  const events=[],port={readable:{},writable:{}};
  const st={port,adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',chip:true,readerAlive:true,cmdQueue:Promise.resolve(),manualLivePause:false};
- const context={window:{},st,demoEnabled:false,uiReady:true,programmerBusy:false,recoveryNeedsRefresh:false,
+ const context={window:{},st,demoEnabled:false,uiReady:true,programmerBusy:false,programmerProgressReporter:null,recoveryNeedsRefresh:false,
  webSerialAvailable:()=>true,recoveryBlocked:()=>false,recoveryBusy:()=>busy,shouldConfirmPageLeave:()=>false,
  cancelAutoReconnect:()=>events.push('cancelAuto'),clearTimeout:()=>{},postConnectProfileTimer:null,
  stopLive:()=>events.push('stop'),startLive:()=>events.push('live'),renderStatus:()=>{},logging:()=>{},
@@ -74,4 +74,25 @@ test('flash failure or mismatched version releases the busy state and does not r
   const h=harness(options);await assert.rejects(h.run());
   assert.equal(h.context.programmerBusy,false);
  }
+});
+
+test('programmer redirects connection progress to one surface without opening a global modal',()=>{
+ const app=read('app.js');
+ const a=app.indexOf(' function renderOperationProgress(){'),b=app.indexOf(' async function withProgress(',a);
+ const events=[],panel={hidden:false},dialog={open:true,close(){events.push('close');this.open=false;},showModal(){events.push('open');this.open=true;}};
+ const dock={append(){events.push('dock');}};
+ const context={runningOperations:[{label:'USB',blocking:true}],programmerViewOpen:true,programmerProgressReporter:(label,meta)=>events.push([label,meta.phase]),$:(id)=>({operationProgress:panel,operationProgressDialog:dialog,operationProgressDock:dock,operationProgressBar:{}}[id])};
+ vm.runInNewContext(app.slice(a,b)+';renderOperationProgress();const op=beginOperation("USB reconnect",true);op.update("Handshake");op.finish();',context);
+ assert.equal(panel.hidden,true);
+ assert.equal(dialog.open,false);
+ assert.deepEqual(events,['close','dock',['USB reconnect',4],['Handshake',4]]);
+});
+test('programmer has one persistent step panel, thicker progress and opaque stable backdrop',()=>{
+ const js=read('programmer-integrated.js');
+ assert.match(js,/#programmerDialog::backdrop\{background:color-mix\(in srgb,Canvas 82%,#6e8194\)/);
+ assert.match(js,/height:16px/);
+ assert.match(js,/id="programmerBar"/);
+ assert.match(js,/Schritt '\+phase\+'\/5/);
+ assert.match(js,/percent:total>0/);
+ assert.doesNotMatch(js,/programmerProgress'\)\.hidden/);
 });

@@ -187,7 +187,7 @@ if(typeof document!=='undefined') (function UI(){
  let autoPortInfo=null;
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  return !programmerBusy&&!recoveryBlocked()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  return !programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -421,12 +421,20 @@ if(typeof document!=='undefined') (function UI(){
    st.adapterNoReply?'USB-Port neu öffnen':'Sensor neu initialisieren';
  }
  const runningOperations=[];
+ let programmerViewOpen=false,programmerProgressReporter=null;
  function renderOperationProgress(){
   const blocking=runningOperations.filter(item=>item.blocking).at(-1);
   const operation=blocking||runningOperations.at(-1);
   const panel=$('operationProgress'),bar=$('operationProgressBar');
   const dialog=$('operationProgressDialog');
   const dock=$('operationProgressDock');
+  // Programmer owns the sole visual progress surface. Never stack a
+  // second modal over it or change the backdrop during USB retries.
+  if(programmerViewOpen){
+   if(dialog.open){dialog.close();dock.append(panel);}
+   panel.hidden=true;
+   return;
+  }
   if(blocking&&!dialog.open){
    dialog.append(panel);
    panel.hidden=false;
@@ -443,6 +451,11 @@ if(typeof document!=='undefined') (function UI(){
   else bar.removeAttribute('value');
  }
  function beginOperation(label,blocking=false){
+  if(programmerProgressReporter){
+   const report=programmerProgressReporter;
+   report(label,{phase:4});
+   return {update(text,done,total){report(total?text+' · '+done+' / '+total:text,{phase:4})},finish(){}};
+  }
   const operation={label,blocking};
   runningOperations.push(operation);
   renderOperationProgress();
@@ -2545,6 +2558,12 @@ if(typeof document!=='undefined') (function UI(){
  window.ELMOS_PROGRAMMER=Object.freeze({
   info:()=>({port:st.port,board:st.bridgeBoard,firmware:st.firmware,adapter:st.adapterKind}),
   eligibility:programmerEligibility,
+  setViewOpen(open){
+   programmerViewOpen=!!open;
+   if(open)cancelAutoReconnect();
+   renderOperationProgress();
+   if(!open&&!programmerBusy&&!st.chip)scheduleAutoReconnect(1200);
+  },
   async run({board,port,version,install,report}){
    const reason=programmerEligibility(board);if(reason)throw Error(reason);
    if(!port||(st.port&&st.port!==port))throw Error('USB-Port stimmt nicht mit der bestehenden Verbindung überein.');
@@ -2553,16 +2572,16 @@ if(typeof document!=='undefined') (function UI(){
    let released=false,installed=false;
    try{
     if(st.port){
-     report('Live-Abfragen werden pausiert · COM-Port wird freigegeben');
+     report('Live-Abfragen werden pausiert · COM-Port wird freigegeben',{phase:1});
      stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
      if(st.port!==port||st.responseWait||recoveryBusy()||shouldConfirmPageLeave(st))throw Error('USB-Zugriff nicht frei. Kein Firmware-Schreiben gestartet.');
      if(!await disconnect())throw Error('COM-Port konnte nicht freigegeben werden.');
     }
     released=true;
-    report('Programmer-Firmware wird installiert');
+    report('Programmer-Firmware wird installiert',{phase:2});
     await install(port);
     installed=true;
-    report('Firmware geschrieben · warte auf den ursprünglichen USB-Port');
+    report('Firmware geschrieben · warte auf den ursprünglichen USB-Port',{phase:3});
     // Only use the exact previously granted runtime port. Never guess a
     // different device from VID/PID when two identical boards are attached.
     for(let i=0;i<16;i++){
@@ -2571,12 +2590,16 @@ if(typeof document!=='undefined') (function UI(){
      if(!ports.includes(port))continue;
      if(port.readable||port.writable)continue;
      $('adapterType').value='bridge';
+     report('Verbindung zum ursprünglichen Programmer wird aufgebaut',{phase:4});
+     programmerProgressReporter=report;
      try{await connect(port)}catch(error){logging('Programmer Rückverbindung: '+error.message)}
+     finally{programmerProgressReporter=null;}
      if(st.port===port&&st.readerAlive&&!st.adapterNoReply&&st.bridgeBoard===(board==='esp'?'ESP32-C3 SuperMini':'Arduino Pro Micro')){
+      report('USB verbunden · Firmware-Version wird gelesen',{phase:5});
       const response=await exchange('.VERSION',2500);
       const actual=response.match(/\bv(\d+\.\d+(?:\.\d+)?)\b/i)?.[1];
       if(actual!==version)throw Error('Firmware geschrieben, aber Versionsprüfung fehlgeschlagen: '+(actual||response.trim().slice(0,100)));
-      report('Firmware v'+actual+' bestätigt · USB verbunden'+(st.chip?' · Sensor erkannt':' · Sensor nicht erkannt'));
+      report('Firmware v'+actual+' bestätigt · USB verbunden'+(st.chip?' · Sensor erkannt':' · Sensor nicht erkannt'),{phase:5,complete:true});
       return {connected:true,version:actual};
      }
      if(st.port===port&&!await disconnect())break;
@@ -2584,6 +2607,7 @@ if(typeof document!=='undefined') (function UI(){
     return {connected:false,version};
    }finally{
     programmerBusy=false;
+    programmerProgressReporter=null;
     if(st.port&&st.chip&&resumeLive&&!st.closing)startLive();
     if(st.port&&!resumeLive)st.manualLivePause=true;
     // No automatic probing of another device on failure or after flashing.
