@@ -43,7 +43,7 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
   host.innerHTML='<div class="gw-fields"><label>AFE-Modus<select id="gwAutoAfeMode"><option value="manual">Manuell</option><option value="auto">Auto-AFE · geführt</option></select></label></div><section id="gwAutoAfePanel" hidden><div class="gw-fields gw-3"><label>Brückenspannung<select id="gwAutoAfeSupply"><option value="0">2,4 V</option><option value="2">2,0 V</option><option value="1">1,6 V</option></select></label><label>ADC_S-Ziel (± Digits)<input id="gwAutoAfeLimit" type="number" min="4000" max="32000" step="100" value="32000"></label></div><p id="gwAutoAfeStep" class="gw-subheading"></p><p id="gwAutoAfeInstruction" class="gw-fieldnote"></p><div class="gw-panel-actions"><button type="button" id="gwAutoAfeCapture" class="primary">Messpunkt aufnehmen</button><button type="button" id="gwAutoAfeRestart">Neu starten</button></div><p id="gwAutoAfeResult" class="gw-fieldnote" role="status" aria-live="polite"></p><p id="gwAutoAfeError" class="gw-afe-quality is-warning" role="alert" hidden></p><details><summary>Messdetails</summary><p id="gwAutoAfeDetails" class="gw-fieldnote"></p><small>Nur RAM. Keine Drucksteuerung und kein NVM-Schreiben. Reale Referenzdrücke anlegen. Die Reserve gilt für die gemessenen Druckpunkte und Temperatur; Betriebsgrenzen separat prüfen.</small></details></section>';
   $('gwAutoAfeMode').onchange=e=>{if(busy)return;if(phase>0&&phase<4&&!window.confirm('Auto-AFE verlassen? Die zuletzt bestätigte RAM-Einstellung bleibt erhalten.')){e.target.value=mode;return;}mode=e.target.value;phase=0;run=null;error='';render();};
   $('gwAutoAfeSupply').onchange=e=>{supply=Number(e.target.value);restart();};
-  $('gwAutoAfeLimit').onchange=e=>{const v=Number(e.target.value);if(!Number.isInteger(v)||v<4000||v>32000){e.target.value=String(limit);return;}limit=v;if(phase===4){phase=1;error='Neuen Zielbereich prüfen: 100 % anlegen. Ursprüngliche Rohpunkte werden erneut für die Auslegung verwendet.';}else if(phase>0)restart();render();};
+  $('gwAutoAfeLimit').onchange=e=>{const v=Number(e.target.value);if(!Number.isInteger(v)||v<4000||v>32000){e.target.value=String(limit);return;}limit=v;if(phase===4||phase===1){phase=1;error='Neuen Zielbereich prüfen: 100 % anlegen. Ursprüngliche Rohpunkte werden erneut für die Auslegung verwendet.';}else if(phase>0)restart();render();};
   $('gwAutoAfeCapture').onclick=()=>void capture();$('gwAutoAfeRestart').onclick=restart;render();
  }
  function render(){
@@ -52,9 +52,9 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
   $('gwAutoAfePanel').hidden=!auto;$('gwAFEPanel').hidden=auto;$('gwGain').hidden=auto;
   if(!auto)return;
   $('gwAutoAfeSupply').value=String(supply);$('gwAutoAfeLimit').value=String(limit);
-  $('gwAutoAfeSupply').disabled=busy||phase>0;$('gwAutoAfeLimit').disabled=busy||(phase>0&&phase<4);
+  $('gwAutoAfeSupply').disabled=busy||phase>0;$('gwAutoAfeLimit').disabled=busy||phase===2||phase===3;
   $('gwAutoAfeRestart').disabled=busy||phase===0;$('gwAutoAfeCapture').disabled=busy||phase===4||!identity();
-  const instructions=['0 % Druck anlegen und stabilisieren lassen. Die Software stellt die Messverstärkung ein und ermittelt den Nullpunkt.','100 % Druck anlegen und stabilisieren lassen. Die Software misst den Hub und optimiert PGA, Offset und Polarität.','0 % Druck erneut anlegen. Die optimierte Einstellung wird am Nullpunkt überprüft.','100 % Druck erneut anlegen. Die optimierte Einstellung wird am Endpunkt überprüft.','AFE bestätigt. Reserve beurteilen oder Zielbereich reduzieren und erneut prüfen.'];
+  const instructions=['0 % Druck anlegen und stabilisieren lassen. Die Software stellt die Messverstärkung ein und ermittelt den Nullpunkt.','100 % Druck anlegen und stabilisieren lassen. Die Software misst den Hub und optimiert PGA, Offset und Polarität.','0 % Druck erneut anlegen. Die optimierte Einstellung wird am Nullpunkt überprüft.','100 % Druck erneut anlegen. Die optimierte Einstellung wird am Endpunkt überprüft.','AFE bestätigt. Reserve beurteilen oder Zielbereich reduzieren und erneut prüfen. Die DSP-Skalierung bleibt unabhängig.'];
   $('gwAutoAfeStep').textContent=phase===4?'Auto-AFE abgeschlossen':'Schritt '+(phase+1)+' von 4';
   $('gwAutoAfeInstruction').textContent=instructions[phase];
   $('gwAutoAfeCapture').textContent=busy?'Messung / AFE-Optimierung läuft …':phase===4?'Abgeschlossen':'Messpunkt aufnehmen';
@@ -117,7 +117,7 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
     else if(phase===2){run.verifyLo=await read();phase=3;}
     else if(phase===3){const hi=await read(),v=M.verify(run.verifyLo,hi,run.candidate,limit);run.verified=v;
      if(!v.ok){phase=1;error='Prüfung nicht bestanden. Aktueller Hub '+fmt(v.hub)+' Digits. Zielbereich reduzieren oder neu starten; keine Freigabe.';return;}
-     phase=4;await window.ELMOS_ARCHIVE?.event('guided_auto_afe_verified',{uid:run.session.uid,settings:run.gain,svddCode:supply,limit,...v});
+     await window.ELMOS_ARCHIVE?.event('guided_auto_afe_verified',{uid:run.session.uid,settings:run.gain,svddCode:supply,limit,...v});phase=4;
     }
    }
   }catch(e){error=String(e?.message||e);if(phase===0){run=null;}else if(!profileMatches(identity())){phase=0;run=null;}}
