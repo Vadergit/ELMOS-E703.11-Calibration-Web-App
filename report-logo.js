@@ -28,7 +28,7 @@ const ELMOS_REPORT_LOGO=(()=>{
   const input=document.getElementById('reportLogoInput'),preview=document.getElementById('reportLogoPreview'),choose=document.getElementById('reportLogoChoose'),clear=document.getElementById('reportLogoRemove'),status=document.getElementById('reportLogoStatus');
   if(!input||!preview||!choose||!clear||!status)return;
   const tr=(de,en)=>document.documentElement.lang==='en'?en:de;
-  const render=()=>{const v=read();preview.hidden=!v;if(v)preview.src=v;else preview.removeAttribute('src');clear.disabled=!v;choose.textContent=v?tr('Ersetzen','Replace'):tr('Logo auswählen','Choose logo');status.textContent=v?tr('Lokal gespeichert','Saved locally'):tr('Kein Logo hinterlegt','No logo saved')};
+  const render=()=>{const v=read();preview.hidden=!v;if(v)preview.src=v;else preview.removeAttribute('src');clear.disabled=!v;choose.textContent=v?tr('Ersetzen','Replace'):tr('Logo auswählen','Choose logo');status.textContent=v?tr('Lokal gespeichert','Saved locally'):tr('Kein Logo hinterlegt','No logo saved');window.dispatchEvent(new CustomEvent('elmos-report-logo-changed'))};
   choose.addEventListener('click',()=>input.click());
   input.addEventListener('change',async()=>{const file=input.files?.[0];input.value='';if(!file)return;choose.disabled=true;clear.disabled=true;try{save(await convert(file));render()}catch(e){render();status.textContent=tr('Logo nicht gespeichert: ','Logo not saved: ')+(e.message||e)}finally{choose.disabled=false}});
   clear.addEventListener('click',()=>{try{remove();render()}catch(e){status.textContent=tr('Logo konnte nicht entfernt werden.','Could not remove logo.')}});
