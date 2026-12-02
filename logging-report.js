@@ -144,7 +144,7 @@ const ELMOS_LOGGING_REPORT=(()=>{
     .toolbar{display:none}main{margin:0;padding:0;max-width:none;box-shadow:none}
     table thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}
     .meta,.metrics,.plot{break-inside:avoid;page-break-inside:avoid}h2{break-after:avoid}}`;
-  return '<!doctype html><html lang="de-CH"><head><meta charset="UTF-8"><title>'+
+  const markup='<!doctype html><html lang="de-CH"><head><meta charset="UTF-8"><title>'+
    esc(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Logging_'+(meta.name||record.chipUID||record.id||'Test'))+
    '</title><style>'+css+photosCss+'</style></head><body>'+ 
    '<div class="toolbar"><span>PDF-Bericht: Im Druckdialog «Als PDF speichern» auswählen.</span>'+
@@ -155,8 +155,8 @@ const ELMOS_LOGGING_REPORT=(()=>{
    '<div class="metrics">'+
     [['Messpunkte',rows.length],['Rohsamples',countSamples],['Fehler',errors],['Ausgefallene Intervalle',telemetry.missedSlots??0]]
     .map(([name,count])=>'<div class="metric"><b>'+esc(count)+'</b>'+esc(name)+'</div>').join('')+
-   '</div><h2>Gerät, Test und Zuordnung</h2><div class="meta">'+details(info)+'</div>'+
-   '<h2>Aufnahmeeinstellungen</h2><div class="meta">'+details(settings)+details(otherSettings)+'</div>'+
+   '</div><div class="report-front"><section class="report-front-section"><h2>Gerät, Test und Zuordnung</h2><div class="meta">'+details(info)+'</div></section><section class="report-front-section">'+
+   '<h2>Aufnahmeeinstellungen</h2><div class="meta">'+details(settings)+details(otherSettings)+'</div></section></div>'+
    '<h2>Verlauf ADC_S / DSP_S</h2><div class="plot">'+chart(rows)+'</div>'+
    '<h2>Alle aufgenommenen Messpunkte ('+rows.length+')</h2>'+
    '<p class="caption">Rohkanäle in Digits, Sensorwert in %. Bei aktiver Mittelung wird der Mittelwert/Median angezeigt, sonst der gespeicherte Messgruppen-Snapshot. AODO setzt 10–90 % VDD voraus. Rohsamples und vollständige Referenzen befinden sich in JSON/JSONL.</p>'+
@@ -167,6 +167,7 @@ const ELMOS_LOGGING_REPORT=(()=>{
    '<table><thead><tr><th>#</th><th>Zeit</th><th>Ereignis</th><th>Details</th></tr></thead><tbody>'+
    eventRows+'</tbody></table>'+photosHtml+'<div class="footer">Lokales Prüfprotokoll · '+esc(record.id||'')+
    ' · '+esc(date(new Date().toISOString()))+'</div></main></body></html>';
+  return typeof window!=='undefined'&&window.ELMOS_REPORT_LAYOUT?window.ELMOS_REPORT_LAYOUT.decorate(markup):markup;
  }
  function openReport(record,loadRows){
   if(!record||record.type!=='testlog')throw Error('Test/Logging-Protokoll erforderlich');
