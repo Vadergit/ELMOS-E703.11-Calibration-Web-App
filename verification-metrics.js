@@ -17,6 +17,29 @@ const ELMOS_VERIFICATION_METRICS=(()=>{
   const p=points.filter(({v})=>v.sample?.pressureConfidence==='confirmed'&&finite(v.referencePressure)&&finite(v.pressureError)&&
    (v.pressureUnit||v.sample?.pressureUnit)===cfg.pressureUnit&&(!finite(v.pressureFullScaleSpan)||Math.abs(v.pressureFullScaleSpan-span)<=span*1e-9))
    .map(({s,v})=>({s,x:v.referencePressure,e:v.pressureError,y:v.referencePressure+v.pressureError,t:finite(v.referenceTemperature)?v.referenceTemperature:null}));
+  // A constant-pressure series has useful descriptive statistics even without a verified physical mapping.
+  // Never interpret a raw percentage as a confirmed pressure error.
+  const planned=plan?.steps||[];
+  const constantPlan=planned.length>=2&&planned.every(s=>finite(s.pressure)&&Math.abs(s.pressure-planned[0].pressure)<=span*0.0001);
+  const fixed=points.filter(({v})=>finite(v.referencePressure));
+  const sameConditions=fixed.length>=2&&fixed.every(({v})=>Math.abs(v.referencePressure-fixed[0].v.referencePressure)<=span*0.0001&&
+   (finite(v.referenceTemperature)&&finite(fixed[0].v.referenceTemperature)?Math.abs(v.referenceTemperature-fixed[0].v.referenceTemperature)<=0.2:
+    plan.mode==='pressure'&&!finite(v.referenceTemperature)&&!finite(fixed[0].v.referenceTemperature)));
+  if(constantPlan&&sameConditions){
+   const confirmed=p.length===fixed.length;
+   const raw=fixed.map(({v})=>finite(v.sample?.sensorPercent)?v.sample.sensorPercent:v.sample?.sensorUnit==='%'&&finite(v.sample?.sensorValue)?v.sample.sensorValue:null);
+   const sourceKeys=new Set(fixed.map(({v})=>JSON.stringify([v.sample?.dspReference?.source||null,v.sample?.dspReference?.limit??null])));
+   const values=confirmed?p.map(r=>100*(r.y-cfg.calibrationMin)/span):sourceKeys.size===1?raw:[];
+   if(values.length>=2&&values.every(finite)&&finite(cfg.calibrationMin)){
+    const mean=values.reduce((sum,x)=>sum+x,0)/values.length;
+    const unit=confirmed?'% FS':'% Signal';
+    add(confirmed?'constantMean':'signalMean',mean,unit,values.length);
+    add(confirmed?'constantRange':'signalRange',Math.max(...values)-Math.min(...values),unit,values.length);
+    if(values.length>=3)add(confirmed?'constantStd':'signalStd',Math.sqrt(values.reduce((sum,x)=>sum+(x-mean)**2,0)/(values.length-1)),unit,values.length);
+    if(Math.abs(cfg.calibrationMin)<=span*1e-9&&Math.abs(fixed[0].v.referencePressure)<=span*0.0001)
+     add(confirmed?'zeroError':'zeroSignal',confirmed?p.reduce((sum,r)=>sum+r.e,0)/p.length/span*100:mean,unit,values.length);
+   }
+  }
   if(!p.length)return out;
   const pct=x=>100*x/span, xTol=span*0.0001;
   const sameTemp=(a,b)=>a.t===null&&b.t===null?plan.mode==='pressure':finite(a.t)&&finite(b.t)&&Math.abs(a.t-b.t)<=0.2;
@@ -54,7 +77,7 @@ const ELMOS_VERIFICATION_METRICS=(()=>{
   return out;
  }
  function rows(record,en=false){
-  const names={maxError:['Max. Druckabweichung','Max. pressure error'],rmsError:['RMS-Druckabweichung','RMS pressure error'],linearity:['Linearitätsabweichung (Endpunktmethode)','Linearity error (endpoint method)'],hysteresis:['Druckhysterese (max.)','Pressure hysteresis (max.)'],repeatability:['Wiederholabweichung (max.)','Repeatability error (max.)'],temperatureError:['Max. Temperaturabweichung','Max. temperature error']};
+  const names={constantMean:['Mittelwert (konstanter Druck)','Mean (constant pressure)'],constantRange:['Schwankungsbreite','Peak-to-peak variation'],constantStd:['Standardabweichung (Stichprobe)','Standard deviation (sample)'],zeroError:['Mittlere Nullpunktabweichung','Mean zero error'],signalMean:['Digitaler Mittelwert (Skalierung offen)','Digital mean (scaling unconfirmed)'],signalRange:['Digitale Schwankungsbreite','Digital peak-to-peak variation'],signalStd:['Digitale Standardabweichung','Digital standard deviation'],zeroSignal:['Digitales Signal bei 0 bar','Digital signal at zero pressure'],maxError:['Max. Druckabweichung','Max. pressure error'],rmsError:['RMS-Druckabweichung','RMS pressure error'],linearity:['Linearitätsabweichung (Endpunktmethode)','Linearity error (endpoint method)'],hysteresis:['Druckhysterese (max.)','Pressure hysteresis (max.)'],repeatability:['Wiederholabweichung (max.)','Repeatability error (max.)'],temperatureError:['Max. Temperaturabweichung','Max. temperature error']};
   return calculate(record).map(m=>({label:names[m.key][en?1:0],value:m.value.toLocaleString(en?'en-US':'de-CH',{maximumFractionDigits:4})+' '+m.unit,
    detail:m.key==='linearity'?m.count+(en?' points · ':' Punkte · ')+m.detail.coverage.toFixed(1)+(en?' % FS covered':' % FS abgedeckt')+' · '+m.detail.sweeps+(en?' sweeps':' Rampen'):
    m.count+' '+(m.key==='hysteresis'?(en?'matched pairs':'Messpaare'):m.key==='repeatability'?(en?'comparable setpoints':'vergleichbare Sollpunkte'):(en?'points':'Punkte'))}));
