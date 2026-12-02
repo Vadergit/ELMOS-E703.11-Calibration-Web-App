@@ -2,7 +2,7 @@
 /* Local report layout only; never writes measurement or sensor data. */
 const ELMOS_REPORT_LAYOUT=(()=>{
  const key='elmos-report-layout-v1';
- const defaults={header:'current',photos:'bottom',photoSize:'normal',logoPosition:'right',logoHeight:'auto'};
+ const defaults={header:'current',photos:'bottom',photoSize:'normal',logoPosition:'beside-status',logoHeight:'12'};
  const choices={header:['current','compact','ultra','side'],photos:['top','middle','bottom'],photoSize:['normal','small'],logoPosition:['left','center','right','beside-status'],logoHeight:['auto','8','12','18','24','30']};
  function normalize(input){return Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v.includes(input?.[k])?input[k]:defaults[k]]))}
  function read(storage){try{return normalize(JSON.parse((storage||localStorage).getItem(key)||'{}'))}catch{return {...defaults}}}
@@ -74,6 +74,7 @@ const ELMOS_REPORT_LAYOUT=(()=>{
   function changed(){try{save({header:header.value,photos:photos.value,photoSize:size.value,logoPosition:logoPosition.value,logoHeight:logoHeight.value});status.textContent='Layout gespeichert';render()}catch(e){status.textContent='Speichern fehlgeschlagen';load();render()}}
   for(const input of [header,photos,size,logoPosition,logoHeight])input.addEventListener('change',changed);
   show.addEventListener('change',render);
+  window.addEventListener('elmos-report-layout-reset',()=>{load();render()});
   document.getElementById('personalProfileOpen')?.addEventListener('click',()=>{load();render()});
   document.getElementById('personalProfileForm')?.addEventListener('submit',()=>render());
   window.addEventListener('elmos-report-logo-changed',()=>{if(dialog.open)render()});
