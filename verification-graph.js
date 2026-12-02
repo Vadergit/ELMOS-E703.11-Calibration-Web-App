@@ -131,6 +131,15 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
   head.append(title);
   head.append(node('p',result.measured+' / '+result.total+' '+local('Messpunkte erfasst','measurement points recorded'),'vg-muted'));
   host.append(head);
+  const metrics=window.ELMOS_VERIFICATION_METRICS?.rows(record,document.documentElement.lang==='en')||[];
+  if(metrics.length){
+   const block=node('section',null,'vg-derived-metrics');
+   block.append(node('h3',local('Berechnete Kennwerte','Calculated metrics')));
+   const grid=node('div',null,'vg-derived-grid');
+   for(const m of metrics){const card=node('div');card.append(node('small',m.label),node('strong',m.value),node('small',m.detail));grid.append(card)}
+   block.append(grid,node('p',local('Nur bestätigte Messwerte. Kennwerte gelten für die ausgewerteten Prüfbedingungen; keine zusätzliche Toleranzbewertung.','Confirmed readings only. Metrics apply to the evaluated conditions; no additional tolerance verdict.'),'vg-muted'));
+   host.append(block);
+  }
   const axisUnits=mode==='temperature'?'°C':'% FS';
   if(mode!=='temperature'&&!(result.span>0)){
    host.append(node('p',local('Für die Prozentbewertung fehlt eine gültige Druck-Messspanne. Gib diese unter «Weitere Einstellungen» ein.','A valid pressure full-scale span is required for percentage evaluation. Enter it under Additional settings.'),'vg-warning'));
