@@ -254,6 +254,7 @@ if(typeof document!=='undefined') (function UI(){
     const ports=await navigator.serial.getPorts();
     const matches=ports.filter(port=>{
      const info=port.getInfo?.()||{};
+     if(st.adapterAuto)return !!usbProgrammerFamily(info);
      if(autoPortInfo?.usbVendorId!=null)
       return info.usbVendorId===autoPortInfo.usbVendorId&&
        info.usbProductId===autoPortInfo.usbProductId;
@@ -506,7 +507,7 @@ if(typeof document!=='undefined') (function UI(){
   if(addrRow)addrRow.hidden=st.iface!=='plc'||!$('expertMode').checked;
   if($('plcAddressLabel'))$('plcAddressLabel').textContent=(st.chip||st.readOnlySensor)&&st.plcAddressVerified?
    '0x'+h(st.plcAddress)+' (Sensorregister bestätigt)':
-   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?'Sensor verbunden':st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?'USB-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':'USB verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?'USB / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
+   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?'Sensor verbunden':st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?'USB-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':'USB verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?'USB / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
  $('connectionBaudOptions').hidden=!$('expertMode').checked;
  $('iface').querySelector('option[value=spi]').disabled=st.adapterKind==='bridge';
  $('plcBaud').closest('label').hidden=st.iface!=='plc';
@@ -2769,6 +2770,7 @@ if(typeof document!=='undefined') (function UI(){
  // Do not WAIT for PWR_ON's firmware response before sending PLC T.
  // Command and chip timing is experimental; no claims about 4-ms guarantee.
  async function exchangeSsp3StartupBurst(mode='combined',pssc=false,cookieAddress=null){
+  if(!demoEnabled&&!st.programmerConfirmed)throw Error('Programmer nicht bestätigt – SSP3-Start gesperrt.');
   if(!['combined','split'].includes(mode))throw Error('Unbekannter SSP3-Starttransport');
   const commands=[pssc?'PWR_ON FFFF 0 0':'PWR_ON 0C80 00C8 0','PLC T'];
   if(cookieAddress!==null){
@@ -4549,7 +4551,7 @@ if(typeof document!=='undefined') (function UI(){
    if(!list.length)return show('connMsg','Noch kein Port freigegeben. Klicke zuerst auf «USB-Port auswählen».','warn');
    const ports=st.adapterAuto?list.filter(x=>usbProgrammerFamily(x.getInfo?.()||{})):st.adapterKind==='ssp3'?list.filter(x=>usbProgrammerFamily(x.getInfo?.()||{})==='ssp3'):list.filter(x=>['esp','pro'].includes(usbProgrammerFamily(x.getInfo?.()||{})));
    port=ports.length===1?ports[0]:!st.adapterAuto&&list.length===1?list[0]:null;
-   if(!port)return show('connMsg','Mehrere freigegebene Ports erkannt. Bitte USB-Port manuell auswählen.','warn');
+   if(!port)return show('connMsg',ports.length>1||list.length>1?'Mehrere freigegebene USB-Ports. Bitte gewünschten Port auswählen.':'USB-Kennung nicht erkannt: '+serialPortInfo(list[0])+'. Bitte Programmer manuell auswählen.','warn');
    await connect(port)
   }catch(e){logging('Bekannten USB-Port öffnen: '+String(e));show('connMsg',serialOpenError(e,port),'error')}
  }
@@ -7119,8 +7121,8 @@ if(typeof document!=='undefined') (function UI(){
  if(demoEnabled)$('iface').value='plc';
  if(!['ssp3','bridge'].includes($('adapterType').value))$('adapterType').value='ssp3';
  st.adapterKind=$('adapterType').value;
- st.adapterAuto=!demoEnabled&&lsGet('elmos-adapter-auto-v1')!=='0';
- if($('adapterAuto')){$('adapterAuto').checked=st.adapterAuto;$('adapterAuto').addEventListener('change',()=>{if(st.port){$('adapterAuto').checked=st.adapterAuto;return;}st.adapterAuto=$('adapterAuto').checked;lsSet('elmos-adapter-auto-v1',st.adapterAuto?'1':'0');renderStatus();});}
+ st.adapterAuto=!demoEnabled&&lsGet('elmos-adapter-auto-v2')!=='0';
+ if($('adapterAuto')){$('adapterAuto').checked=st.adapterAuto;$('adapterAuto').addEventListener('change',()=>{if(st.port){$('adapterAuto').checked=st.adapterAuto;return;}st.adapterAuto=$('adapterAuto').checked;lsSet('elmos-adapter-auto-v2',st.adapterAuto?'1':'0');renderStatus();});}
  if(st.adapterKind==='bridge'&&st.iface==='spi')st.iface=$('iface').value='plc';
  // Both supported DIY boards have an integrated load switch. Ignore stale opt-out preferences.
  $('plcPowerCycle').checked=true;$('plcPowerCycle').disabled=true;
@@ -7439,6 +7441,7 @@ if(typeof document!=='undefined') (function UI(){
  $('adapterType').addEventListener('change',async()=>{
   const adapter=$('adapterType');
   const selected=adapter.value;
+  if(st.adapterAuto){adapter.value=st.adapterKind;renderStatus();return;}
   if(selected===st.adapterKind)return;
   if(st.port){
    adapter.value=st.adapterKind;
@@ -7456,7 +7459,7 @@ if(typeof document!=='undefined') (function UI(){
    st.iface=$('iface').value='plc';
    lsSet('elmos8-iface',st.iface);
   }
-  st.adapterAuto=false;if($('adapterAuto'))$('adapterAuto').checked=false;lsSet('elmos-adapter-auto-v1','0');
+  st.adapterAuto=false;if($('adapterAuto'))$('adapterAuto').checked=false;lsSet('elmos-adapter-auto-v2','0');
   lsSet('elmos-adapter-type-v1',selected);
   show('connMsg','Wähle den USB-Port für '+adapter.selectedOptions[0].textContent+'.');
   renderStatus();
@@ -7566,6 +7569,10 @@ if(typeof document!=='undefined') (function UI(){
    if(programmerBusy||programmerViewOpen)return;
    if(autoReconnectEnabled&&!autoReconnectSuppressed){
     scheduleAutoReconnect(750);
+    return;
+   }
+   if(st.adapterAuto){
+    if(!autoReconnectSuppressed&&!st.port&&!autoReconnectBlocked()&&usbProgrammerFamily(event.target.getInfo?.()||{}))await auto();
     return;
    }
    if(!reconnectSsp3OnUsb||$('adapterType').value!=='ssp3'||event.target.getInfo?.().usbVendorId!==0x0403)return;
@@ -7973,7 +7980,7 @@ if(typeof document!=='undefined') (function UI(){
   if(st.port&&!await disconnect())throw Error('Bisheriger USB-Port konnte nicht geschlossen werden.');
   erasePoints();st.calfit=null;st.calImage=null;
   window.ELMOS_GUIDED?.onSensorReset?.();
-  st.adapterAuto=adapter==='auto';lsSet('elmos-adapter-auto-v1',st.adapterAuto?'1':'0');
+  st.adapterAuto=adapter==='auto';lsSet('elmos-adapter-auto-v2',st.adapterAuto?'1':'0');
   if(!st.adapterAuto){$('adapterType').value=adapter;st.adapterKind=adapter;lsSet('elmos-adapter-type-v1',adapter);}
   $('iface').value=iface;st.iface=iface;lsSet('elmos8-iface',iface);
   renderStatus();

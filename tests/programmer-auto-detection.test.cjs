@@ -29,3 +29,13 @@ for(const file of ['app.js','beta-runtime/app.js']){
   assert.ok(source.includes("!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text)"));
  });
 }
+
+for(const file of ['app.js','beta-runtime/app.js']){
+ const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+ test(file+' reconnect keeps automatic adapter mode',()=>{
+  assert.ok(source.includes('if(st.adapterAuto)return !!usbProgrammerFamily(info);'));
+  assert.ok(source.includes("!st.port&&!autoReconnectBlocked()&&usbProgrammerFamily(event.target.getInfo?.()||{})"));
+  assert.ok(source.includes("elmos-adapter-auto-v2"));
+  assert.ok(source.includes("st.closing||st.adapterAuto;"));
+ });
+}

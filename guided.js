@@ -896,7 +896,7 @@ const ELMOS_GUIDED=(()=>{
   if(!mode)return;
   const s=state();
   connectionOpen=true;
-  $('gwConnectionAdapter').value=s.adapterAuto!==false&&!s.usbConnected?'auto':s.adapter||'ssp3';
+  $('gwConnectionAdapter').value=s.adapterAuto!==false?'auto':s.adapter||'ssp3';
   $('gwConnectionInterface').value=s.iface||'plc';
   updateConnectionChoices();
   $('gwConnectionMagicConfirm').checked=false;
@@ -925,7 +925,7 @@ const ELMOS_GUIDED=(()=>{
   const status=$('gwConnectionStatus');
   status.className='gw-alert '+(connected?'success':usb?'warn':'');
   status.textContent=(connected?'Sensor erkannt, UID '+(s.uid||'nicht bekannt')+'. ':s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':usb?'USB-Adapter verbunden, Sensor nicht erkannt. ':'Noch kein USB-Adapter verbunden. ')+
-   'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'');
+   (usb?(s.programmerConfirmed?'Programmer bestätigt: '+(s.bridgeBoard||'ELMOS SSP3')+'. ':'Programmer noch nicht bestätigt. '):'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'');
   for(const id of ['gwConnectionApply','gwConnectionChoose','gwConnectionReinit','gwConnectionDiagnose','gwConnectionStartup','gwConnectionMagic'])
    $(id).disabled=working;
   $('gwConnectionReinit').disabled=working||!usb;

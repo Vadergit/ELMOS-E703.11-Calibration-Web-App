@@ -1,3 +1,7 @@
+## v0.7.308 – DEV: Programmer-Automatik beim Wiederverbinden
+
+Automatik bleibt auch im geführten Verbindungsdialog aktiv. USB-Anstecken berücksichtigt alle bekannten Programmer, nicht nur SSP3; mehrere passende Ports werden nicht geraten. Neue Automatik-Voreinstellung unabhängig von alten Testpräferenzen. Statusanzeige unterscheidet Programmer und Sensor. Keine Firmwareänderung. Hardwarevalidierung offen.
+
 ## v0.7.307 – DEV: automatische Programmer-Erkennung
 
 USB-Kennung wählt SSP3 / ESP32-C3 / Pro Micro; vor Sensorzugriff muss die passende Firmware antworten. Manuelle Alternative bleibt erhalten; widersprüchliche oder unbekannte automatische Zuordnung wird blockiert. Keine automatische Umstellung der Sensorschnittstelle, keine Firmware- oder NVM-Guard-Änderung. Beide Laufzeiten, Diagnoseexport und geführte Auswahl ergänzt. Hardwarevalidierung offen.
