@@ -1,3 +1,9 @@
+## v0.7.329 – DSP-Standard ±30’000 Digits
+
+- Neue Druckabgleiche mit ±30’000 Digits als Standard im klassischen und geführten Modus. Bei bestätigter DSP-Sättigung Reduktionsvorschläge ±28’500, ±25’000 und bei Bedarf kleinere Schritte. Bestehende Messpunkte bleiben erhalten; erneute RAM- und DSP-Prüfung erforderlich.
+- Ausgangskonfiguration ohne DSP-Reservewarnung oder DSP-Neuberechnung. Nur gültige DSP-Referenz und tatsächliche Ausgangsgrenzen prüfen. Bestehende Sensorabgleiche bleiben unverändert.
+- Gezielte Regressionstests ergänzt; vollständige CI-, Browser-, Deployment- und Hardwareprüfung offen.
+
 ## v0.7.328 – Standardausgang ohne unnötige Warnung
 
 - 10–90 % VDD (bei 5 V: 0.5–4.5 V) und andere gültige Ausgangsziele werden ohne künstlichen Spannungs-/Gain-Reservevorschlag akzeptiert. Vorschläge nur bei tatsächlichen Linearitäts-, Clipping- oder Registergrenzen. DSP-Referenz- und DSP-Sättigungswarnungen bleiben unverändert.
