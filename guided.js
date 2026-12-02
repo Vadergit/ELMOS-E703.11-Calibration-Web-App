@@ -230,6 +230,7 @@ const ELMOS_GUIDED=(()=>{
   moveLabel('psscVdd','gwVddHolder');
   moveLabel('psscS0','gwS0Holder');moveLabel('psscS1','gwS1Holder');
   moveId('outputDspReference','gwOutputDspReference');
+  moveId('outputAnalogProposal','gwOutputStatuses');
   moveId('psscDefaultScaling','gwScalingActions');
   for(const id of ['expertScaleGain','expertScaleOffset'])moveLabel(id,'gwExpertOutputFields');
   for(const id of ['expertOutputPreset','expertOutputStage','outputNvmRead'])moveId(id,'gwOutputActions');
@@ -1185,7 +1186,7 @@ const ELMOS_GUIDED=(()=>{
  function fixedFitModel(){return !!(plan&&ELMOS_GUIDED_PLAN.fixedFitModel(plan)&&appliedPlanForConfig());}
  function automaticFitReady(){return !!(plan&&appliedPlanForConfig());}
  function canRetryDspLimit(){
-  return mode&&task==='calibration'&&(stage===5||stage===6)&&!connectionOpen&&!nextSensorPending&&!!plan&&plan.points.every(p=>pointRecord(p));
+  return mode&&task==='calibration'&&(stage===5||stage===6||stage===7)&&!connectionOpen&&!nextSensorPending&&!!plan&&plan.points.every(p=>pointRecord(p));
  }
  async function retryDspLimit(limit){
   if(fixedFitBusy||!canRetryDspLimit()||state().connectionBusy||!state().chip||!Number.isInteger(limit)||limit<1000||limit>=Number($('calDspLimit').value))return;
