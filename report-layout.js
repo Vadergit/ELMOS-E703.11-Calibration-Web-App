@@ -3,7 +3,7 @@
 const ELMOS_REPORT_LAYOUT=(()=>{
  const key='elmos-report-layout-v1';
  const defaults={header:'current',photos:'bottom',photoSize:'normal'};
- const choices={header:['current','compact','ultra','side'],photos:['top','bottom'],photoSize:['normal','small']};
+ const choices={header:['current','compact','ultra','side'],photos:['top','middle','bottom'],photoSize:['normal','small']};
  function normalize(input){return Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v.includes(input?.[k])?input[k]:defaults[k]]))}
  function read(storage){try{return normalize(JSON.parse((storage||localStorage).getItem(key)||'{}'))}catch{return {...defaults}}}
  function save(input,storage){const value=normalize(input);(storage||localStorage).setItem(key,JSON.stringify(value));return value}
@@ -20,9 +20,18 @@ const ELMOS_REPORT_LAYOUT=(()=>{
  function decorate(html,input){
   const p=input?normalize(input):read();
   let result=String(html).replace('</head>','<style id="report-layout-css">'+css(p)+'</style></head>');
-  if(p.photos==='top'){
+  if(p.photos!=='bottom'){
    const photo=result.match(/<section class="elmos-report-photos">[\s\S]*?<\/section>/);
-   if(photo){result=result.replace(photo[0],'').replace('</header>','</header>'+photo[0])}
+   if(photo){
+    const without=result.slice(0,photo.index)+result.slice(photo.index+photo[0].length);
+    // Middle means after the complete metadata/test conditions, before results.
+    const anchor=p.photos==='top'?without.match(/<\/header>/):
+     without.match(/<div class="report-front"><section class="report-front-section">[\s\S]*?<\/section><section class="report-front-section">[\s\S]*?<\/section><\/div>/);
+    if(anchor){
+     const index=anchor.index+anchor[0].length;
+     result=without.slice(0,index)+photo[0]+without.slice(index);
+    }
+   }
   }
   return result;
  }
