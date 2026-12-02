@@ -2775,7 +2775,7 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('plcStabilityDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='plcStabilityDialog';dialog.style.cssText='width:min(1100px,96vw);max-width:96vw;height:92vh;max-height:92vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;overflow:hidden;background:var(--panel,#fff)';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="plcStabilityClose">Zurück zum Kalibrator</button></div><iframe title="PLC-Stabilitätsanalyse" src="one-wire-stability.html?embedded=1&v=0.7.315" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="plcStabilityClose">Zurück zum Kalibrator</button></div><iframe title="PLC-Stabilitätsanalyse" src="one-wire-stability.html?embedded=1&v=0.7.316" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=()=>{if(recoveryBlocked()){alert('Diagnose läuft noch oder das Ende ist nicht bestätigt. Zuerst Bericht sichern und Diagnose abschliessen.');return;}dialog.close();if(!stabilityReconnectHold&&!autoReconnectSuppressed&&!st.chip)scheduleAutoReconnect();};
    $('plcStabilityClose').addEventListener('click',close);
