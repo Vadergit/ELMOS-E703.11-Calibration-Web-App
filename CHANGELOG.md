@@ -1,3 +1,9 @@
+## v0.7.326 – Vorschläge für Ausgangs- und DSP-Reserve
+
+- Bei knappen oder nicht darstellbaren ratiometrischen Zielwerten einen optionalen S0/S1-Vorschlag mit 1 % VDD Abstand zu Linearitäts-/Clippinggrenzen und 2 % Gain-Registerreserve anzeigen. Übernahme berechnet ausschliesslich AODO-Scaling neu, keine direkte Chip-Schreibung.
+- Bei DSP-Zielen ab ±31’000 Digits die bestehende Empfehlung ±30’000 anzeigen. Nur bei laufendem Abgleich mit vorhandenen Messpunkten die echte Koeffizienten-Neuberechnung und erneute DSP-Prüfung anbieten; keine künstliche DSP-Reserve durch Änderung der Ausgangsreferenz.
+- Gezielte Rechentests bestanden; vollständige CI-, Browser- und Hardwareprüfung offen.
+
 ## v0.7.325 – DSP-Referenz für bestehende Sensoren
 
 - Ausgangsskalierung mit automatisch übernommenem oder manuell definiertem symmetrischem DSP-Endwert (±1’000 bis ±32’000 Digits) neu berechnen. Manuelle Referenz ist an Chip-UID und Verbindungssitzung gebunden und ändert keine DSP-Koeffizienten. Laufender Abgleich behält Vorrang.
