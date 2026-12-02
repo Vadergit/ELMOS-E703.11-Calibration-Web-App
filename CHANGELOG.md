@@ -1,3 +1,8 @@
+## v0.7.346 – DynoForce-Standard und kompakter PDF-Kopf
+
+- Redundante Softwarebezeichnung im Kopf aller Prüfprotokolle entfernt; Versionsangaben bleiben im Dokument erhalten.
+- DynoForce-Logo als integriertes Standardlogo (rechts, links neben Status, maximal 12 mm). Individuell gespeicherte Einstellungen bleiben erhalten. «DynoForce-Standard» stellt Logo, Höhe und Position wieder her. Entfernen bleibt dauerhaft möglich.
+
 ## v0.7.345 – Persönliche Darstellung und Experten-PLC-Prüfung
 
 - Farbmodus, Sprache, Kompaktmodus und Hover-Erklärungen aus den allgemeinen Einstellungen in den persönlichen Bereich verschoben. Bestehende Einstellungen und lokale Speicherung bleiben erhalten.
