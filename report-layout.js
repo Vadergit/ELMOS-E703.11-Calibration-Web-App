@@ -3,7 +3,7 @@
 const ELMOS_REPORT_LAYOUT=(()=>{
  const key='elmos-report-layout-v1';
  const defaults={header:'current',photos:'bottom',photoSize:'normal',logoPosition:'right',logoHeight:'auto'};
- const choices={header:['current','compact','ultra','side'],photos:['top','middle','bottom'],photoSize:['normal','small'],logoPosition:['left','center','right'],logoHeight:['auto','8','12','18','24','30']};
+ const choices={header:['current','compact','ultra','side'],photos:['top','middle','bottom'],photoSize:['normal','small'],logoPosition:['left','center','right','beside-status'],logoHeight:['auto','8','12','18','24','30']};
  function normalize(input){return Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v.includes(input?.[k])?input[k]:defaults[k]]))}
  function read(storage){try{return normalize(JSON.parse((storage||localStorage).getItem(key)||'{}'))}catch{return {...defaults}}}
  function save(input,storage){const value=normalize(input);(storage||localStorage).setItem(key,JSON.stringify(value));return value}
@@ -15,7 +15,8 @@ const ELMOS_REPORT_LAYOUT=(()=>{
   const p=normalize(input);
   const branding='main header:has(>.report-brand)>div:first-child{min-width:0;overflow-wrap:anywhere}'+
    (p.logoHeight==='auto'?'':'main header .report-brand-logo{max-height:'+p.logoHeight+'mm!important}')+
-   (p.logoPosition==='left'?'main header:has(>.report-brand){display:grid;grid-template-columns:minmax(0,35%) minmax(0,1fr) auto;align-items:start}main header>.report-brand{display:contents!important}main header>.report-brand>.report-brand-logo{grid-column:1;grid-row:1;justify-self:start}main header:has(>.report-brand)>div:first-child{grid-column:2;grid-row:1}main header>.report-brand>.report-brand-status{grid-column:3;grid-row:1;justify-self:end;text-align:right}':
+   (p.logoPosition==='beside-status'?'main header>.report-brand{flex-direction:row!important;align-items:center!important;justify-content:flex-end;gap:10px!important;max-width:55%!important;min-width:0;flex:0 1 auto!important;align-self:center}main header>.report-brand>.report-brand-logo{max-width:55%!important;min-width:0;flex:0 1 auto}main header>.report-brand>.report-brand-status{min-width:0;flex:0 0 auto;text-align:right;white-space:normal;overflow-wrap:anywhere}':
+    p.logoPosition==='left'?'main header:has(>.report-brand){display:grid;grid-template-columns:minmax(0,35%) minmax(0,1fr) auto;align-items:start}main header>.report-brand{display:contents!important}main header>.report-brand>.report-brand-logo{grid-column:1;grid-row:1;justify-self:start}main header:has(>.report-brand)>div:first-child{grid-column:2;grid-row:1}main header>.report-brand>.report-brand-status{grid-column:3;grid-row:1;justify-self:end;text-align:right}':
     p.logoPosition==='center'?'main header:has(>.report-brand){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}main header>.report-brand{display:contents!important}main header>.report-brand>.report-brand-logo{grid-column:1/-1;grid-row:1;justify-self:center;max-width:65%!important}main header:has(>.report-brand)>div:first-child{grid-column:1;grid-row:2}main header>.report-brand>.report-brand-status{grid-column:2;grid-row:2;justify-self:end;text-align:right}':'');
   return common+(p.header==='compact'?compact:p.header==='ultra'?ultra:p.header==='side'?side:'')+
    (p.photoSize==='small'?'.elmos-report-photos{margin:8px 0}.elmos-report-photo-row{gap:8px}.elmos-report-photo img{max-height:120px;width:auto}.elmos-report-photo figcaption{margin-top:2px;font-size:9px}':'')+
