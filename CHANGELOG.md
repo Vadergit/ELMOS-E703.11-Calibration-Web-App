@@ -1,3 +1,8 @@
+## v0.7.325 – DSP-Referenz für bestehende Sensoren
+
+- Ausgangsskalierung mit automatisch übernommenem oder manuell definiertem symmetrischem DSP-Endwert (±1’000 bis ±32’000 Digits) neu berechnen. Manuelle Referenz ist an Chip-UID und Verbindungssitzung gebunden und ändert keine DSP-Koeffizienten. Laufender Abgleich behält Vorrang.
+- Bestehende NVM-Sicherung, UID-, CRC-, Register- und Schreibprüfungen bleiben erhalten. Unverbindlicher Vorschlag aus bisheriger 10–90-%-Skalierung, falls verfügbar. Hardware- und Deployment-Validierung offen.
+
 ## v0.7.324 – ADC-Tiefpass-Standardpreset für neue Sensoren
 
 - Beim geführten Erstabgleich eines anhand des Original-NVM eindeutig als unkalibriert erkannten Sensors Bessel · 190 Hz · 8 kS/s · 14 Bit über die bestehende RAM-Transaktion einstellen und rücklesen. Keine automatische NVM-Schreibung, kein Eingriff beim reinen Verbinden oder bei bereits kalibrierten Sensoren.
