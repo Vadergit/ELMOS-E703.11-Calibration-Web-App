@@ -1,3 +1,7 @@
+## v0.7.343 – Firmenlogo neben dem Protokollstatus
+
+- Zusätzliche Logo-Position «Rechts · links neben Status» in den persönlichen PDF-Einstellungen. Logo und Status stehen horizontal nebeneinander, vertikal zentriert. Die Logo-Höhe bleibt separat einstellbar. Bisherige Positionen und gespeicherte Vorgaben bleiben erhalten. Live-Vorschau und PDF verwenden dieselbe Darstellung.
+
 ## v0.7.342 – Individuelle Firmenlogo-Position und Grösse
 
 - Persönliche PDF-Gestaltung: Firmenlogo links, mittig oder rechts im Kopf; maximale Höhe automatisch oder 8, 12, 18, 24 bzw. 30 mm. Proportionen bleiben erhalten. Bestehende Einstellungen behalten standardmässig rechts und die automatische, zum Header passende Grösse.
