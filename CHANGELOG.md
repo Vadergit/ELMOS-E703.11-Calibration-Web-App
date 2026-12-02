@@ -1,3 +1,7 @@
+## v0.7.330 – Kompakter Ausgangsschritt
+
+- DSP-Referenzblock aus der normalen Ausgangsansicht entfernt. Bekannte Referenz intern übernehmen; fehlenden Endwert nur im Popup bestätigen/eingeben. Manuelle Änderung weiterhin im Expertenmodus möglich. Keine pauschale Änderung bestehender DSP-Koeffizienten; NVM-Schutz unverändert.
+
 ## v0.7.329 – DSP-Standard ±30’000 Digits
 
 - Neue Druckabgleiche mit ±30’000 Digits als Standard im klassischen und geführten Modus. Bei bestätigter DSP-Sättigung Reduktionsvorschläge ±28’500, ±25’000 und bei Bedarf kleinere Schritte. Bestehende Messpunkte bleiben erhalten; erneute RAM- und DSP-Prüfung erforderlich.
