@@ -29,3 +29,99 @@ body{font-size:15px;line-height:1.68}.wiki-shell{max-width:1510px;grid-template-
 
 /* Visible documentation release, independent of the calibration app release. */
 .brand .wiki-version{display:inline-block;vertical-align:baseline;margin-left:4px;padding:1px 6px;border:1px solid var(--line);border-radius:4px;background:var(--soft);color:var(--blue);font-size:10px;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Responsive handbook v4.19. Only the two wiki pages opt into this layout. */
+.wiki-mobile-only,.wiki-mobile-details>summary{display:none}
+@media screen and (max-width: 760px){
+  body.wiki-responsive{font-size:16px;line-height:1.65;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  .wiki-responsive .wiki-mobile-only{display:block}
+  .wiki-responsive .wiki-mobile-details>summary{display:list-item;cursor:pointer;min-height:44px;padding:10px 2px;color:var(--blue);font-weight:750;font-size:14px;line-height:24px}
+  .wiki-responsive .wiki-header{position:static}
+  .wiki-responsive .header-inner{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:12px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left))}
+  .wiki-responsive .brand{min-width:0;justify-self:start}
+  .wiki-responsive .brand-mark{flex:none}
+  .wiki-responsive .header-search{order:0;min-width:0;width:100%;max-width:none}
+  .wiki-responsive .header-search .search-box input{min-height:44px;font-size:16px;padding:10px 12px}
+  .wiki-responsive .search-box button{min-width:44px;min-height:44px}
+  .wiki-responsive .header-actions{margin:0;display:grid;grid-template-columns:auto auto minmax(0,1fr) minmax(0,1fr);gap:6px;width:100%}
+  .wiki-responsive .header-actions a,.wiki-responsive .header-actions button{min-width:0;min-height:44px;padding:6px 8px;white-space:normal;overflow-wrap:anywhere;text-align:center;display:flex;align-items:center;justify-content:center;font-size:12px;line-height:1.3}
+  .wiki-responsive .wiki-shell,.wiki-responsive .wiki-shell:has(.wiki-right:not([hidden])){grid-template-columns:minmax(0,1fr);gap:10px;padding:10px max(10px,env(safe-area-inset-right)) 16px max(10px,env(safe-area-inset-left))}
+  .wiki-responsive .wiki-sidebar{min-width:0;position:static;max-height:none;overflow:visible;padding:4px 12px}
+  .wiki-responsive .personal-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 0 8px;padding-bottom:8px}
+  .wiki-responsive .personal-nav a{display:flex;align-items:center;min-height:44px;padding:8px;font-size:14px;border:1px solid var(--line);border-radius:7px}
+  .wiki-responsive #wikiNav{display:grid;gap:4px;overflow:visible;padding:0 0 8px}
+  .wiki-responsive #wikiNav a{white-space:normal;min-width:0;min-height:44px;padding:9px 10px;font-size:14px;border:1px solid var(--line);gap:9px}
+  .wiki-responsive #wikiNav a span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+  .wiki-responsive #wikiNav a small{flex:none}
+  .wiki-responsive .nav-children{display:grid;margin-left:16px}
+  .wiki-responsive #wikiNav .nav-children a{font-size:13px!important;padding:8px!important;border:0}
+  .wiki-responsive #wikiHome{display:flex;flex-direction:column;gap:0}
+  .wiki-responsive #wikiHome[hidden]{display:none!important}
+  .wiki-responsive .wiki-hero{order:0;padding:15px;margin-bottom:5px}
+  .wiki-responsive .wiki-hero h1{font-size:25px;margin:6px 0 8px}
+  .wiki-responsive .wiki-hero p{font-size:15px;margin-bottom:10px}
+  .wiki-responsive .home-stats{gap:12px;margin:12px 0 4px;justify-content:space-between}
+  .wiki-responsive .home-stats strong{font-size:19px}
+  .wiki-responsive .home-stats span{font-size:11px}
+  .wiki-responsive .quick-links,.wiki-responsive .related{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+  .wiki-responsive .quick-links a,.wiki-responsive .related a{display:flex;align-items:center;min-height:44px;font-size:14px;padding:8px 10px;line-height:1.4}
+  .wiki-responsive .mobile-topic-heading{order:1}
+  .wiki-responsive .category-grid{order:2;grid-template-columns:minmax(0,1fr);gap:6px}
+  .wiki-responsive .mobile-practice-heading{order:3}
+  .wiki-responsive .featured-guides{order:4;grid-template-columns:minmax(0,1fr);gap:8px}
+  .wiki-responsive #wikiHome>.wiki-note{order:5}
+  .wiki-responsive .section-heading{font-size:19px;margin:16px 0 8px}
+  .wiki-responsive .category-card{min-height:60px;grid-template-columns:24px minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:1px 8px;padding:10px 12px}
+  .wiki-responsive .category-num{grid-column:1;grid-row:1/3;font-size:12px}
+  .wiki-responsive .category-card strong{grid-column:2;grid-row:1;font-size:15px;overflow-wrap:anywhere}
+  .wiki-responsive .category-card small{grid-column:2;grid-row:2;font-size:12px}
+  .wiki-responsive .category-arrow{position:static;grid-column:3;grid-row:1/3;font-size:20px}
+  .wiki-responsive .featured-guides>a{gap:4px;padding:13px 14px}
+  .wiki-responsive .featured-guides p{font-size:14px}
+  .wiki-responsive .wiki-article,.wiki-responsive .results-heading{min-width:0;padding:15px;border-radius:10px}
+  .wiki-responsive .wiki-article>h2,.wiki-responsive .results-heading h1{font-size:25px;overflow-wrap:anywhere}
+  .wiki-responsive .article-lead{font-size:16px;margin-bottom:14px}
+  .wiki-responsive .article-breadcrumb{gap:5px 8px;margin-bottom:12px}
+  .wiki-responsive .article-breadcrumb a{min-height:32px;display:inline-flex;align-items:center}
+  .wiki-responsive .article-toolbar{gap:6px;margin-bottom:12px;padding-bottom:12px;font-size:12px}
+  .wiki-responsive .article-toolbar button,.wiki-responsive .article-match-bar button,.wiki-responsive .model-header button{min-height:44px;padding:8px 10px;font-size:13px}
+  .wiki-responsive .article-toc{margin:12px 0 18px;padding:5px 12px}
+  .wiki-responsive .article-toc summary{min-height:44px;padding:10px 0;font-size:15px;line-height:24px}
+  .wiki-responsive .toc-links{grid-template-columns:minmax(0,1fr);gap:0;margin:0}
+  .wiki-responsive .toc-links a{display:flex;align-items:center;min-height:44px;font-size:14px;padding:8px 0;overflow-wrap:anywhere}
+  .wiki-responsive .article-body{font-size:16px;line-height:1.65;overflow-wrap:anywhere}
+  .wiki-responsive .article-body>h3{font-size:20px}
+  .wiki-responsive .article-body h3[id],.wiki-responsive .wiki-article [id^=reg-],.wiki-responsive .wiki-article .formula-comparison[id]{scroll-margin-top:12px}
+  .wiki-responsive .article-overview,.wiki-responsive .technical-summary,.wiki-responsive .glossary,.wiki-responsive .info-grid{grid-template-columns:minmax(0,1fr);gap:5px}
+  .wiki-responsive .article-overview>div,.wiki-responsive .technical-summary>div{padding:9px 11px}
+  .wiki-responsive .article-overview strong,.wiki-responsive .technical-summary strong{font-size:14px}
+  .wiki-responsive .article-body img,.wiki-responsive .article-body svg{max-width:100%}
+  .wiki-responsive .wiki-table-wrap,.wiki-responsive .formula-math-host,.wiki-responsive .numeric-equation,.wiki-responsive .article-body pre{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+  .wiki-responsive .wiki-table-wrap table{min-width:420px;font-size:13px;overflow-wrap:normal}
+  .wiki-responsive .wiki-table-wrap .register-table{min-width:560px}
+  .wiki-responsive .wiki-table-wrap th,.wiki-responsive .wiki-table-wrap td{padding:9px}
+  .wiki-responsive .wiki-table-wrap{scrollbar-width:auto}
+  .wiki-responsive .mobile-scroll-hint{margin:10px 0 -10px;color:var(--muted);font-size:12px}
+  .wiki-responsive .formula-comparison{grid-template-columns:minmax(0,1fr)}
+  .wiki-responsive .formula-comparison .formula-numeric{border-inline-start:0;border-top:1px dashed var(--line)}
+  .wiki-responsive .formula-guide-head{display:none}
+  .wiki-responsive .formula-guide-pairs .formula-column-label{display:block}
+  .wiki-responsive .wiki-model,.wiki-responsive .wiki-calc,.wiki-responsive .ui-guide,.wiki-responsive .ui-window,.wiki-responsive .technical-figure{min-width:0;padding:10px}
+  .wiki-responsive .model-header{flex-wrap:wrap}
+  .wiki-responsive .calc-fields,.wiki-responsive .model-inputs,.wiki-responsive .model-results{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wiki-responsive #wikiMain input,.wiki-responsive #wikiMain select,.wiki-responsive #wikiMain textarea{font-size:16px;min-height:44px;max-width:100%}
+  .wiki-responsive #wikiMain input[type=checkbox],.wiki-responsive #wikiMain input[type=radio],.wiki-responsive #wikiMain input[type=range]{min-height:0}
+  .wiki-responsive #searchControls{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin-bottom:10px}
+  .wiki-responsive #searchControls label{font-size:13px;font-weight:650}
+  .wiki-responsive #searchControls select{width:100%}
+  .wiki-responsive #searchHistory button{min-height:44px;font-size:13px}
+  .wiki-responsive .result-card{padding:12px 14px;overflow-wrap:anywhere}
+  .wiki-responsive .result-card strong{font-size:17px}
+  .wiki-responsive .result-card .snippet{font-size:14px}
+  .wiki-responsive .wiki-note,.wiki-responsive .wiki-caution{padding:10px 12px}
+}
+@media screen and (max-width:420px){
+  .wiki-responsive .header-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wiki-responsive .calc-fields,.wiki-responsive .model-inputs,.wiki-responsive .model-results{grid-template-columns:minmax(0,1fr)}
+}
+@media print{.wiki-mobile-only,.wiki-mobile-details>summary{display:none!important}}
