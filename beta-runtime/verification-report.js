@@ -90,7 +90,9 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    fld(tr('Beginn','Started'),dt(record.startedAt)),
    fld(tr('Ende','Ended'),dt(record.endedAt))
   ].join('');
+  const personal=record.personalProfile||{};
   const extras=[
+   ...[[tr('Firma','Company'),personal.company],[tr('Abteilung','Department'),personal.department]].filter(([,v])=>v),
    [tr('Prüfer','Examiner'),meta.operator],
    [tr('Auftrag / Projekt','Order / Project'),meta.project],
    [tr('Prüfort / Prüfstand','Test location / bench'),meta.location],
