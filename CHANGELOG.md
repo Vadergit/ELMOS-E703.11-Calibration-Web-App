@@ -1,3 +1,8 @@
+## v0.7.345 – Persönliche Darstellung und Experten-PLC-Prüfung
+
+- Farbmodus, Sprache, Kompaktmodus und Hover-Erklärungen aus den allgemeinen Einstellungen in den persönlichen Bereich verschoben. Bestehende Einstellungen und lokale Speicherung bleiben erhalten.
+- PLC-Prüfung wird ausschliesslich bei aktivierten Expertenparametern sichtbar und befindet sich bei den Expertenwerkzeugen. Der Aufruf im normalen Modus wird zusätzlich abgefangen.
+
 ## v0.7.344 – Mittiges Firmenlogo im Protokollkopf
 
 - Position «Oben mittig» korrigiert: Titel links, Firmenlogo exakt in der Mitte und Status rechts, gemeinsam in einer einzigen horizontalen Zeile. Keine separate Logo-Zeile. Gespeicherte Einstellungen, Logo-Höhen und andere Positionen bleiben unverändert.
