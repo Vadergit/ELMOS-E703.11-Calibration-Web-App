@@ -15,7 +15,30 @@ const ELMOS_EXPERT=(()=>{
   const hysteresis=word(r.lo)&&word(r.hi)?[r.lo&3,r.hi&3]:null;
   return {mode,scaled,limited,gain,offset,endpoint,clipping,hysteresis,pwmPeriod:mode===4?r.ao:null};
  }
- function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null}){
+ // Pure proposal: preserve the actual DSP range; never pretend to recalibrate DSP_S.
+ // 1% VDD voltage reserve and 2% Q3.12 gain reserve are engineering recommendations.
+ function suggestAnalogTargets(CAL,{s0,s1,vdd,limit,clipping=null}){
+  if(![s0,s1,vdd,limit].every(Number.isFinite)||s1<=s0||vdd<2.7||vdd>5.5||
+     !Number.isInteger(limit)||limit<1000||limit>32000)return null;
+  const margin=vdd*.01;
+  const low=Math.max(vdd*.1,clipping?.[0]??-Infinity)+margin;
+  const high=Math.min(vdd*.9,clipping?.[1]??Infinity)-margin;
+  if(!(high>low))return null;
+  const maxGain=Math.floor(32767*.98)/4096;
+  const maxSpan=maxGain*limit*vdd/32768;
+  const span=Math.min(s1-s0,high-low,maxSpan);
+  if(!(span>0))return null;
+  const center=Math.max(low+span/2,Math.min(high-span/2,(s0+s1)/2));
+  const lo=Math.ceil((center-span/2-1e-10)*1e6)/1e6;
+  const hi=Math.floor((center+span/2+1e-10)*1e6)/1e6;
+  if(!(hi>lo)||Math.abs(lo-s0)<1e-6&&Math.abs(hi-s1)<1e-6)return null;
+  try{
+   const fit=CAL.analogScaling(lo,hi,vdd,limit);
+   if(fit.gain>maxGain||fit.actualVolts[0]<low-0.001||fit.actualVolts[1]>high+0.001)return null;
+   return {s0:lo,s1:hi,margin,fit};
+  }catch(_){return null;}
+ }
+ function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,canRefitOutputDsp=()=>false,refitOutputDsp=()=>{}}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -476,9 +499,60 @@ const ELMOS_EXPERT=(()=>{
    }
   }
 
+  function outputProposalBusy(){
+   return !st.chip||!st.port||!st.uid?.hex||st.closing||st.sensorLost||st.writing||st.nvmWorking||st.calTask;
+  }
+  function proposalClipping(vdd){
+   const mode=$('outputClippingMode').value;
+   if(mode==='off')return null;
+   if(mode==='on'){
+    const lo=$('outputClipLow').valueAsNumber,hi=$('outputClipHigh').valueAsNumber;
+    return Number.isFinite(lo)&&Number.isFinite(hi)&&lo>=0&&hi<=vdd&&hi>lo?[lo,hi]:null;
+   }
+   const words=st.nvmBackup;
+   if(st.nvmBackupVerified&&words?.length===64&&st.uid&&words[0]===st.uid.ser0&&words[1]===st.uid.ser1){
+    if(!(words[16]&128))return null;
+    return [words[59],words[60]].map(w=>vdd/2*(1+((CAL.signed(w)>>2)*4)/32768));
+   }
+   const r=outputReadback;
+   if(r&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex){
+    const d=decodeOutputReadback(r,vdd,currentLimit());
+    if(d.limited)return d.clipping;
+   }
+   return null;
+  }
+  function currentAnalogProposal(){
+   if(!isAnalog($('expertOutputMode').value)||outputProposalBusy())return null;
+   const vdd=$('psscVdd').valueAsNumber;
+   return suggestAnalogTargets(CAL,{s0:$('psscS0').valueAsNumber,s1:$('psscS1').valueAsNumber,
+    vdd,limit:currentLimit(),clipping:proposalClipping(vdd)});
+  }
+  function renderOutputProposals(){
+   const limit=currentLimit(),mode=$('expertOutputMode').value;
+   const active=['1','2','3','4','5'].includes(mode)&&!outputProposalBusy();
+   const dsp=$('outputDspHeadroom'),dspButton=$('outputDspHeadroomApply');
+   dsp.hidden=!(active&&Number.isInteger(limit)&&limit>=31000);
+   if(!dsp.hidden){
+    const canRefit=canRefitOutputDsp()&&st.calStaged&&st.calfit?.outputLimit===limit;
+    $('outputDspHeadroomText').textContent='Wenig DSP-Reserve: ±'+limit.toLocaleString('de-CH')+
+     ' Digits, noch '+(32767-limit).toLocaleString('de-CH')+' Digits bis zur positiven 16-Bit-Grenze. '+
+     (canRefit?'Vorschlag: ±30’000 Digits, Koeffizienten neu berechnen und DSP erneut prüfen.':
+      'Für echte DSP-Reserve ist ein erneuter DSP-Abgleich erforderlich. Eine kleinere manuelle Ausgangsreferenz allein schafft keine Reserve.');
+    dspButton.hidden=!canRefit;dspButton.disabled=!canRefit;
+   }
+   const suggestion=currentAnalogProposal(),panel=$('outputAnalogProposal');
+   panel.hidden=!suggestion;
+   if(suggestion){
+    const fmt=v=>Number(v.toFixed(6)).toString()+' V';
+    $('outputAnalogProposalText').textContent='Ausgangsreserve knapp oder Zielwerte nicht darstellbar. Vorschlag: S0 '+fmt(suggestion.s0)+
+     ' / S1 '+fmt(suggestion.s1)+'. Mehr Abstand zu Linearitäts-/Clippinggrenzen und Reserve für den Gain. DSP-Referenz und Druckkalibrierung bleiben unverändert.';
+    $('outputAnalogProposalApply').textContent='S0/S1 '+fmt(suggestion.s0)+' / '+fmt(suggestion.s1)+' übernehmen und neu berechnen';
+   }
+  }
   function renderOutputPreview(){
    renderOutputReference();
    refreshOutputReadback();
+   renderOutputProposals();
    const mode=$('expertOutputMode').value,limit=currentLimit();
    $('psscOutputLimit').value=Number.isInteger(limit)?'±'+limit.toLocaleString('de-CH'):'Ungültig';
    const label=$('psscScalingSource');
@@ -743,6 +817,21 @@ const ELMOS_EXPERT=(()=>{
    $('outputModeHint').textContent=(hints[mode]||'Unbekannter oder nicht freigegebener Modus')+' Nur verifizierte AODO-Werte werden für NVM vorgemerkt.';
    refreshOutputReadOnly();renderOutputPreview();
   }
+  $('outputAnalogProposalApply').addEventListener('click',()=>{
+   const suggestion=currentAnalogProposal();
+   if(!suggestion)return;
+   $('psscS0').value=String(suggestion.s0);$('psscS1').value=String(suggestion.s1);
+   outputEdited=true;manualScaling=false;
+   try{
+    calculateAnalogScaling();invalidateOutputPlan();
+    show('expertOutputMsg','Vorgeschlagene S0/S1 übernommen und Ausgangsskalierung neu berechnet. Bitte prüfen und vormerken. Noch nichts am Sensor geändert.','success');
+   }catch(e){invalidateOutputPlan();show('expertOutputMsg',e.message,'error');}
+  });
+  $('outputDspHeadroomApply').addEventListener('click',()=>{
+   if(outputProposalBusy()||!st.calStaged||!st.calfit||st.calfit.outputLimit<31000||
+      !canRefitOutputDsp()||currentLimit()!==st.calfit.outputLimit)return;
+   invalidateOutputPlan();refitOutputDsp(30000);
+  });
   $('outputManualDspLimit').addEventListener('input',()=>{
    const field=$('outputManualDspLimit');
    if(!st.chip||!st.port||!st.uid?.hex||(st.calStaged&&st.calfit)||st.writing||st.nvmWorking||st.calTask)return;
@@ -820,6 +909,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,decodeOutputReadback}
+ return {init,decodeOutputReadback,suggestAnalogTargets}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;
