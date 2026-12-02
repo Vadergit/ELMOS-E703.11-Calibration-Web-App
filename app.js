@@ -52,7 +52,8 @@ if(typeof module!=='undefined'&&module.exports)module.exports=PROTOCOL;
 if(typeof document!=='undefined') (function UI(){
  const $=id=>document.getElementById(id),P=PROTOCOL;
  const ptcDev=window.ELMOS_PTC_DEV===true;
- const demoEnabled=new URLSearchParams(location.search).get('demo')==='1';
+ const hardwareOnlyDev=window.ELMOS_DEV_HARDWARE_ONLY===true;
+ const demoEnabled=!hardwareOnlyDev&&new URLSearchParams(location.search).get('demo')==='1';
  const lsGet=k=>{try{return demoEnabled?sessionStorage.getItem('demo-'+k):localStorage.getItem(k)}catch{return null}};
  const lsSet=(k,v)=>{try{if(demoEnabled)sessionStorage.setItem('demo-'+k,v);else localStorage.setItem(k,v)}catch{}};
  // Legacy versions already persisted the last CRC-tested 64-word NVM image.
@@ -7370,10 +7371,11 @@ if(typeof document!=='undefined') (function UI(){
  });
  const demoMode=$('demoMode');
  demoMode.checked=demoEnabled;
- const syncDemoExpertVisibility=()=>{$('settingsDemoSection').hidden=!$('expertMode').checked};
+ const syncDemoExpertVisibility=()=>{$('settingsDemoSection').hidden=hardwareOnlyDev||!$('expertMode').checked};
  $('expertMode').addEventListener('change',syncDemoExpertVisibility);
  syncDemoExpertVisibility();
  async function changeDemoMode(enabled){
+  if(hardwareOnlyDev){demoMode.checked=false;return;}
   demoMode.disabled=true;
   try{
    if(ptcDev&&selectedTemperatureSource()!=='internal'&&shouldConfirmPageLeave(st)&&!window.confirm('Betriebsart wechseln? Ein laufender oder ungespeicherter Abgleich kann verloren gehen.')){demoMode.checked=demoEnabled;return;}

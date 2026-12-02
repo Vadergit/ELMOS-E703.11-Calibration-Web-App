@@ -1,3 +1,9 @@
+## DEV v0.7.309 – Hardware-Testversion
+
+- Stabile Main-Oberfläche als Basis; automatische Programmer-Erkennung und NVM-Kommunikationsschutz aus DEV beibehalten.
+- Öffentlicher DEV-Einstieg ohne Demo-Modus; Demo-Simulation bleibt ausschliesslich auf localhost für Regressionstests verfügbar.
+- Versionskennzeichnung DEV und Rückweg zur stabilen Version. Keine zusätzlichen Änderungen an Firmware, SSP3, I²C oder Kalibrierlogik.
+
 ## v0.7.308 – DEV: Programmer-Automatik beim Wiederverbinden
 
 Automatik bleibt auch im geführten Verbindungsdialog aktiv. USB-Anstecken berücksichtigt alle bekannten Programmer, nicht nur SSP3; mehrere passende Ports werden nicht geraten. Neue Automatik-Voreinstellung unabhängig von alten Testpräferenzen. Statusanzeige unterscheidet Programmer und Sensor. Keine Firmwareänderung. Hardwarevalidierung offen.
