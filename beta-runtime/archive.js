@@ -224,14 +224,17 @@ const ELMOS_ARCHIVE=(()=>{
   if(!S.dir)throw Error('Bitte zuerst den lokalen Archivordner verbinden.');
   if(!await permitted(true))throw Error('Schreibberechtigung für das Archiv fehlt.');
   const filename=record._archiveName||C.filename(record);
-  const file=await S.dir.getFileHandle(filename);
-  const disk=JSON.parse(await (await file.getFile()).text());
-  if(disk.id!==record.id||disk.type!==record.type)
-   throw Error('Archivdatei stimmt nicht mit dem ausgewählten Protokoll überein.');
-  disk.photos=clone(photos);
-  const writer=await file.createWritable();
-  try{await writer.write(JSON.stringify(disk,null,2));await writer.close()}
-  catch(error){try{await writer.abort()}catch(_){}throw error}
+  S.writeQueue=S.writeQueue.catch(()=>{}).then(async()=>{
+   const file=await S.dir.getFileHandle(filename);
+   const disk=JSON.parse(await (await file.getFile()).text());
+   if(disk.id!==record.id||disk.type!==record.type)
+    throw Error('Archivdatei stimmt nicht mit dem ausgewählten Protokoll überein.');
+   disk.photos=clone(photos);
+   const writer=await file.createWritable();
+   try{await writer.write(JSON.stringify(disk,null,2));await writer.close()}
+   catch(error){try{await writer.abort()}catch(_){}throw error}
+  });
+  await S.writeQueue;
   record.photos=clone(photos);
   for(const existing of S.records)if(existing.id===record.id)existing.photos=clone(photos);
   return clone(photos);
@@ -1497,7 +1500,7 @@ const ELMOS_ARCHIVE=(()=>{
   }
   selectPoint(0);
   text('arFinishedFootnote',ui(
-   'Das Prüfprotokoll wurde im ausgewählten lokalen Archiv gespeichert. Alle aufgenommenen Messwerte und Abweichungen bleiben sichtbar. Die Grafik kann hier nur angesehen werden.',
+   'Das Prüfprotokoll wurde im lokalen Archiv gespeichert. Protokollangaben können oben bearbeitet werden. Die Messwerte und Abweichungen bleiben unverändert.',
    'The verification report was saved to the selected local archive. Measurements remain unchanged; report details can be edited above.'));
  }
  function renderActive(){
