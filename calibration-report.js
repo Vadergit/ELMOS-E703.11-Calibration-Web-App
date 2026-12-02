@@ -178,8 +178,7 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
    '</title><style>'+css+'</style></head><body>'+
    '<div class="toolbar"><span>'+escape(tr('Im Druckdialog «Als PDF speichern» wählen.','Choose Save as PDF in the print dialog.'))+
    '</span><button onclick="window.print()">'+escape(tr('Als PDF speichern / Drucken','Save as PDF / Print'))+'</button></div>'+
-   '<main><header><div><div class="muted">ELMOS E703.11 · '+escape(software.name||'Calibration Assistant')+
-   (software.version?' v'+escape(software.version):'')+'</div>'+
+   '<main><header><div>'+
    '<h1>'+escape(tr('Kalibrierung – Prüfprotokoll','Calibration report'))+'</h1>'+
    '<div class="muted">'+escape(date(record.startedAt))+' – '+escape(date(record.endedAt))+'</div></div>'+
    (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<strong>'+escape(status(state))+'</strong>'):'<strong>'+escape(status(state))+'</strong>')+'</header>'+
