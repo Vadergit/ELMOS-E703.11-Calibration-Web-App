@@ -228,46 +228,13 @@ static const char *startContinuousAfterCookie() {
 }
 
 static const char *probeAddresses() {
-  const uint8_t first = activeSlave;
-  const char *error = probe(first);
-  if (!error) return nullptr;
-  const char *other = probe(first == 0x6D ? 0x7D : 0x6D);
-  if (!other) return nullptr;
-  // Preserve the actionable first error if the second address has no frame.
-  return strcmp(other, "!BRIDGE PLC_NO_VALID_FRAME") == 0 ? error : other;
+  const char *error = probe(activeSlave);
+  if (error && strcmp(error, "!BRIDGE PLC_NO_VALID_FRAME") == 0)
+    error = probe(activeSlave == 0x6D ? 0x7D : 0x6D);
+  return error;
 }
 
-// Bounded normal cold-start retries. No additional recovery broadcast or NVM command.
-static void printStartupTiming(const plc::StartupTiming &timing, unsigned baud,
-                               uint8_t slave, unsigned offMs, unsigned settleUs,
-                               const char *error) {
-  Serial.printf("# PLC_START_TIMING ADDR=%02X HOST_BAUD=%u OFF_MS=%u SETTLE_US=%u FIRST_BEGIN_US=%lu FIRST_END_US=%lu SECOND_BEGIN_US=%lu SECOND_END_US=%lu VDD=UNMEASURED RESULT=%s\r\n",
-                unsigned(slave & 0xFE), baud, offMs, settleUs,
-                (unsigned long)(timing.firstBegin - timing.powerOn),
-                (unsigned long)(timing.firstEnd - timing.powerOn),
-                (unsigned long)(timing.secondBegin - timing.powerOn),
-                (unsigned long)(timing.secondEnd - timing.powerOn),
-                error ? error + 8 : "OK");
-}
-static const char *retryTimedPlcStart() {
-  struct Profile { unsigned baud, settleUs; };
-  constexpr Profile profiles[] = {{100000, 250}, {100000, 1000}, {187500, 500}};
-  constexpr unsigned offMs = 500;
-  const uint8_t first = activeSlave;
-  const uint8_t addresses[] = {first, uint8_t(first == 0x6D ? 0x7D : 0x6D)};
-  for (const auto &profile : profiles) {
-    for (const uint8_t slave : addresses) {
-      plc::StartupTiming timing{};
-      plc::enableAccess(profile.baud, true, false, slave, offMs, profile.settleUs, &timing, true);
-      const char *error = probeAtRate(slave, profile.baud);
-      printStartupTiming(timing, profile.baud, slave, offMs, profile.settleUs, error);
-      if (!error) { plcBaud = profile.baud; return nullptr; }
-      if (strcmp(error, "!BRIDGE PLC_NO_VALID_FRAME") != 0) return error;
-    }
-  }
-  return "!BRIDGE PLC_NO_VALID_FRAME";
-}
-static const char *openPlcAccess(bool powerCycle, bool recover = false, bool tuneStartup = false) {
+static const char *openPlcAccess(bool powerCycle, bool recover = false) {
   disarmNvm();
   if (powerCycle) {
     coldStartVerified = false;
@@ -297,25 +264,16 @@ static const char *openPlcAccess(bool powerCycle, bool recover = false, bool tun
     plc::enableAccess(plcBaud, powerCycle, true);
     error = probe(0x6D);
   } else {
-    plc::StartupTiming initialTiming{};
-    if (powerCycle) plc::enableAccess(plcBaud, true, false, plc::ReadAddress, 100, 500,
-                                      tuneStartup ? &initialTiming : nullptr);
+    if (powerCycle) plc::enableAccess(plcBaud, true, false);
     error = probeAddresses();
-    if (powerCycle && tuneStartup) printStartupTiming(initialTiming, plcBaud, plc::ReadAddress, 100, 500, error);
     if (error && strcmp(error, "!BRIDGE PLC_NO_VALID_FRAME") == 0) {
       plc::enableAccess(plcBaud, false, false, 0x6D);
       error = probe(0x6D);
       if (error && strcmp(error, "!BRIDGE PLC_NO_VALID_FRAME") == 0) {
-        plc::StartupTiming otherTiming{};
-        plc::enableAccess(plcBaud, powerCycle, false, 0x7D, 100, 500,
-                          powerCycle && tuneStartup ? &otherTiming : nullptr);
+        plc::enableAccess(plcBaud, powerCycle, false, 0x7D);
         error = probe(0x7D);
-        if (powerCycle && tuneStartup) printStartupTiming(otherTiming, plcBaud, 0x7D, 100, 500, error);
       }
     }
-    if (tuneStartup && powerCycle && plcBaud == 100000 &&
-        error && strcmp(error, "!BRIDGE PLC_NO_VALID_FRAME") == 0)
-      error = retryTimedPlcStart();
   }
   if (!error) error = startContinuousAfterCookie();
   return error;
@@ -341,7 +299,7 @@ static bool coldStartMatches() {
 }
 
 static void establishAccess(bool powerCycle, bool recover = false) {
-  if (const char *error = openPlcAccess(powerCycle, recover, powerCycle && !recover)) {
+  if (const char *error = openPlcAccess(powerCycle, recover)) {
     answer(error);
     return;
   }
@@ -353,9 +311,9 @@ static void establishAccess(bool powerCycle, bool recover = false) {
       return;
     }
   }
-  char response[64];
-  snprintf(response, sizeof(response), "# PLC ACCESS ADDR=%02X RAM_RECOVERY=%u BAUD=%u",
-           unsigned(activeSlave & 0xFE), unsigned(recoveryUsed), plcBaud);
+  char response[40];
+  snprintf(response, sizeof(response), "# PLC ACCESS ADDR=%02X RAM_RECOVERY=%u",
+           unsigned(activeSlave & 0xFE), unsigned(recoveryUsed));
   answer(response);
 }
 
@@ -371,36 +329,8 @@ static void diagnoseRx() {
     Serial.printf("# RX %u kBd ADDR=%02X GPIO%u=%u ECHO=%s EDGES=%u RESULT=%s WORD=%04X\r\n",
                   plcBaud / 1000, unsigned(slave & 0xFE), unsigned(plc::singlePin ? plc::Tx : plc::Rx), unsigned(initial),
                   echo == 3 ? "BOTH" : echo == 2 ? "HIGH" : "LOW", unsigned(edges), error ? error + 8 : "CRC_OK", unsigned(word));
-    // Do not alter activeSlave, power, RAM or NVM in diagnostics.
-    // AFE=0 can be a genuine response but cannot authorize calibration.
-    if (!error) {
-      const uint8_t regs[] = {0x2A, 0x06, 0x0A, 0x38, 0x50, 0x52};
-      const char *names[] = {"ADC_S", "CFG_SPI_I2C", "CFG_PADS1", "VERSION", "SER0", "SER1"};
-      uint16_t values[6] = {};
-      bool valid[6] = {};
-      for (unsigned i = 0; i < 6; ++i) {
-        const char *e = plc::readWord(regs[i], plcBaud, values[i], nullptr, slave);
-        valid[i] = !e;
-        Serial.printf("# RXREG ADDR=%02X REG=%02X NAME=%s RESULT=%s WORD=%04X\r\n",
-                      unsigned(slave & 0xFE), unsigned(regs[i]), names[i], e ? e + 8 : "CRC_OK", unsigned(values[i]));
-      }
-      const bool uid = valid[3] && valid[4] && valid[5] &&
-          (values[3] & 0xFFF8) == 0x0020 && (values[4] || values[5]) &&
-          !(values[4] == 0xFFFF && values[5] == 0xFFFF);
-      const uint8_t configured = ((values[1] >> 8) & 0x7E) | ((values[2] & 0x1000) ? 0x80 : 0) | 1;
-      const char *reason = !word ? "AFE_ZERO_MANDATORY_BIT11_MISSING" :
-          !(word & 0x0800) ? "AFE_MANDATORY_BIT11_MISSING" :
-          !(valid[0] && valid[1] && valid[2]) ? "REGISTER_READ_FAILED" :
-          configured != slave ? "ADDRESS_MISMATCH" :
-          !uid ? "IDENTITY_UNVERIFIED" : "REGISTER_PROBE_PLAUSIBLE";
-      Serial.printf("# RXCHECK ADDR=%02X REASON=%s UID=%s\r\n",
-                    unsigned(slave & 0xFE), reason, uid ? "VALID" : "UNVERIFIED");
-    }
   }
-  Serial.printf("# POWER GPIO=%u LEVEL=%u VDD=UNMEASURED START_WINDOW=UNVERIFIED\r\n",
-                unsigned(plc::Power), unsigned(gpio_get_level(plc::Power)));
   Serial.print(":\r\n");
-  Serial.flush();
 }
 
 // Some AODO sensors boot with SPI/I2C disabled. Only change the interface
@@ -574,9 +504,9 @@ static void onCommand(const char *command) {
     answer("# NVM DISARMED");
   } else if (strcmp(command, "BRIDGE_INFO") == 0) {
     disarmNvm();
-    answer("# E70311-BRIDGE V1 CAPS=PLC_UID,PLC_READ,PLC_WRITE,NVM,POWER_GPIO_10,PSSC_RAM,AFE_FILTER,BRIDGE_CAL_NVM,BRIDGE_AODO_OUTPUT_NVM_TEST,BRIDGE_GENERIC_RAM_V1,BRIDGE_USER_NVM_V1,PLC_RX_DIAG,PLC_GPIO4_IO,I2C_CRC,BRIDGE_I2C_NVM_V1,PLC_RX_DIAG_DETAIL_V1,PLC_START_TIMING_V1");
+    answer("# E70311-BRIDGE V1 CAPS=PLC_UID,PLC_READ,PLC_WRITE,NVM,POWER_GPIO_10,PSSC_RAM,AFE_FILTER,BRIDGE_CAL_NVM,BRIDGE_AODO_OUTPUT_NVM_TEST,BRIDGE_GENERIC_RAM_V1,BRIDGE_USER_NVM_V1,PLC_RX_DIAG,PLC_GPIO4_IO,I2C_CRC,BRIDGE_I2C_NVM_V1");
   } else if (strcmp(command, ".VERSION") == 0) {
-    answer("# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.16");
+    answer("# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.17");
   } else if (strcmp(command, "BRIDGE_PING") == 0) {
     answer("# PONG ESP32-C3 SUPERMini PLC_UID");
   } else if (strcmp(command, "BRIDGE_STATS") == 0) {

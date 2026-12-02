@@ -67,6 +67,88 @@ if(typeof document!=='undefined') (function UI(){
   catch{lastProgramCache=null}
   return lastProgramCache;
  }
+ // Live temperature estimates never modify chip registers. Separate per-UID
+ // storage leaves the last-program record used by reboot verification intact.
+ function temperatureStorageKey(kind,uid){
+  return typeof uid==='string'&&/^[0-9A-Fa-f]{12}$/.test(uid)?'elmos8-temp-'+kind+'-'+uid.toUpperCase():null;
+ }
+ function readTemperatureRecord(kind,uid){
+  const key=temperatureStorageKey(kind,uid);
+  if(!key)return null;
+  try{return JSON.parse(lsGet(key)||'null')}catch{return null}
+ }
+ function writeTemperatureRecord(kind,uid,value){
+  const key=temperatureStorageKey(kind,uid);
+  if(key)lsSet(key,JSON.stringify(value));
+ }
+ // Datasheet example (25DS0170E.04): T_O=0, T_F=1,
+ // T0=0x0F4D, T1=0xBC8E, T2=0xFC54, T3=0; 100 digits/°C.
+ // Nominal only: do not interpret a foreign DSP_T as calibrated degrees.
+ function nominalInternalCelsius(adc){
+  if(!Number.isFinite(adc)||adc<=-32768||adc>=32767)return null;
+  const x=adc/32768;
+  return (3917-17266*x-940*x*x)/100;
+ }
+ // DS 25DS0170E.04 §§6.2.2.7, 6.5.1.1, 6.5.1.3, 6.5.3:
+ // ADC_TC measures the internal diode independently of bridge ADC_T.
+ // Only use it when bridge-current temperature compensation is enabled and
+ // the documented TC gain/bias settings are present.
+ function chipTemperatureChannel(afe2,cfgEn){
+  if(!Number.isInteger(afe2)||afe2<0||afe2>65535)return null;
+  if((afe2&3)===0)return 'ADC_T';
+  if((afe2&3)===2&&Number.isInteger(cfgEn)&&(cfgEn&12)===8&&
+     (afe2&0x0fc0)===0x0140)return 'ADC_TC';
+  return null;
+ }
+ function internalReference(points,uid,afe2,cfgEn){
+  const channel=chipTemperatureChannel(afe2,cfgEn);
+  if(!Array.isArray(points)||!temperatureStorageKey('reference',uid)||!channel)return null;
+  const valid=points.filter(p=>p&&p.temperatureUid===uid&&
+   (channel==='ADC_T'?p.temperatureSource==='internal':
+    p.temperatureSource==='bridge'&&p.temperatureDisplaySource==='internal'&&chipTemperatureChannel(p.temperatureAfe2,p.temperatureCfgEn)==='ADC_TC')&&
+   (p.temperatureAfe2===afe2||(demoEnabled&&p.temperatureAfe2===null))&&
+   Number.isFinite(p.temperature)&&p.temperature>=-40&&p.temperature<=125&&
+   Number.isFinite(nominalInternalCelsius(channel==='ADC_TC'?p.adc_tc:p.adc_t)));
+  if(!valid.length)return null;
+  // A pressure-only series supplies one temperature level, not a slope fit.
+  const first=valid[0].temperature;
+  if(valid.some(p=>Math.abs(p.temperature-first)>0.5))return null;
+  const avg=values=>values.reduce((a,b)=>a+b,0)/values.length;
+  return {uid,afe2,channel,temperature:avg(valid.map(p=>p.temperature)),adc:avg(valid.map(p=>channel==='ADC_TC'?p.adc_tc:p.adc_t))};
+ }
+ function validInternalReference(record,uid,afe2,cfgEn){
+  const channel=chipTemperatureChannel(afe2,cfgEn);
+  return !!record&&!!channel&&!!temperatureStorageKey('reference',uid)&&record.uid===uid&&record.afe2===afe2&&
+   (record.channel||'ADC_T')===channel&&Number.isFinite(record.temperature)&&
+   record.temperature>=-40&&record.temperature<=125&&Number.isFinite(nominalInternalCelsius(record.adc));
+ }
+ function estimateInternalTemperature(adc,reference,factoryProfile){
+  const nominal=nominalInternalCelsius(adc);
+  if(!Number.isFinite(nominal))return {value:null,mode:'unavailable'};
+  if(reference){
+   const atReference=nominalInternalCelsius(reference.adc);
+   // Preserve a recognised factory curve if it is already within 5 °C.
+   if(Number.isFinite(atReference)&&(!factoryProfile||Math.abs(atReference-reference.temperature)>5))
+    return {value:nominal-atReference+reference.temperature,mode:'reference'};
+  }
+  return {value:nominal,mode:factoryProfile?'factory':'nominal'};
+ }
+ // Select a real live sample, never substitute a fixed room temperature.
+ // If DSP_T is unavailable, a known internal source still supports ADC_T.
+ function chooseLiveTemperature(ownTemp,estimate,ownCalibration){
+  const plausible=v=>Number.isFinite(v)&&v>=-40&&v<=125;
+  if(ownCalibration&&plausible(ownTemp))return {value:ownTemp,mode:'an0203'};
+  if(Number.isFinite(estimate?.value))return {...estimate,outOfRange:!plausible(estimate.value),dspFallback:!!ownCalibration};
+  return {value:null,mode:'unavailable'};
+ }
+ function referenceFromDisplayProfile(profile,uid,afe2,confirmedCrc){
+  if(!profile||profile.uid!==uid||!Number.isInteger(afe2)||(afe2&3)!==0||
+   !Number.isInteger(confirmedCrc)||profile.crc!==confirmedCrc||profile.nvmWords?.[29]!==afe2)return null;
+  const r=profile.reference;
+  if(!r||r.tempModel==='an0203'||Number.isFinite(r.tb))return null;
+  const ref={uid,afe2,temperature:r.ta,adc:r.adcT1};
+  return validInternalReference(ref,uid,afe2)?ref:null;
+ }
  const GAINS1=[3.5,6,8.5,11],GAINS2=[2,2.22,2.5,2.86,3.33,4,5,6.67,10];
  const LOCKED=[4,6,8,10,12,16],R_AFE=0x1C,R_BRIDGE=0x1A;
  const BRIDGE_VOLTAGES=[2.4,1.6,2.0];
@@ -105,7 +187,7 @@ if(typeof document!=='undefined') (function UI(){
  let autoPortInfo=null;
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  return uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  return !programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -136,7 +218,7 @@ if(typeof document!=='undefined') (function UI(){
     if(st.adapterKind==='bridge'){
      const port=st.port;
      st.psscRamRecovery=false;st.plcAddressVerified=false;st.plcAddressProbes=[];
-     st.readOnlySensor=null;st.bridgeColdStart=null;st.uid=null;
+     st.readOnlySensor=null;st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;st.uid=null;
      stopLive();
      logging('Auto-Connect: vollständige Bridge-Neuinitialisierung wie manuell; bei Bedarf temporäre PLC-RAM-Freigabe.');
      await firmware();
@@ -313,10 +395,10 @@ if(typeof document!=='undefined') (function UI(){
   banner.hidden=!visible;
   if(!visible)return;
   if(autoInfo){
-   const active=autoReconnectEnabled&&!autoReconnectSuppressed;
+   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!programmerAwaitingFirmware();
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
-   const autoText=!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+   const autoText=programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
     'Auto-Connect: Aktiv · Sensorerkennung läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
@@ -330,6 +412,7 @@ if(typeof document!=='undefined') (function UI(){
    st.magicRunning||st.startupRunning||st.diagRunning);
   const adapter=st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3';
   const statusText=working?'Verbindung wird geprüft und initialisiert …':
+   programmerAwaitingFirmware()?'DIY-Programmer per USB erkannt, ELMOS-Firmware nicht bestätigt. Unter Einstellungen → DIY-Programmer-Firmware installieren.':
    st.adapterNoReply?`Der ${adapter} antwortet nicht auf USB-Befehle. USB-Port neu öffnen und prüfen, ob ein anderes Programm den Port verwendet.`:
    st.sensorLost?`Sensor-Kommunikation unterbrochen. Der ${adapter} bleibt über USB erreichbar. Bei Bedarf neu initialisieren.`:
    `Noch keine bestätigte Sensorantwort. Der ${adapter} ist über USB verbunden. Sensoranschluss prüfen.`;
@@ -339,12 +422,20 @@ if(typeof document!=='undefined') (function UI(){
    st.adapterNoReply?'USB-Port neu öffnen':'Sensor neu initialisieren';
  }
  const runningOperations=[];
+ let programmerViewOpen=false,programmerProgressReporter=null;
  function renderOperationProgress(){
   const blocking=runningOperations.filter(item=>item.blocking).at(-1);
   const operation=blocking||runningOperations.at(-1);
   const panel=$('operationProgress'),bar=$('operationProgressBar');
   const dialog=$('operationProgressDialog');
   const dock=$('operationProgressDock');
+  // Programmer owns the sole visual progress surface. Never stack a
+  // second modal over it or change the backdrop during USB retries.
+  if(programmerViewOpen){
+   if(dialog.open){dialog.close();dock.append(panel);}
+   panel.hidden=true;
+   return;
+  }
   if(blocking&&!dialog.open){
    dialog.append(panel);
    panel.hidden=false;
@@ -361,6 +452,11 @@ if(typeof document!=='undefined') (function UI(){
   else bar.removeAttribute('value');
  }
  function beginOperation(label,blocking=false){
+  if(programmerProgressReporter){
+   const report=programmerProgressReporter;
+   report(label,{phase:4});
+   return {update(text,done,total){report(total?text+' · '+done+' / '+total:text,{phase:4})},finish(){}};
+  }
   const operation={label,blocking};
   runningOperations.push(operation);
   renderOperationProgress();
@@ -642,6 +738,7 @@ if(typeof document!=='undefined') (function UI(){
  function standardPressureReference(words){return ELMOS_NVM_RECON.standardPressureReference(words);}
  function digitalPercent(raw,range,standard){
  if(!Number.isFinite(raw)||raw< -32768||raw>32767)return null; // medians/means may contain fractional digits
+ if(range&&ELMOS_NVM_RECON.validDigitalEndpoints(range.dspMin,range.dspMax))return {value:ELMOS_NVM_RECON.digitalPressurePercent(raw,range.dspMin,range.dspMax),source:range.kind};
  if(range&&Number.isFinite(range.limit)&&range.limit>0)
   return {value:(raw+range.limit)/(2*range.limit)*100,source:range.kind};
  if(standard&&Number.isInteger(standard.limit)&&standard.limit>=1000&&standard.limit<=32000)
@@ -879,8 +976,15 @@ if(typeof document!=='undefined') (function UI(){
  // One measurement reference for all consumers. Keep getActiveDSPRange restricted
  // to verified calibration profiles for write gates and physical-unit inference.
  function effectiveMeasurementReference(){
-  const range=getActiveDSPRange(),verified=activeStandardReference();
-  const standard=verified||(!range?ramAodoDisplayReference():null);
+  let range=getActiveDSPRange();const verified=activeStandardReference();
+  let standard=verified||(!range?ramAodoDisplayReference():null);
+  if(st.iface==='i2c'&&st.port&&st.chip&&st.uid?.hex&&!st.closing&&!st.sensorLost&&!st.calStaged&&!st.calTask&&!st.calpoints?.length){
+   const words=hasCurrentNvmBackup()?st.nvmBackup:null;
+   const d=ELMOS_NVM_RECON.resolveDigitalRange(words,st.uid.hex,lsGet,range?.limit??standard?.limit);
+   if(d.kind!=='i2c-profile'){
+    range={min:0,max:100,unit:'%',limit:Math.max(Math.abs(d.min),Math.abs(d.max)),dspMin:d.min,dspMax:d.max,kind:d.kind};standard=null;
+   }
+  }
   const inferredFromRam=!verified&&!!standard;
   const d=displayReferenceDiagnostic;
   const diagnostic=d?.port===st.port&&d?.session===st.sessionIndex&&d?.uid===st.uid?.hex&&!st.calStaged?d:null;
@@ -893,7 +997,7 @@ if(typeof document!=='undefined') (function UI(){
    uid:st.uid?.hex??null,session:st.sessionIndex,
    crc:source==='ram'?null:diagnostic?.crc??(hasCurrentNvmBackup()?st.nvmBackup[63]:null),
    profileSource:diagnostic?.profileSource??null,profileLimit:diagnostic?.profileLimit??null,
-   assumedStandard:source==='standard'||source==='ram-aodo'};
+   assumedStandard:source==='standard'||source==='ram-aodo'||source==='i2c-default'||source==='i2c-manual'};
  }
  function measurementValue(raw,ref){
   const percent=digitalPercent(raw,ref.range,ref.standard);
@@ -916,7 +1020,8 @@ if(typeof document!=='undefined') (function UI(){
   if(auto){auto.checked=autoStandardEnabled();auto.disabled=busy;}
   button.disabled=!eligible||!!getActiveDSPRange()||!!activeStandardReference();
   reset.disabled=busy||!st.uid?.hex||!storedStandardReference(st.uid.hex);
-  note.textContent=getActiveDSPRange()?'Bestätigtes Abgleichprofil aktiv.':
+  const displayRef=effectiveMeasurementReference();
+  note.textContent=['i2c-default','i2c-manual'].includes(displayRef.source)?'I²C-Prozentanzeige: '+fmt(displayRef.range.dspMin)+' bis '+fmt(displayRef.range.dspMax)+' Digits · Anzeigevorgabe, kein bestätigter Abgleich.':getActiveDSPRange()?'Bestätigtes Abgleichprofil aktiv.':
    !activeStandardReference()&&ramAodoDisplayReference()?'≈% aus bereits gelesenen AODO-RAM-Registern (10–90 % VDD angenommen). Kein NVM-Abgleich bestätigt; nur Anzeige.':
    activeStandardReference()?(standardDisplayRange.automatic?'10–90 % VDD angenommen':'10–90 % VDD bestätigt')+
     ' · DSP-Endwert rechnerisch ±'+activeStandardReference().inferredLimit.toFixed(1)+' · auf ±'+activeStandardReference().limit+' Digits gerundet.':
@@ -958,7 +1063,40 @@ if(typeof document!=='undefined') (function UI(){
   }
  });
  function dspNumber(n){return Number.isFinite(n)?n.toLocaleString('de-CH',{minimumFractionDigits:2,maximumFractionDigits:2}):'—'}
+ function liveUserIdContextMatches(proof){
+  return !!(proof&&st.port&&st.chip&&!st.closing&&!st.sensorLost&&st.uid?.hex&&proof.port===st.port&&proof.session===st.sessionIndex&&proof.uid===st.uid.hex);
+ }
+ function currentLiveUserId(){
+  if(!st.port||!st.chip||st.closing||st.sensorLost||!st.uid?.hex)return null;
+  const value=hasCurrentNvmBackup()?st.nvmBackup[30]:liveUserIdContextMatches(st.liveUserIdProof)?st.liveUserIdProof.value:null;
+  // USER has no assignment flag (DS 6.5.5.2). Application convention: 0 = not assigned.
+  return Number.isInteger(value)&&value>0&&value<=65535?value:null;
+ }
+ function renderLiveUserId(){
+  const card=$('liveUserIdCard');if(!card)return;
+  const value=currentLiveUserId(),visible=value!==null;
+  card.hidden=!visible;card.parentElement.classList.toggle('has-user-id',visible);
+  const decimal=visible?value.toLocaleString('de-CH'):'—';
+  const hex=visible?'0x'+value.toString(16).toUpperCase().padStart(4,'0'):'—';
+  if($('liveUserId').textContent!==decimal)$('liveUserId').textContent=decimal;
+  if($('liveUserIdHex').textContent!==hex)$('liveUserIdHex').textContent=hex;
+ }
+ async function readLiveUserId(){
+  const context={port:st.port,session:st.sessionIndex,uid:st.uid?.hex};
+  st.liveUserIdProof=null;
+  if(!liveUserIdContextMatches(context))return;
+  try{
+   // DS 25DS0170E.04 §6.5.5.2: USER is copied from NVM on start-up.
+   // Direct register reads only; no RAM unlock, NVM command or write.
+   const value=await readReg(0x6A,1350);
+   if(!liveUserIdContextMatches(context)||!Number.isInteger(value)||value<0||value>65535)return;
+   if(await readCalibrationUid()!==context.uid||!liveUserIdContextMatches(context))return;
+   st.liveUserIdProof={...context,value};
+  }catch(error){logging('Sensor-ID nicht verfügbar: '+error.message)}
+  finally{renderLiveUserId()}
+ }
  function renderLiveOverview(){
+  renderLiveUserId();
   const connected=!!st.port&&confirmedSensorForUi();
   const activeADC=connected&&st.adc&&Number.isFinite(st.adc.s);
   const activeDSP=connected&&st.dsp&&Number.isInteger(st.dsp.raw)&&!st.dspError;
@@ -968,12 +1106,21 @@ if(typeof document!=='undefined') (function UI(){
   if(percent?.source==='standard'&&ref.source==='ram-aodo')percent.source='ram-aodo';
   $('liveAdcS').textContent=activeADC?fmt(st.adc.s):'—';
   $('liveAdcT').textContent=activeADC&&Number.isFinite(st.adc.t)?fmt(st.adc.t):'—';
-  const internalSource=connected&&Number.isInteger(st.regs[0x1E])&&CAL.temperatureSourceFromAfe2(st.regs[0x1E])==='internal';
+  const uid=st.uid?.hex;
+  const ramAfe2=st.regs[0x1E];
+  // Only use an NVM source fallback from this exact verified sensor/session.
+  // A live RAM register, if available, always takes priority.
+  const afe2=Number.isInteger(ramAfe2)?ramAfe2:connected&&hasCurrentNvmBackup()?st.nvmBackup[29]:null;
+  const source=connected&&Number.isInteger(afe2)&&afe2>=0&&afe2<=65535?CAL.temperatureSourceFromAfe2(afe2):null;
+  const internalSource=source==='internal';
+  const cfgEn=Number.isInteger(st.regs[4])?st.regs[4]:connected&&hasCurrentNvmBackup()?st.nvmBackup[16]:null;
+  const chipChannel=connected?chipTemperatureChannel(afe2,cfgEn):null;
   const devBridgeSource=connected&&devTemperatureReady(selectedTemperatureSource())&&['bridge','external'].includes(selectedTemperatureSource());
   const absoluteEnabled=Number.isInteger(st.regs[0x04])&&!!(st.regs[0x04]&0x1000);
   const factoryProfile=internalSource&&CAL.isFactoryTemperatureProfile(st.regs);
   const nvmProfile=internalSource&&absoluteEnabled&&st.uid?.hex&&
-   CAL.programmedTemperatureProfileMatches(storedProgrammedNvm(),st.uid.hex,st.regs);
+   (CAL.programmedTemperatureProfileMatches(readTemperatureRecord('profile',st.uid.hex),st.uid.hex,st.regs)||
+    CAL.programmedTemperatureProfileMatches(storedProgrammedNvm(),st.uid.hex,st.regs));
   const ownCalibration=(internalSource||devBridgeSource)&&(absoluteEnabled||devBridgeSource)&&
    ((st.calStaged&&st.calfit?.orderT>0)||nvmProfile);
   const validDsp=!!st.dspT&&!st.dspTError&&Date.now()-st.dspT.time<10000;
@@ -981,33 +1128,49 @@ if(typeof document!=='undefined') (function UI(){
   // from the factory example coefficients. Never apply the AN0203 formula to an
   // unknown or factory DSP_T register.
   const ownTemp=ownCalibration&&validDsp?CAL.dspTemperatureCelsius(st.dspT.raw):null;
-  // Even if CFG_EN.t_abs_en is off, the internal diode still measures ADC_T.
-  // Estimate ONLY when the actual registers match the documented factory profile.
-  const exampleTemp=factoryProfile&&activeADC&&Number.isInteger(st.adc.t)?
-   CAL.factoryInternalTemperatureCelsius(st.adc.t,st.regs):null;
-  const measuredTemp=Number.isFinite(ownTemp)?ownTemp:exampleTemp;
-  const hasTemp=Number.isFinite(measuredTemp)&&measuredTemp>=-40&&measuredTemp<=125;
-  const tempMode=Number.isFinite(ownTemp)?'an0203':Number.isFinite(exampleTemp)?'factory':'unavailable';
-  $('liveTempC').textContent=hasTemp?'≈'+dspNumber(measuredTemp):'—';
-  $('liveTempUnit').textContent=tempMode==='an0203'?(nvmProfile?'°C · NVM-Abgleich':'°C · RAM-Abgleich'):tempMode==='factory'?
-   '°C · Werksbeispiel (ungeprüft)':'°C · Profil nicht erkannt';
+  const captured=chipChannel&&pressureOnlyCalibration()?internalReference(st.calpoints.filter(capturedReferenceMatches),uid,afe2,cfgEn):null;
+  const saved=chipChannel?readTemperatureRecord('reference',uid):null;
+  const diag=displayReferenceDiagnostic;
+  const confirmedCrc=connected&&hasCurrentNvmBackup()?st.nvmBackup[63]:
+   connected&&diag?.port===st.port&&diag?.session===st.sessionIndex&&diag?.uid===uid?diag.crc:null;
+  const recovered=internalSource&&uid&&Number.isInteger(confirmedCrc)?
+   referenceFromDisplayProfile(storedDisplayProfile(uid),uid,afe2,confirmedCrc):null;
+  const reference=captured||(validInternalReference(saved,uid,afe2,cfgEn)?saved:null)||recovered;
+  const adcT=connected&&Number.isFinite(st.adc?.t)?st.adc.t:null;
+  const adcTC=connected&&Number.isFinite(st.adc?.tc)?st.adc.tc:null;
+  const chipAdc=chipChannel==='ADC_TC'?adcTC:chipChannel==='ADC_T'?adcT:null;
+  const estimate=chipChannel?estimateInternalTemperature(chipAdc,reference,internalSource&&factoryProfile):{value:null,mode:'unavailable'};
+  const reading=chooseLiveTemperature(ownTemp,estimate,ownCalibration);
+  const measuredTemp=reading.value,hasTemp=Number.isFinite(measuredTemp),tempMode=reading.mode;
+  $('liveTempC').textContent=hasTemp?'≈'+measuredTemp.toLocaleString('de-CH',{minimumFractionDigits:1,maximumFractionDigits:1}):'—';
+  $('liveTempUnit').textContent=!connected?'°C · nicht verbunden':!hasTemp?
+   (!source?'°C · Quelle wird geprüft':chipChannel==='ADC_TC'?'°C · ADC_TC fehlt':source==='reserved'?'°C · Quelle ungültig':source!=='internal'?'°C · '+(source==='bridge'?'PTC':'Extern')+' unkalibriert':'°C · ADC_T fehlt'):
+   reading.outOfRange?'°C · ausserhalb Bereich':
+   chipChannel==='ADC_TC'&&tempMode!=='an0203'?(tempMode==='reference'?'°C · Chipreferenz (TC)':'°C · Chipnäherung (TC)'):
+   tempMode==='an0203'?(nvmProfile?'°C · NVM-Abgleich':'°C · RAM-Abgleich'):
+   tempMode==='factory'?'°C · Werksnäherung':tempMode==='reference'?'°C · Referenznäherung':'°C · Typ. Kennlinie';
   $('liveTempC').parentElement.title=
-   'Interner Temperaturpfad: '+(internalSource?'aktiv':'nicht bestätigt')+
-   ' · CFG_EN.t_abs_en: '+(absoluteEnabled?'aktiv':'inaktiv / unbekannt')+
-   ' · ADC_T: '+(activeADC?fmt(st.adc.t):'—')+
+   'Temperaturquelle: '+(source||'noch nicht gelesen')+
+   ' · CFG_AFE2: '+(Number.isInteger(afe2)?'0x'+h(afe2,2)+(Number.isInteger(ramAfe2)?' RAM':' NVM'):'—')+
+   ' · CFG_EN: '+(Number.isInteger(st.regs[4])?'0x'+h(st.regs[4],2):'—')+
+   ' · ADC_T: '+(Number.isFinite(adcT)?fmt(adcT):'—')+
+   ' · ADC_TC: '+(Number.isFinite(adcTC)?fmt(adcTC):'—')+
+   ' · Chiptemperatur-Messkanal: '+(chipChannel||'nicht aktiv')+
    ' · DSP_T: '+(validDsp?fmt(st.dspT.raw):'—')+
-   (tempMode==='factory'?' · Näherung aus ADC_T mit verifizierten Elmos-Beispielregistern (100 DSP_T-Digits/°C), keine Produktionskalibrierung.':
-    tempMode==='an0203'?(nvmProfile?
-     ' · NVM-Abgleich AN0203 anhand Chip-UID, CRC16 und sechs Temperaturregistern wiedererkannt. Angezeigte °C nicht unabhängig verifiziert.':
-     ' · Aktueller RAM-Temperaturfit nach AN0203; vor Verwendung unabhängig prüfen.'):
-    ' · Keine zuverlässige °C-Skalierung bestätigt. Nach einem früheren AN0203-Abgleich müssen die sechs Chipregister zur gespeicherten NVM-Programmierung mit derselben UID passen.');
+   (reading.dspFallback?' · DSP_T nicht plausibel/aktuell, interne ADC-Näherung als Ersatz.':'')+
+   (reading.outOfRange?' · Berechneter Näherungswert ausserhalb −40…125 °C; Messquelle und Referenz prüfen.':'')+
+   (tempMode==='an0203'?' · AN0203-Temperaturskalierung; unabhängig prüfen.':
+    tempMode==='reference'?' · Einpunkt-Näherung aus gemessener Chiptemperatur-Referenz bei '+reference.temperature.toFixed(1)+' °C und typischer Elmos-Beispielkennlinie. Nur Anzeige, keine Temperaturkompensation.':
+    tempMode==='factory'?' · Erkanntes Elmos-Werksbeispiel; keine Produktionskalibrierung.':
+    tempMode==='nominal'?' · Typische Elmos-Beispielkennlinie aus internem ADC-Kanal, nicht individuell kalibriert. Abweichung möglich.':
+    ' · Keine geeignete Temperaturkennlinie oder kein aktueller Messwert.');
   $('liveDspS').textContent=activeDSP?fmt(st.dsp.raw):'—';
   $('livePressure').textContent=percent?dspNumber(percent.value):activeDSP?fmt(st.dsp.raw):'—';
-  $('livePressureUnit').textContent=percent?.source==='ram-aodo'?'% · AODO-Näherung':
+  $('livePressureUnit').textContent=percent?.source==='i2c-default'?'% · I²C-Standard':percent?.source==='i2c-manual'?'% · I²C-Vorgabe':percent?.source==='ram-aodo'?'% · AODO-Näherung':
    percent?'% · Effektivwert':
    (checkingDSPScale?'Digits · Profilprüfung':'Digits · kein Abgleichprofil');
-  const info=$('livePressureInfo');
-  if(info){
+  const pressureCard=$('livePressureCard'),tooltip=$('livePressureTooltip');
+  if(pressureCard&&tooltip){
    const d=displayReferenceDiagnostic;
    const diagnostic=d?.port===st.port&&d?.session===st.sessionIndex&&d?.uid===st.uid?.hex&&!st.calStaged?d:null;
    const aodo=diagnostic?.comparison||ref.standard;
@@ -1015,7 +1178,7 @@ if(typeof document!=='undefined') (function UI(){
    const lines=[
     'Digitaler Sensorwert (keine Analogmessung)',
     'DSP_S: '+(activeDSP?fmt(st.dsp.raw)+' Digits':'—'),
-    'Verwendeter DSP-Endwert: '+(limit?'±'+fmt(limit)+' Digits':'—'),
+    'Verwendeter DSP-Bereich: '+(Number.isInteger(ref.range?.dspMin)?fmt(ref.range.dspMin)+' bis '+fmt(ref.range.dspMax)+' Digits':limit?'±'+fmt(limit)+' Digits':'—'),
     'Profil: '+(diagnostic?.profileLimit?'±'+fmt(diagnostic.profileLimit)+' Digits · '+diagnostic.profileSource:range?'±'+fmt(range.limit)+' Digits':'nicht vorhanden'),
     'AODO_F: '+(aodo?aodo.gain.toFixed(6):'nicht verfügbar'),
     'AODO-Endwert: '+(aodo?'±'+aodo.inferredLimit.toFixed(1)+' → ±'+fmt(aodo.limit)+' Digits':'nicht verfügbar'),
@@ -1023,13 +1186,17 @@ if(typeof document!=='undefined') (function UI(){
     ...(diagnostic?.decision?[diagnostic.decision]:[]),
     ...(percent?.source==='ram-aodo'?['Näherung ausschliesslich aus bereits gelesenen RAM-AODO-Registern; 10–90 % VDD als Ziel angenommen. NVM/Abgleich nicht geprüft.']:[]),
     ...(aodo?['AODO setzt 10–90 % VDD und ein 100-Digit-Raster voraus.']:[]),
-    ...(percent?.source==='standard'?['Verwendet: rekonstruierter DSP-Endwert (Annahme, nicht unabhängig verifiziert).']:[])
+    ...(percent?.source==='standard'?['Verwendet: rekonstruierter DSP-Endwert (Annahme, nicht unabhängig verifiziert).']:[]),
+    ...(['i2c-default','i2c-manual'].includes(percent?.source)?['I²C-Anzeige-/Rechenvorgabe. Kein Nachweis des ursprünglichen Druckabgleichs.']:[])
    ];
    // A persistent DOM tooltip avoids native title popups restarting at each live sample.
-   const tooltip=$('livePressureTooltip'),details=lines.join('\n');
-   if(tooltip&&tooltip.textContent!==details)tooltip.textContent=details;
-   // Keep the trigger visible during transient DSP read failures.
-   if(info.hidden===connected)info.hidden=!connected;
+   const details=lines.join('\n');
+   if(tooltip.textContent!==details)tooltip.textContent=details;
+   // The entire card is the tooltip trigger. No button or extra layout track.
+   pressureCard.classList.toggle('has-pressure-details',connected);
+   tooltip.hidden=!connected;
+   if(connected){if(!pressureCard.hasAttribute('tabindex'))pressureCard.setAttribute('tabindex','0');}
+   else pressureCard.removeAttribute('tabindex');
   }
   renderStandardReferenceUi();
   const highADC=!!activeADC&&(st.adc.s<=-32768||st.adc.s>=32767);
@@ -1104,7 +1271,7 @@ if(typeof document!=='undefined') (function UI(){
   const gains=JSON.stringify(st.staged);
   if(st.calpoints.some(x=>JSON.stringify(x.gains)!==gains))
    return 'Messpunkte wurden mit unterschiedlichen AFE-Gains aufgenommen. PGA1/PGA2/Offset/Brückenpolarität prüfen und betroffene Punkte erneut aufnehmen.';
-  if(st.calpoints.some(x=>x.temperatureSource!==selectedTemperatureSource()))
+  if(st.calpoints.some(x=>x.temperatureSource!==pointTemperatureSource()))
    return 'Messpunkte wurden mit unterschiedlicher Temperaturmessquelle aufgenommen. Quelle kontrollieren und Messpunkte neu erfassen.';
   if(st.calpoints.some(x=>!capturedReferenceMatches(x)))
    return 'Ein aufgenommener Messpunkt hat andere Druck-/Temperaturreferenzen als die aktuelle Eingabe. Nur den betroffenen Punkt erneut aufnehmen.';
@@ -1128,22 +1295,29 @@ if(typeof document!=='undefined') (function UI(){
   if(!Number.isFinite(count)||!lo||!hi||!Number.isFinite(lo.v)||!Number.isFinite(hi.v)||Math.abs(lo.v-hi.v)<10)return false;
   const gains=JSON.stringify(st.staged);
   if(JSON.stringify(lo.gains)!==gains||JSON.stringify(hi.gains)!==gains)return false;
-  if(st.calpoints.length!==count||st.calpoints.some(x=>JSON.stringify(x.gains)!==gains||!Number.isFinite(x.adc_s)||x.temperatureSource!==selectedTemperatureSource()||!capturedReferenceMatches(x)))return false;
+  if(st.calpoints.length!==count||st.calpoints.some(x=>JSON.stringify(x.gains)!==gains||!Number.isFinite(x.adc_s)||x.temperatureSource!==pointTemperatureSource()||!capturedReferenceMatches(x)))return false;
   const pmin=Number($('pmin').value),pmax=Number($('pmax').value);
   if(!(pmax>pmin)||lo.pressure!==pmin||hi.pressure!==pmax)return false;
   if(st.calpoints.filter(x=>x.kind==='lo').length!==1||st.calpoints.filter(x=>x.kind==='hi').length!==1)return false;
   return Array.from({length:count-2},(_,i)=>i+1).every(slot=>st.calpoints.filter(x=>x.kind==='extra'&&x.slot===slot).length===1)
  }
  function selectedTemperatureSource(){return $('calTempSource').value}
+ function pressureOnlyCalibration(){return Number($('calTOrder').value)===0&&$('calFitMode').value==='full';}
+ function pointTemperatureSource(){
+  if(!pressureOnlyCalibration())return selectedTemperatureSource();
+  if(demoEnabled)return 'internal';
+  const word=st.regs[0x1E];
+  return Number.isInteger(word)?CAL.temperatureSourceFromAfe2(word):null;
+ }
  function hardwareTemperature(source=selectedTemperatureSource()){
   const d=st.ptcHardware;return ptcDev&&!demoEnabled&&st.chip&&st.port&&d?.port===st.port&&d.session===st.sessionIndex&&d.uid===st.uid?.hex&&d.source===source?d.words:null;
  }
  function devTemperatureReady(source){return ptcDev&&(demoEnabled?!!demoPort?.ptcConfigured(source):!!hardwareTemperature(source));}
  function devTemperatureWords(){return demoEnabled?demoPort.ptcWords():hardwareTemperature();}
- async function readFreshDevTemperature(addr,bit){
+ async function readFreshDevTemperature(addr,bit,read=readReg){
   for(let attempt=0;attempt<20;attempt++){
-   if((await readReg(0x36))&bit){
-    const value=P.sign16(await readReg(addr)),status=await readReg(0x32);
+   if((await read(0x36))&bit){
+    const value=P.sign16(await read(addr)),status=await read(0x32);
     if(status&bit)return {value,status};
    }
    await sleep(80);
@@ -1269,7 +1443,11 @@ if(typeof document!=='undefined') (function UI(){
  // internal-source EEPROM. Never invent internal trim or silently convert NVM.
  function internalTemperatureRestorePlan(original,ram){
   const actual=CAL.temperatureSourceFromAfe2(ram[0x1E]),stored=CAL.temperatureSourceFromAfe2(original[29]);
-  if(stored!=='internal')throw Error('Im EEPROM ist '+temperatureSourceLabels[stored]+' gespeichert. Ein Wechsel auf intern benötigt eine separate vollständige Neukalibrierung des Temperaturprofils; EEPROM bleibt unverändert.');
+  if(stored!=='internal'){
+   const t=CAL.internalTemperatureConversion(original);
+   if(!['bridge','external','internal'].includes(actual)||((ram[0x1A]^original[27])&0xf0)!==0)throw Error('Temperatur-/RPGA-Profil vor Neuabgleich nicht bestätigt.');
+   return {26:ram[26],30:t.afterAfe,4:(ram[4]&~0x100c)|t.afterMode};
+  }
   if(actual==='internal')return null;
   if(!['bridge','external'].includes(actual))throw Error('CFG_AFE2: reservierte Temperaturquelle im RAM. Keine automatische Änderung.');
   if(![0,4].includes(original[16]&12))throw Error('EEPROM: interner Temperaturmodus und CFG_EN.t_cor_en passen nicht zusammen.');
@@ -1282,16 +1460,22 @@ if(typeof document!=='undefined') (function UI(){
   return target;
  }
  async function ensureInternalTemperatureProfile(){
-  if(!ptcDev||demoEnabled||selectedTemperatureSource()!=='internal')return;
+  if(pressureOnlyCalibration()||!ptcDev||demoEnabled||selectedTemperatureSource()!=='internal')return;
   if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Temperaturquelle: zuerst freien, verbundenen Sensor sicherstellen.');
   const actual=await readReg(0x1E);
   st.regs[0x1E]=actual;
+  if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
+  if(!hasCurrentNvmBackup())throw Error('Temperaturquelle: Original-NVM mit UID und CRC nicht bestätigt.');
+  const storedSource=CAL.temperatureSourceFromAfe2(st.nvmBackup[29]),conversion=storedSource!=='internal';
   if(CAL.temperatureSourceFromAfe2(actual)==='internal'){
-   if(hasCurrentNvmBackup()&&CAL.temperatureSourceFromAfe2(st.nvmBackup[29])!=='internal')throw Error('RAM ist intern, EEPROM enthält ein anderes Temperaturprofil. Keine automatische NVM-Umstellung.');
-   return;
+   if(!conversion)return;
+   const b=st.temperatureBaseline,t=CAL.internalTemperatureConversion(st.nvmBackup);
+   if(b?.internalConversion&&b.port===st.port&&b.session===st.sessionIndex&&b.uid===st.uid.hex&&CAL.sameNvmImage(b.nvm,st.nvmBackup)&&actual===t.afterAfe&&(await readReg(4)&0x100c)===t.afterMode)return;
+   throw Error('RAM ist intern, NVM enthält eine andere Temperaturquelle. Bitte Sensor neu starten und vollständigen Neuabgleich beginnen.');
   }
   if(st.calpoints.length||st.calStaged)throw Error('Temperaturquelle im Chip geändert. Aktive Messpunkte zuerst sichern und neuen Abgleich starten.');
-  if(st.iface!=='plc'||!(st.adapterKind==='ssp3'||(st.adapterKind==='bridge'&&st.bridgeGenericRam&&st.bridgeUserNvm)))throw Error('Interne Temperaturquelle: RAM-Wiederherstellung nur mit unterstütztem One-Wire-Programmer. Sensor neu starten, falls EEPROM bereits intern ist.');
+  if(!(st.iface==='plc'&&(st.adapterKind==='ssp3'||(st.adapterKind==='bridge'&&st.bridgeGenericRam&&st.bridgeUserNvm))||st.iface==='i2c'&&st.adapterKind==='bridge'&&st.bridgeGenericRam&&i2cNvmSupported()))throw Error('Interne Temperaturquelle benötigt unterstützten RAM-/User-NVM-Zugriff.');
+  if(conversion&&!window.confirm('Vollständiger neuer Temperaturabgleich: '+temperatureSourceLabels[storedSource]+' → interne Chipdiode. Bisheriger DSP-Ausgang ist bis zum neuen Fit nicht gültig. NVM bleibt bis zur abschliessenden Prüfung unverändert. Fortfahren?'))throw Error('Temperatur-Neuabgleich abgebrochen.');
   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
   if(!hasCurrentNvmBackup())throw Error('Interne Temperaturquelle: Original-EEPROM mit UID und CRC nicht bestätigt.');
   const uid=st.uid.hex,port=st.port,session=st.sessionIndex,original=st.nvmBackup.slice();
@@ -1309,15 +1493,16 @@ if(typeof document!=='undefined') (function UI(){
    if(selectedTemperatureSource()!=='internal'||!sameChip())throw Error('Temperaturquelle oder Sensor gewechselt.');
    st.devTemperatureWrite=target;await ramGrant();
    for(const addr of [0x1A,0x1E,...CAL_REGS,4]){
+    if(!Object.hasOwn(target,addr))continue;
     if(!sameChip()||selectedTemperatureSource()!=='internal')throw Error('Sensor oder Temperaturquelle gewechselt.');
     if(saved[addr]!==target[addr]){started=true;await maintWrite(addr,target[addr]);}
     if(await readReg(addr)!==target[addr])throw Error('Rücklesen fehlgeschlagen: 0x'+h(addr));
    }
    const verifiedBoot=await bootSnapshot();
    if(!sameBoot({...boot,4:target[4]},verifiedBoot)||await readCalibrationUid()!==uid)throw Error('Bootregister oder Chip-UID geändert.');
-   st.boot=verifiedBoot;Object.assign(st.regs,target);st.afe0=target[26];st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;
+   st.boot=verifiedBoot;Object.assign(st.regs,target);st.afe0=target[26];st.ptcHardware=null;st.temperatureBaseline=conversion?{port,session,uid,nvm:original.slice(),registers:saved,internalConversion:true}:null;st.calibrationPreflight=null;
    st.trend=[];st.history=[];
-   logging('Interne Temperaturquelle aus verifiziertem Original-EEPROM ins RAM zurückgesetzt. Kein NVM-Schreiben.');
+   logging(conversion?'Interne Chipdiode für vollständigen Temperatur-Neuabgleich im RAM konfiguriert. Kein NVM-Schreiben.':'Interne Temperaturquelle aus verifiziertem Original-EEPROM ins RAM zurückgesetzt. Kein NVM-Schreiben.');
    await readADC();
   }catch(e){
    if(started){
@@ -1333,6 +1518,14 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function checkCalibrationTemperatureSource(){
   const selected=selectedTemperatureSource();
+  if(pressureOnlyCalibration()){
+   if(demoEnabled)return {temperatureSource:'internal',afe2:null};
+   if(!hasCurrentNvmBackup())throw Error('Druckabgleich: Original-NVM mit UID und CRC nicht bestätigt.');
+   const afe2=await readReg(0x1E),cfgEn=await readReg(4),afe0=await readReg(0x1A);
+   const source=CAL.validatePressureOnlyTemperatureProfile(st.nvmBackup,{[0x1e]:afe2,4:cfgEn,[0x1a]:afe0},{allowInternalRamModeChange:activePreflight()?.plan.temperatureRamChange===true});
+   st.regs[0x1E]=afe2;
+   return {temperatureSource:source,afe2};
+  }
   if(ptcDev&&demoEnabled&&['bridge','external'].includes(selected)){
    if(!demoPort.ptcConfigured(selected))throw Error('Zuerst Temperatur-AFE im geführten AFE-Schritt einstellen.');
    const afe2=await readReg(0x1E);if(CAL.temperatureSourceFromAfe2(afe2)!==selected||(selected==='bridge'&&(afe2&0x0fff)!==0x014a))throw Error('Simuliertes Temperatur-AFE nicht bestätigt');
@@ -1359,6 +1552,36 @@ if(typeof document!=='undefined') (function UI(){
   const n=Number($('calSampleCount').value);
   if(!Number.isInteger(n)||n<1||n>100)throw Error('Anzahl Samples muss eine ganze Zahl zwischen 1 und 100 sein');
   return n
+ }
+ function calibrationPointEditBusy(){
+  return !!(st.calCapturePending||st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.nvmDone);
+ }
+ function removeCalibrationPoint(kind,slot,at){
+  if(calibrationPointEditBusy())return false;
+  const record=st.calpoints.find(p=>p.kind===kind&&(kind!=='extra'||p.slot===slot)&&p.at===at);
+  if(!record)return false;
+  st.calpoints=st.calpoints.filter(p=>p!==record);
+  if(kind==='lo'||kind==='hi')st.points[kind]=null;
+  st.verify=null;st.nvmDone=false;st.postBootProof=null;
+  invalidateCalculation('Messpunkt gelöscht. DSP-Koeffizienten und Prüfung müssen erneuert werden.');
+  // Remove any older recoverable draft before saving the reduced point set.
+  let draftError=null;
+  try{
+   if(!demoEnabled&&st.uid?.hex){
+    lsSet(checkpointKey(st.uid.hex),'');
+    if(st.calpoints.length)saveCalibrationCheckpoint();
+   }
+  }catch(error){draftError=error;}
+  refreshPoints();
+  show('calMsg',draftError?'Messpunkt gelöscht. Browser-Entwurf konnte nicht aktualisiert werden: '+draftError.message:'Messpunkt gelöscht. Bitte neu aufnehmen. Alle übrigen Messpunkte bleiben erhalten.','warn');
+  // Keep discarded samples in the raw audit log, not in the active calibration.
+  if(window.ELMOS_ARCHIVE?.active){
+   st.calCapturePending=true;renderFlowState();
+   Promise.resolve().then(()=>window.ELMOS_ARCHIVE.event('calibration_point_deleted',{point:record}))
+    .catch(error=>show('calMsg','Messpunkt gelöscht, Archivvermerk fehlgeschlagen: '+error.message,'warn'))
+    .finally(()=>{st.calCapturePending=false;renderFlowState();});
+  }
+  return true;
  }
  function renderCapturedPoint(statusId,resultId,record){
   const status=$(statusId),box=$(resultId);
@@ -1392,7 +1615,15 @@ if(typeof document!=='undefined') (function UI(){
   note.textContent='Referenz: '+record.pressure+' '+(record.unit||pressureUnit())+
    ' · Temperatur: '+record.temperature+' °C'+(record.temperatureSource?' · Quelle: '+(temperatureSourceLabels[record.temperatureSource]||record.temperatureSource):'')+
    (measuredCount===1?' · Achtung: Nur ein Sample – keine Stabilitätskontrolle möglich.':' · Median aller aufgenommenen Samples');
-  box.appendChild(note)
+  box.appendChild(note);
+  const actions=document.createElement('div');actions.className='cal-point-edit-actions';
+  const remove=document.createElement('button');remove.type='button';remove.className='cal-point-delete';
+  remove.textContent='Messpunkt löschen';remove.disabled=calibrationPointEditBusy();
+  remove.addEventListener('click',()=>{
+   if(calibrationPointEditBusy())return;
+   if(window.confirm('Diesen Messpunkt löschen und neu aufnehmen? Alle anderen Messpunkte bleiben erhalten.'))removeCalibrationPoint(record.kind,record.slot,record.at);
+  });
+  actions.appendChild(remove);box.appendChild(actions);
  }
 
  // A reference for a not-yet-captured or explicitly invalidated point may be
@@ -1435,7 +1666,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function confirmedOperatingProfile(){
   const p=activePreflight();
-  return p?.allowOperatingChanges?p.plan:null;
+  return p&&(p.allowOperatingChanges||p.plan.internalConversion)?p.plan:null;
  }
  async function calibrationPreflight({restoringDraft=false}={}){
   if(demoEnabled)return null;
@@ -1474,10 +1705,13 @@ if(typeof document!=='undefined') (function UI(){
    const ram=await readCalibrationProfile(),reference=calibrationReferenceSnapshot();
    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!hasCurrentNvmBackup()||!CAL.sameNvmImage(words,st.nvmBackup))throw Error('Sensor oder Original-NVM während Vorabprüfung geändert.');
    const allowBridgeSupplyChange=!recovery||st.adapterKind==='bridge'&&bridgeCombinedRecoveryReady();
-   const source=selectedTemperatureSource(),temperature=source==='internal'?null:hardwareTemperature(source);
+   const pressureOnly=pressureOnlyCalibration(),source=selectedTemperatureSource(),temperature=pressureOnly||source==='internal'?null:hardwareTemperature(source);
+   if(pressureOnly){CAL.validatePressureOnlyTemperatureProfile(words,ram,{allowInternalRamModeChange:allowOperatingChanges});st.regs[0x1E]=ram[0x1e];}
+   else{
     if(source==='internal'&&(ram[0x1e]&3)!==0)throw Error('Interne Temperaturquelle ausgewählt, RAM verwendet '+temperatureSourceLabels[CAL.temperatureSourceFromAfe2(ram[0x1e])]+'. Im AFE-Schritt zurücksetzen oder Messpunkt erneut starten.');
-   if(source!=='internal'&&!temperature)throw Error('DEV: Temperatur-AFE vor erster Messung einstellen.');
-   const plan=CAL.planCalibrationProfile(words,ram,{orderT:Number($('calTOrder').value),recovery,allowOperatingChanges,allowBridgeSupplyChange,allowSingleMeasurement:st.iface==='i2c'&&st.adapterKind==='bridge',filterCatalog:filterProfiles.map(f=>f[1]),devTemperature:temperature});
+    if(source!=='internal'&&!temperature)throw Error('DEV: Temperatur-AFE vor erster Messung einstellen.');
+   }
+   const plan=CAL.planCalibrationProfile(words,ram,{orderT:Number($('calTOrder').value),recovery,allowOperatingChanges,allowBridgeSupplyChange,allowSingleMeasurement:st.iface==='i2c'&&st.adapterKind==='bridge',filterCatalog:filterProfiles.map(f=>f[1]),devTemperature:temperature,allowInternalConversion:!pressureOnly&&source==='internal'&&st.temperatureBaseline?.internalConversion===true&&st.temperatureBaseline.uid===uid&&st.temperatureBaseline.session===session&&st.temperatureBaseline.port===port&&CAL.sameNvmImage(st.temperatureBaseline.nvm,words)});
    const previous=activePreflight();
    const same=previous&&CAL.sameMeasurementProfile(previous.ram,ram)&&
     previous.allowOperatingChanges===allowOperatingChanges&&JSON.stringify(previous.plan)===JSON.stringify(plan)&&
@@ -1514,7 +1748,7 @@ if(typeof document!=='undefined') (function UI(){
    const uid=st.uid?.hex,draft=storedCalibrationCheckpoint(uid);
    if(!draft)throw Error('Kein Entwurf für den verbundenen Chip.');
    const proof=await calibrationPreflight({restoringDraft:true});
-   if(!proof||!CAL.checkpointMatches(draft,{uid,words:proof.words,ram:proof.ram,gains:st.staged,reference:proof.reference})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===selectedTemperatureSource()&&JSON.stringify(p.gains)===JSON.stringify(st.staged)))throw Error('Wiederherstellung gesperrt: NVM, RAM-Messprofil, AFE oder Referenzplan stimmen nicht überein. Entwurf bleibt erhalten.');
+   if(!proof||!CAL.checkpointMatches(draft,{uid,words:proof.words,ram:proof.ram,gains:st.staged,reference:proof.reference})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()&&JSON.stringify(p.gains)===JSON.stringify(st.staged)))throw Error('Wiederherstellung gesperrt: NVM, RAM-Messprofil, AFE oder Referenzplan stimmen nicht überein. Entwurf bleibt erhalten.');
    if(!window.confirm('Messpunkte desselben Chips wiederherstellen? Druck-/Temperaturreferenzen und AFE müssen unverändert sein. DSP und NVM-Freigabe werden neu geprüft.'))return;
    await window.ELMOS_ARCHIVE?.ensureCalibration();
    st.points={lo:null,hi:null};
@@ -1559,13 +1793,13 @@ if(typeof document!=='undefined') (function UI(){
     try{
      if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement({capture:true});
      value.s=P.sign16(await readReg(0x2A));
-     if(ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'){
+     if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'){
       const fresh=await readFreshDevTemperature(0x28,0x0004);value.t=fresh.value;value.tc=P.sign16(await readReg(0x26));
      }else{value.t=P.sign16(await readReg(0x28));value.tc=P.sign16(await readReg(0x26));}
     }catch(e){values.push(value);e.rawSamples=values.slice();throw e}
     values.push(value);
-    if(ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'&&[value.s,value.t,...(sourceInfo.temperatureSource==='bridge'?[value.tc]:[])].some(v=>v===-32768||v===32767))throw Error('ADC-Sättigung bei DEV-Messpunkt. AFE bzw. Temperaturbereich prüfen.');
-    if(ptcDev&&!demoEnabled&&sourceInfo.temperatureSource==='bridge'){
+    if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'&&[value.s,value.t,...(sourceInfo.temperatureSource==='bridge'?[value.tc]:[])].some(v=>v===-32768||v===32767))throw Error('ADC-Sättigung bei DEV-Messpunkt. AFE bzw. Temperaturbereich prüfen.');
+    if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource==='bridge'){
      const d=hardwareTemperature('bridge'),actual=ELMOS_TEMPERATURE_AFE.estimate({adc:value.t,svdd:ELMOS_TEMPERATURE_AFE.SUPPLIES[d.afe0&3],afe0:d.afe0,afe2:d.afe2});
      if(!actual.valid)throw Error('ADC_T: gemessener Brückenstrom ausserhalb des spezifizierten RPGA-/MUX-Bereichs. Temperatur-AFE anpassen.');
     }
@@ -1671,6 +1905,27 @@ if(typeof document!=='undefined') (function UI(){
   return !!st.calVerified&&coefficientSettingsCurrent()&&!!st.calStaged&&calEndpointsReady()&&CAL.verificationPointsSufficient(st.calValidation,count)&&(!devSource||(devPtcFit()&&Number.isFinite(tempTolerance)&&tempTolerance>0&&st.calValidation.every(v=>Number.isFinite(v.temperatureErrorC)&&Math.abs(v.temperatureErrorC)<=tempTolerance)))
  }
  function verificationRows(){return Array.from($('calVerifyRows').children)}
+ // Presentation-only records, never used by verificationComplete or NVM gates.
+ const verificationAttempts=new WeakMap();
+ function verificationAttemptMap(){
+  if(!st.calfit)return null;
+  if(!verificationAttempts.has(st.calfit))verificationAttempts.set(st.calfit,new Map());
+  return verificationAttempts.get(st.calfit);
+ }
+ function guidedVerificationResults(){
+  const required=verificationRequiredCount(),tolerance=Number($('calVerifyTolerance').value);
+  const rows=verificationRows();
+  if(!Number.isFinite(required)||!Number.isFinite(tolerance)||tolerance<=0)return {unit:pressureUnit(),tolerance:null,points:[]};
+  const attempts=st.chip&&st.calStaged&&coefficientSettingsCurrent()?verificationAttempts.get(st.calfit):null;
+  return {unit:pressureUnit(),tolerance,points:rows.slice(0,required).map((row,slot)=>{
+   const [pressure,temperature]=row.querySelectorAll('input'),p=pressure.valueAsNumber,t=temperature.valueAsNumber;
+   const result=attempts?.get(slot);
+   const valid=result&&result.session===st.sessionIndex&&result.uid===st.uid?.hex&&result.pressure===p&&result.temperature===t&&result.tolerance===tolerance?result:null;
+   const accepted=st.calValidation.find(x=>x.slot===slot&&x.pressure===p&&x.temperature===t);
+   const status=valid?(valid.status==='passed'&&!accepted?'repeat':valid.status):'pending';
+   return {slot,pressure:Number.isFinite(p)?p:null,temperature:Number.isFinite(t)?t:null,status,error:valid?.error??null,actual:valid?.actual??null,expected:valid?.expected??null,reason:valid?.reason??''};
+  })};
+ }
  function renderVerificationRows(required){
   verificationRows().forEach((row,slot)=>{
    row.hidden=slot>=required||!Number.isFinite(required);
@@ -1934,7 +2189,7 @@ if(typeof document!=='undefined') (function UI(){
      const timed=!restoring&&!alarmOnly&&!outputOnly&&st.expertOutputPlan?.timedOneWire===true;
      if(timed&&!timedOneWireReady(st.nvmBackup))
       return 'ESP32-C3: 4-ms-Umstellung nicht freigegeben. '+timedBridgeBlockReason(st.nvmBackup);
-     try{validateDevRecoveryDiff(initial,modified,{allowAnalogScaling:true,allowTimedOneWire:timed})}
+     try{validateDevRecoveryDiff(initial,modified,{allowAnalogScaling:true,allowTimedOneWire:timed,operatingProfile:confirmedOperatingProfile()})}
      catch(error){return 'ESP32-C3 Kombi-NVM-Schutz: '+error.message}
     }
    }
@@ -2043,6 +2298,9 @@ if(typeof document!=='undefined') (function UI(){
  }
  function renderFlowState(){
   if(!expert||!uiReady)return; // initial UI rendering must not use incomplete module APIs
+  syncNvmUserIdFromBackup();
+  const writeFeedback=$('nvmWriteStatus');
+  if(!st.nvmDone&&['success','warn'].includes(writeFeedback?.dataset.state))clearNvmWriteFeedback();
   if($('calRestoreDraft')){
    const available=!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex);
    $('calRestoreDraft').hidden=!available||st.calpoints.length>0;
@@ -2097,6 +2355,11 @@ if(typeof document!=='undefined') (function UI(){
    'Ausgangsänderungen ohne neuen Druckabgleich: Original-NVM und UID prüfen, Änderungsliste kontrollieren und erst danach gezielt speichern.':
    'Nach erfolgreicher DSP-Prüfung das aktuelle NVM lesen und die Änderungen prüfen. Anschliessend kann die Kalibrierung dauerhaft gespeichert werden.';
   $('nvmUserIdField').hidden=outputPlanSelected||alarmPlanSelected;
+  if($('nvmUserIdSwitch')){
+   const userIdInput=$('nvmUserId');
+   userIdInput.disabled=!!(st.nvmWorking||st.writing||st.calTask||st.nvmAttempting||st.nvmRechecking||st.nvmDone);
+   $('nvmUserIdSwitch').disabled=userIdInput.disabled||userIdInput.getAttribute('aria-invalid')==='true';
+  }
   const confirmHeading=document.querySelector('.panel[data-panel="6"] .nvm-confirm-section h3');
   if(confirmHeading)confirmHeading.textContent=alarmPlanSelected?
    '2. Alarm- und Fehlerkonfiguration dauerhaft speichern':outputPlanSelected?
@@ -2129,7 +2392,8 @@ if(typeof document!=='undefined') (function UI(){
    // not a power-cycle proof. The write gate below still requires both.
    const available=analogPinBlocked&&st.iface==='plc'&&hasCurrentNvmBackup()&&startup.ok;
    const owner=available?st.sessionIndex+':'+st.uid.hex:'';
-   if(timedOneWire.dataset.owner!==owner)timedOneWire.checked=!!owner&&st.adapterKind==='ssp3';
+   // Analog output requires the supported 4-ms conversion; not a user preference.
+   timedOneWire.checked=!!owner;
    timedOneWire.dataset.owner=owner;
    timedOneWire.disabled=!available;
    $('outputTimedOneWireOption').hidden=!analogPinBlocked;
@@ -2137,7 +2401,7 @@ if(typeof document!=='undefined') (function UI(){
   if(outputStatus&&analogPinBlocked){
    const ready=timedOneWireReady(st.nvmBackup);
    outputStatus.textContent=timedOneWire&&!timedOneWire.disabled?
-    'AODO ist im Original-NVM für One-Wire belegt. Die 4-ms-Umstellung kann jetzt vorgemerkt werden. Die RAM-Verbindung bleibt aktiv. '+
+    'AODO ist im Original-NVM für One-Wire belegt. Das 4-ms-Startfenster wird automatisch für das NVM vorgemerkt. Die RAM-Verbindung bleibt aktiv. '+
     (ready?'Aktive One-Wire-Verbindung und Original-NVM bestätigt. Nach dem Speichern Analogausgang und erneute Verbindung im 4-ms-Fenster am Prüfstand testen.':st.adapterKind==='ssp3'?'Schreibfreigabe fehlt: aktive One-Wire-Adresse, RAM-Schnittstellenregister und Original-NVM müssen übereinstimmen; Recovery-Schutz beachten.':'DIY-Programmer: '+timedBridgeBlockReason(st.nvmBackup)):
     'Original-NVM und aktuelle Chip-UID bestätigen, um die 4-ms-Umstellung vorzumerken.';
    outputStatus.className='callout warn';
@@ -2181,6 +2445,7 @@ if(typeof document!=='undefined') (function UI(){
    (st.psscRamRecovery||(st.regs[0x06]===0x6C04&&st.nvmBackup?.[17]!==0x6C04));
   $('nvmProgram').disabled=!approvalGranted||!!st.nvmAttempting||st.nvmRechecking||st.nvmWorking||st.writing||st.calTask;
   recordDebugGate({reason:nvmReason,disabled:$('nvmProgram').disabled,verified:!!verified,timedChecked:!!timedOneWire?.checked,timedDisabled:!!timedOneWire?.disabled,restoring,outputOnly,alarmOnly});
+  for(const button of document.querySelectorAll('.cal-point-delete'))button.disabled=calibrationPointEditBusy();
   const bootCheckBusy=st.closing||st.nvmWorking||st.writing||st.calTask;
   $('nvmRestart').hidden=!st.nvmDone||!(st.sensorPowerEnabled||demoEnabled);
   $('nvmRestart').disabled=bootCheckBusy||!st.chip||!st.port;
@@ -2189,7 +2454,7 @@ if(typeof document!=='undefined') (function UI(){
    'Bereit: '+(outputOnly?'Nur Ausgangskonfiguration (keine neue Kalibrierung). ':'Kalibrierung. ')+
     'Chip-UID, Änderungsplan, 1-Wire-Startschutz und NVM-CRC sind geprüft. '+
     ($('nvmAutoBackup').checked?'Das alte NVM wird vor dem Schreiben gesichert.':'Zusätzliches Backup ist nicht ausgewählt.')+
-    ' Nach dem Schreiben muss der Kaltstart kontrolliert werden.'+
+    (st.adapterKind==='ssp3'&&!demoEnabled&&!restoring&&!outputOnly&&!alarmOnly?' Nach dem Schreiben werden alle 64 NVM-Wörter geprüft.':' Nach dem Schreiben muss der Kaltstart kontrolliert werden.')+
     (experimentalRecoveryOutput?' LABORTEST: Ausgangs-NVM-Schreiben über temporäre One-Wire-RAM-Freigabe ist noch nicht am echten Chip validiert. Nur entbehrlichen Testchip verwenden.':''):
    nvmReason;
   $('nvmWritePrereq').className='callout '+(approvalGranted&&!experimentalRecoveryOutput?'success':'warn');
@@ -2235,6 +2500,7 @@ if(typeof document!=='undefined') (function UI(){
  function invalidateCalculation(reason){
   if($('calDspProposal'))$('calDspProposal').hidden=true;
   st.calfit=null;st.calImage=null;st.calStaged=false;st.calVerified=false;st.calValidation=[];
+  st.expertOutputPlan=null;st.outputOnlyPlan=null;
   $('calCoeffList').textContent='Noch nicht berechnet.';
   $('calVerifyList').textContent='Noch keine unabhängigen Prüfpunkte.';
   show('calFitMsg',reason||'Koeffizienten müssen neu berechnet werden.','warn');
@@ -2256,23 +2522,224 @@ if(typeof document!=='undefined') (function UI(){
 
  
  const erasePoints=()=>{
+  clearNvmWriteFeedback();
   st.points={lo:null,hi:null};st.verify=null;st.calpoints=[];st.calfit=null;st.calImage=null;st.calStaged=false;st.calVerified=false;st.calValidation=[];
+  st.expertOutputPlan=null;st.outputOnlyPlan=null;
   renderCalPoints();$('lowVal').textContent='Noch nicht erfasst';$('highVal').textContent='Noch nicht erfasst';$('hub').textContent='—';$('middle').textContent='—';$('usage').textContent='—';
   $('calCoeffList').textContent='Noch nicht berechnet.';$('calVerifyList').textContent='Noch keine unabhängigen Prüfpunkte.';
   show('calMsg','Messpunkte nach einer Änderung erneut aufnehmen.');renderCalPoints();renderFlowState()
  };
 
  const rawLine=s=>{debugAppend('usb',{direction:String(s).startsWith('TX ')?'TX':String(s).startsWith('RX ')?'RX':'other',message:String(s)});if(window.ELMOS_ARCHIVE?.active&&(st.calTask||st.writing||st.nvmWorking))window.ELMOS_ARCHIVE.trace(s);st.log.push(now()+'  '+s);if(st.log.length>500)st.log.shift();$('usbLog').textContent=st.log.slice(-90).join('\n')};
- async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;let txt=new TextDecoder().decode(value);rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
+
+ // SSC Recovery shares this page's physical Web Serial connection. A modal
+ // owns an exclusive raw-stream lease; the existing reader is never replaced.
+ let recoveryLease=null,recoveryAcquiring=false,recoveryNeedsRefresh=false;
+ let programmerBusy=false;
+ const recoveryBlocked=()=>recoveryLease||recoveryAcquiring;
+ function recoveryBusy(){
+  return st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||st.powerCycleRunning||
+   st.diagRunning||st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.afeWriteActive||
+   st.ramMeasurementStarting||st.bridgeReadBusy||usbConnectBusy||postConnectProfileBusy||
+   newCalibrationBusy||autoReconnectBusy||owLabBusy||window.ELMOS_TEST_LOGGER?.isBusy()||
+   window.ELMOS_GUIDED?.hasPendingOperation?.()||window.ELMOS_ARCHIVE?.active||
+   st.calStaged||st.calpoints?.length||st.points?.lo||st.points?.hi;
+ }
+
+
+ // Firmware installation needs a closed physical port (bootloader changes baud
+ // and may re-enumerate USB). The main page retains the exact granted object.
+ // No sensor NVM operation is part of this installer.
+ function programmerUsbFamily(port){
+  const {usbVendorId:vid,usbProductId:pid}=port?.getInfo?.()||{};
+  if(vid===0x303a&&pid===0x1001)return 'esp';
+  if(([0x2341,0x2a03].includes(vid)&&[0x8036,0x0036].includes(pid))||
+     (vid===0x1b4f&&[0x9203,0x9204,0x9205,0x9206].includes(pid)))return 'pro';
+  return null;
+ }
+ function programmerPortFamily(port){
+  if(port===st.port&&st.adapterKind==='bridge'&&st.bridgeBoard==='ESP32-C3 SuperMini')return 'esp';
+  if(port===st.port&&st.adapterKind==='bridge'&&st.bridgeBoard==='Arduino Pro Micro')return 'pro';
+  return programmerUsbFamily(port);
+ }
+ function programmerAwaitingFirmware(){
+  return !!(st.port&&!st.bridgeBoard&&st.adapterNoReply&&programmerUsbFamily(st.port));
+ }
+ function programmerEligibility(board){
+  if(demoEnabled||!webSerialAvailable()||!uiReady)return 'Programmer benötigt Chrome/Edge, HTTPS und eine initialisierte Hardware-App.';
+  if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))
+   return 'Zuerst laufende Vorgänge und ungesicherte Abgleichdaten abschliessen bzw. einen neuen Sensor starten.';
+  if(!['esp','pro'].includes(board))return 'Unbekannter Programmer.';
+  if(st.port&&programmerPortFamily(st.port)!==board)
+   return 'Der offene USB-Port passt nicht zum gewählten Programmer. Bitte passenden Programmer wählen oder den anderen USB-Port trennen.';
+  return '';
+ }
+ window.ELMOS_PROGRAMMER=Object.freeze({
+  info:()=>({port:st.port,board:st.port?st.bridgeBoard:null,firmware:st.firmware,adapter:st.adapterKind,usbFamily:st.port?programmerPortFamily(st.port):null,awaitingFirmware:programmerAwaitingFirmware()}),
+  eligibility:programmerEligibility,
+  setViewOpen(open){
+   programmerViewOpen=!!open;
+   if(open)cancelAutoReconnect();
+   renderOperationProgress();
+   if(!open&&!programmerBusy&&!st.chip)scheduleAutoReconnect(1200);
+  },
+  async run({board,port,version,install,report}){
+   const reason=programmerEligibility(board);if(reason)throw Error(reason);
+   if(!port||(st.port&&st.port!==port))throw Error('USB-Port stimmt nicht mit der bestehenden Verbindung überein.');
+   if(programmerPortFamily(port)!==board)throw Error('USB-Kennung passt nicht zum gewählten Programmer. Kein Flash-Schreiben.');
+   programmerBusy=true;cancelAutoReconnect();clearTimeout(postConnectProfileTimer);
+   const resumeLive=st.port?!st.manualLivePause:true;
+   let released=false,installed=false;
+   try{
+    if(st.port){
+     report('Live-Abfragen werden pausiert · COM-Port wird freigegeben',{phase:1});
+     stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
+     if(st.port!==port||st.responseWait||recoveryBusy()||shouldConfirmPageLeave(st))throw Error('USB-Zugriff nicht frei. Kein Firmware-Schreiben gestartet.');
+     if(!await disconnect())throw Error('COM-Port konnte nicht freigegeben werden.');
+    }
+    released=true;
+    report('Programmer-Firmware wird installiert',{phase:2});
+    await install(port);
+    installed=true;
+    report('Firmware geschrieben · warte auf den ursprünglichen USB-Port',{phase:3});
+    // Only use the exact previously granted runtime port. Never guess a
+    // different device from VID/PID when two identical boards are attached.
+    // Wait briefly for USB enumeration; perform at most one handshake.
+    for(let i=0;i<6;i++){
+     await sleep(i===0?1000:500);
+     const ports=await navigator.serial.getPorts();
+     if(!ports.includes(port))continue;
+     if(port.readable||port.writable)continue;
+     $('adapterType').value='bridge';
+     report('Verbindung zum ursprünglichen Programmer wird aufgebaut',{phase:4});
+     programmerProgressReporter=report;
+     try{await connect(port)}catch(error){logging('Programmer Rückverbindung: '+error.message)}
+     finally{programmerProgressReporter=null;}
+     if(st.port===port&&st.readerAlive&&!st.adapterNoReply&&st.bridgeBoard===(board==='esp'?'ESP32-C3 SuperMini':'Arduino Pro Micro')){
+      report('USB verbunden · Firmware-Version wird gelesen',{phase:5});
+      let response;
+      try{response=await exchange('.VERSION',2500);}
+      catch(error){
+       logging('Programmer Versionsabfrage nach Neustart: '+error.message);
+       if(st.port===port)await disconnect();
+       break;
+      }
+      const actual=response.match(/\bv(\d+\.\d+(?:\.\d+)?)\b/i)?.[1];
+      if(actual!==version)throw Error('Firmware geschrieben, aber Versionsprüfung fehlgeschlagen: '+(actual||response.trim().slice(0,100)));
+      report('Firmware v'+actual+' bestätigt · USB verbunden'+(st.chip?' · Sensor erkannt':' · Sensor nicht erkannt'),{phase:5,complete:true});
+      return {connected:true,version:actual};
+     }
+     if(st.port===port)await disconnect();
+     break; // No repeated open/close cycle after a failed firmware handshake.
+    }
+    return {connected:false,version};
+   }finally{
+    programmerBusy=false;
+    programmerProgressReporter=null;
+    if(st.port&&st.chip&&resumeLive&&!st.closing)startLive();
+    if(st.port&&!resumeLive)st.manualLivePause=true;
+    // No automatic probing of another device on failure or after flashing.
+    if(released&&!st.port){autoReconnectSuppressed=true;cancelAutoReconnect();}
+    if(!installed&&released)logging('Programmer: Installation nicht bestätigt; kein automatischer Sensorzugriff.');
+    renderStatus();
+   }
+  }
+ });
+
+ function recoveryEligibility(){
+  const deny=(code,message)=>({allowed:false,code,message});
+  if(demoEnabled)return deny('demo','SSC Recovery ist im Demo-Modus nicht verfügbar.');
+  if(!st.port||!st.readerAlive)return deny('no-usb','ESP32-C3 SuperMini zuerst mit dem Kalibrierassistenten verbinden.');
+  if(st.adapterKind!=='bridge'||st.bridgeBoard==='Arduino Pro Micro')return deny('unsupported','SSC Recovery wird aktuell nur mit ESP32-C3 SuperMini unterstützt, nicht mit SSP3 oder Pro Micro.');
+  if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh)return deny('busy','Recovery bzw. erneute Sensorprüfung läuft bereits.');
+  if(st.chip||st.readOnlySensor)return deny('communicating','Kommunikation bereits aufgebaut – keine Recovery nötig.');
+  if(recoveryBusy())return deny('busy','Laufender Sensorvorgang oder ungesicherte Abgleichdaten. Zuerst abschliessen.');
+  if(st.adapterNoReply||st.bridgeBoard!=='ESP32-C3 SuperMini')return deny('adapter','ESP32-USB-Kommunikation noch nicht bestätigt. Programmer prüfen.');
+  if(!debugTrace.bridgeInfo?.capabilities?.includes('RECOVERY_R5_EXPLICIT'))return deny('firmware','Kombi-Firmware v0.21 (Standard + Recovery) auf dem ESP32 installieren.');
+  return {allowed:true,code:'ready',message:'ESP32-C3 verbunden · SSC nicht erreichbar. Recovery kann gestartet werden.'};
+ }
+
+ async function acquireRecoveryPort(){
+  const eligibility=recoveryEligibility();if(!eligibility.allowed)throw Error(eligibility.message);
+  if(recoveryBlocked())throw Error('Recovery besitzt bereits den USB-Zugriff.');
+  if(demoEnabled)throw Error('Recovery ist im Demo-Modus nicht verfügbar.');
+  if(st.bridgeBoard==='Arduino Pro Micro')throw Error('SSC Recovery benötigt den ESP32-C3 SuperMini mit Kombi-Firmware v0.20 oder neuer.');
+  if(!st.port||!st.readerAlive||st.adapterKind!=='bridge')throw Error('Zuerst ESP32-C3 mit dem Kalibrierassistenten verbinden. Der bereits gewählte Port wird danach übernommen.');
+  if(recoveryBusy())throw Error('Zuerst laufende Messungen, Archiv oder Abgleich abschliessen. Keine ungesicherten Messpunkte verwerfen.');
+  const physical=st.port;
+  recoveryAcquiring=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;cancelAutoReconnect();clearTimeout(postConnectProfileTimer);
+  try{
+   stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
+   if(st.port!==physical||!st.readerAlive||st.responseWait||recoveryBusy())throw Error('USB-Zugriff nicht frei; Recovery nicht gestartet.');
+   if(st.chip||st.readOnlySensor)throw Error('Kommunikation bereits aufgebaut – keine Recovery nötig.');
+   const lease={physical,controller:null,entered:false,exit:false,tail:'',released:false,rxError:false};
+   const readable=new ReadableStream({start(controller){lease.controller=controller},cancel(){lease.controller=null}});
+   const writable=new WritableStream({async write(bytes){
+    if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
+    const command=new TextDecoder().decode(bytes).trim();
+    if(!/^(VERSION|RECOVERY START|REPAIR PLAN|REPAIR [0-9A-F]{12} [0-9A-F]{4}|RECOVERY EXIT)$/.test(command))throw Error('Recovery-Befehl nicht freigegeben');
+    if(command==='RECOVERY START'){
+     if(st.chip||st.readOnlySensor)throw Error('Kommunikation bereits aufgebaut – keine Recovery nötig.');
+     lease.entered=true;
+    }
+    const writer=physical.writable.getWriter();try{await writer.write(bytes)}finally{writer.releaseLock()}
+   }});
+   recoveryLease=lease;recoveryAcquiring=false;
+   logging('SSC Recovery: bestehender USB-Port exklusiv übernommen; Live-Abfragen pausiert.');
+   show('connMsg','SSC Recovery läuft am bestehenden USB-Anschluss.','warn');
+   return {readable,writable,async open(){},async close(){
+    if(recoveryLease!==lease)return;
+    if(lease.entered&&!lease.exit)throw Error('Recovery-Modus nicht bestätigt beendet. USB bleibt gesperrt; Diagnose exportieren.');
+    recoveryLease=null;lease.released=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;
+    // All prior chip data and write proofs are stale after experimental resets.
+    if(lease.entered){
+     recoveryNeedsRefresh=true;
+     if(st.chip)markSensorUnavailable('SSC Recovery abgeschlossen; erneute Identifikation erforderlich.');
+     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,calibrationPreflight:null,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,calImage:null,calStaged:false,calVerified:false,nvmDone:false,plcAddressVerified:false});
+     cancelAutoReconnect();renderStatus();show('connMsg','Recovery beendet. USB bleibt verbunden; Sensor wird nach Schliessen neu geprüft.','success');
+    }else if(st.chip&&!st.manualLivePause)startLive();
+   }};
+  }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(st.chip&&!st.manualLivePause)startLive();throw e;}
+ }
+ function recoveryReceive(bytes){
+  const l=recoveryLease;if(!l)return false;
+  l.tail+=new TextDecoder().decode(bytes);
+  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(line==='RECOVERY_EXIT_OK STANDARD_MODE')l.exit=true;}
+  if(l.tail.length>8192)l.tail=l.tail.slice(-8192);
+  if(l.controller)try{l.controller.enqueue(bytes.slice())}catch(e){l.controller=null;}
+  return true;
+ }
+ function openSscRecovery(){
+  if(demoEnabled){show('connMsg','SSC Recovery benötigt echte Hardware.','warn');return;}
+  let dialog=$('sscRecoveryDialog');
+  if(!dialog){
+   dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main3" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   document.body.append(dialog);
+   const close=async()=>{
+    if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
+    dialog.close();
+    if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive){st.iface='plc';$('iface').value='plc';lsSet('elmos8-iface','plc');await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}}
+   };
+   $('sscRecoveryClose').addEventListener('click',()=>void close());
+   dialog.addEventListener('cancel',e=>{e.preventDefault();void close()});
+  }
+  if(!dialog.open)dialog.showModal();
+ }
+ window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
+ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ssc-recovery]');if(b){e.preventDefault();openSscRecovery();}});
+
+ async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;if(recoveryReceive(value))continue;let txt=new TextDecoder().decode(value);rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
    if(st.port===port&&!st.closing)logging('USB-Lesefehler: '+e.message);
   }finally{
    if(st.port===port&&!st.closing){
+    if(recoveryLease){recoveryLease.rxError=true;try{recoveryLease.controller?.error(Error('USB-Lesekanal beendet'))}catch(_){}recoveryLease.controller=null;}
     st.readerAlive=false;st.adapterNoReply=true;st.chip=false;stopLive();renderStatus();
     show('connMsg','USB-Lesekanal zum SSP3 ist beendet. Kein zuverlässiger Adapterzugriff mehr. «SSP3-Port neu öffnen» verwenden.','warn');
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){return serialize(async()=>{if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error('USB-Verbindung nicht geöffnet');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+text.slice(0,18))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+text);await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!')))throw Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));return ans})}
+ async function exchange(text,timeout=2500){return serialize(async()=>{if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error('USB-Verbindung nicht geöffnet');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+text.slice(0,18))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+text);await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -2446,8 +2913,9 @@ if(typeof document!=='undefined') (function UI(){
 
  async function bridgeAccess({power=false,recover=false}={}){
   const command=recover?'PLC RECOVER'+(power?' START':''):power?'PLC START':'PLC ACCESS';
-  const response=await exchange(command,power&&!recover&&st.bridgeStartupTiming?12000:3500);
-  for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_START_TIMING ')))logging(row);
+  const adaptive=debugTrace.bridgeInfo?.capabilities?.includes('PLC_ADAPTIVE_START_V1');
+  const response=await exchange(command,power&&adaptive?18000:power&&!recover&&st.bridgeStartupTiming?12000:3500);
+  for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_START_TIMING ')||l.startsWith('# PLC_ADAPTIVE_START ')))logging(row);
   if(!st.bridgePsscRam)return;
   const status=response.match(/PLC ACCESS ADDR=(6C|7C) RAM_RECOVERY=([01])/);
   if(!status)throw Error((st.bridgeBoard||'DIY-Programmer')+' hat die One-Wire-Adresse nicht bestätigt');
@@ -2531,14 +2999,25 @@ if(typeof document!=='undefined') (function UI(){
   attempt.result='ram-measurement-confirmed';
   attempt.effectiveBaud=st.bridgeEffectiveBaud;
   attempt.address='0x6C';
+  // Do not set st.bridgeColdStart: the firmware itself did not arm its
+  // cold-start latch on the blank AFE response. Store V2-only proof after
+  // the existing verified RAM initialization has checked all 64 NVM words.
+  const backup=st.nvmBackupProof;
+  if(st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&
+     backup?.port===port&&backup.session===session&&backup.uid===uid&&backup.source==='ram-initialization'&&
+     CAL.uncalibratedPressureBlank(backup.words)&&ELMOS_BRIDGE_V2.blankPowerStartAcknowledged(attempt,{timingRequired:st.bridgeStartupTiming===true})){
+   st.bridgeV2BlankStart={port,session,uid,attempt};
+   logging('V2: ESP32-Lastschalterstart und CRC-geprüfter Druck-Blank-RAM-Start bestätigt; nur Prüfplatz-RAM-Test, keine NVM-Freigabe.');
+  }
   return true;
  }
+ const bridgeV2LegacyI2c=()=>ELMOS_BRIDGE_V2.legacyI2cStartSupported({board:st.bridgeBoard,versionReply:debugTrace.versionReply?.raw,i2cNvm:!!st.bridgeI2cNvm,genericRam:st.bridgeGenericRam,i2cCrc:st.bridgeI2c});
  function i2cColdStartReply(reply){
   return /^# I2C ACCESS ADDR=[0-9A-F]{2} RAM_ENABLE=0 COLD_START=1$/m.test(reply.trim());
  }
- async function connectBridgeChip({autoProbe=false}={}){
+ async function connectBridgeChip({autoProbe=false,directI2c=false}={}){
   st.bridgeRxNote='';
-  st.bridgeColdStart=null;
+  st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
   st.bridgePlcAttempts=[];st.bridgeEffectiveBaud=null;
   const port=st.port,session=st.sessionIndex;
   // PLC START opens the short NVM startup window on a physically wired
@@ -2552,13 +3031,38 @@ if(typeof document!=='undefined') (function UI(){
     if(st.bridgePlcIo)await exchange('PLC IO '+($('plcGpio4Mode').checked?st.bridgePlcIo:'SPLIT'));
     await exchange('PLC_BAUD '+$('plcBaud').value);
    }
-   const reply=await exchange(power?'I2C START':'I2C ACCESS',6000);
+   if(directI2c&&!power)throw Error('Direkter I²C-Kaltstart benötigt aktivierten Lastschalter.');
+   const legacy=directI2c&&bridgeV2LegacyI2c();
+   const command=directI2c&&!legacy?'I2C COLD START':power?'I2C START':'I2C ACCESS';
+   const attempt={command,port,session,report:null,error:null,legacy};
+   st.bridgeV2I2cAttempt=attempt;
+   let reply;
+   try{reply=await exchange(command,10000);}
+   catch(e){attempt.error=e.message;attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(e.adapterReply||'');throw e;}
+   attempt.report=legacy?ELMOS_BRIDGE_V2.legacyI2cStartReport(reply):ELMOS_BRIDGE_V2.i2cStartReport(reply);
+   logging('I²C-Startnachweis '+command+': '+JSON.stringify(attempt.report));
+   if(directI2c&&!attempt.report.direct){
+    // Access can still be usable. Do not fabricate a proof; complete normal
+    // read-only detection so the operator can inspect the actual reply.
+    logging('V2: direkter I²C-Kaltstart nicht bestätigt: '+attempt.report.reason);
+   }
    if(reply.includes('RAM_ENABLE=1'))logging('I²C für diese Sitzung über One-Wire im RAM aktiviert.');
    st.measurementPeriod=await readReg(0x0E);
    await detect({requireUid:autoProbe||st.bridgeI2cNvm});
-   if(power&&i2cNvmSupported()&&i2cColdStartReply(reply)&&st.chip&&st.uid?.hex&&
+   if(power&&attempt.report.direct&&st.chip&&st.uid?.hex&&
       st.port===port&&st.sessionIndex===session){
-    st.bridgeColdStart={port,session,uid:st.uid.hex,iface:'i2c'};
+    const uid=st.uid.hex;
+    if(st.bridgeGenericRam&&st.bridgeI2c){
+     try{
+      const liveUid=await readCalibrationUid(),repeatUid=legacy?await readCalibrationUid():liveUid;
+      attempt.uid=liveUid;
+      if(liveUid===uid&&repeatUid===uid&&st.uid?.hex===uid&&st.port===port&&st.sessionIndex===session)
+       st.bridgeV2I2cStart={port,session,uid,direct:true,legacy};
+      else attempt.error='UID oder USB-Sitzung nach direktem I²C-Start nicht bestätigt.';
+     }catch(e){attempt.error='UID-Rücklesung: '+e.message;}
+    }
+    // Normal NVM authorization retains its original predicate.
+    if(i2cNvmSupported()&&i2cColdStartReply(reply))st.bridgeColdStart={port,session,uid,iface:'i2c'};
     renderStatus();
    }
    return;
@@ -2587,7 +3091,8 @@ if(typeof document!=='undefined') (function UI(){
     return true;
    }catch(e){
     attempt.result='failed';attempt.error=e.message;
-    if(!retryable(e)||st.closing||st.port!==port)throw e;
+    if(attempt.command==='PLC START'&&typeof e.adapterReply==='string')attempt.startReply=e.adapterReply;
+    if(!(retryable(e)||retryable({message:e.adapterReply||''}))||st.closing||st.port!==port)throw e;
     await noteBridgeRx(attempt);
     return false;
    }
@@ -2891,6 +3396,7 @@ if(typeof document!=='undefined') (function UI(){
    const backup=Object.freeze(words.slice());
    st.nvmBackup=backup;st.nvmBackupVerified=true;
    st.nvmBackupProof={port,session,uid,words:backup,readAt:new Date().toISOString(),source:'ram-initialization'};
+   st.liveUserIdProof={port,session,uid,value:backup[30]};renderLiveUserId();
    st.calImage=null;
    st.readOnlySensor=null;restored=true;
    // UI and local backup history only: no new USB transaction.
@@ -2994,6 +3500,7 @@ if(typeof document!=='undefined') (function UI(){
   st.plcAddress=previous;renderStatus();return false;
  }
  async function detect({requireUid=false}={}){
+  st.liveUserIdProof=null;renderLiveUserId();
   // AFE and ADC_S form the minimum real chip-presence proof.
   // Do not make the entire live display dependent on less reliable temperature
   // or DSP registers. A full calibration capture remains strict and separate.
@@ -3020,9 +3527,15 @@ if(typeof document!=='undefined') (function UI(){
     logging('Erster Live-Messzyklus teilweise fehlgeschlagen: '+e.message);
     show('adcMsg','ADC_S erkannt; weitere Live-Register sind noch nicht verfügbar: '+e.message,'warn');
    }
+   // Temperature-source identification is optional; an unreadable register
+   // must never abort the connection or pressure acquisition.
+   if(!Number.isInteger(st.regs[0x1E])){
+    try{await readReg(0x1E,1100)}catch(e){logging('Temperaturquelle CFG_AFE2 noch nicht lesbar: '+e.message)}
+   }
    try{st.filterWords=await readFilterProfile()}
    catch(e){logging('ADC-Filter konnte nicht gelesen werden: '+e.message)}
    await expert.onDetect();
+   await readLiveUserId();
    // AODO RAM coefficients are already in st.regs after expert UID probing.
    // Render percentage immediately without waiting for an EEPROM scan.
    renderDSPLive();
@@ -3651,6 +4164,7 @@ if(typeof document!=='undefined') (function UI(){
   return withProgress('Sensor wird initialisiert',()=>reinitializeSensorOperation(options),true);
  }
  async function reinitializeSensorOperation({newCalibrationStart=null}={}){
+  if(recoveryBlocked())throw Error('SSC Recovery aktiv');
   const port=st.port;
   if(!port||st.closing||st.reinitRunning)return;
   // Manual recovery has priority over background auto probes. Stop future
@@ -3670,10 +4184,12 @@ if(typeof document!=='undefined') (function UI(){
    show('connMsg','Neuinitialisierung erst nach Abschluss des laufenden Chipvorgangs möglich.','warn');return;
   }
   cancelAutoReconnect();
+  st.liveUserIdProof=null;
+  resetNvmUserId();clearNvmWriteFeedback();
   st.reinitRunning=true;st.ramRecoveryAttempted=false;st.ramRecoveryRetryable=false;
   st.psscRamRecovery=false;st.coldStartAfeRestored=false;st.calibrationPreflight=null;
   st.startupTrials=[];
-  if(newCalibrationStart){st.bridgeColdStart=null;st.magicResult=null;st.ptcHardware=null;st.temperatureBaseline=null;st.nvmBackupProof=null;}
+  if(newCalibrationStart){st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;st.magicResult=null;st.ptcHardware=null;st.temperatureBaseline=null;st.nvmBackupProof=null;}
   st.chip=false;st.readOnlySensor=null;st.plcAddressVerified=false;st.plcAddressProbes=[];stopLive();
   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
   st.adc=null;st.dsp=null;st.dspError=null;st.dspT=null;st.dspTError=null;st.afe=null;st.afe0=null;st.boot=null;st.regs={};
@@ -3702,7 +4218,7 @@ if(typeof document!=='undefined') (function UI(){
     if(st.adapterKind==='bridge'){
      const ready=await bridgeHello();
      if(!ready)throw Error('USB-Bridge nicht bereit');
-     await connectBridgeChip();
+     await connectBridgeChip({directI2c:newCalibrationStart==='bridge-v2-i2c-power'});
     }else await detect();
    }
    if(st.readOnlySensor){
@@ -3757,7 +4273,7 @@ if(typeof document!=='undefined') (function UI(){
   clearTimeout(postConnectProfileTimer);
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
   if(!port||!st.chip||!uid)return;
-  if(st.closing||postConnectProfileBusy||st.calTask||st.writing||st.nvmWorking||
+  if(newCalibrationBusy||st.closing||postConnectProfileBusy||st.calTask||st.writing||st.nvmWorking||
      st.powerCycleRunning||st.ramMeasurementStarting||st.reinitRunning||
      st.startupRunning||st.magicRunning||st.diagRunning||window.ELMOS_TEST_LOGGER?.isBusy()){
    logging('Optionale NVM-Anzeigeprüfung übersprungen: Verbindungs- oder Tätigkeitswechsel.');
@@ -3787,7 +4303,7 @@ if(typeof document!=='undefined') (function UI(){
    let result;
    for(let n=1;n<=3;n++){
     result=await withProgress('Verbindung wird aufgebaut · USB '+n+'/3',progress=>connectOperation(port,progress),true);
-    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===3)break;
+    if(st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===3||programmerAwaitingFirmware()||programmerBusy)break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
     cancelAutoReconnect();
@@ -3823,6 +4339,8 @@ if(typeof document!=='undefined') (function UI(){
   st.port=port;st.mode='usb';st.sensorLost=false;st.adapterNoReply=false;
   autoReconnectSuppressed=false;cancelAutoReconnect();
   autoPortInfo=port?.getInfo?.()||null;
+  st.liveUserIdProof=null;
+  resetNvmUserId();clearNvmWriteFeedback();
   st.sessionIndex++;debugTrace=newDebugTrace();st.sessionStartedAt=new Date().toISOString();debugAppend('events',{kind:'sessionStart',step:currentStep});st.calibrationPreflight=null;
   st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
   st.psscRamRecovery=false;st.coldStartAfeRestored=false;st.calibrationPreflight=null;
@@ -3841,7 +4359,7 @@ if(typeof document!=='undefined') (function UI(){
    if(st.adapterKind==='bridge'){
     st.plcHostFormat='legacy';
     let bridgeReady;
-    try{bridgeReady=await bridgeHello()}catch(error){if(/timeout|zeitüberschreitung|keine antwort|no response/i.test(error.message))st.adapterNoReply=true;throw error;}
+    try{bridgeReady=await bridgeHello()}catch(error){if(programmerUsbFamily(port)||/timeout|zeitüberschreitung|keine antwort|no response/i.test(error.message))st.adapterNoReply=true;throw error;}
     if(!bridgeReady)return;
     if(st.iface==='i2c'&&!st.bridgeI2c)throw Error('I²C benötigt ESP32-C3 v0.10 oder Pro Micro v0.27. Für diese Bridge kannst du 1-Wire wählen.');
     if(st.iface==='spi')throw Error('Diese USB-Bridge unterstützt kein SPI. Wähle 1-Wire oder I²C.');
@@ -3906,7 +4424,10 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){
    if(st.closing||st.port!==port)return;
    logging('Handshake: '+e.message);
-   show('connMsg','USB offen. Initialisierung fehlgeschlagen: '+e.message,'warn');
+   if(programmerAwaitingFirmware()){
+    cancelAutoReconnect();
+    show('connMsg','DIY-Programmer per USB verbunden, ELMOS-Firmware noch nicht bestätigt. Unter Einstellungen → DIY-Programmer-Firmware installieren oder aktualisieren.','warn');
+   }else show('connMsg','USB offen. Initialisierung fehlgeschlagen: '+e.message,'warn');
   }finally{
    // Also recover after the USB bridge connected with no DUT attached yet.
    if(st.port===port&&!st.closing&&(!st.chip||!st.uid?.hex))scheduleAutoReconnect(2800);
@@ -3914,6 +4435,7 @@ if(typeof document!=='undefined') (function UI(){
   renderStatus();
  }
  async function disconnect(){
+  if(recoveryBlocked())return false;
   const port=st.port;
   if(!port||st.closing)return false;
   if(st.nvmWorking||st.calTask||st.writing||st.powerCycleRunning||st.ramMeasurementStarting){
@@ -3939,12 +4461,13 @@ if(typeof document!=='undefined') (function UI(){
    await port.close();
    window.ELMOS_ARCHIVE?.interrupted('USB-Verbindung getrennt');
    Object.assign(st,{
-    port:null,readerPromise:null,readerAlive:false,chip:false,readOnlySensor:null,sensorLost:false,adapterNoReply:false,reinitRunning:false,afe0:null,sensorPowerEnabled:false,mode:'offline',firmware:'',boot:null,afe:null,
+    port:null,readerPromise:null,readerAlive:false,chip:false,readOnlySensor:null,sensorLost:false,adapterNoReply:false,bridgeBoard:null,reinitRunning:false,afe0:null,sensorPowerEnabled:false,mode:'offline',firmware:'',boot:null,afe:null,
     nvmBackup:null,nvmBackupVerified:false,calImage:null,calVerified:false,calStaged:false,nvmDone:false,
     dsp:null,adc:null,dspError:null,manualLivePause:false,afeWriteActive:false,ramWriteScope:null,
     uid:null,uidShownForInput:null,restorePlan:null,expertOutputPlan:null,outputOnlyPlan:null
    });
    $('nvmRestartStatus').hidden=true;
+   resetNvmUserId();clearNvmWriteFeedback();
    show('connMsg','USB-Verbindung getrennt.','success');
    return true;
   }catch(e){
@@ -4098,6 +4621,8 @@ if(typeof document!=='undefined') (function UI(){
    const name=channel===0?'ADC_T':channel===1?'ADC_TC':channel===2?'DSP_S':channel===3?'DSP_T':'Temperatur-Konfig';
    if(name==='DSP_S'){st.dsp=null;st.dspError=e.message;renderDSPLive()}
    if(name==='DSP_T'){st.dspT=null;st.dspTError=e.message;renderStatus()}
+   if(name==='ADC_T'&&st.adc){st.adc.t=null;renderStatus()}
+   if(name==='ADC_TC'&&st.adc){st.adc.tc=null;renderStatus()}
    if(!st.lastSecondaryError||Date.now()-st.lastSecondaryError>12000){
     logging('Live '+name+' separat nicht lesbar: '+e.message+'; ADC_S wird weiterhin aktualisiert.');
     st.lastSecondaryError=Date.now();
@@ -4106,7 +4631,7 @@ if(typeof document!=='undefined') (function UI(){
   return s;
  }
  function startLive(){
-  if(window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
+  if(programmerBusy||window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
   st.live=true;st.consecutiveErrors=0;
   livePacing?.reset();
   logging('Live-Messung gestartet: ADC_S zyklisch, ADC_T/ADC_TC/DSP_S/DSP_T verteilt; kein NVM-Schreiben.');
@@ -4261,6 +4786,8 @@ if(typeof document!=='undefined') (function UI(){
  async function sample(){if(!st.chip)throw Error('Keine bestätigte Chip-Leseverbindung');return P.sign16(await readReg(0x2A))}
  
  async function capture(which){
+  if(st.calCapturePending){show('calMsg','Messpunkt wird noch abgeschlossen.','warn');return;}
+  st.calCapturePending=true;
   try{
    if(st.calTask||st.writing||st.nvmWorking)throw Error('Ein Mess- oder Wartungsvorgang läuft');
    const pmin=Number($('pmin').value),pmax=Number($('pmax').value);
@@ -4277,6 +4804,7 @@ if(typeof document!=='undefined') (function UI(){
    await window.ELMOS_ARCHIVE?.event('calibration_point',{point:record,AFE:{...st.staged},supply:archiveVoltages()});
    refreshPoints()
   }catch(e){try{await window.ELMOS_ARCHIVE?.event('error',{stage:'calibration_point',which,message:e.message,rawSamples:e.rawSamples||null,spread:e.spread??null})}catch(_){}show('calMsg','Messung fehlgeschlagen: '+e.message,'error')}
+  finally{st.calCapturePending=false;renderFlowState()}
  }
  
  function refreshPoints(){
@@ -4313,13 +4841,18 @@ if(typeof document!=='undefined') (function UI(){
  }
  function updateDspChartReference(){
   const limit=selectedDspChartReference();
-  for(const id of ['gwAfeDspTarget','classicAfeDspTarget']){const el=$(id);if(el){const text=limit===null?'—':'±'+fmt(limit)+' Digits';if(el.textContent!==text)el.textContent=text;}}
-  return limit;
+  const adcTarget=window.ELMOS_GUIDED_AUTO_AFE?.chartTarget?.()??null;
+  const guidedTarget=adcTarget??limit;
+  const label=$('gwAfeTargetLabel'),hint=$('gwAfeTargetHint');
+  if(label)label.textContent=adcTarget!==null?'ADC_S-Ziel:':'DSP-Ziel:';
+  if(hint)hint.textContent=adcTarget!==null?'(Auto-AFE-Ziel, keine Sättigungsgrenze)':'(Referenz, keine ADC-Grenze)';
+  for(const [id,value] of [['gwAfeDspTarget',guidedTarget],['classicAfeDspTarget',limit]]){const el=$(id);if(el){const text=value===null?'—':'±'+fmt(value)+' Digits';if(el.textContent!==text)el.textContent=text;}}
+  return $('chart')?.closest('#gwAfeChartHost')?guidedTarget:limit;
  }
  function draw(){const dspReference=updateDspChartReference();const c=$('chart');if(!c||c.closest('[hidden]'))return;const d=window.devicePixelRatio||1,w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(w<20)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h}const g=c.getContext('2d');g.clearRect(0,0,w,h);
  const dark=document.documentElement.dataset.theme==='dark';const x0=55*d,y0=10*d,yh=h-20*d,y=v=>y0+(32767-v)/65535*(yh-y0);g.font=`${11*d}px sans-serif`;for(const v of [32767,0,-32768]){g.beginPath();g.strokeStyle=v?(dark?'#718096':'#b8c5d2'):(dark?'#536e84':'#d7e4ef');g.setLineDash([]);g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke();g.setLineDash([]);g.fillStyle=dark?'#d7e5f0':'#74849a';g.fillText((v>0?'+':'')+v,5*d,y(v)+4*d)}if(dspReference!==null){g.save();g.strokeStyle=dark?'#c5a5fa':'#8261b4';g.lineWidth=1.5*d;g.setLineDash([6*d,4*d]);for(const v of [dspReference,-dspReference]){g.beginPath();g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke();}g.restore();}const prediction=ptcDev?window.ELMOS_PTC_DEV_UI?.pressureBand?.():null;if(prediction){g.save();g.fillStyle='rgba(222,173,46,.18)';g.fillRect(x0,y(Math.min(32767,prediction.max)),w-x0-8*d,y(Math.max(-32768,prediction.min))-y(Math.min(32767,prediction.max)));g.strokeStyle='#d9a72e';g.setLineDash([4*d,3*d]);for(const v of [prediction.min,prediction.max])if(v>=-32768&&v<=32767){g.beginPath();g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke()}g.restore()}if(st.trend.length<1)return;const left=Date.now()-60000,x=t=>x0+(w-x0-10*d)*Math.max(0,Math.min(1,(t-left)/60000));g.beginPath();g.strokeStyle=dark?'#9bddff':'#2867a6';g.lineWidth=2*d;st.trend.forEach((p,i)=>i?g.lineTo(x(p.x),y(p.y)):g.moveTo(x(p.x),y(p.y)));g.stroke()}
  function download(name,txt,mime='application/json'){let b=new Blob([txt],{type:mime}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=(demoEnabled?'DEMO_':'')+name;a.click();setTimeout(()=>URL.revokeObjectURL(u),2000)}
- const report=()=>({tool:'ELMOS E703.11 Kalibrierassistent v'+document.body.dataset.appVersion,created:new Date().toISOString(),connection:demoEnabled?'Demo':st.port?'USB':'offline',hardwareValidated:false,unit:pressureUnit(),pointNames:{lower:pointName('lo'),upper:pointName('hi')},interface:st.iface,firmware:st.firmware,bootProtection:'Boot-/Werks-NVM-Schreiben gesperrt; kalibrierungsbezogenes User-NVM mit Bestätigung freigegeben',ramWriteActive:!!st.ramWriteScope,registers:st.regs,bootSnapshot:st.boot,chipUID:st.uid?.hex||null,expertOutput:st.expertOutputPlan,AFE:st.afe,gains:st.staged,low:st.points.lo,high:st.points.hi,verification:st.verify,calibrationPoints:st.calpoints,plannedCalibrationPointCount:calibrationPointCount(),requestedSamplesPerPoint:Number($('calSampleCount').value),requestedDSPOutputLimit:Number($('calDspLimit').value),coefficientFit:st.calfit,calRamVerified:st.calVerified,lastDSP:st.dsp,chipDiagnostic:st.chipDiag,lastPlcReply:st.lastPlcReply,displayRange:getActiveDSPRange(),nvmState:{backupVerified:st.nvmBackupVerified,programmed:st.nvmDone},samples:st.history.slice(-1500),trace:st.log});
+ const report=()=>({tool:'ELMOS E703.11 Kalibrierassistent v0.7.131',created:new Date().toISOString(),connection:demoEnabled?'Demo':st.port?'USB':'offline',hardwareValidated:false,unit:pressureUnit(),pointNames:{lower:pointName('lo'),upper:pointName('hi')},interface:st.iface,firmware:st.firmware,bootProtection:'Boot-/Werks-NVM-Schreiben gesperrt; kalibrierungsbezogenes User-NVM mit Bestätigung freigegeben',ramWriteActive:!!st.ramWriteScope,registers:st.regs,bootSnapshot:st.boot,chipUID:st.uid?.hex||null,expertOutput:st.expertOutputPlan,AFE:st.afe,gains:st.staged,low:st.points.lo,high:st.points.hi,verification:st.verify,calibrationPoints:st.calpoints,plannedCalibrationPointCount:calibrationPointCount(),requestedSamplesPerPoint:Number($('calSampleCount').value),requestedDSPOutputLimit:Number($('calDspLimit').value),coefficientFit:st.calfit,calRamVerified:st.calVerified,lastDSP:st.dsp,chipDiagnostic:st.chipDiag,lastPlcReply:st.lastPlcReply,displayRange:getActiveDSPRange(),nvmState:{backupVerified:st.nvmBackupVerified,programmed:st.nvmDone},samples:st.history.slice(-1500),trace:st.log});
 
  // ============ Kalibrierung + NVM (AN0203 / AN0204 / Datasheet 2023) ============
  const ca=(id,msg,type='')=>show(id,msg,type);
@@ -4339,11 +4872,16 @@ if(typeof document!=='undefined') (function UI(){
   if(!Number.isFinite(x.adc_s)||!Number.isFinite(x.adc_t)||!Number.isFinite(x.pressure)||!Number.isFinite(x.temperature))throw Error('ADC_S/ADC_T oder Referenz fehlt');
   if(x.kind==='lo'||x.kind==='hi')st.calpoints=st.calpoints.filter(p=>p.kind!==x.kind);
   else st.calpoints=st.calpoints.filter(p=>!(p.kind==='extra'&&p.slot===x.slot));
+  x.temperatureUid=st.uid?.hex||null;
+  x.temperatureDisplaySource=pressureOnlyCalibration()?'internal':selectedTemperatureSource();
+  x.temperatureCfgEn=st.regs[4]??null;
   st.nvmDone=false;st.calpoints.push(x);invalidateCalculation('Messpunkte geändert. DSP-Koeffizienten erneut berechnen.');
   saveCalibrationCheckpoint();
   renderCalPoints()
  }
  async function captureCalPoint(slot){
+  if(st.calCapturePending){ca('calPointsMsg','Messpunkt wird noch abgeschlossen.','warn');return;}
+  st.calCapturePending=true;
   try{
    const count=calibrationPointCount();
    if(!Number.isFinite(count)||!Number.isInteger(slot)||slot<1||slot>count-2)throw Error('Messpunkt für die gewählte Anzahl nicht aktiv');
@@ -4361,9 +4899,39 @@ if(typeof document!=='undefined') (function UI(){
    ca('calPointsMsg','Messpunkt '+(slot+1)+' mit '+samples.sampleCount+' Samples aufgenommen.','success');
    refreshPoints()
   }catch(e){try{await window.ELMOS_ARCHIVE?.event('error',{stage:'calibration_extra_point',slot,message:e.message,rawSamples:e.rawSamples||null,spread:e.spread??null})}catch(_){}ca('calPointsMsg','Messpunkt '+(slot+1)+': '+e.message,'error')}
+  finally{st.calCapturePending=false;renderFlowState()}
  }
  
  const shownDspRiskWarnings=new Set();
+ let dspRiskProposalContext=null;
+ function resetDspRiskForNewCalibration(){
+  shownDspRiskWarnings.clear();dspRiskProposalContext=null;
+  if($('dspRiskDialog')?.open)$('dspRiskDialog').close();
+ }
+ function dspRiskContext(){
+  return {port:st.port,session:st.sessionIndex,uid:st.uid?.hex,points:JSON.stringify(st.calpoints),references:JSON.stringify(calibrationReferenceSnapshot()),limit:Number($('calDspLimit').value)};
+ }
+ function dspRiskContextMatches(saved){
+  const now=dspRiskContext();
+  return !!saved&&!!st.chip&&!!now.port&&saved.port===now.port&&saved.session===now.session&&saved.uid===now.uid&&saved.points===now.points&&saved.references===now.references&&saved.limit===now.limit;
+ }
+ function guidedDspRetryAvailable(){
+  return window.ELMOS_GUIDED?.canRetryDspLimit?.()===true;
+ }
+ function applySuggestedDspLimit(proposed){
+  if(st.calTask||st.writing||st.nvmWorking||st.closing||!st.chip)return;
+  if(!Number.isInteger(proposed)||proposed<1000||proposed>=Number($('calDspLimit').value))return;
+  if(guidedDspRetryAvailable()){
+   void window.ELMOS_GUIDED.retryDspLimit(proposed);return;
+  }
+  $('calDspLimit').value=String(proposed);
+  $('calDspLimit').dataset.userEdited='1';
+  $('calDspLimit').dispatchEvent(new Event('change',{bubbles:true}));
+  if(window.ELMOS_GUIDED?.isOpen?.())window.ELMOS_GUIDED.goToCoefficients?.();
+  else step(3);
+  calcCoefficients();
+  $('calDspLimit').focus({preventScroll:true});
+ }
  // Trigger only after explicit calculation, RAM staging or independent verification.
  // Never pop up in the 250 ms live loop. Keep existing visible warnings as well.
  function showDspRiskPopup({key,type,title,description,advice,suggestedLimit}){
@@ -4380,11 +4948,13 @@ if(typeof document!=='undefined') (function UI(){
    candidate<Number($('calDspLimit').value);
   apply.hidden=!canApply;
   apply.dataset.suggestedLimit=canApply?String(candidate):'';
-  if(canApply)apply.textContent='DSP-Endwert ±'+fmt(candidate)+' einsetzen und Koeffizienten berechnen';
+  dspRiskProposalContext=canApply?dspRiskContext():null;
+  if(canApply)apply.textContent='DSP-Endwert ±'+fmt(candidate)+' einsetzen, Koeffizienten berechnen'+(guidedDspRetryAvailable()?' und ins RAM schreiben':'');
   // RAM staging may still be inside the blocking operation dialog. Show this
   // modal only after that operation has closed, never behind another dialog.
+  const proposalContext=dspRiskProposalContext;
   const openWhenReady=()=>{
-   if(!dlg.isConnected)return;
+   if(!dlg.isConnected||(canApply&&(dspRiskProposalContext!==proposalContext||!dspRiskContextMatches(proposalContext))))return;
    if($('operationProgressDialog')?.open){
     window.setTimeout(openWhenReady,80);
     return;
@@ -4393,9 +4963,9 @@ if(typeof document!=='undefined') (function UI(){
   };
   window.setTimeout(openWhenReady,0);
  }
- let guidedFitArchiveWrite=null;
+ let guidedFitArchivePromise=null;
  function calcCoefficients(){
-  guidedFitArchiveWrite=null;
+  guidedFitArchivePromise=null;
   $('calDspProposal').hidden=true;
   $('calTempFallback').hidden=true;
   let fitRequest=null;
@@ -4404,10 +4974,10 @@ if(typeof document!=='undefined') (function UI(){
    if(!calEndpointsReady())throw Error(calibrationReadinessReason());
    const pmin=Number($('pmin').value),pmax=Number($('pmax').value);
    if(st.calpoints.some(p=>JSON.stringify(p.gains)!==JSON.stringify(st.staged)))throw Error('Gain wurde nach der Aufnahme geändert. Messpunkte erneut erfassen');
-   const selectedSource=selectedTemperatureSource();
-   const ptcFit=selectedSource==='bridge'&&devTemperatureReady('bridge');
-   const extFit=selectedSource==='external'&&devTemperatureReady('external');
-   if((selectedSource!=='internal'&&!ptcFit&&!extFit)||st.calpoints.some(p=>p.temperatureSource!==selectedSource))throw Error('Temperaturquelle der Messungen stimmt nicht überein.');
+   const pressureOnly=pressureOnlyCalibration(),selectedSource=pointTemperatureSource();
+   const ptcFit=!pressureOnly&&selectedSource==='bridge'&&devTemperatureReady('bridge');
+   const extFit=!pressureOnly&&selectedSource==='external'&&devTemperatureReady('external');
+   if((!pressureOnly&&selectedSource!=='internal'&&!ptcFit&&!extFit)||!['internal','bridge','external'].includes(selectedSource)||st.calpoints.some(p=>p.temperatureSource!==selectedSource))throw Error('Temperaturquelle der Messungen stimmt nicht überein.');
    const orderS=Number($('calSOrder').value),orderT=Number($('calTOrder').value),outputLimit=Number($('calDspLimit').value);
    if(!Number.isInteger(outputLimit)||outputLimit<1000||outputLimit>32000)throw Error('DSP-Endwert muss zwischen 1’000 und 32’000 Digits liegen');
    const fitMode=$('calFitMode').value;
@@ -4419,7 +4989,14 @@ if(typeof document!=='undefined') (function UI(){
    const proof=!demoEnabled&&(ptcFit||extFit)?assertPreflightForFit():null;
    const words=ptcFit?devTemperatureWords():null;
    const factory=ptcFit?{afe2:words.afe2,cfgEn:demoEnabled?8:words.cfgEn,g01:demoEnabled?0:proof.words[11],g2off:demoEnabled?0:proof.words[12]}:null;
-   const solution=ptcFit?ELMOS_TEMPERATURE_AFE.fitBridgeOffline(st.calpoints,options,factory,CAL.fit):CAL.fit(st.calpoints,options);
+   if(ptcFit){
+     const response=ELMOS_TEMPERATURE_AFE.bridgeTemperatureResponse(st.calpoints);
+     if(response&&!response.valid){
+      const error=Error('PTC-Temperatursignal zu klein: ADC_T-Hub '+fmt(response.hub)+' Digits bei '+response.deltaT.toFixed(1)+' K Temperaturänderung am gleichen Druck. Erwartet wird eine klar messbare Änderung (Diagnosegrenze '+fmt(response.minimum)+' Digits). Tatsächliche Sensortemperatur, PTC-Paste/Parallelpfad und Temperatur-AFE prüfen. Temperaturmesspunkte danach erneut aufnehmen.');
+      error.code='PTC_TEMPERATURE_RESPONSE';throw error;
+     }
+    }
+    const solution=ptcFit?ELMOS_TEMPERATURE_AFE.fitBridgeOffline(st.calpoints,options,factory,CAL.fit):CAL.fit(st.calpoints,options);
    if(ptcFit&&!demoEnabled){solution.offlineOnly=false;solution.experimentalHardware=true;}
    if(extFit){solution.temperatureSource='external';if(!demoEnabled)solution.experimentalHardware=true;}
    solution.displayReference=Object.freeze({min:pmin,max:pmax,unit:pressureUnit(),
@@ -4431,7 +5008,7 @@ if(typeof document!=='undefined') (function UI(){
     // gain/offset must be recalculated against this exact DSP end range.
     st.expertOutputPlan=null;st.outputOnlyPlan=null;
     st.calfit=solution;st.calImage=null;st.calStaged=false;st.calVerified=false;st.calValidation=[];renderDSPLive();
-    if(window.ELMOS_ARCHIVE?.active)guidedFitArchiveWrite=window.ELMOS_ARCHIVE.event('coefficient_fit',{solution,AFE:{...st.staged}}).then(()=>true).catch(e=>{show('calFitMsg','Archivfehler: '+e.message,'error');return false});
+    if(window.ELMOS_ARCHIVE?.active)guidedFitArchivePromise=window.ELMOS_ARCHIVE.event('coefficient_fit',{solution,AFE:{...st.staged}}).then(()=>true).catch(e=>{show('calFitMsg','Archivfehler: '+e.message,'error');return false});
    const r=solution.registers;
    $('calCoeffList').textContent='S_O 0x'+h(r.so,2)+' (Q3.12)  S_F 0x'+h(r.sf,2)+' (Q3.12)\n'+r.coeffs.map((x,i)=>'S'+String(i).padEnd(2)+' 0x'+h(x,2)+'    '+CAL.fromQ(x,15).toFixed(7)).join('\n')+(r.tcoeffs?'\nT_O '+h(r.to,2)+' T_F '+h(r.tf,2)+'\n'+r.tcoeffs.map((x,i)=>'T'+i+': 0x'+h(x,2)).join('\n'):'\nTemperaturpfad bleibt unverändert.');
    const note='DSP-Ziel ±'+fmt(solution.outputLimit)+' Digits (Reserve bis +32’767: '+fmt(32767-solution.outputLimit)+' Digits). Max. Fitfehler '+solution.stats.maxDigits.toFixed(2)+' Digits · RMS '+solution.stats.rmsDigits.toFixed(2)+' Digits.';
@@ -4457,22 +5034,24 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){
    invalidateCalculation('Berechnung fehlgeschlagen: '+e.message);
    show('calFitMsg','Berechnung fehlgeschlagen: '+e.message,'error');
-   const name=e.coefficient?.name||'';
-   const tempCoefficient=/^T(?:_F|_O|[0-3])$/.test(name)||(/^S\d+$/.test(name)&&Number(name.slice(1))%4!==0);
-   if(fitRequest?.orderT>0&&(tempCoefficient||/ADC_T|Temperatur|T-Normalisierung/i.test(e.message))){
-    const vals=st.calpoints.map(p=>Number(p.adc_t)).filter(Number.isFinite);
-    const span=vals.length?Math.max(...vals)-Math.min(...vals):null;
-    $('calTempFallbackText').textContent='Die angeforderte Temperaturkompensation ist mit diesen Messdaten nicht darstellbar oder nicht stabil ('+e.message+'). '+(span===null?'':'ADC_T-Hub: '+fmt(span)+' Digits. ')+'Du kannst ausdrücklich auf einen Druckabgleich bei einer Referenztemperatur wechseln. TK0/TKE sind dann NICHT kompensiert; bisherige T-Register bleiben unverändert. Die aufgenommenen Messpunkte bleiben erhalten und RAM/DSP-Verifikation bleibt Pflicht.';
-    $('calTempFallback').hidden=false;
-   }
-   if(e.code==='COEFFICIENT_OUT_OF_RANGE'&&/^S\d+$/.test(e.coefficient?.name||'')&&fitRequest){
+   // A failed temperature fit is not a safe implicit change to the pressure-only profile.
+    const name=e.coefficient?.name||'';
+    const tempCoefficient=/^T(?:_F|_O|[0-3])$/.test(name)||(/^S\d+$/.test(name)&&Number(name.slice(1))%4!==0);
+    if(fitRequest?.orderT>0&&(e.code==='PTC_TEMPERATURE_RESPONSE'||tempCoefficient||/ADC_T|Temperatur|T-Normalisierung/i.test(e.message))){
+     const bridge=selectedTemperatureSource()==='bridge';
+     const vals=st.calpoints.map(p=>Number(p.adc_t)).filter(Number.isFinite);
+     const span=vals.length?Math.max(...vals)-Math.min(...vals):null;
+     $('calTempFallbackText').textContent=(bridge?'Brückentemperatur / PTC: Temperaturmessquelle und tatsächliche Temperaturstufen prüfen. ':'Temperaturmessquelle und tatsächliche Temperaturstufen prüfen. Eine temperaturstabile Druckbrücke ist kein Fehler. ')+(span===null?'':'ADC_T-Gesamthub: '+fmt(span)+' Digits. ')+'Bei einem ungültigen Temperatursignal Temperaturmesspunkte korrigieren. Für einen bewusst reinen Druckabgleich einen neuen Abgleich ohne TK-Kompensation planen. Keine automatische Umschaltung des Messprofils.';
+     $('calTempFallback').hidden=false;
+    }
+    if(e.code==='COEFFICIENT_OUT_OF_RANGE'&&/^S\d+$/.test(e.coefficient?.name||'')&&fitRequest){
     const proposal=CAL.suggestDspLimit(st.calpoints,fitRequest);
     if(proposal){
      $('calDspProposal').dataset.suggestedLimit=String(proposal.outputLimit);
      $('calDspProposalText').textContent='Der DSP-Koeffizient '+e.coefficient.name+' benötigt '+e.coefficient.value.toFixed(8)+
       ', zulässig sind maximal '+e.coefficient.max.toFixed(8)+'. Eine Neuberechnung mit ±'+fmt(proposal.outputLimit)+
       ' Digits ist numerisch möglich (mit Koeffizientenreserve). Die aufgenommenen Messpunkte bleiben erhalten. Anschliessend RAM und DSP prüfen.';
-     $('calDspProposalApply').textContent='±'+fmt(proposal.outputLimit)+' Digits übernehmen und neu berechnen';
+     $('calDspProposalApply').textContent='±'+fmt(proposal.outputLimit)+' Digits übernehmen und neu berechnen'+(guidedDspRetryAvailable()?' und ins RAM schreiben':'');
      $('calDspProposal').hidden=false;
      showDspRiskPopup({
       key:'coefficient-overflow:'+e.coefficient.name+':'+fitRequest.outputLimit,
@@ -4492,6 +5071,17 @@ if(typeof document!=='undefined') (function UI(){
   // Restricted, never public raw-register interface. Only for controlled calibration/NVM transaction.
   if(!st.calTask||!st.port||!st.chip||!st.ramWriteScope)throw Error('Technischer Wartungszugriff nur während gewählter Schreib-/Backup-Aktion erlaubt');
   if(!Number.isInteger(word)||word<0||word>65535||!Number.isInteger(addr)||addr%2)throw Error('Ungültige Registerdaten');
+  if(st.ramWriteScope==='bridge-v2'){
+   // V2 only accepts the explicitly authorized, per-transaction idle/start or original/target config word.
+   const nvmReadOnly=addr===0x4e&&(word&0xff80)===0x4c00&&(word&1)===0;
+   const grantOnly=addr===0x22&&[0xF75A,0x0CC7,0xD21E,0x62A2].includes(word);
+   const benchWord=bridgeV2Expected?.a===addr&&bridgeV2Expected.w===word&&([4,26,28,30].includes(addr)||addr===0x22&&[0x7bba,0x8b93].includes(word));
+   const supplyEventAck=addr===0x36&&word===0x0080&&bridgeV2Expected?.a===addr&&bridgeV2Expected.w===word;
+   if(!(nvmReadOnly||grantOnly||benchWord||supplyEventAck))throw Error('V2: nicht freigegebener Schreibzugriff.');
+   if(benchWord&&addr!==0x22&&!((await readReg(0x36))&1))throw Error('V2: Konfigurationsschreiben nur im bestätigten Idle.');
+   const cmd=st.iface==='plc'?P.plcHostCommand(P.plcWrite(addr,word,st.plcAddress),st.plcHostFormat):st.iface==='i2c'?i2cWriteCommand(addr,word):P.spiWrite(addr,word);
+   await exchange(cmd,4000);return;
+  }
   const calibrationPressureWrite=st.ramWriteScope==='calibration'&&st.adapterKind==='ssp3'&&st.iface==='plc'&&addr===0x04;
    if(calibrationPressureWrite){
     const previous=await readReg(0x04);
@@ -4501,7 +5091,10 @@ if(typeof document!=='undefined') (function UI(){
     if(![0,2].includes(previous&3)||word!==target||word===previous)throw Error('CFG_EN: nur bestätigte Druck-/Temperaturaktivierung während SSP3-Kalibrierung erlaubt');
    }
    const devTempWrite=ptcDev&&!demoEnabled&&st.ramWriteScope==='dev-temperature'&&st.devTemperatureWrite?.[addr]===word&&([0x04,0x1A,0x1E].includes(addr)||(st.temperatureRestoring===true&&CAL_REGS.includes(addr)));
-   const permitted=devTempWrite||calibrationPressureWrite||(st.ramWriteScope==='afe-filter'&&filterRegisters.includes(addr))||
+   const w=st.calibrationRamWorkspace;
+   const calibrationAodoWrite=st.ramWriteScope==='calibration'&&calibrationWorkspaceCurrent(w)&&
+    (addr===0xA0||addr===0xA2)&&w.expected?.addr===addr&&w.expected?.value===word;
+   const permitted=devTempWrite||calibrationPressureWrite||calibrationAodoWrite||(st.ramWriteScope==='afe-filter'&&filterRegisters.includes(addr))||
    (st.ramWriteScope==='alarm'&&[0x04,0x08,0x9C,0x9E,0xA8,0xAA].includes(addr))||
    (st.ramWriteScope==='dsp-verification'&&addr===0x36&&(word===0x0408||(ptcDev&&devPtcFit()&&word===0x0418)))||
    CAL_REGS.includes(addr)||addr===0x4A||addr===0x4E||addr===0x22;
@@ -4524,7 +5117,7 @@ if(typeof document!=='undefined') (function UI(){
    throw Error('Alarm-RAM-Test benötigt SSP3 oder eine DIY-Bridge mit BRIDGE_GENERIC_RAM_V1 über 1-Wire.');
   if(st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.powerCycleRunning)
    throw Error('Alarm-RAM-Test: Ein anderer Chipvorgang läuft.');
-  if(ptcDev&&selectedTemperatureSource()==='external'&&devTemperatureReady('external')&&((plan.after[20]>>7)&3)===0&&(plan.after[18]&0x0fff))throw Error('EOC ist im RAM als Temperatur-Eingang belegt. Keine STATUS-Ausgabe auf diesem Pin zulässig.');
+  if((CAL.temperatureSourceFromAfe2(plan.after[29])==='external'||(ptcDev&&selectedTemperatureSource()==='external'&&devTemperatureReady('external')))&&((plan.after[20]>>7)&3)===0&&(plan.after[18]&0x0fff))throw Error('EOC ist im RAM als Temperatur-Eingang belegt. Keine STATUS-Ausgabe auf diesem Pin zulässig.');
   ELMOS_ALARM_CONFIG.validateDiff(st.nvmBackup,plan.after,CAL.crc16);
   const recomputed=ELMOS_ALARM_CONFIG.prepare(st.nvmBackup,plan.settings,CAL.crc16);
   if(recomputed.after.some((w,i)=>w!==plan.after[i]))
@@ -4631,10 +5224,11 @@ if(typeof document!=='undefined') (function UI(){
     throw Error('Sensor oder USB-Sitzung während NVM-Lesung geändert');
    if(!debugTrace.originalNvm)debugTrace.originalNvm={words:words.slice(),at:new Date().toISOString(),uid,crc8Verified:true,crc16Verified:true};
    st.nvmBackup=words;st.nvmBackupVerified=true;st.nvmBackupProof={port,session,uid,words,readAt:new Date().toISOString()};st.calImage=null;
+   st.liveUserIdProof={port,session,uid,value:words[30]};renderLiveUserId();
    if((postBoot||expertRead)&&await restoreCalibrationDisplayProfile(words))
     logging('Anzeigebereich aus UID-/NVM-gebundener Referenz wiederhergestellt.');
    expert.refreshOutputReadOnly();expert.refreshEEPROMViewer();
-   const shouldArchive=!options?.labNoArchive&&(expertRead||(!preview&&$('nvmAutoBackup').checked));
+   const shouldArchive=expertRead||(!preview&&$('nvmAutoBackup').checked);
    if(shouldArchive)expert.afterNvmScan();
    ca('backupMsg','NVM vollständig gelesen: 64 Wörter, CRC8 und CRC16 geprüft.'+
     (preview?' Noch kein dauerhaftes Backup angelegt; das geschieht bei der endgültigen Programmierung nur auf Wunsch.':
@@ -4650,10 +5244,63 @@ if(typeof document!=='undefined') (function UI(){
   finally{if(started){await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false}renderStatus();if(started&&!postBoot&&!st.manualLivePause&&st.chip&&!st.nvmWorking)startLive()}
   return !!st.nvmBackupVerified
  }
+ // A new fit owns its calculated RAM words, not the user's output settings.
+ function neutralAodoRamPlan(cfgEn){
+  const mode=(cfgEn>>>9)&7;
+  return mode>=1&&mode<=3&&(cfgEn&0x40)?[[0xA2,0x0C00],[0xA0,0]]:[];
+ }
+ function calibrationWorkspaceCurrent(w){
+  return !!w&&w===st.calibrationRamWorkspace&&st.chip&&!st.closing&&!st.sensorLost&&
+   w.port===st.port&&w.session===st.sessionIndex&&w.uid===st.uid?.hex;
+ }
+ async function beginCalibrationRamWorkspace(cfgEn){
+  let w=st.calibrationRamWorkspace;
+  if(calibrationWorkspaceCurrent(w))return w;
+  const uid=st.uid?.hex,port=st.port,session=st.sessionIndex;
+  if(!uid||!hasCurrentNvmBackup()||await readCalibrationUid()!==uid)throw Error('Kalibrier-RAM: Original-NVM und Chip-UID nicht bestätigt.');
+  const temporary=neutralAodoRamPlan(cfgEn),original={};
+  for(const addr of [...CAL_REGS,...temporary.map(([a])=>a)])original[addr]=await readReg(addr);
+  if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||await readCalibrationUid()!==uid)throw Error('Sensor während RAM-Sicherung gewechselt.');
+  w={uid,port,session,original,temporary,touched:new Set(),expected:null,outputApplied:false};
+  st.calibrationRamWorkspace=w;
+  await window.ELMOS_ARCHIVE?.event('calibration_ram_baseline',{uid,original,temporary,originalNvm:st.nvmBackup.slice()});
+  return w;
+ }
+ async function writeCalibrationWorkspaceWord(w,addr,value){
+  if(!calibrationWorkspaceCurrent(w)||!Object.hasOwn(w.original,addr))throw Error('Kalibrier-RAM: gesicherte Sensorsession fehlt.');
+  w.touched.add(addr);w.expected={addr,value};
+  try{
+   await maintWrite(addr,value);
+   const actual=await readReg(addr);
+   if(actual!==value)throw Error('Kalibrier-RAM Rücklesefehler 0x'+h(addr)+': 0x'+h(actual,2)+' statt 0x'+h(value,2));
+  }finally{w.expected=null;}
+ }
+ async function restoreCalibrationRamWorkspace(w){
+  if(!calibrationWorkspaceCurrent(w)||await readCalibrationUid()!==w.uid)throw Error('RAM-Wiederherstellung: Sensor-UID nicht bestätigt. Sensor neu starten.');
+  const addresses=[...w.touched].sort((a,b)=>Number(a===0xA0||a===0xA2)-Number(b===0xA0||b===0xA2));
+  for(const addr of addresses)await writeCalibrationWorkspaceWord(w,addr,w.original[addr]);
+  if(await readCalibrationUid()!==w.uid)throw Error('RAM-Wiederherstellung: Sensor gewechselt.');
+  st.calibrationRamWorkspace=null;
+  logging('Kalibrier-RAM: vorherige DSP-/AODO-Werte rückgelesen und wiederhergestellt. NVM unverändert.');
+ }
+ async function discardCalibrationRamWorkspace(){
+  const w=st.calibrationRamWorkspace;
+  if(!calibrationWorkspaceCurrent(w)||st.nvmDone){st.calibrationRamWorkspace=null;return;}
+  const resume=st.live&&!st.manualLivePause;
+  stopLive();st.calTask=true;st.writing=true;st.ramWriteScope='calibration';
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   await ramGrant();await restoreCalibrationRamWorkspace(w);
+  }finally{
+   await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false;
+   renderStatus();if(resume&&st.chip&&!st.closing)startLive();
+  }
+ }
  async function applyCalRam(){
   return withProgress('Koeffizienten werden ins RAM geschrieben',()=>applyCalRamOperation(),true);
  }
  async function applyCalRamOperation(){
+  let workspace=null;
   try{
    if(!coefficientSettingsCurrent())throw Error('Zuerst Koeffizienten für den aktuellen DSP-Endwert berechnen');
    if(!st.port||!st.chip)throw Error('USB-Verbindung zum Chip fehlt');
@@ -4668,13 +5315,21 @@ if(typeof document!=='undefined') (function UI(){
    }
    if(st.calpoints.some(p=>p.temperatureSource!==activeTemp.temperatureSource))throw Error('Temperaturquelle hat sich seit der Messpunktaufnahme geändert. RAM-Schreiben gesperrt.');
    const before=await bootSnapshot();await ramGrant();
+   if(!demoEnabled){
+    workspace=await beginCalibrationRamWorkspace(before[4]);
+    for(const [addr,value] of workspace.temporary)await writeCalibrationWorkspaceWord(workspace,addr,value);
+    workspace.outputApplied=workspace.temporary.length>0;
+    if(workspace.outputApplied)logging('DSP-Prüfung: temporäres AODO_F=0.75, AODO_O=0 im RAM; Ausgangssollwerte und NVM bleiben unverändert.');
+   }
    const r=st.calfit.registers;
    const changes=[[0x70,r.so],[0x72,r.sf],...r.coeffs.map((v,i)=>[0x74+2*i,v])];
    if(r.tcoeffs)changes.push([0x6C,r.to],[0x6E,r.tf],...r.tcoeffs.map((v,i)=>[0x94+2*i,v]));
-   for(const [addr,value] of changes){await maintWrite(addr,value);const actual=await readReg(addr);if(actual!==value)throw Error(`DSP-RAM Rücklesefehler 0x${h(addr)}: 0x${h(actual,2)} statt 0x${h(value,2)}`)}
+   for(const [addr,value] of changes){
+    if(workspace)await writeCalibrationWorkspaceWord(workspace,addr,value);
+    else{await maintWrite(addr,value);const actual=await readReg(addr);if(actual!==value)throw Error(`DSP-RAM Rücklesefehler 0x${h(addr)}: 0x${h(actual,2)} statt 0x${h(value,2)}`)}
+   }
    const opProfile=demoEnabled?null:confirmedOperatingProfile();
-    // The simulator must exercise the same pressure-activation/readback gate as SSP3 hardware.
-    if(st.adapterKind==='ssp3'&&st.iface==='plc'&&((before[4]&3)!==2||(opProfile?.temperatureRamChange&&(before[4]&12)!==opProfile.temperatureTarget))){
+    if(!demoEnabled&&st.adapterKind==='ssp3'&&st.iface==='plc'&&((before[4]&3)!==2||(opProfile?.temperatureRamChange&&(before[4]&12)!==opProfile.temperatureTarget))){
      if(![0,2].includes(before[4]&3))throw Error('CFG_EN.s_cor_en reserviert. Sensorprofil prüfen.');
      if(opProfile?.temperatureRamChange&&(![0,4].includes(before[4]&12)||![0,4].includes(opProfile.temperatureTarget)))throw Error('CFG_EN.t_cor_en nicht freigegeben');
      let expected=(before[4]&~3)|2;
@@ -4687,15 +5342,23 @@ if(typeof document!=='undefined') (function UI(){
      changes.push([0x04,expected]);
     }
     if(!sameBoot(before,await bootSnapshot()))throw Error('Bootregister nach Kalibrier-RAM-Schreiben verändert');
+   verificationAttempts.delete(st.calfit);
    st.calStaged=true;st.calVerified=false;st.calValidation=[];st.calImage=null;st.dsp=null;renderDSPLive();
    await window.ELMOS_ARCHIVE?.event('calibration_ram_written',{registerChanges:changes,verified:true,supply:archiveVoltages()});
-   // Diagnostic only: an actual DSP saturation may be visible immediately
-   // after RAM staging. Do not silently treat a successful readback as a
-   // successful DSP fit. STATUS_SYNC can reflect a previous conversion, so
-   // independent measurement in step 7 remains mandatory.
+   // Only assess fresh conversions, not flags caused by intermediate writes.
+   // Independent DSP verification remains mandatory.
    let saturationWarning='';
    try{
+    if(!demoEnabled){
+     st.ramWriteScope='dsp-verification';
+     try{await maintWrite(0x36,devPtcFit()?0x0418:0x0408)}finally{st.ramWriteScope='calibration'}
+     await triggerSingleMeasurement({capture:true});
+     let fresh=false;
+     for(let attempt=0;attempt<15;attempt++){if((await readReg(0x36))&0x0008){fresh=true;break}await sleep(80);}
+     if(!fresh)throw Error('Keine frische DSP-Konversion nach RAM-Übernahme bestätigt.');
+    }
     const status=await readReg(0x32);
+    if(!demoEnabled&&!(status&0x0008))throw Error('DSP-Status nicht als frisch bestätigt.');
     if(status&0x0400){
      const dsp=P.sign16(await readReg(0x30));
      saturationWarning='STATUS_SYNC.dsp_sat gesetzt (0x'+h(status,2)+'), DSP_S aktuell '+
@@ -4717,8 +5380,13 @@ if(typeof document!=='undefined') (function UI(){
     'DSP-Koeffizienten ins RAM übertragen. Bitte Prüfdruck einstellen und DSP_S kontrollieren.',saturationWarning?'warn':'warn');
   }catch(e){
    st.calStaged=false;st.calVerified=false;st.calImage=null;
-   logging('DSP-RAM-Übernahme: '+e.message);
-   ca('calRamStageMsg','RAM-Übernahme fehlgeschlagen: '+e.message,'error');
+   let recoveryNote='';
+   if(workspace&&calibrationWorkspaceCurrent(workspace)){
+    try{await restoreCalibrationRamWorkspace(workspace);recoveryNote=' Vorherige DSP-/AODO-RAM-Werte wiederhergestellt.';}
+    catch(restoreError){recoveryNote=' RAM-Wiederherstellung nicht bestätigt: '+restoreError.message+'. Sensor vollständig neu starten; NVM nicht verändert.';}
+   }
+   logging('DSP-RAM-Übernahme: '+e.message+recoveryNote);
+   ca('calRamStageMsg','RAM-Übernahme fehlgeschlagen: '+e.message+recoveryNote,'error');
   }
   finally{if(st.calTask){await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false}renderStatus();if(!st.manualLivePause&&st.chip&&!st.nvmWorking)startLive()}
  }
@@ -4726,7 +5394,7 @@ if(typeof document!=='undefined') (function UI(){
   return withProgress('DSP-Prüfwert wird gelesen',()=>verifyCalRamOperation(slot));
  }
  async function verifyCalRamOperation(slot){
-  let isChecking=false;
+  let isChecking=false,visualAttempt=null,visualMap=null;
   try{
    if(!st.calStaged||!coefficientSettingsCurrent()||!st.chip||st.calTask||st.writing)throw Error('Koeffizienten zuerst im RAM übernehmen / anderer Vorgang läuft');
    const required=verificationRequiredCount();
@@ -4741,11 +5409,17 @@ if(typeof document!=='undefined') (function UI(){
    if(!CAL.independentVerificationPoint(st.calValidation.filter(point=>point.slot!==slot),{pressure:p,temperature:temp},pmax-pmin))
     throw Error('Prüfpunkt zu nahe an einer bestätigten Referenz: mindestens 10 % Messspanne Druckabstand oder 10 °C Temperaturabstand erforderlich');
    st.calTask=true;isChecking=true;
+   visualMap=verificationAttemptMap();
+   visualAttempt={session:st.sessionIndex,uid:st.uid?.hex,pressure:p,temperature:temp,tolerance:tol,status:'measuring',error:null,actual:null,expected:null,reason:''};
+   visualMap?.set(slot,visualAttempt);
    renderVerificationRows(required);
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    const outputLimit=st.calfit.outputLimit??32000;
    demoPort?.setReference(p,temp);
    if(!demoEnabled){
+    const w=st.calibrationRamWorkspace;
+    if(!calibrationWorkspaceCurrent(w))throw Error('Kalibrier-RAM-Sicherung fehlt. Koeffizienten erneut ins RAM übertragen.');
+    for(const [addr,value] of w.temporary)if(await readReg(addr)!==value)throw Error('Temporäre AODO-Skalierung verändert. Koeffizienten erneut ins RAM übertragen.');
     // Keep the event from the previous conversion separately. Only the DSP
     // saturation and pressure update bits are acknowledged in this scope.
     const previousStatus=await readReg(0x36);
@@ -4764,6 +5438,7 @@ if(typeof document!=='undefined') (function UI(){
    const got=P.sign16(await readReg(0x30)),target=2*outputLimit*(p-pmin)/(pmax-pmin)-outputLimit;
    const stat=await readReg(0x32),delta=got-target,errorBar=delta/(2*outputLimit)*(pmax-pmin);
    if(!demoEnabled&&!(stat&0x0008))throw Error('DSP_S und Update-Status gehören nicht zu einer bestätigten neuen Konversion.');
+   Object.assign(visualAttempt,{error:errorBar,actual:got,expected:target});
    updateDSP(got,'usb');
    if(stat&0x0400){
     const candidate=Math.max(1000,Math.floor((outputLimit-1500)/500)*500);
@@ -4808,6 +5483,7 @@ if(typeof document!=='undefined') (function UI(){
    st.calValidation=st.calValidation.filter(point=>point.slot!==slot);
    st.calValidation.push({slot,pressure:p,actual:got,expected:target,errorBar,temperature:temp,measuredTemp,...(devPtcFit()?{temperatureErrorC}:{})});
    st.calValidation.sort((a,b)=>a.slot-b.slot);
+   visualAttempt.status='passed';
    // Single-point verification is a valid scope selected by the user, even
    // when TK0/TKE is calibrated. Do NOT require a second temperature.
    // Additional pressure/temperature points are independent optional checks.
@@ -4821,14 +5497,109 @@ if(typeof document!=='undefined') (function UI(){
     'Alle '+required+' gewählten Prüfpunkte bestanden. NVM-Schritt freigegeben.'+scopeNote:
     (remaining>0?'Noch '+remaining+' gewählte Prüfpunkte erforderlich.':'Prüfergebnisse kontrollieren.');
    ca('calRamMsg',`DSP_S ${got} · Soll ${target.toFixed(1)} Digits · Fehler ${errorBar.toFixed(5)} ${pressureUnit()} · ${st.calValidation.length}/${required} Prüfpunkte. ${info}`,st.calVerified?'success':'warn');
-  }catch(e){st.calVerified=false;st.calImage=null;if(ptcDev&&isChecking&&devPtcFit())st.calValidation=st.calValidation.filter(p=>p.slot!==slot);try{await window.ELMOS_ARCHIVE?.event('error',{stage:'dsp_verification',slot,message:e.message})}catch(_){}ca('calRamMsg','DSP-Verifikation: '+e.message,'error')}
+  }catch(e){if(visualAttempt){visualAttempt.status='failed';visualAttempt.reason=e.message;}st.calVerified=false;st.calImage=null;if(ptcDev&&isChecking&&devPtcFit())st.calValidation=st.calValidation.filter(p=>p.slot!==slot);try{await window.ELMOS_ARCHIVE?.event('error',{stage:'dsp_verification',slot,message:e.message})}catch(_){}ca('calRamMsg','DSP-Verifikation: '+e.message,'error')}
   finally{if(isChecking)st.calTask=false;renderFlowState()}
  }
- function requestedNvmUserId(){
-  const value=$('nvmUserId').value.trim();
+ function validNvmUserIdInput(raw,format){
+  if(raw==='')return true;
+  return format==='hex'?/^(?:0x)?[0-9a-f]{1,4}$/i.test(raw):/^[0-9]{1,5}$/.test(raw)&&Number(raw)<=65535;
+ }
+ function rejectNvmUserIdInput(){
+  const hex=$('nvmUserId').dataset.format==='hex',error=$('nvmUserIdError');
+  error.textContent=hex?'Eingabe abgewiesen. Nur Hex-Ziffern von 0000 bis FFFF.':'Eingabe abgewiesen. Nur ganze Zahlen von 0 bis 65535.';
+  error.hidden=false;
+ }
+ function guardNvmUserIdBeforeInput(event){
+  const input=$('nvmUserId');
+  if(input.disabled){if(event.cancelable)event.preventDefault();return;}
+  if(!event.cancelable||!event.inputType?.startsWith('insert')||event.isComposing)return;
+  const inserted=event.data??event.dataTransfer?.getData('text/plain');
+  if(typeof inserted!=='string'||input.selectionStart===null||input.selectionEnd===null)return;
+  const candidate=input.value.slice(0,input.selectionStart)+inserted+input.value.slice(input.selectionEnd);
+  if(!validNvmUserIdInput(candidate,input.dataset.format)){
+   event.preventDefault();
+   rejectNvmUserIdInput();
+  }
+ }
+ function acceptNvmUserIdInput(){
+  const input=$('nvmUserId'),previous=input.dataset.accepted??'';
+  if(input.disabled||!validNvmUserIdInput(input.value,input.dataset.format)){
+   input.value=previous;
+   refreshNvmUserIdPreview();
+   rejectNvmUserIdInput();
+   return false;
+  }
+  const changed=parseNvmUserId(input.value,input.dataset.format)!==parseNvmUserId(previous,input.dataset.format);
+  input.dataset.accepted=input.value;
+  if(changed)input.dataset.userEdited='1';
+  refreshNvmUserIdPreview();
+  return changed;
+ }
+ function parseNvmUserId(raw,format){
+  const value=raw.trim();
   if(!value)return undefined;
-  if(!/^(?:0x)?[0-9a-f]{1,4}$/i.test(value))throw Error('USER-ID: 1 bis 4 Hex-Ziffern eingeben, z. B. 00AF');
-  return Number.parseInt(value,16);
+  if(format==='hex'){
+   if(!/^(?:0x)?[0-9a-f]{1,4}$/i.test(value))throw Error('USER-ID: 1 bis 4 Hex-Ziffern eingeben, z. B. 00AF');
+   return Number.parseInt(value,16);
+  }
+  if(!/^[0-9]{1,5}$/.test(value)||Number(value)>65535)throw Error('Sensor-ID: Ganzzahl von 0 bis 65535 eingeben.');
+  return Number(value);
+ }
+ function formatNvmUserId(value,format){
+  return value===undefined?'':format==='hex'?value.toString(16).toUpperCase().padStart(4,'0'):String(value);
+ }
+ function requestedNvmUserId(){
+  const input=$('nvmUserId');
+  return parseNvmUserId(input.value,input.dataset.format);
+ }
+ function refreshNvmUserIdPreview(){
+  const input=$('nvmUserId'),hex=input.dataset.format==='hex';
+  let value,invalid=false;
+  try{value=requestedNvmUserId()}catch(_){invalid=true}
+  input.setAttribute('aria-invalid',String(invalid));
+  $('nvmUserIdError').hidden=!invalid;
+  $('nvmUserIdLabel').textContent=hex?'Sensor-ID – Hex':'Sensor-ID – Dezimal';
+  $('nvmUserIdFormat').textContent=hex?'Zulässig: 0000–FFFF':'Zulässig: 0–65535';
+  $('nvmUserIdPreviewLabel').textContent=hex?'Dezimalwert:':'Hex-Wert:';
+  $('nvmUserIdPreview').textContent=invalid||value===undefined?'—':hex?formatNvmUserId(value,'decimal'):'0x'+formatNvmUserId(value,'hex');
+  $('nvmUserIdSwitch').textContent=hex?'Auf Dezimal umschalten':'Auf Hex umschalten';
+  $('nvmUserIdSwitch').disabled=input.disabled||invalid;
+ }
+ function setNvmUserIdFormat(format,value){
+  const input=$('nvmUserId');
+  input.dataset.format=format;
+  input.inputMode=format==='hex'?'text':'numeric';
+  input.placeholder=format==='hex'?'z. B. 00AF':'z. B. 175';
+  input.value=formatNvmUserId(value,format);
+  input.dataset.accepted=input.value;
+  refreshNvmUserIdPreview();
+ }
+ function switchNvmUserIdFormat(){
+  const input=$('nvmUserId');
+  if(input.disabled)return;
+  let value;
+  try{value=requestedNvmUserId()}catch(_){return}
+  setNvmUserIdFormat(input.dataset.format==='hex'?'decimal':'hex',value);
+  // No input event: switching the representation does not change the NVM word.
+ }
+ function resetNvmUserId(){
+  const input=$('nvmUserId');
+  delete input.dataset.sensorContext;
+  delete input.dataset.userEdited;
+  setNvmUserIdFormat('decimal',undefined);
+ }
+ // Display only: never infer a saved ID from a previous sensor or an unverified image.
+ function syncNvmUserIdFromBackup(){
+  const input=$('nvmUserId');if(!input)return;
+  const context=st.port&&st.chip&&!st.closing&&!st.sensorLost&&st.uid?.hex?`${st.sessionIndex}:${st.uid.hex}`:'';
+  if(input.dataset.sensorContext!==context){
+   resetNvmUserId();input.dataset.sensorContext=context;
+  }
+  if(!context||input.dataset.userEdited==='1'||st.nvmDone||!hasCurrentNvmBackup())return;
+  const word=st.nvmBackup[30];
+  // Existing application convention: zero means no assigned Sensor-ID.
+  const value=Number.isInteger(word)&&word>0&&word<=65535?word:undefined;
+  if(requestedNvmUserId()!==value)setNvmUserIdFormat(input.dataset.format,value);
  }
  async function readNvmBridgeSupply(expectedWord){
   const ram=await readReg(R_BRIDGE);
@@ -4840,7 +5611,7 @@ if(typeof document!=='undefined') (function UI(){
  async function prepareNvm(){
   return withProgress('NVM-Änderungsliste wird vorbereitet',()=>prepareNvmOperation());
  }
- function devPtcFit(){const source=selectedTemperatureSource();return ptcDev&&['bridge','external'].includes(source)&&st.calfit?.temperatureSource===source&&devTemperatureReady(source);}
+ function devPtcFit(){const source=selectedTemperatureSource();return !pressureOnlyCalibration()&&ptcDev&&['bridge','external'].includes(source)&&st.calfit?.temperatureSource===source&&devTemperatureReady(source);}
  function normalizeDevTemperature(before,after){
    const expected=devTemperatureWords(),source=selectedTemperatureSource();
    if(!expected||after[29]!==expected.afe2||((after[27]^expected.afe0)&0xf0)!==0||(after[16]&0x100c)!==(0x1000|(source==='external'?4:8))||((after[29]^before[29])&~0x0fff)!==0||(source==='external'&&((after[27]^before[27])&0xf0)!==0))throw Error('DEV: unerwartetes Temperaturprofil im NVM-Plan.');
@@ -4891,7 +5662,7 @@ if(typeof document!=='undefined') (function UI(){
      Number($('psscVdd').value),st.calfit.outputLimit);
     outputPlan={
      mode:selectedOutputMode,scaleEnabled:true,
-     timedOneWire:st.adapterKind==='ssp3'&&CAL.aodoPinBlocked(st.nvmBackup)&&$('outputTimedOneWire')?.checked===true,
+     timedOneWire:st.iface==='plc'&&CAL.aodoPinBlocked(st.nvmBackup),
      gain:scaling.gain,offset:scaling.offset,
      clipping:{mode:$('outputClippingMode').value,
       low:$('outputClipLow').valueAsNumber,high:$('outputClipHigh').valueAsNumber,
@@ -4962,6 +5733,13 @@ if(typeof document!=='undefined') (function UI(){
      calibrationBeforeAlarm:image.after.slice()};
    }
    const finalMode=(image.after[16]>>9)&7;
+   if(st.iface==='plc'&&selectedOutputMode!=='onewire'&&finalMode>=1&&finalMode<=3&&((image.after[17]&4)||(image.after[18]&0x3000)))
+    throw Error('Analogausgang benötigt das 4-ms-One-Wire-Startfenster. Original-NVM und geprüfte Umstellung kontrollieren; keine NVM-Freigabe.');
+   if(finalMode>=1&&finalMode<=3&&(image.after[16]&0x40)){
+    const gain=CAL.fromQ(image.after[58],12),offset=CAL.fromQ(image.after[57],12)*32768;
+    if(Math.max(Math.abs(offset-gain*st.calfit.outputLimit),Math.abs(offset+gain*st.calfit.outputLimit))>32767)
+     throw Error('Endgültige AODO-Skalierung würde nach Neustart sättigen. Ausgang passend zum neuen DSP-Zielbereich konfigurieren; keine NVM-Freigabe.');
+   }
    if(selectedOutputMode!=='onewire'&&finalMode>=1&&finalMode<=3){
     const out=CAL.analogOutputStatus(image.after,
      Number($('psscS0').value),Number($('psscS1').value),
@@ -4979,7 +5757,8 @@ if(typeof document!=='undefined') (function UI(){
     throw Error('Für diesen NVM-Plan fehlt der bestätigte Kaltstart. '+psscRecoveryEvidence());
    const recoveryBlock=psscNvmBlock(image.before,image.after,false,false,false,recoveryCombined);
    if(recoveryBlock)throw Error(recoveryBlock);
-   if(image.changes.some(c=>(c.index<28&&![16,22,CAL.SVDD_INDEX,...(operatingProfile?CAL.PROFILE_WORDS:[]),...(includeAlarms?[18]:[]),...(timedOneWire?[17,18]:[])].includes(c.index))||(c.index===29&&!devPtcFit())))throw Error('Unzulässiges NVM-Register im Änderungsplan');
+   if(st.calfit.orderT===0)CAL.assertPressureOnlyTemperatureUnchanged(image.before,image.after);
+   if(image.changes.some(c=>(c.index<28&&![16,22,CAL.SVDD_INDEX,...(operatingProfile?CAL.PROFILE_WORDS:[]),...(includeAlarms?[18]:[]),...(timedOneWire?[17,18]:[])].includes(c.index))||(c.index===29&&!devPtcFit()&&!CAL.conversionMatches(image.before,image.after,operatingProfile))))throw Error('Unzulässiges NVM-Register im Änderungsplan');
    if(!image.changes.length)throw Error('Keine NVM-Änderungen nötig');
    if(st.coldStartAfeRestored||(!demoEnabled&&!!activePreflight())){
     const port=st.port,session=st.sessionIndex,uid=st.uid.hex;
@@ -5016,6 +5795,12 @@ if(typeof document!=='undefined') (function UI(){
    st.calImage=null;
    ca('nvmMsg','Vorbereitung fehlgeschlagen: '+e.message,'error');
   }finally{renderFlowState()}
+ }
+ function clearNvmWriteFeedback(){
+  const panel=$('nvmWriteStatus'),label=$('nvmWriteStatusText'),bar=$('nvmWriteBar');
+  if(!panel||!label||!bar)return;
+  panel.hidden=true;delete panel.dataset.state;label.textContent='';
+  bar.hidden=true;bar.removeAttribute('value');
  }
  function nvmWriteFeedback(message,state='progress',done=null,total=null){
   const panel=$('nvmWriteStatus'),label=$('nvmWriteStatusText'),bar=$('nvmWriteBar');
@@ -5128,6 +5913,38 @@ if(typeof document!=='undefined') (function UI(){
    if(resumeLive&&st.chip&&!st.manualLivePause&&!st.writing&&!st.calTask&&!st.nvmWorking)startLive();
   }
  }
+ // Single explicit guided calibration action: prepare a fresh plan, then use the
+ // existing write gate and writer. Never reuse a failed or previous plan.
+ async function prepareAndProgramGuidedNvm(){
+  const active=()=>window.ELMOS_GUIDED?.wantsCombinedNvm?.()===true;
+  if(!active()||st.nvmDone||st.nvmAttempting||st.nvmWorking||st.writing||st.calTask||st.nvmRechecking||st.closing||$('nvmPrepare').disabled)return;
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  const same=()=>!!(uid&&st.chip&&st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&!st.closing&&!st.sensorLost&&active());
+  st.nvmAttempting=true;
+  st.calImage=null;
+  let prepared=false;
+  try{
+   nvmWriteFeedback('Kalibrierung und NVM-Änderungen werden geprüft …');
+   renderFlowState();
+   await withProgress('Kalibrierung und NVM werden geprüft',()=>prepareNvmOperation(),true);
+   if(!same())throw Error('Sensor oder Abgleichseite hat sich geändert.');
+   if(!st.calImage)throw Error($('nvmMsg').textContent||'NVM-Änderungsplan nicht bestätigt.');
+   prepared=true;
+  }catch(error){
+   st.calImage=null;
+   nvmWriteFeedback('Prüfung fehlgeschlagen. Kein NVM geschrieben. '+error.message,'error');
+  }finally{
+   st.nvmAttempting=false;
+   renderFlowState();
+  }
+  if(!prepared)return;
+  if(!same()||$('nvmProgram').disabled){
+   st.calImage=null;
+   nvmWriteFeedback('Schreibfreigabe fehlt. Kein NVM geschrieben. '+$('nvmWritePrereq').textContent,'error');
+   renderFlowState();return;
+  }
+  return nvmProgram();
+ }
  async function nvmProgram(){
   if(st.nvmAttempting||st.nvmWorking||st.writing)return;
   st.nvmAttempting=true;
@@ -5148,7 +5965,7 @@ if(typeof document!=='undefined') (function UI(){
   if(result?.verified&&st.nvmDone){
    try{
     // Reuse the guarded cold-start operation only for the active guided NVM step.
-    if(window.ELMOS_GUIDED?.wantsAutomaticPostBoot?.()&&(st.sensorPowerEnabled||demoEnabled)){
+    if(window.ELMOS_GUIDED?.wantsAutomaticPostBoot?.()&&!ELMOS_GUIDED_PLAN.skipsPostBoot({adapter:st.adapterKind,demo:demoEnabled})&&(st.sensorPowerEnabled||demoEnabled)){
      result.postBootVerified=await postBootCheck(true)===true;
     }
    }catch(e){logging('Automatische Neustartprüfung: '+e.message)}
@@ -5168,6 +5985,17 @@ if(typeof document!=='undefined') (function UI(){
    const id=st.uid?.hex;
    if(!id||st.uid.ser0!==st.nvmBackup[0]||st.uid.ser1!==st.nvmBackup[1])throw Error('48-Bit-Chip-UID muss vor dem Schreiben verifiziert werden');
    const initial=st.calImage.before,modified=st.calImage.after;
+   const approvedBefore=Object.freeze(initial.slice()),approvedAfter=Object.freeze(modified.slice());
+   const approvedPlan=st.calImage;
+   const approvedSession=st.sessionIndex,approvedPort=st.port,approvedIface=st.iface;
+   const finalAnalogMode=(modified[16]>>9)&7;
+   if(!restoring&&!alarmOnly&&st.iface==='plc'&&st.expertOutputPlan?.mode!=='onewire'&&finalAnalogMode>=1&&finalAnalogMode<=3&&((modified[17]&4)||(modified[18]&0x3000)))
+    throw Error('Analog-NVM: 4-ms-One-Wire-Startfenster fehlt. Ausgang erneut prüfen.');
+   // Freeze the measured reference before other archive/UI callbacks can
+   // change the active fit or clear the current calibration points.
+   const temperatureFitOrder=st.calfit?.orderT;
+   const pendingTemperatureReference=!restoring&&!outputOnly&&!alarmOnly&&temperatureFitOrder===0?
+    internalReference(st.calpoints,id,modified[29],modified[16]):null;
    if(alarmOnly){
     if(!(st.adapterKind==='ssp3'||st.bridgeUserNvm)||st.sessionIndex!==st.alarmOnlyPlan.session||
        st.alarmOnlyPlan.uid!==id||!st.alarmOnlyPlan.ramVerified)
@@ -5185,6 +6013,20 @@ if(typeof document!=='undefined') (function UI(){
    if(timedOneWire&&(alarmIntegrated||!timedOneWireReady(st.nvmBackup)||
       !$('outputTimedOneWire')?.checked||$('outputTimedOneWire').disabled))
     throw Error('4-ms-NVM-Umstellung nicht freigegeben: Ausgangsauswahl, Original-NVM und aktive One-Wire-Verbindung prüfen. Bei DIY-Programmern gilt weiterhin der Kaltstartschutz.');
+   const guardOptions=Object.freeze({interfaceMode:approvedIface,allowTimedOneWire:timedOneWire,
+    allowAlarmMask:alarmOnly||alarmIntegrated,outputMode:st.expertOutputPlan?.mode,
+    requireAnalogWindow:!restoring&&!alarmOnly});
+   const approvedChanges=CAL.nvmCommunicationGuard(approvedBefore,approvedAfter,approvedPlan.changes,guardOptions);
+   const assertApprovedPlan=()=>{
+    if(st.calImage!==approvedPlan||st.sessionIndex!==approvedSession||st.port!==approvedPort||
+       st.iface!==approvedIface||st.uid?.hex!==id||st.closing||st.sensorLost||
+       st.calImage.before!==initial||st.calImage.after!==modified||
+       initial.some((w,i)=>w!==approvedBefore[i])||modified.some((w,i)=>w!==approvedAfter[i])||
+       initial.length!==64||modified.length!==64||
+       st.expertOutputPlan?.mode!==guardOptions.outputMode)
+     throw Error('NVM Communication Guard: Sitzung oder geprüfter NVM-Plan verändert. Erneut prüfen.');
+    CAL.nvmCommunicationGuard(initial,modified,st.calImage.changes,guardOptions);
+   };
    const allowSvdd=!restoring&&!outputOnly&&!alarmOnly;
     const operatingProfile=allowSvdd&&!demoEnabled?confirmedOperatingProfile():null;
     if(allowSvdd&&!demoEnabled){assertPreflightForFit();if(JSON.stringify(st.calImage.operatingProfile)!==JSON.stringify(operatingProfile))throw Error('Messprofil-Freigabe veraltet. Änderungsliste erneut erstellen.');}
@@ -5219,8 +6061,10 @@ if(typeof document!=='undefined') (function UI(){
    if(!restoring&&!outputOnly&&!alarmOnly&&modified[30]!==(requestedNvmUserId()??initial[30]))
     throw Error('USER-ID wurde geändert. Änderungsliste erneut vorbereiten.');
    const allowDevTemperature=allowSvdd&&devPtcFit();
-   const allowedNormal=new Set([16,22,CAL.SVDD_INDEX,...(allowDevTemperature?[29]:[]),...(operatingProfile?CAL.PROFILE_WORDS:[]),28,30,31,32,33,34,...Array.from({length:16},(_,i)=>35+i),51,52,53,54,57,58,59,60,63,...(timedOneWire?[17,18]:[]),...(alarmIntegrated?[18,55,56,61,62]:[])]);
-   const forbidden=st.calImage.changes.find(c=>restoring?(c.index<28||c.index>63):alarmOnly?![16,18,55,56,61,62,63].includes(c.index):outputOnly?![16,22,57,58,59,60,63,...(timedOneWire?[17,18]:[])].includes(c.index):!allowedNormal.has(c.index));
+   const allowInternalConversion=allowSvdd&&CAL.conversionMatches(initial,modified,operatingProfile);
+   if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT===0)CAL.assertPressureOnlyTemperatureUnchanged(initial,modified);
+   const allowedNormal=new Set([16,22,CAL.SVDD_INDEX,...(allowDevTemperature||allowInternalConversion?[29]:[]),...(operatingProfile?CAL.PROFILE_WORDS:[]),28,30,31,32,33,34,...Array.from({length:16},(_,i)=>35+i),51,52,53,54,57,58,59,60,63,...(timedOneWire?[17,18]:[]),...(alarmIntegrated?[18,55,56,61,62]:[])]);
+   const forbidden=approvedChanges.find(c=>restoring?(c.index<28||c.index>63):alarmOnly?![16,18,55,56,61,62,63].includes(c.index):outputOnly?![16,22,57,58,59,60,63,...(timedOneWire?[17,18]:[])].includes(c.index):!allowedNormal.has(c.index));
    if(forbidden)throw Error('Unzulässige NVM-Änderung: Wort '+forbidden.index+' (Adresse 0x'+h(forbidden.index*2)+')');
    if(alarmIntegrated){
     if(!(st.adapterKind==='ssp3'||st.bridgeUserNvm)||!ELMOS_ALARM_EDITOR.pendingForCalibration()||!$('nvmAutoBackup').checked)
@@ -5243,7 +6087,7 @@ if(typeof document!=='undefined') (function UI(){
     if(!st.expertOutputPlan)throw Error('AODO-NVM-Änderung ohne geprüften Expertenvorschlag');
     const expected=CAL.prepareOutputConfig(initial,st.expertOutputPlan,outputOnly?st.outputOnlyPlan.limit:st.calfit.outputLimit,{interfaceMode:st.iface});
     for(const i of [16,22,57,58,59,60,...(timedOneWire?[17,18]:[])]){
-     const ignoreMask=i===16?((alarmIntegrated?((1<<5)|(1<<8)):0)|(allowPressureCorrection?3:0)|(allowDevTemperature?0x100c:operatingProfile?.temperatureEnable?12:0)):0;
+     const ignoreMask=i===16?((alarmIntegrated?((1<<5)|(1<<8)):0)|(allowPressureCorrection?3:0)|(allowDevTemperature||allowInternalConversion?0x100c:operatingProfile?.temperatureEnable?12:0)):0;
       const mismatch=((modified[i]^expected[i])&~ignoreMask)!==0;
      if(mismatch)throw Error('Ausgangsregister entspricht nicht dem geprüften Vorschlag');
     }
@@ -5268,7 +6112,7 @@ if(typeof document!=='undefined') (function UI(){
     throw Error('Das aktive Archivprotokoll gehört nicht zu diesem Sensor oder Vorgang. Bitte das falsche Protokoll zuerst abschliessen.');
    if(st.calImage?.before!==initial||st.calImage?.after!==modified)
     throw Error('Der vorbereitete NVM-Plan wurde beim Start des Archivs verändert. Kein NVM-Schreiben. Änderungsliste erneut prüfen.');
-   if(!await archive.event('nvm_before',{uid:id,words:initial,plannedWords:modified,changes:st.calImage.changes,operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',supply:archiveVoltages(),calibrationReport:!outputOnly&&!alarmOnly?report():null}))
+   if(!await archive.event('nvm_before',{uid:id,words:approvedBefore,plannedWords:approvedAfter,changes:approvedChanges,operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',supply:archiveVoltages(),calibrationReport:!outputOnly&&!alarmOnly?report():null}))
     throw Error('Archivprotokoll konnte nicht geschrieben werden. NVM bleibt unverändert.');
    nvmWriteFeedback('Archivprotokoll bereit. Chip und NVM werden vor dem Schreiben erneut geprüft …');
    const saveOldNvm=$('nvmAutoBackup').checked;
@@ -5337,13 +6181,18 @@ if(typeof document!=='undefined') (function UI(){
       }
      }
     }
-    if(allowDevTemperature){
+    if(allowInternalConversion){
+    if(await readReg(0x1e)!==modified[29]||((await readReg(4)^modified[16])&0x100c)!==0)throw Error('Interne Temperaturquelle seit DSP-Prüfung verändert.');
+   }
+   if(allowDevTemperature){
     const actualAfe2=await readReg(0x1E),actualAfe0=await readReg(0x1A),actualEn=await readReg(0x04);
     if(actualAfe2!==modified[29]||((actualAfe0^modified[27])&0x00f3)!==0||((actualEn^modified[16])&0x100c)!==0)
      throw Error('DEV Temperaturprofil im RAM stimmt nicht mit dem NVM-Plan überein. AFE und DSP erneut prüfen.');
     validateDevTemperatureConfiguration({source:selectedTemperatureSource(),afe0:actualAfe0,afe2:actualAfe2,cfgEn:actualEn},await bootSnapshot(),st.ptcHardware?.biasMode);
     if(selectedTemperatureSource()==='bridge'&&(await readReg(0x66)!==initial[11]||await readReg(0x68)!==initial[12]))throw Error('DEV: Werkstrimm im RAM wurde verändert. NVM-Schreiben gesperrt.');
    }
+   // Revalidate the immutable plan after all awaited preflight operations.
+   assertApprovedPlan();
    // Only USER region access is authorized; NEVER unlock factory calibration area.
    nvmWriteFeedback('Chip bestätigt, NVM-Schreibfreigabe wird angefordert …');
    if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
@@ -5353,12 +6202,15 @@ if(typeof document!=='undefined') (function UI(){
     if(!armReply.includes('# NVM ')||!armReply.includes('ARMED'))
      throw Error('NVM-Freigabe durch die USB-Bridge nicht bestätigt: '+armReply.slice(0,140));
    }
+   assertApprovedPlan();
    for(const x of [0x98BD,0x25BF,0x36D8])await maintWrite(0x4E,x);
    const status=await readReg(0x46);if(!(status&8))throw Error('NVM User-Bereich nicht freigegeben (CM_STATUS.ep_en=0)');
+   assertApprovedPlan();
    const order=index=>timedOneWire&&index===17?62.5:index;
-   const changes=st.calImage.changes.slice().sort((a,b)=>order(a.index)-order(b.index));
+   const changes=approvedChanges.slice().sort((a,b)=>order(a.index)-order(b.index));
    nvmWriteFeedback('NVM-Programmierung beginnt: '+changes.length+' geänderte Wörter …','progress',0,changes.length);
    let done=0;for(const c of changes){
+    assertApprovedPlan();
     if(c.index<16||c.index>63)throw Error('Werksbereich gesperrt');
     await maintWrite(0x4A,c.to);chipProgrammingStarted=true;await maintWrite(0x4E,0xA300|c.address);
     const flags=await nvmWaitIdle(18000);if(flags&(1<<6))throw Error('CM_STATUS.crc_error während NVM-Programmierung');
@@ -5376,12 +6228,15 @@ if(typeof document!=='undefined') (function UI(){
     progress.update('NVM wird rückgelesen',i+1,64);
     nvmWriteFeedback('NVM-Rücklesung und Kontrolle: '+(i+1)+'/64','progress',i+1,64);
    }
-   if(after.some((x,i)=>x!==modified[i]))throw Error('Abschliessender 64-Wort-NVM-Vergleich fehlgeschlagen');
+   if(after.some((x,i)=>x!==approvedAfter[i]))throw Error('Abschliessender 64-Wort-NVM-Vergleich fehlgeschlagen');
    if(CAL.crc16(after)!==after[63])throw Error('Abschliessende NVM-CRC16-Prüfung fehlgeschlagen');
    const cm=await readReg(0x46);if(cm&(1<<6))throw Error('Chip meldet CM CRC Fehler');
    if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach Programmierung abweichend');
    const verifiedOutputLimit=outputOnly?st.outputOnlyPlan?.limit:st.calfit?.outputLimit;
-   st.nvmDone=true;st.temperatureBaseline=null;st.nvmBackup=after;st.nvmBackupVerified=true;
+   st.nvmDone=true;st.calibrationRamWorkspace=null;st.temperatureBaseline=null;st.nvmBackup=after;st.nvmBackupVerified=true;
+   // Display only: do not grant NVM write permission or change the backup proof.
+   st.liveUserIdProof={port:st.port,session:st.sessionIndex,uid:id,value:after[30]};
+   renderLiveUserId();
     if(!restoring&&!outputOnly&&!alarmOnly){lsSet(checkpointKey(id),'');st.calibrationPreflight=null;}
    if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit&&saveCalibrationDisplayProfile(after,id))
     logging('Druckeinheit und Messbereich lokal mit Chip-UID/NVM-CRC gespeichert (nicht im Sensor).');
@@ -5404,7 +6259,7 @@ if(typeof document!=='undefined') (function UI(){
     ca('backupMsg','Sensor-NVM erfolgreich verifiziert, aber die vollständige Abgleichdatei konnte nicht gespeichert werden! Archivordner prüfen und Protokoll abschliessen.','error');
    }
    if(timedOneWire)st.expertOutputPlan=null;
-   st.calImage=null;st.restorePlan=null;st.outputOnlyPlan=null;st.alarmOnlyPlan=null;st.alarmCalibrationSkipped=true;if(saveOldNvm)expert.afterNvmScan();const previousProgram=storedProgrammedNvm();
+   st.calImage=null;st.restorePlan=null;st.outputOnlyPlan=null;st.alarmOnlyPlan=null;st.alarmCalibrationSkipped=true;if(saveOldNvm)expert.afterNvmScan();const previousProgram=readTemperatureRecord('profile',id)||storedProgrammedNvm();
    const carryTemperatureBasis=!restoring&&CAL.programmedTemperatureProfileMatches(
     previousProgram,id,Object.fromEntries([[31,0x6C],[32,0x6E],[51,0x94],[52,0x96],[53,0x98],[54,0x9A]]
      .map(([word,address])=>[address,after[word]])));
@@ -5416,13 +6271,23 @@ if(typeof document!=='undefined') (function UI(){
    lsSet('elmos8-last-program',JSON.stringify({
     id,words:after,ts:new Date().toISOString(),restore:restoring,calibration:!restoring&&!outputOnly&&!alarmOnly,temperatureBasis,outputTarget
    }));
-   ca('nvmMsg',restoring?'Backup-Wiederherstellung abgeschlossen, NVM rückgelesen und CRC16 bestätigt. Sensor neu starten und erneut prüfen.':outputOnly?'AODO-Ausgangseinstellungen dauerhaft gespeichert, NVM rückgelesen und CRC16 bestätigt. Sensor neu starten und Ausgabefunktion prüfen.':alarmOnly?'Alarm-/EOC- und Fehlerregister dauerhaft gespeichert und 64/64 NVM-Wörter verifiziert. Sensor neu starten, Alarmschwellen elektrisch prüfen.':'NVM-Programmierung und vollständiges Rücklesen/CRC16 erfolgreich. Sensor neu starten und Schnittstelle erneut prüfen.','success');
+   // Record the temperature basis separately for every confirmed UID.
+   const temperatureRecord={id,words:after,restore:restoring,temperatureBasis};
+   writeTemperatureRecord('profile',id,temperatureRecord);
+   if(restoring)writeTemperatureRecord('reference',id,null);
+   else if(!outputOnly&&!alarmOnly){
+    const reference=validInternalReference(pendingTemperatureReference,id,after[29],after[16])?pendingTemperatureReference:null;
+    if(reference||temperatureFitOrder>0)writeTemperatureRecord('reference',id,reference);
+    if(reference)logging('SSC-Temperaturreferenz gespeichert: '+reference.temperature.toFixed(1)+' °C bei '+reference.channel+' '+reference.adc+' · UID '+id);
+    else if(temperatureFitOrder===0)logging('SSC-Temperatur: keine gültige interne Einpunktreferenz vorhanden. Quelle/ADC_T prüfen.');
+   }
+   ca('nvmMsg',restoring?'Backup-Wiederherstellung abgeschlossen, NVM rückgelesen und CRC16 bestätigt. Sensor neu starten und erneut prüfen.':outputOnly?'AODO-Ausgangseinstellungen dauerhaft gespeichert, NVM rückgelesen und CRC16 bestätigt. Sensor neu starten und Ausgabefunktion prüfen.':alarmOnly?'Alarm-/EOC- und Fehlerregister dauerhaft gespeichert und 64/64 NVM-Wörter verifiziert. Sensor neu starten, Alarmschwellen elektrisch prüfen.':(st.adapterKind==='ssp3'&&!demoEnabled?'NVM gespeichert und vollständig verifiziert. Elektrischen Ausgang im normalen Betriebsmodus vor Freigabe extern messen.':'NVM-Programmierung und vollständiges Rücklesen/CRC16 erfolgreich. Sensor neu starten und Schnittstelle erneut prüfen.'),'success');
    if(!restoring&&!outputOnly&&!alarmOnly&&completeExportSaved)
     ca('backupMsg','Vollständiger Abgleich inklusive Original-NVM, programmiertem NVM und Messdaten als JSON im Archivordner gespeichert.','success');
    nvmWriteFeedback('NVM erfolgreich programmiert, 64/64 Wörter geprüft.'+
     (!restoring&&!outputOnly&&!alarmOnly?
      completeExportSaved?' Komplette Abgleichdatei im Archivordner gespeichert.':' WARNUNG: Komplette Abgleichdatei nicht bestätigt, Archiv prüfen.':'')+
-    ' Sensor neu starten und Ausgang messen.',completeExportSaved||restoring||outputOnly||alarmOnly?'success':'warn');
+    (st.adapterKind==='ssp3'&&!demoEnabled&&!restoring&&!outputOnly&&!alarmOnly?' Elektrischen Ausgang im normalen Betriebsmodus vor Freigabe extern messen.':' Sensor neu starten und Ausgang messen.'),completeExportSaved||restoring||outputOnly||alarmOnly?'success':'warn');
    return {verified:true,archiveWarning:!restoring&&!outputOnly&&!alarmOnly&&!completeExportSaved};
   }catch(e){
    try{await window.ELMOS_ARCHIVE?.event('error',{stage:'nvm_program',programmingStarted:chipProgrammingStarted,message:e.message})}catch(_){}
@@ -5490,12 +6355,12 @@ if(typeof document!=='undefined') (function UI(){
      if(st.uid?.hex!==expected.id)throw Error('Anderer Chip angeschlossen');
      if(demoEnabled)demoPort.reboot();
      else if(i2cNvmSupported()){
-      st.bridgeColdStart=null;
+      st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
       const reply=await exchange('I2C COLD START',6000);
       if(!i2cColdStartReply(reply))throw Error('Sensor antwortet nach dem Kaltstart nicht direkt über I²C');
       st.measurementPeriod=await readReg(0x0E);
      }else if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
-      st.bridgeColdStart=null;
+      st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
       try{recoveredAfterBoot=await bridgeAccess({power:true})}
       catch(e){
        if(!e.message.includes('PLC_NO_VALID_FRAME'))throw e;
@@ -5614,27 +6479,26 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){markSensorUnavailable('Temperatur-RAM-Rücksetzung nicht bestätigt: '+e.message);throw e;}
   finally{try{await ramLock();}finally{st.devTemperatureWrite=null;st.temperatureRestoring=false;st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();if(resume&&st.chip&&!st.closing)startLive();}}
  }
- async function changeTemperatureSource(wanted){
-  const select=$('calTempSource'),previous=acceptedTemperatureSource;
-  if(wanted===previous){select.value=previous;return true;}
-  if(!['internal','bridge','external'].includes(wanted))return false;
-  if(temperatureSwitchBusy||st.calTask||st.writing||st.nvmWorking||st.closing){select.value=previous;return false;}
+ $('calTempSource').addEventListener('change',async event=>{
+  const select=$('calTempSource'),wanted=select.value,previous=acceptedTemperatureSource;
+  if(wanted===previous)return;
+  event.stopImmediatePropagation();
+  if(temperatureSwitchBusy||st.calTask||st.writing||st.nvmWorking||st.closing){select.value=previous;return;}
   const hasPoints=st.calpoints.length>0||st.calStaged;
-  if(hasPoints&&!window.confirm('Temperaturmessquelle ändern? Bisherige Messpunkte und DSP-Prüfung werden verworfen.')){select.value=previous;return false;}
-  select.value=wanted;temperatureSwitchBusy=true;select.disabled=true;
+  if(hasPoints&&!window.confirm('Temperaturmessquelle ändern? Bisherige Messpunkte und DSP-Prüfung werden verworfen.')){select.value=previous;return;}
+  temperatureSwitchBusy=true;select.disabled=true;
   try{
    if(demoEnabled&&demoPort.ptcConfigured()){demoPort.clearPtcProfile();for(const addr of [4,0x1A,0x1E])st.regs[addr]=await readReg(addr);st.afe0=st.regs[0x1A];}
-   else if(previous!=='internal'&&st.temperatureBaseline&&st.chip)await restoreTemperatureRam();
+   else if(st.temperatureBaseline&&st.chip)await restoreTemperatureRam();
    st.ptcHardware=null;st.calibrationPreflight=null;
    if(hasPoints){erasePoints();if(st.uid?.hex)lsSet(checkpointKey(st.uid.hex),'');}
    acceptedTemperatureSource=wanted;
    st.trend=[];st.history=[];
    invalidateCalculation('Temperaturmessquelle geändert. AFE im nächsten Schritt einstellen; USB bleibt verbunden.');
-   renderCalibrationPlan();window.ELMOS_PTC_DEV_UI?.sourceChanged?.();window.ELMOS_GUIDED?.temperatureSourceChanged?.();renderStatus();return true;
-  }catch(e){select.value=previous;show('calFitMsg',e.message,'error');window.ELMOS_PTC_DEV_UI?.refresh?.();return false;}
+   renderCalibrationPlan();window.ELMOS_PTC_DEV_UI?.sourceChanged?.();window.ELMOS_GUIDED?.temperatureSourceChanged?.();renderStatus();
+  }catch(e){select.value=previous;show('calFitMsg',e.message,'error');window.ELMOS_PTC_DEV_UI?.refresh?.();}
   finally{select.disabled=false;temperatureSwitchBusy=false;}
- }
- $('calTempSource').addEventListener('change',event=>{event.stopImmediatePropagation();void changeTemperatureSource($('calTempSource').value);},true);
+ },true);
  function alignTk0Ui(){
   const active=$('calFitMode').value==='tk0';
   for(const id of ['calSOrder','calTOrder']){
@@ -5647,11 +6511,7 @@ if(typeof document!=='undefined') (function UI(){
   $('calTempFallback').hidden=true;
   invalidateCalculation('Polynomordnung verändert. Neu berechnen und anschliessend neu ins RAM übertragen.');
  });
- $('calTempFallbackApply').addEventListener('click',()=>{
-  $('calTOrder').value='0';
-  invalidateCalculation('Temperaturkompensation bewusst deaktiviert; Druckfit neu berechnen.');
-  calcCoefficients();
- });
+
  alignTk0Ui();
  function updateDSPOutputLimit(){
   const limit=Number($('calDspLimit').value);
@@ -5669,29 +6529,18 @@ if(typeof document!=='undefined') (function UI(){
  $('calDspLimit').addEventListener('input',()=>{$('calDspProposal').hidden=true;$('calDspLimit').dataset.userEdited='1';updateDSPOutputLimit();});
  $('dspRiskDismiss').addEventListener('click',()=>$('dspRiskDialog').close());
  $('dspRiskApplyLimit').addEventListener('click',()=>{
-  if(st.calTask||st.writing||st.nvmWorking)return;
+  if(st.calTask||st.writing||st.nvmWorking||window.ELMOS_GUIDED?.hasPendingOperation?.())return;
   const proposed=Number($('dspRiskApplyLimit').dataset.suggestedLimit);
-  if(!Number.isInteger(proposed)||proposed<1000||proposed>32000||
-     proposed>=Number($('calDspLimit').value))return;
+  if(!dspRiskContextMatches(dspRiskProposalContext)){
+   $('dspRiskDialog').close();show('calFitMsg','DSP-Vorschlag nicht mehr aktuell. Bitte neu berechnen.','warn');return;
+  }
   $('dspRiskDialog').close();
-  $('calDspLimit').value=String(proposed);
-  $('calDspLimit').dataset.userEdited='1';
-  // Reuse the existing handler: invalidate old fit, RAM validation and NVM
-  // proposal. No chip registers are modified; reference points survive.
-  $('calDspLimit').dispatchEvent(new Event('change',{bubbles:true}));
-  if(window.ELMOS_GUIDED?.isOpen?.())window.ELMOS_GUIDED.goToCoefficients?.();
-  else step(3);
-  if(window.ELMOS_GUIDED?.isFitPage?.())void window.ELMOS_GUIDED.runFitAutomation();else calcCoefficients();
-  $('calDspLimit').focus({preventScroll:true});
+  dspRiskProposalContext=null;
+  applySuggestedDspLimit(proposed);
  });
  $('calDspProposalApply').addEventListener('click',()=>{
-  const suggested=Number($('calDspProposal').dataset.suggestedLimit);
-  if(!Number.isInteger(suggested)||suggested<1000||suggested>32000)return;
-  $('calDspLimit').value=String(suggested);
-  $('calDspLimit').dataset.userEdited='1';
-  updateDSPOutputLimit();
-  renderDSPLive();
-  if(window.ELMOS_GUIDED?.isFitPage?.())void window.ELMOS_GUIDED.runFitAutomation();else calcCoefficients();
+  if(st.calTask||st.writing||st.nvmWorking||window.ELMOS_GUIDED?.hasPendingOperation?.()||$('calDspProposal').hidden)return;
+  applySuggestedDspLimit(Number($('calDspProposal').dataset.suggestedLimit));
  });
  updateDSPOutputLimit();
  fillIntermediateReferences();refreshUnitLabels();
@@ -5942,12 +6791,13 @@ if(typeof document!=='undefined') (function UI(){
    }
    if(has('dsp')){
     $('calSOrder').value=String(values.dsp.sOrder);$('calTOrder').value=String(values.dsp.tOrder);$('calFitMode').value=values.dsp.fitMode||'full';alignTk0Ui();
+    if(Number($('calDspLimit').value)!==values.dsp.dspLimit){shownDspRiskWarnings.clear();dspRiskProposalContext=null;}
     $('calDspLimit').value=String(values.dsp.dspLimit);$('calDspLimit').dataset.userEdited='1';
    }
    if(has('measurement')||has('reference')||has('dsp')){
     fillIntermediateReferences();refreshUnitLabels();updateDSPOutputLimit();renderDSPLive();
    }
-   if(has('output'))expert.applyOutputProfile(values.output);
+   if(has('output'))expert.applyOutputProfile(values.output,{deferAnalogScaling:affectsCalibration});
    if(has('alarm'))ELMOS_ALARM_EDITOR.applyProfile(values.alarm);
    if(!target){st.profilePendingAFE=null;profileSummary()}
    // Template values are browser-side reference targets, not verified NVM.
@@ -6160,8 +7010,8 @@ if(typeof document!=='undefined') (function UI(){
  $('calDiscardDraft')?.addEventListener('click',discardCalibrationCheckpoint);
  $('calExportDraft')?.addEventListener('click',()=>{const draft=storedCalibrationCheckpoint(st.uid?.hex);if(draft)download('ELMOS_Messpunktentwurf_'+draft.uid+'.json',JSON.stringify(draft,null,2));});
  $('calPointClear').addEventListener('click',()=>{erasePoints();ca('calPointsMsg','Alle Kalibriermesspunkte verworfen.');});
- $('calCalculate').addEventListener('click',()=>window.ELMOS_GUIDED?.isFitPage?.()?window.ELMOS_GUIDED.runFitAutomation():calcCoefficients());
- $('calApplyRam').addEventListener('click',()=>window.ELMOS_GUIDED?.isFitPage?.()?window.ELMOS_GUIDED.runFitAutomation({calculate:false,manual:true}):applyCalRam());
+ $('calCalculate').addEventListener('click',calcCoefficients);
+ $('calApplyRam').addEventListener('click',applyCalRam);
  const firstVerifyRow=$('calVerifyRows').firstElementChild;
  for(let slot=1;slot<10;slot++){
   const row=firstVerifyRow.cloneNode(true);
@@ -6175,6 +7025,7 @@ if(typeof document!=='undefined') (function UI(){
  verificationRows().forEach((row,slot)=>{
   row.querySelector('button').addEventListener('click',()=>verifyCalRam(slot));
   row.querySelectorAll('input').forEach(input=>input.addEventListener('input',()=>{
+   verificationAttemptMap()?.delete(slot);
    if(!st.calValidation.some(point=>point.slot===slot))return;
    st.calValidation=st.calValidation.filter(point=>point.slot!==slot);
    st.calVerified=false;st.calImage=null;
@@ -6183,6 +7034,7 @@ if(typeof document!=='undefined') (function UI(){
   }));
  });
  for(const id of ['calVerifyCount','calVerifyTolerance',...(ptcDev&&$('devTemperatureTolerance')?['devTemperatureTolerance']:[])])$(id).addEventListener('input',()=>{
+  verificationAttemptMap()?.clear();
   st.calValidation=[];st.calVerified=false;st.calImage=null;
   $('calVerifyList').textContent='Noch kein Prüfpunkt aufgenommen.';
   ca('calRamMsg','Prüfeinstellungen geändert. Punkte erneut prüfen.','warn');
@@ -6202,7 +7054,11 @@ if(typeof document!=='undefined') (function UI(){
  // Backup ist aus Sicherheitsgründen bei jedem neuen Browserdurchlauf standardmässig aktiviert.
  $('nvmAutoBackup').checked=true;
  $('nvmAutoBackup').addEventListener('change',renderFlowState);
+ $('nvmUserIdSwitch').addEventListener('click',switchNvmUserIdFormat);
+ refreshNvmUserIdPreview();
+ $('nvmUserId').addEventListener('beforeinput',guardNvmUserIdBeforeInput);
  $('nvmUserId').addEventListener('input',()=>{
+  if(!acceptNvmUserIdInput())return;
   if(st.calImage&&st.calImage!==st.restorePlan&&st.calImage!==st.outputOnlyPlan){
    st.calImage=null;
    $('nvmDiff').textContent='USER-ID geändert. Änderungsliste erneut vorbereiten.';
@@ -6299,6 +7155,156 @@ if(typeof document!=='undefined') (function UI(){
   if(currentStep===10)window.scrollTo({top:0,behavior:'auto'});
  }
  document.querySelectorAll('[data-open-nvm]').forEach(el=>el.addEventListener('click',openNvmCalculator));
+ // V2 opt-in only, independent of original calculator.
+ let bridgeV2Expected=null;
+ const bridgeV2BlankStartVerified=()=>ELMOS_BRIDGE_V2.blankStartMatches(st.bridgeV2BlankStart,{port:st.port,session:st.sessionIndex,uid:st.uid?.hex,adapter:st.adapterKind,iface:st.iface,board:st.bridgeBoard,power:st.sensorPowerEnabled,chip:st.chip,addressVerified:st.plcAddressVerified,attempt:st.bridgePlcAttempts?.at(-1),timingRequired:st.bridgeStartupTiming===true});
+ const bridgeV2Transport=spiI2c=>ELMOS_BRIDGE_V2.transportAccess({adapter:st.adapterKind,iface:st.iface,genericRam:st.bridgeGenericRam,i2cCrc:st.bridgeI2c,spiI2c});
+ const bridgeV2StartGate=()=>{
+  const blank=bridgeV2BlankStartVerified(),i2c=ELMOS_BRIDGE_V2.i2cRamStartMatches(st.bridgeV2I2cStart,{port:st.port,session:st.sessionIndex,uid:st.uid?.hex,adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,chip:st.chip,genericRam:st.bridgeGenericRam,i2cCrc:st.bridgeI2c});
+  const gate=ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:st.iface==='i2c'&&bridgeV2Transport().bench,cold:bridgeColdStartVerified()||blank||i2c,ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
+  const attempt=st.bridgeV2I2cAttempt;
+  const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
+  return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
+ };
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false}={}){
+  if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
+  if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
+  // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
+  // word for early UI guidance; re-read twice under the task lock before
+  // any RAM cookie or EEPROM read command.
+  const transport=bridgeV2Transport(st.regs[6]??st.boot?.[6]);
+  if(!transport.read)throw Error(transport.reason+' Adapter: '+(st.bridgeBoard||st.adapterKind)+' · Schnittstelle: '+st.iface);
+  if(bench&&!transport.bench)throw Error(transport.reason+' «NVM analysieren» bleibt verfügbar.');
+  if(measure){
+   const archive=window.ELMOS_ARCHIVE;
+   const block=()=>ELMOS_BRIDGE_V2.measurementBlock({points:st.calpoints.length,staged:st.calStaged,nvmDone:st.nvmDone,baseline:st.temperatureBaseline,port:st.port,session:st.sessionIndex,uid:st.uid?.hex,archive});
+   const reason=block();if(reason)throw Error(reason);
+   // Saved drafts remain untouched; full hardware RAM/NVM preflight still applies.
+   if(archive?.active){
+    const record=archive.current,uid=st.uid?.hex,port=st.port,session=st.sessionIndex;
+    const foreign=record.chipUID!==uid;
+    if(!window.confirm((foreign?'Ein offenes Abgleichprotokoll gehört zu einem anderen Sensor ('+(record.chipUID||'unbekannt')+'). ':'Ein offenes Abgleichprotokoll ist vorhanden. ')+'Protokoll vor der Brückenmessung abschliessen? Gesicherte Messpunktentwürfe bleiben erhalten.'))return null;
+    if(newCalibrationBlocker()||block()||archive.current!==record||st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Sensor oder Vorgang während der Bestätigung geändert.');
+    const snapshot=st.programmedSnapshot;
+    const verified=!foreign&&st.nvmDone&&snapshot?.session===session&&snapshot.data?.uid===uid;
+    await archive.finalise(verified?'completed':'incomplete',{snapshot:verified?snapshot.data:null});
+    if(archive.active||newCalibrationBlocker()||block()||st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Archivabschluss oder Sensorzustand nicht bestätigt. Messung erneut starten.');
+   }
+  }
+  if(matrix&&!bench)throw Error('V2: Messmatrix benötigt Prüfplatzbestätigung.');
+  if(verified)throw Error('V2: Temporäre Messpfadänderungen sind bis zur Hardwarevalidierung deaktiviert.');
+  if(measure&&!bench&&!window.confirm('Nur am Prüfplatz messen. V2 liest ausschliesslich den vorhandenen Messpfad. Fortfahren?'))return null;
+  // A missing proof is not an invitation to bypass it. First read the complete
+  // original image and verify that only known startup differences are present.
+  if(bench&&(!bridgeV2StartGate().ready||freshStart)){
+   const beforePort=st.port,beforeSession=st.sessionIndex,beforeUid=st.uid?.hex,beforeAdapter=st.adapterKind,beforeIface=st.iface;
+   const same=()=>!!beforeUid&&st.port===beforePort&&st.sessionIndex===beforeSession&&st.uid?.hex===beforeUid&&st.adapterKind===beforeAdapter&&st.iface===beforeIface&&st.chip&&!st.closing;
+   const pre=await bridgeV2Run(false,status,{expectedOhm,tolerance});
+   const x=pre?.diagnostic,gate=bridgeV2StartGate();
+   if(!same())throw Error('Sensor oder Sitzung während der Vorprüfung gewechselt.');
+   if(!x||x.ramDifferences?.some(d=>!d.allowed&&!d.knownStartup)||!x.factoryTrimMatches||(x.diag&0x80aa)||(!matrix&&x.plannedCode===undefined)){
+    if(pre)pre.notice='Prüfplatztest gesperrt: Originalprofil, Diagnose oder Messbereich nicht bestätigt. '+pre.notice;
+    return pre;
+   }
+   if(!gate.canPrepare){pre.notice='Prüfplatztest gesperrt: '+gate.reason;return pre;}
+   if(!restartConsent&&!window.confirm('Kaltstartnachweis fehlt. Sensor '+beforeUid+' jetzt über den bestehenden '+(beforeAdapter==='ssp3'?'SSP3-Power-Start':'DIY-Lastschalter')+' neu initialisieren? Keine NVM-Programmierung. Der Analogausgang wird kurz unterbrochen.')){pre.notice='Prüfplatztest abgebrochen – keine Messprofiländerung.';return pre;}
+   status('Kaltstartnachweis wird über die bestehende Sensorinitialisierung nachgeholt …');
+   await reinitializeSensorOperation({newCalibrationStart:beforeAdapter==='ssp3'?'ssp3-power':beforeIface==='i2c'?'bridge-v2-i2c-power':'bridge-power'});
+   if(!same()){
+    if(beforeIface==='i2c'&&pre){
+     pre.diagnostic.startGate=bridgeV2StartGate();
+     const attempt=pre.diagnostic.startGate.i2cAttempt;
+     pre.notice='Direkter I²C-Kaltstart fehlgeschlagen: '+(attempt?.error||attempt?.report?.reason||'ursprüngliche UID / USB-Sitzung nicht erneut bestätigt.')+' Keine Messprofiländerung. Sensor neu verbinden.';
+     return pre;
+    }
+    throw Error('Kaltstart: ursprünglicher Sensor / USB-Sitzung nicht erneut bestätigt. Keine Messprofiländerung.');
+   }
+   if(beforeAdapter==='ssp3'&&!psscRecoveryProven())await refreshPsscRecoveryProofReadOnly();
+   if(!bridgeV2StartGate().ready){
+    pre.diagnostic.startGate=bridgeV2StartGate();
+    const attempt=pre.diagnostic.startGate.i2cAttempt;
+    pre.notice='Kaltstart konnte nicht bestätigt werden: '+(attempt?.error||attempt?.report?.reason||pre.diagnostic.startGate.reason)+' USB-Protokoll prüfen. Keine Messprofiländerung.';
+    return pre;
+   }
+   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Sensorinitialisierung noch nicht abgeschlossen. Prüfplatztest erneut starten.');
+   logging('Brückenrechner V2: Kaltstartnachweis für UID '+beforeUid+' nachgeholt; NVM und RAM werden vor dem Test erneut vollständig geprüft.');
+  }
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,resume=st.live&&!st.manualLivePause;
+  const current=()=>!!uid&&st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing;
+  const guard=()=>{if(!current())throw Error('Sensor oder Sitzung gewechselt.');};
+  const progress=m=>{status(m);logging('Brückenrechner V2: '+m);};
+  st.calTask=true;st.writing=true;st.ramWriteScope='bridge-v2';stopLive();let failed=false,authorization=null,grantAttempted=false;
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   guard();
+   if(st.iface==='i2c'&&st.adapterKind==='ssp3'){
+    const first=await readReg(6),second=await readReg(6);guard();
+    if(first!==second||!bridgeV2Transport(first).read||await readCalibrationUid()!==uid)throw Error('SSP3-I²C: Registertransport oder Sensoridentität nicht bestätigt. Keine RAM-Freigabe.');
+   }
+   grantAttempted=true;await ramGrant();
+   const statusReadRecovery=[];let supplyEventAcknowledged=false;
+   const localRead=async a=>{guard();return bench&&st.iface==="plc"?ELMOS_BRIDGE_V2.diagnosticStatusRead(readReg,a,{guard,pause:sleep,events:statusReadRecovery,identityCheck:async()=>{if(await readCalibrationUid()!==uid)throw Error("V2: UID nach Lese-Timeout nicht bestätigt.");}}):readReg(a);};
+   const io={
+    statusReadRecovery,uid:async()=>{guard();return readCalibrationUid();},read:localRead,
+    acknowledgeSupplyEvent:async()=>{
+     guard();if(!bench||!matrix||authorization||supplyEventAcknowledged||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: STATUS-Quittierung nicht freigegeben.');
+     const hw=await localRead(0x34),flags=await localRead(0x36);guard();
+     if((hw&0xc0aa)||(flags&1)||!(flags&0x80))throw Error('V2: kein sicher quittierbares Brückenversorgungsereignis.');
+     supplyEventAcknowledged=true;bridgeV2Expected={a:0x36,w:0x0080};
+     try{await maintWrite(0x36,0x0080);}finally{bridgeV2Expected=null;}
+    },
+    nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
+    authorize:async(original,target,diagnosticProof=null)=>{
+     guard();if(!bench||(!matrix&&authorization)||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
+     const current0=await readReg(26),current2=await readReg(30),cfg=await readReg(4),current1=afeDiagnostic?await readReg(28):null;
+     if(current0!==original[26]||current2!==original[30]||cfg!==original[4]||(afeDiagnostic&&current1!==original[28]))throw Error('V2: Ausgangsprofil geändert.');
+     const range=ELMOS_BRIDGE_V2.rangeSelection(ELMOS_TEMPERATURE_AFE,current0&3,expectedOhm,!!(matrix&&expectedOhm!==null),tolerance);
+     const allowed=matrix?ELMOS_BRIDGE_V2.matrixProfiles(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range,!!range,exhaustive).map(p=>p.profile):[ELMOS_BRIDGE_V2.benchTarget(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range)];
+     if(afeDiagnostic){
+      if(!matrix||expectedOhm!==null)throw Error('V2: AFE-Diagnose nur im automatischen Messlauf.');
+      const baseAllowed=allowed.map(p=>({...p,28:current1}));
+      const unity=baseAllowed.find(p=>((p[26]>>4)&15)===((current0>>4)&15)&&(p[30]&0x3c)===0);
+      if(diagnosticProof?.filterWords){const actualFilter=[await readReg(20),await readReg(22),await readReg(24)];if(!actualFilter.every((w,i)=>w===diagnosticProof.filterWords[i]))throw Error("V2: Druckfilter nicht bestätigt.");}
+      const extra=diagnosticProof?(pressureIsolation&&diagnosticProof.polarity===true?ELMOS_BRIDGE_V2.polarityProfiles(original,unity,diagnosticProof.pressureAdc):!pressureIsolation?(current1===0x0800?ELMOS_BRIDGE_V2.afeDiagnosticProfiles(original,unity,diagnosticProof.pressureAdc,exhaustive):exhaustive?ELMOS_BRIDGE_V2.calibratedZeroProfiles(original,unity,diagnosticProof.pressureAdc,diagnosticProof.filterWords):[]):[]).filter(p=>!p.sweep||diagnosticProof.sweepId===p.id&&ELMOS_BRIDGE_V2.pressureSweepGuard(p,diagnosticProof.sweepBaseline,diagnosticProof.filterWords,ELMOS_TEMPERATURE_AFE.SUPPLY_LIMITS[current0&3]).allowed).map(p=>p.profile):[];
+      if(![...baseAllowed,...extra].some(p=>[4,26,28,30].every(a=>p[a]===target[a])))throw Error('V2: AFE-Zielprofil nicht freigegeben.');
+     }else if(!allowed.some(p=>[4,26,30].every(a=>p[a]===target[a])))throw Error('V2: Zielprofil nicht freigegeben.');
+     authorization={original:{...original},target:{...target}};
+    },
+    write:async(a,w)=>{guard();if(await readCalibrationUid()!==uid)throw Error('UID geändert.');
+     if(!bench||!authorization||!(a===0x22&&[0x7bba,0x8b93].includes(w)||(afeDiagnostic?[4,26,28,30]:[4,26,30]).includes(a)&&[authorization.original[a],authorization.target[a]].includes(w)))throw Error('V2: Registerwort nicht freigegeben.');
+     bridgeV2Expected={a,w};try{await maintWrite(a,w);}finally{bridgeV2Expected=null;}},
+
+    fresh:async()=>{guard();return (await readFreshDevTemperature(0x28,0x0004,localRead)).value;},
+    freshEvidence:async()=>{guard();return readFreshDevTemperature(0x28,0x0004,localRead);},
+    freshPressure:async()=>{for(let attempt=0;attempt<20;attempt++){guard();if((await localRead(0x36))&2){const value=P.sign16(await readReg(0x2a));if((await localRead(0x32))&2)return value;}await sleep(80);}throw Error('Keine neue ADC_S-Konversion bestätigt.');},pause:sleep,
+    restart:async()=>{
+     guard();
+     if(st.adapterKind==='ssp3')throw Error('SSP3: automatische Notfall-Wiederherstellung in V2 nicht verfügbar; Sensor stromlos machen und neu verbinden.');
+     if(st.iface==='i2c'){
+      const legacy=bridgeV2LegacyI2c();
+      const reply=await exchange(legacy?'I2C START':'I2C COLD START',10000);
+      if(!(legacy?ELMOS_BRIDGE_V2.legacyI2cStartReport(reply).direct:i2cColdStartReply(reply))||await readCalibrationUid()!==uid||await readCalibrationUid()!==uid)throw Error('Direkter I²C-Kaltstart ohne RAM-Recovery / UID nicht bestätigt.');
+     }else if(await bridgeAccess({power:true})!==false)throw Error('Kaltstart ohne RAM-Recovery nicht bestätigt.');
+    },
+    unconfirmed:async m=>{failed=true;logging(m);}
+   };
+   const startGate=bridgeV2StartGate();
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,pressureIsolation,exhaustive,fastComparison,progress});
+  }finally{
+   try{if(current()&&grantAttempted)await ramLock();}finally{
+    bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;
+    if(failed&&current())markSensorUnavailable('V2-Rückprüfung nicht bestätigt');
+    renderStatus();if(resume&&current()&&!failed)startLive();
+   }
+  }
+ }
+ if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run,()=>({uid:st.uid?.hex,port:st.port,session:st.sessionIndex,iface:st.iface,digitalReference:st.iface==='i2c'?ELMOS_NVM_RECON.resolveDigitalRange(hasCurrentNvmBackup()?st.nvmBackup:null,st.uid?.hex,lsGet,getActiveDSPRange()?.limit??activeStandardReference()?.limit):null}),async()=>{
+   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
+   if(!hasCurrentNvmBackup())throw Error('Aktuelles Sensor-NVM nicht bestätigt.');
+   expert.refreshEEPROMViewer();renderDSPLive();
+  });
+ window.addEventListener('elmos-digital-range-change',()=>renderDSPLive());
+
  document.addEventListener('click',async event=>{
   const button=event.target.closest?.('#nvmReconReadSensor');
   if(!button)return;
@@ -6473,7 +7479,7 @@ if(typeof document!=='undefined') (function UI(){
   return hardwareBusy||unsavedCalibration||unsavedProgramPlan;
  }
  window.addEventListener('beforeunload',e=>{
-  if(!shouldConfirmPageLeave(st))return;
+  if(!programmerBusy&&!recoveryBlocked()&&!shouldConfirmPageLeave(st))return;
   e.preventDefault();
   e.returnValue=''; // Edge/Chromium compatibility; the browser controls the dialog text.
  });
@@ -6517,6 +7523,7 @@ if(typeof document!=='undefined') (function UI(){
    scheduleAutoReconnect(1600);
   });
   navigator.serial.addEventListener('connect',async event=>{
+   if(programmerBusy||programmerViewOpen)return;
    if(autoReconnectEnabled&&!autoReconnectSuppressed){
     scheduleAutoReconnect(750);
     return;
@@ -6606,9 +7613,9 @@ if(typeof document!=='undefined') (function UI(){
   let userId=null;
   const word=st.nvmBackup?.[30];
   if(Number.isInteger(word))userId='0x'+h(word,2);
-  const input=$('nvmUserId')?.value?.trim();
-  if(!userId&&input&&/^(?:0x)?[0-9a-f]{1,4}$/i.test(input))
-   userId='0x'+parseInt(input,16).toString(16).padStart(4,'0').toUpperCase();
+  if(!userId){
+   try{const value=requestedNvmUserId();if(value!==undefined)userId='0x'+formatNvmUserId(value,'hex')}catch(_){}
+  }
   return {
    online:!!st.chip,uid:st.uid?.hex||null,customUID:userId,nvmDone:!!st.nvmDone,calVerified:!!st.calVerified,
    software:{version:document.body.dataset.appVersion||'nicht angegeben',url:location.href,
@@ -6739,15 +7746,49 @@ if(typeof document!=='undefined') (function UI(){
   return path==='manual'&&manualConfirmed===true;
  }
  let newCalibrationBusy=false;
- async function prepareNewCalibration(){
-  if(newCalibrationBusy||!st.chip||!st.port||st.closing||st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.powerCycleRunning||st.afeWriteActive||st.magicRunning||st.startupRunning||st.diagRunning||st.ramMeasurementStarting||window.ELMOS_TEST_LOGGER?.isBusy())throw Error('Zuerst laufenden Sensorvorgang abschliessen.');
+ // Wait for the actual task owner; never reset foreign busy flags.
+ function newCalibrationBlocker(){
+  if(st.nvmWorking||st.nvmAttempting||st.nvmRechecking)return {label:'NVM-Programmierung oder -Prüfung',wait:false};
+  if(window.ELMOS_TEST_LOGGER?.isBusy())return {label:'Test / Logging',wait:false};
+  if(st.closing)return {label:'USB-Verbindung wird geschlossen',wait:false};
+  if(st.afeWriteActive||(st.writing&&st.ramWriteScope!=='backup'))return {label:'RAM-Schreibvorgang',wait:false};
+  if(usbConnectBusy||postConnectProfileBusy||st.ramWriteScope==='display-profile')return {label:'Verbindungsaufbau / NVM-Anzeigeprüfung',wait:true};
+  if(st.ramWriteScope==='backup')return {label:'NVM-Lesung',wait:true};
+  if(st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.ramMeasurementStarting||autoReconnectBusy)return {label:'Sensorinitialisierung',wait:true};
+  if(st.diagRunning||st.bridgeReadBusy)return {label:'Registerdiagnose',wait:true};
+  if(st.calTask||st.writing)return {label:'Messung oder Sensorvorgang'+(st.ramWriteScope?' ('+st.ramWriteScope+')':''),wait:false};
+  return null;
+ }
+ async function waitForNewCalibrationIdle({blocker,connected,cancelled=()=>false,onWait=()=>{},pause=sleep,now=Date.now,timeout=45000}){
+  const deadline=now()+timeout;
+  for(;;){
+   if(cancelled())throw Error('Start des neuen Abgleichs abgebrochen. Kein Sensorneustart ausgelöst.');
+   if(!connected())throw Error('Sensorverbindung hat sich geändert. Bitte erneut verbinden.');
+   const pending=blocker();
+   if(!pending)return;
+   if(!pending.wait)throw Error(pending.label+' läuft. Vorgang regulär abschliessen und erneut versuchen.');
+   if(now()>=deadline)throw Error(pending.label+' noch nicht beendet. Bitte erneut versuchen oder Verbindung & Diagnose öffnen.');
+   onWait(pending.label);
+   await pause(200);
+  }
+ }
+ async function prepareNewCalibration({onWait,isCancelled,seriesRetryArchiveId=null}={}){
+  if(newCalibrationBusy)throw Error('Vorbereitung eines neuen Abgleichs läuft bereits.');
+  if(!st.chip||!st.port||st.closing)throw Error('Zuerst Sensor verbinden.');
   newCalibrationBusy=true;
-  const priorPause=st.manualLivePause;
+  let priorPause=null;
   const priorUid=st.uid?.hex,port=st.port,session=st.sessionIndex;
   try{
+   await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:()=>st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===priorUid&&!st.closing,cancelled:isCancelled,onWait});
+   if(isCancelled?.())throw Error('Start des neuen Abgleichs abgebrochen. Kein Sensorneustart ausgelöst.');
+   if(newCalibrationBlocker())throw Error('Ein weiterer Sensorvorgang wurde gestartet. Bitte erneut versuchen.');
+   onWait?.(null);
+   priorPause=st.manualLivePause;
    if(demoEnabled){
+    resetNvmUserId();clearNvmWriteFeedback();
     demoPort.clearPtcProfile();demoPort.reboot();
     st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.nvmDone=false;st.trend=[];st.history=[];erasePoints();
+    resetDspRiskForNewCalibration();
     await readADC();logging('Neuer Demo-Abgleich: Sensor-RAM simuliert neu gestartet.');
     return;
    }
@@ -6755,7 +7796,8 @@ if(typeof document!=='undefined') (function UI(){
    const archive=window.ELMOS_ARCHIVE;
    if(archive?.active){
     if(archive.current?.type!=='calibration'||archive.current?.chipUID!==priorUid)throw Error('Offenes Prüfprotokoll zuerst abschliessen.');
-    if(!st.nvmDone&&!window.confirm('Bisherigen Abgleich abschliessen und einen neuen beginnen? Nicht gespeicherte RAM-Änderungen werden beim Neustart verworfen.'))throw Error('Neuer Abgleich abgebrochen.');
+    const emptySeriesRetry=seriesRetryArchiveId&&archive.current.id===seriesRetryArchiveId&&!st.calpoints.length&&!st.calStaged&&!st.nvmDone;
+    if(!st.nvmDone&&!emptySeriesRetry&&!window.confirm('Bisherigen Abgleich abschliessen und einen neuen beginnen? Nicht gespeicherte RAM-Änderungen werden beim Neustart verworfen.'))throw Error('Neuer Abgleich abgebrochen.');
    }
    const draft=storedCalibrationCheckpoint(priorUid);
    if(draft&&!window.confirm('Für diesen Sensor existieren gesicherte Messpunkte. Neuen Abgleich beginnen und bisherigen Messpunktentwurf nach erfolgreichem Neustart verwerfen?'))throw Error('Messpunktentwurf bleibt erhalten.');
@@ -6773,6 +7815,7 @@ if(typeof document!=='undefined') (function UI(){
    await reinitializeSensor({newCalibrationStart:path});
    if(st.port!==port||st.sessionIndex!==session||!st.chip||st.uid?.hex!==priorUid)throw Error('Sensor nach Neustart nicht mit derselben UID bestätigt. Verbindung prüfen.');
    if(!newCalibrationRestartProven(path,{port,session,uid:priorUid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart,manualConfirmed}))throw Error('Sensorneustart nicht bestätigt. Keine neue Kalibrierung gestartet.');
+   st.calibrationRamWorkspace=null;
    st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==priorUid)throw Error('Sensor nach NVM-Lesung gewechselt.');
@@ -6783,10 +7826,11 @@ if(typeof document!=='undefined') (function UI(){
    Object.assign(st.regs,profile);st.boot=await bootSnapshot();st.afe0=profile[0x1A];
    st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.trend=[];st.history=[];
    if(draft)lsSet(checkpointKey(priorUid),'');
+   resetDspRiskForNewCalibration();
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
    logging('Neuer Abgleich: '+path+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
    show('connMsg','Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.','success');
-  }finally{newCalibrationBusy=false;st.manualLivePause=priorPause;if(!priorPause&&st.chip&&!st.closing)startLive();renderStatus();}
+  }finally{newCalibrationBusy=false;if(priorPause!==null){st.manualLivePause=priorPause;if(!priorPause&&st.chip&&!st.closing)startLive();}renderStatus();}
  }
 
  async function prepareNextSensor(matrix){
@@ -6798,19 +7842,68 @@ if(typeof document!=='undefined') (function UI(){
    if(!uid)throw Error('Chipkennung fehlt.');
    if(!Number.isInteger(st.afe))throw Error('Frontend-Einstellungen konnten nicht bestätigt werden.');
    const settings=configFromUi(ELMOS_CONFIG.GROUPS,matrix);
-   await finishSensorArchive(uid);
-   if(st.port!==port||!st.chip||st.uid?.hex!==uid)
-    throw Error('Sensorverbindung hat sich geändert.');
+   const profile=ELMOS_CONFIG.validate(settings,CAL);
+   const session=st.sessionIndex,wasLive=st.live&&!st.manualLivePause;
    stopLive();
-   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-   if(st.port!==port)throw Error('USB-Verbindung wurde unterbrochen.');
-   erasePoints();st.trend=[];st.profilePendingAFE=null;
-   $('nvmUserId').value='';
-   stopSeriesPreset();
-   return settings;
+   try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+    const current=()=>st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing;
+    if(!current()||await readCalibrationUid()!==uid)throw Error('Sensorverbindung hat sich geändert.');
+    // Capture the actual filter register words, not the dropdown or a guessed preset.
+    const filterWords=await readFilterProfile();
+    if(!current()||await readCalibrationUid()!==uid)throw Error('Sensorverbindung während Filterlesung geändert.');
+    await finishSensorArchive(uid);
+    if(!current())throw Error('Sensorverbindung hat sich geändert.');
+    erasePoints();st.trend=[];st.profilePendingAFE=null;
+    resetNvmUserId();
+    stopSeriesPreset();
+    return {profile,filterWords,temperatureSource:selectedTemperatureSource()};
+   }catch(error){if(wasLive&&st.chip&&!st.closing)startLive();throw error;}
   },true);
  }
 
+ const seriesTransferDefaults=Object.freeze({plan:true,pga1:true,pga2:true,offset:false,bridgeSupply:true,bridgeInvert:true,filter:true,dsp:false,output:true,alarm:true});
+ function seriesTransferSelection(input){
+  return Object.fromEntries(Object.entries(seriesTransferDefaults).map(([key,value])=>[key,typeof input?.[key]==='boolean'?input[key]:value]));
+ }
+ function seriesTransferProfile(previous,selection,current,defaultLimit,defaultOutput){
+  const p=structuredClone(previous),s=seriesTransferSelection(selection);
+  if(!Number.isInteger(defaultLimit)||defaultLimit<1000||defaultLimit>32000)throw Error('Standard-DSP-Zielbereich ungültig.');
+  for(const key of ['pga1','pga2','bridgeInvert'])if(!s[key])p.afe[key]=current[key];
+  if(!s.offset)p.afe.offset=0;
+  if(!s.bridgeSupply)delete p.afe.bridgeSupply;
+  if(!s.dsp)p.dsp.dspLimit=defaultLimit;
+  if(!s.output)p.output=structuredClone(defaultOutput);
+  if(!s.alarm)p.alarm={mode:'skip'};
+  if(p.alarm?.mode==='edit')p.alarm.settings.limit=p.dsp.dspLimit;
+  return p;
+ }
+ // Use only the existing documented filter-write path and its readback checks.
+ async function applyNextSensorSettings(settings){
+  const {profile:previous,filterWords,temperatureSource}=settings;
+  const selection=seriesTransferSelection(settings.selection);
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  const current=()=>!!uid&&st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing;
+  if(!current()||!hasCurrentNvmBackup())throw Error('Original-NVM des neuen Sensors nicht bestätigt.');
+  if(temperatureSource!==selectedTemperatureSource())throw Error('Temperaturmessquelle wurde während des Sensorwechsels geändert. Serie abbrechen oder ursprüngliche Quelle wieder wählen.');
+  const defaultLimit=Number($('calDspLimit').defaultValue);
+  const defaultOutput={mode:'keep',scaleEnabled:false,vdd:Number($('psscVdd').defaultValue),s0:Number($('psscS0').defaultValue),s1:Number($('psscS1').defaultValue),gain:1,offset:0,pwmPeriod:Number($('expertPwmPeriod').defaultValue),clipping:{mode:'keep'}};
+  const profile=ELMOS_CONFIG.validate(seriesTransferProfile(previous,selection,st.staged,defaultLimit,defaultOutput),CAL);
+  await applySeriesConfig(profile,configIncluded(profile));
+  if(!current())throw Error('Sensorverbindung hat sich geändert.');
+  $('calDspLimit').dataset.userEdited=selection.dsp?'1':'';
+  if(!selection.filter)return {filterConfirmed:false,filterKept:true};
+  const same=words=>Array.isArray(words)&&words.length===filterWords.length&&filterWords.every((word,i)=>word===words[i]);
+  if(same(st.filterWords))return {filterConfirmed:true};
+  const index=filterProfiles.findIndex(([,words])=>same(words));
+  if(index<0)return {filterConfirmed:false,warning:'Der vorherige ADC-Tiefpass ist individuell. Automatische Übernahme nicht freigegeben. Filter am neuen Sensor prüfen und bei Bedarf einen dokumentierten Filter wählen.'};
+  renderFilterProfile();
+  if($('afeFilterProfile').disabled)return {filterConfirmed:false,warning:'ADC-Tiefpass kann mit dieser Verbindung nicht automatisch übernommen werden. Filter im Frontend prüfen.'};
+  await applyFilterProfile(index);
+  if(!current())throw Error('Sensorverbindung während Filterübernahme geändert.');
+  if(!same(st.filterWords))return {filterConfirmed:false,warning:'ADC-Tiefpass konnte nicht bestätigt werden. Filter im Frontend prüfen und erneut einstellen.'};
+  return {filterConfirmed:true};
+ }
  async function connectGuided({adapter,iface,choosePort=false}={}){
   // User-initiated reconnect only. Never reuse old measurements or grant NVM writes.
   if(demoEnabled)throw Error('Im Demo-Modus ist kein echter USB-Protokollwechsel möglich.');
@@ -6874,7 +7967,88 @@ if(typeof document!=='undefined') (function UI(){
   }
   throw Error('Unbekannte Diagnosefunktion.');
  }
+ // Orchestrate the existing manual calculation and RAM transaction. No new
+ // register commands, no reconnect, no automatic NVM write.
+ async function runGuidedFixedFit(expected,stillOnPage,explicitRetry=false,guidedAuto=false){
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex||null;
+  const sameSensor=()=>stillOnPage()&&!!st.chip&&!!port&&st.port===port&&st.sessionIndex===session&&(st.uid?.hex||null)===uid&&!st.closing;
+  const busy=()=>!!(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.calCapturePending);
+  const current=()=>sameSensor()&&!busy();
+  const settings=()=>Number($('calSOrder').value)===expected.orderS&&Number($('calTOrder').value)===expected.orderT&&$('calFitMode').value===expected.fitMode&&Number($('calDspLimit').value)===expected.outputLimit&&st.calpoints.length===expected.total&&calEndpointsReady();
+  const result=(state,reason)=>({state,reason});
+  const stopped=reason=>result('stopped',reason);
+  if(!explicitRetry&&!guidedAuto&&!ELMOS_GUIDED_PLAN.fixedFitModel(expected))return stopped('Gewähltes Abgleichmodell benötigt die manuelle Koeffizientenprüfung.');
+  if(!sameSensor())return stopped('Sensorverbindung oder Abgleichseite hat sich geändert.');
+  // A capture publishes its point before the asynchronous archive event has finished.
+  // Only wait for capture completion or identified read-only jobs, never force-release a lock.
+  const deadline=Date.now()+30000;
+  while(busy()){
+   const waitable=!st.nvmWorking&&!st.nvmAttempting&&!st.nvmRechecking&&!st.afeWriteActive&&!st.reinitRunning&&!st.powerCycleRunning&&!st.magicRunning&&!st.startupRunning&&!st.ramMeasurementStarting&&!st.diagRunning&&(st.calCapturePending||['display-profile','backup'].includes(st.ramWriteScope));
+   if(!waitable||Date.now()>=deadline)return stopped('Laufender Sensorvorgang: '+(st.ramWriteScope||'Messung/Kommunikation')+'. Bitte regulär abschliessen und erneut versuchen.');
+   await sleep(100);
+   if(!sameSensor())return stopped('Sensorverbindung oder Abgleichseite hat sich während der Wartezeit geändert.');
+  }
+  if(Number($('calSOrder').value)!==expected.orderS||Number($('calTOrder').value)!==expected.orderT||$('calFitMode').value!==expected.fitMode)
+   return stopped('Polynom- oder Temperaturmodell stimmt nicht mit dem angewendeten Abgleichplan überein.');
+  if(Number($('calDspLimit').value)!==expected.outputLimit)return stopped('DSP-Zielbereich stimmt nicht mit dem angewendeten Abgleichplan überein.');
+  if(st.calpoints.length!==expected.total)return stopped('Messpunktzahl stimmt nicht: '+st.calpoints.length+' von '+expected.total+'.');
+  if(!calEndpointsReady())return stopped(calibrationReadinessReason());
+  if(!current()||!settings())return stopped('Sensorvorgang oder Messplan hat sich geändert.');
+  if(st.calStaged&&coefficientSettingsCurrent())return $('calRamStageMsg').classList.contains('success')&&!$('dspRiskDialog')?.open?result('ready','RAM bereits bestätigt.'):result('stopped','Koeffizienten bereits im RAM. Bitte bisherigen Status prüfen.');
+  const references=JSON.stringify(calibrationReferenceSnapshot()),points=JSON.stringify(st.calpoints);
+  calcCoefficients();
+  const fit=st.calfit;
+  if(guidedFitArchivePromise&&!await guidedFitArchivePromise)return result('stopped','Archivierung der Berechnung nicht bestätigt.');
+  if(!current()||!settings()||st.calfit!==fit||!coefficientSettingsCurrent()||JSON.stringify(calibrationReferenceSnapshot())!==references||JSON.stringify(st.calpoints)!==points)return result('stopped','Berechnung oder Messprofil nicht bestätigt.');
+  if($('calFitMsg').classList.contains('warn')||$('calFitMsg').classList.contains('error')||$('dspRiskDialog')?.open||!$('calTempFallback').hidden||!$('calDspProposal').hidden||fit.outputLimit>=31000||fit.stats.maxDigits>100||fit.stats.lowSignalHubWarning||fit.ignoredTemperaturePoints>0)return result('stopped','Berechnung enthält einen Hinweis oder eine Warnung. Bitte prüfen.');
+  if($('calApplyRam').disabled)return result('stopped','RAM-Übernahme derzeit nicht freigegeben.');
+  await applyCalRam();
+  if(!current()||!settings()||st.calfit!==fit||!st.calStaged||!coefficientSettingsCurrent())return result('stopped','RAM-Übernahme nicht bestätigt.');
+  if(!$('calRamStageMsg').classList.contains('success')||$('dspRiskDialog')?.open)return result('stopped','RAM-Status prüfen, bevor es weitergeht.');
+  return result('ready','RAM erfolgreich rückgelesen.');
+ }
  window.ELMOS_GUIDED_API=Object.freeze({
+  runGuidedFixedFit,
+  autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
+  autoSetSupply:async(expected,code)=>{
+   if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!hasCurrentNvmBackup()||st.calTask||st.writing||st.nvmWorking||st.calpoints.length||st.calStaged)throw Error('Auto-AFE: freie, gesicherte Sensorsession erforderlich.');
+   const port=st.port;
+   if(await readCalibrationUid()!==expected.uid||st.port!==port||st.sessionIndex!==expected.session)throw Error('Sensor geändert.');
+   if(!await commitBridgeSupply(code)||st.port!==port||st.sessionIndex!==expected.session||bridgeSupplyCode(st.afe0)!==code)throw Error('Brückenspannung nicht bestätigt.');
+   return code;
+  },
+  autoAfeSample:async(expected,gain,supply,filter)=>{
+   if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!hasCurrentNvmBackup()||st.calTask||st.writing||st.nvmWorking||st.closing||st.measurementPeriod===0)throw Error('Auto-AFE: Sensor nicht frei oder keine gültige Messverbindung.');
+   const port=st.port,resume=st.live&&!st.manualLivePause;
+   const sameSession=()=>st.port===port&&st.chip&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing;
+   const checkProfile=async()=>{
+    if(!sameSession()||await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert.');
+    const actual=decodeSafeAFE(await readReg(R_AFE));
+    if(!['pga1','pga2','offset','bridgeInvert'].every(k=>actual[k]===gain[k])||bridgeSupplyCode(await readReg(R_BRIDGE))!==supply||!Array.isArray(filter)||!(await readFilterProfile()).every((w,i)=>w===filter[i]))throw Error('AFE, Brückenspannung oder Filter nicht bestätigt.');
+   };
+   stopLive();st.calTask=true;renderStatus();
+   try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+    await checkProfile();
+    const values=[];
+    for(let i=0;i<7;i++){
+     if(!sameSession())throw Error('Sensor geändert.');
+     await sleep(i===0?350:120);
+     await triggerSingleMeasurement({capture:true});
+     values.push(P.sign16(await readReg(0x2A)));
+    }
+    await checkProfile();
+    const ordered=values.slice().sort((a,b)=>a-b),adc=ordered[3],spread=ordered[6]-ordered[0],clipped=values.some(v=>v<=-32768||v>=32767);
+    return {adc:clipped?(values.some(v=>v<=-32768)?-32768:32767):adc,spread,stable:spread<=Math.max(35,Math.abs(adc)*0.002),values,clipped};
+   }finally{st.calTask=false;renderStatus();if(resume&&sameSession())startLive();}
+  },
+  autoSetGain:async(expected,target)=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert');
+   if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
+   return {...st.staged};
+  },
+  prepareAndProgramGuidedNvm,
+  verificationResults:guidedVerificationResults,
   state:()=>({
    chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
    connectionBusy:!!(usbConnectBusy||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive||st.ramMeasurementStarting),
@@ -6883,30 +8057,15 @@ if(typeof document!=='undefined') (function UI(){
    points:st.calpoints.map(x=>({kind:x.kind,slot:x.slot,at:x.at,pressure:x.pressure,temperature:x.temperature,
     adc_s:x.adc_s,adc_t:x.adc_t,adc_tc:x.adc_tc,spread:x.spread,sampleCount:x.sampleCount,temperatureSource:x.temperatureSource})),
    calStaged:!!st.calStaged,calVerified:verificationComplete(),nvmDone:!!st.nvmDone,
+   capturePending:!!st.calCapturePending,calibrationReady:calEndpointsReady(),calibrationReadinessMessage:calEndpointsReady()?'':calibrationReadinessReason(),
    postBootVerified:!!(st.nvmDone&&st.chip&&st.postBootProof&&st.postBootProof.port===st.port&&st.postBootProof.session===st.sessionIndex&&st.postBootProof.uid===st.uid?.hex),
-   nvmBackupVerified:!!st.nvmBackupVerified,outputReady:expert.outputReady(),
+   nvmBackupVerified:!!st.nvmBackupVerified,nvmPlanPrepared:!!st.calImage,nvmBusy:!!(st.nvmWorking||st.nvmAttempting||st.nvmRechecking),outputReady:expert.outputReady(),
+   calibrationOutputConfirmed:verificationComplete()&&$('expertOutputMsg').classList.contains('success')&&($('expertOutputMode').value==='keep'||!!st.expertOutputPlan&&String(st.expertOutputPlan.mode)===$('expertOutputMode').value),
    outputScalingRequired:outputScalingPreflight().required
   }),
-  fitAutomation:async ({calculate=false,manual=false,expectedUid}={})=>{
-   const valid=()=>!!(st.chip&&st.port&&(st.uid?.hex||null)===expectedUid&&!st.calTask&&!st.writing&&!st.nvmWorking&&!st.reinitRunning&&!st.closing);
-   if(!valid())return {state:'stopped',reason:'connection'};
-   if(calculate)calcCoefficients();
-   if(guidedFitArchiveWrite&&!await guidedFitArchiveWrite)return {state:'stopped',reason:'archive'};
-   if(!valid()||!coefficientSettingsCurrent())return {state:'stopped',reason:'fit'};
-   // Warnings are explicit decisions. A manual RAM click after reviewing them is the only override.
-   if(!manual&&(st.calfit.outputLimit>=31000||st.calfit.stats.maxDigits>100||
-    st.calfit.stats.lowSignalHubWarning||(st.calfit.pressureOnly&&st.calfit.ignoredTemperaturePoints>0)||
-    $('calFitMsg').classList.contains('warn')||$('calFitMsg').classList.contains('error')))
-    return {state:'stopped',reason:'warning'};
-   if(!window.ELMOS_GUIDED?.isFitPage?.()||!valid()||$('dspRiskDialog')?.open)return {state:'stopped',reason:'navigation'};
-   if(!st.calStaged)await applyCalRam();
-   if(!valid()||!st.calStaged)return {state:'stopped',reason:'ram'};
-   if($('calRamStageMsg').classList.contains('warn')||$('calRamStageMsg').classList.contains('error'))
-    return {state:'stopped',reason:'ram-warning'};
-   return {state:'ready'};
-  },
   navigate:n=>step(n),
   refreshNvmCalculator:()=>expert.refreshEEPROMViewer(),
+  refreshOutputReadback:()=>expert.refreshOutputPreview(),
   closeSettings:()=>toggleSettings(false),
   navigationSafety:()=>({
    critical:!!(st.closing||st.writing||st.nvmWorking||st.nvmAttempting||
@@ -6914,13 +8073,14 @@ if(typeof document!=='undefined') (function UI(){
     st.reinitRunning||st.startupRunning||st.diagRunning||
     st.ramMeasurementStarting||st.bridgeReadBusy),
    measuring:!!st.calTask,
-   points:st.calpoints.length,calStaged:!!st.calStaged,
+   points:st.calpoints.length,calStaged:!!st.calStaged||calibrationWorkspaceCurrent(st.calibrationRamWorkspace),
    nvmDone:!!st.nvmDone,calVerified:!!st.calVerified
   }),
   abortActiveMeasurementForHome:()=>{homeNavigationAbortRequested=true},
   clearHomeMeasurementAbort:()=>{homeNavigationAbortRequested=false},
-  clearHomeDraft:()=>{
+  clearHomeDraft:async()=>{
    if(st.calTask||st.writing||st.nvmWorking)throw Error('Ein aktiver Chipvorgang darf nicht verworfen werden.');
+   await discardCalibrationRamWorkspace();
    erasePoints();
    st.calStaged=false;st.calVerified=false;renderFlowState();
   },
@@ -6932,7 +8092,7 @@ if(typeof document!=='undefined') (function UI(){
   offerSeriesPreset,
   prepareNewCalibration,
   prepareNextSensor,
-  applySeriesSettings:profile=>applySeriesConfig(profile,configIncluded(profile)),
+  applySeriesSettings:applyNextSensorSettings,
   hasKnownSwapPort:async()=>{
    if(st.port&&st.readerAlive)return true;
    if(!navigator.serial)return false;
@@ -6945,7 +8105,7 @@ if(typeof document!=='undefined') (function UI(){
     return withProgress('Abgleich wird abgeschlossen',async()=>{
      await finishSensorArchive(st.uid?.hex);
      erasePoints();
-     $('nvmUserId').value='';
+     resetNvmUserId();
     },true);
    }
    if(!st.chip||!st.port||!st.readerAlive)return;
@@ -6984,8 +8144,6 @@ if(typeof document!=='undefined') (function UI(){
   },
   clearPtcDev:()=>{if(selectedTemperatureSource()==='internal')return;if(demoEnabled&&demoPort.ptcConfigured()){demoPort.clearPtcProfile();erasePoints();st.trend=[];}else if(!demoEnabled){st.ptcHardware=null;st.calibrationPreflight=null;invalidateCalculation('Temperaturprofil geändert. AFE erneut ins RAM übernehmen.');}},
   ptcDevHardwareReady:()=>!!hardwareTemperature(),
-  changeTemperatureSource,
-  temperatureSourceBusy:()=>temperatureSwitchBusy,
   ensureInternalTemperatureProfile,
 
   afeStats:since=>guidedAfeStats(since),
@@ -7073,8 +8231,7 @@ if(typeof document!=='undefined') (function UI(){
  function owLabProgress(label,n,total){owLabDetail=label+': '+n+'/'+total; $('owLabState').textContent=owLabDetail; if(n===total||n%8===0)owLabEvent(owLabDetail);}
  function owLabRender(){
   const r=owLabRecord,phase=r?.phase||'idle';
-  $('owLabTitle').textContent='DEV R3 · Kommunikation & Recovery';
-  $('owLabSettings').hidden=false;
+  $('owLabSettings').hidden=!$('expertMode').checked;
   const writerName=(r?.writerAdapter||'ssp3')==='bridge'?'ESP32 v0.14':'SSP3';
   const compareName=(r?.writerAdapter||'ssp3')==='bridge'?'SSP3':'ESP32 v0.14';
   const status=owLabBusy?'Läuft automatisch · '+(owLabDetail||owLabStage):phase==='worst-bridge'?'4-ms-NVM verifiziert. Sensor ohne Programmer starten, Analogausgang extern prüfen und dann '+(r?.compareOther===false?writerName:compareName)+' anschliessen.':phase==='worst-restore'||phase==='worst-hold'||r?.worstMode&&phase==='written'?'Programmer für Wiederherstellung auswählen und anschliessen. Fortsetzen prüft UID und aktuelles NVM, stellt danach das Original wieder her.':phase==='await-ssp3'?'Sensor am originalen SSP3 anschliessen. Fortsetzen liest und prüft zuerst das vollständige Original-NVM und dieselbe UID; programmiert nur bei gültigem Änderungsplan.':phase==='await-v14'?'Denselben Sensor an ESP32 v0.14 anschliessen. Kein weiteres NVM-Schreiben.':phase==='await-new'?'v0.14 ohne bestätigte Sensorantwort. v0.16 installieren und fortsetzen. Kein weiteres NVM-Schreiben.':phase==='await-manual'?'Automatischer Start nicht bestätigt. Sensor sicher stromlos machen und wieder anschliessen; dann Fortsetzen. Kein NVM-Schreiben.':phase==='write-uncertain'?'Schreibzustand unklar. Nicht neu starten oder erneut programmieren. Protokoll exportieren.':phase==='written'?(r?.readOnlyBaseline?'Original-NVM gesichert, nicht programmiert. Fortsetzen startet nur die Wiederverbindung.':'NVM verifiziert. Fortsetzen startet nur die Wiederverbindung.'):phase==='programming'?'Unterbrochene Programmierung. Kein Neustart; Protokoll sichern.':r?('Test '+(r.uid||'—')+' · '+phase):'Bereit. Programmer auswählen und Start drücken.';
@@ -7107,25 +8264,10 @@ if(typeof document!=='undefined') (function UI(){
   if(r?.worstMode&&phase!=='complete')$('owLabFinish').hidden=true;
   $('owLabClose').disabled=owLabBusy;
   $('owLabExport').disabled=!r||!owLabLoaded;
-  $('owLabExport').textContent='Diagnose herunterladen';
-  // Only two test actions are exposed. Legacy controls are kept in a hidden
-  // container solely because the shared lab state machine still references them.
-  const retry=r?.testMode==='repro'&&r.verified&&r.original&&['worst-hold','worst-restore','written'].includes(phase);
-  $('owLabStart').disabled=owLabBusy||!owLabLoaded||(owLabPending()&&!retry);
-  $('owLabStart').textContent=owLabBusy?'Kompletttest läuft …':retry?'Recovery erneut starten':'Kompletttest starten';
-  if(owLabBusy)$('owLabState').textContent='Test läuft · '+(owLabDetail||owLabStage);
-  else if(retry)$('owLabState').textContent='Recovery nicht abgeschlossen. Diagnose herunterladen oder Recovery mit demselben Print erneut starten.';
-  else if(phase==='write-uncertain'||phase==='programming')$('owLabState').textContent='Schreibzustand unklar. Kein weiterer Schreibbefehl. Diagnose herunterladen.';
-  else if(phase==='complete')$('owLabState').textContent=r?.restored?(r.reproCoverageComplete?'Testmatrix abgeschlossen':'Test beendet – Teilprüfungen ggf. offen')+' · Original-NVM wiederhergestellt. Diagnose herunterladen.':'Test beendet · Diagnose herunterladen.';
-  else if(!r)$('owLabState').textContent='Bereit. Testprint anschliessen und Kompletttest starten.';
-  $('owLabStageList').textContent=owLabBusy?'Automatische Prüfung · '+(r?.matrix?.length||0)+' Startversuche · '+(r?.reproStages?.length||0)+' Testprofile':r?'Testprofile: '+(r.reproStages?.length||0)+' · Startversuche: '+((r.matrix?.length||0)+(r.endurance?.attempts.length||0))+' · NVM-Schreibtests: '+(r.worstWrites?.length||0):'';
-  if(r&&!owLabBusy)$('owLabStageList').textContent='Letzter Test: '+(r.reproRevision===3?'R3':'R2/älter')+' · '+$('owLabStageList').textContent;
-
+  $('owLabExport').textContent='Vollständiges Testprotokoll exportieren ('+owLabJournal.length+' Einträge)';
  }
  function owLabAssertIdle(){
-  if(demoEnabled)throw Error('Für den Hardwaretest Demo-Modus ausschalten.');
-  if(!webSerialAvailable())throw Error(webSerialMessage());
-  if(usbConnectBusy)throw Error('USB-Verbindung wird aufgebaut. Danach Kompletttest starten.');
+  if(demoEnabled||!$('expertMode').checked)throw Error('Nur im echten Expertenmodus verfügbar.');
   if(autoReconnectBusy||st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.reinitRunning||st.powerCycleRunning||
      st.magicRunning||st.startupRunning||st.diagRunning||st.ramMeasurementStarting||st.bridgeReadBusy||
      st.calStaged||st.calpoints.length||window.ELMOS_ARCHIVE?.active||window.ELMOS_TEST_LOGGER?.isBusy())
@@ -7155,13 +8297,13 @@ if(typeof document!=='undefined') (function UI(){
   await owLabDisconnect();
   await sleep(1000);
   // Clear stale diagnostics only for this dedicated lab connection.
-  st.bridgePlcAttempts=[];st.bridgeColdStart=null;st.bridgeEffectiveBaud=null;st.replyBuffer='';
+  st.bridgePlcAttempts=[];st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;st.bridgeEffectiveBaud=null;st.replyBuffer='';
   await owLabConnect(port,adapter);
   owLabSnapshot('Nach Verbindung: '+label);
   await owLabCheckpoint('Verbindungsversuch abgeschlossen: '+label);
  }
  function owLabRetryableRead(error){
-  return /PLC_NO_VALID_FRAME|PLC_BAD_CRC|PLC nothing received|CRC8-Prüfung fehlgeschlagen bei Register|antwortet nicht auf PLC/i.test(String(error?.message||error));
+  return /PLC_NO_VALID_FRAME|PLC_BAD_CRC|PLC nothing received|CRC8-Prüfung fehlgeschlagen bei Register/i.test(String(error?.message||error));
  }
  function owLabSessionGuard(){
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,address=st.plcAddress;
@@ -7185,7 +8327,7 @@ if(typeof document!=='undefined') (function UI(){
   const same=owLabSessionGuard(),read=owLabReadRegister(same);
   for(let n=1;n<=2;n++){
    if(!same())throw Error('USB-Sitzung oder Chip-UID geändert; NVM-Lesen abgebrochen.');
-   const ok=await nvmScan({expertRead:true,postBoot:true,labNoArchive:owLabRecord?.testMode==='repro',labRead:read,labProgress:(n,total)=>owLabProgress('NVM-Sicherung',n,total)});
+   const ok=await nvmScan({expertRead:true,postBoot:true,labRead:read,labProgress:(n,total)=>owLabProgress('NVM-Sicherung',n,total)});
    if(ok&&same()&&hasCurrentNvmBackup())return st.nvmBackup.slice();
    const detail=$('backupMsg').textContent||$('nvmMsg').textContent||'Aktuelle 64-Wort-NVM-Sicherung nicht bestätigt.';
    const error=Error(detail);
@@ -7200,59 +8342,19 @@ if(typeof document!=='undefined') (function UI(){
  function owLabWorstPlan(before,original,step){
   const valid=w=>Array.isArray(w)&&w.length===64&&w.every(x=>Number.isInteger(x)&&x>=0&&x<=65535)&&CAL.crc16(w)===w[63]&&CAL.crc8(w)===(w[15]>>>8)&&CAL.oneWireStartupStatus(w).ok;
   if(!valid(before)||!valid(original)||![1,2,3].includes(CAL.oneWireStartupStatus(original).mode))throw Error('Worst Case benötigt CRC-geprüftes, analoges Referenz-NVM mit aktivem Startweg.');
-  const build=(windowCode,restricted=true)=>{const w=original.slice();w[17]&=~4;w[18]=(w[18]&~0x3000)|(windowCode<<12);if(restricted)w[19]&=~0x0180;w[63]=CAL.crc16(w);return w;};
+  const build=windowCode=>{const w=original.slice();w[17]&=~4;w[18]=(w[18]&~0x3000)|(windowCode<<12);w[19]&=~0x0180;w[63]=CAL.crc16(w);return w;};
   const four=build(0),ten=build(1);
-  const repro=owLabRecord?.testMode==='repro';
-  const bit=original.slice();bit[17]&=~4;bit[63]=CAL.crc16(bit);
-  const targets=repro?{'repro-bit':bit,'repro-200':build(2,false),'repro-10':build(1,false),'repro-4':build(0,false),'repro-worst4':four}:{};
-  if(repro&&!(original[16]&0x100&&original[61]&0xF)){
-   // Same 4-ms PLC configuration, only the documented AODO limit bit and Q0.13 thresholds differ.
-   const off=build(0,false);off[16]&=~0x80;off[63]=CAL.crc16(off);
-   const on=off.slice(),{lo,hi}=CAL.clippingThresholds(0.25,4.75,5);
-   on[16]|=0x80;on[59]=(lo<<2)&0xFFFF;on[60]=(hi<<2)&0xFFFF;on[63]=CAL.crc16(on);
-   targets['repro-clip-off']=off;targets['repro-clip-on']=on;
-  }
-  if(repro){
-   // Field logs: 6C06 -> 6C02, startup_com=1, PAD1 upstream/RW enabled.
-   // Preserve the DUT's address, downstream and all unrelated pad bits.
-   const field=(mode,window=0,pad=0x0180,selection=0x4000)=>{
-    const w=original.slice();
-    w[17]=(w[17]&~7)|mode;
-    w[18]=(w[18]&~0xF000)|selection|(window<<12);
-    w[19]=(w[19]&~0x0180)|pad;
-    w[63]=CAL.crc16(w);return w;
-   };
-   targets['repro-perm4']=field(4,0,0x0180,original[18]&0xC000);
-   targets['repro-perm6']=field(6);
-   targets['repro-timed2']=field(2);
-   targets['repro-field200']=field(2,2);
-   targets['repro-field10']=field(2,1);
-   targets['repro-up-off']=field(2,0,0x0100);
-   targets['repro-rw-off']=field(2,0,0x0080);
-   targets['repro-both-off']=field(2,0,0);
-   try{
-    const base=targets['repro-timed2'];
-    const w=CAL.prepareOutputConfig(base,{mode:'1',scaleEnabled:true,timedOneWire:false,gain:3579/4096,offset:0,pwmPeriod:16384,clipping:{mode:'on',low:0.25,high:4.75,vdd:5}},30000,{interfaceMode:'plc'});
-    w[63]=CAL.crc16(w);targets['repro-field-output']=w;
-    // Exercise a documented field AFE gain/offset code, retaining DUT-specific upper bits and mandatory bit 11.
-    const afe=w.slice();afe[28]=(afe[28]&~0x07FF)|(0x0C4E&0x07FF);
-    decodeSafeAFE(afe[28]);afe[63]=CAL.crc16(afe);targets['repro-field-afe']=afe;
-    const permanent=afe.slice();permanent[17]|=4;permanent[63]=CAL.crc16(permanent);
-    targets['repro-field-afe-perm']=permanent;
-   }catch(_){/* Invalid output/AFE combination is reported as skipped, not written. */}
-  }
-  const allowed=[original,four,ten,...Object.values(targets).filter(valid)];
   const same=(a,b)=>a.every((v,i)=>v===b[i]);
-  if(!allowed.some(x=>same(before,x)))throw Error('NVM entspricht keinem freigegebenen Laborabbild.');
-  const after=step==='restore'?original.slice():step==='stage10'?ten:step==='worst4'?four:targets[step]||null;
+  if(![original,four,ten].some(x=>same(before,x)))throw Error('NVM entspricht keinem freigegebenen Laborabbild.');
+  const after=step==='restore'?original.slice():step==='stage10'?ten:step==='worst4'?four:null;
   if(!after||!valid(after))throw Error('Ungültiges Worst-Case-Ziel.');
   const changes=after.flatMap((to,index)=>to===before[index]?[]:[{index,address:index*2,from:before[index],to}]);
-  const mask={17:repro?7:4,18:repro?0xF000:0x3000,19:0x0180,63:0xFFFF,...(repro?{16:0x0EC0,22:0xFFFF,28:0x07FF,57:0xFFFF,58:0xFFFF,59:0xFFFF,60:0xFFFF}:{})};
+  const mask={17:4,18:0x3000,19:0x0180,63:0xFFFF};
   if(changes.some(x=>!mask[x.index]||((x.from^x.to)&~mask[x.index])))throw Error('Worst Case: nicht freigegebene NVM-Änderung.');
   return {before:before.slice(),after,changes,worstStep:step};
  }
  function owLabWorstWriterChecks(adapter){
-  const checks={adapter:owLabMatches(adapter)&&st.adapterKind===adapter,interface:st.iface==='plc',chip:!!st.chip,uid:!!st.uid?.hex,reader:!!st.readerAlive,plcAddress:!!st.plcAddressVerified,coldStart:owLabCold(adapter),firmware:owLabFwMatches(adapter,owLabWorstVersions(adapter))};
+  const checks={adapter:owLabMatches(adapter)&&st.adapterKind===adapter,interface:st.iface==='plc',chip:!!st.chip,uid:!!st.uid?.hex,reader:!!st.readerAlive,plcAddress:!!st.plcAddressVerified,coldStart:owLabCold(adapter),firmware:owLabFwMatches(adapter,adapter==='bridge'?['0.14']:null)};
   if(adapter==='ssp3')checks.psscRecovery=psscRecoveryProven();
   else Object.assign(checks,{esp32:st.bridgeBoard==='ESP32-C3 SuperMini',sensorPower:st.sensorPowerEnabled===true,genericRam:st.bridgeGenericRam===true,userNvm:st.bridgeUserNvm===true,outputNvm:st.bridgeOutputNvm===true,combinedRecovery:bridgeCombinedRecoveryReady(),noAfeRepair:!st.coldStartAfeRestored});
   return {adapter,firmware:owLabFirmware(),firmwareDescription:st.firmware,uid:st.uid?.hex??null,checks,failed:Object.keys(checks).filter(key=>!checks[key])};
@@ -7288,7 +8390,7 @@ if(typeof document!=='undefined') (function UI(){
    throw Error('NVM unverändert. '+(ssp?'SSP3-Kaltstart, UID, PLC-Adresse oder RAM/NVM-Kompatibilität nicht bestätigt.':'Firmware-Kaltstart, aktuelles NVM, PLC-Adresse und kompatibles RAM müssen bestätigt sein.'));
   // Persist original and intended image before any maintenance write.
   r.phase='prepared';await owLabCheckpoint('Vorprüfung: noch kein NVM-Wort geschrieben.');
-  if(r.testMode!=='repro'&&!expert.archiveCurrentNvm('One-Wire Labortest: Original-NVM'))throw Error('Original-Backup nicht gespeichert.');
+  if(!expert.archiveCurrentNvm('One-Wire Labortest: Original-NVM'))throw Error('Original-Backup nicht gespeichert.');
   // Original-NVM is already durably stored in the run database and included in the final export.
   st.nvmWorking=true;st.writing=true;st.calTask=true;st.ramWriteScope='nvm';stopLive();
   let started=false,verified=false;
@@ -7313,7 +8415,7 @@ if(typeof document!=='undefined') (function UI(){
    if(!((await read(0x46))&8))throw Error('NVM User-Bereich nicht freigegeben.');
    const order=i=>i===17?62.5:i;
    for(const x of plan.changes.slice().sort((a,b)=>order(a.index)-order(b.index))){
-    if(!(worst?(r.testMode==='repro'?[16,17,18,19,22,28,57,58,59,60,63]:[17,18,19,63]):[17,18,63]).includes(x.index)||x.to!==plan.after[x.index])throw Error('NVM-Laborwort nicht erlaubt.');
+    if(!(worst?[17,18,19,63]:[17,18,63]).includes(x.index)||x.to!==plan.after[x.index])throw Error('NVM-Laborwort nicht erlaubt.');
     if(!same())throw Error('Sensor vor Schreibbefehl geändert.');
     await maintWrite(0x4A,x.to);r.phase='programming';r.writeStarted=true;owLabDetail='NVM-Wort 0x'+h(x.address)+' wird programmiert';await owLabCheckpoint('Vor NVM-Wort '+x.index+' (Schreibbefehl folgt)');
     if(!same())throw Error('Sensor vor Schreibbefehl geändert.');
@@ -7321,7 +8423,6 @@ if(typeof document!=='undefined') (function UI(){
     if((await nvmWaitIdle(18000,25,80,read))&64)throw Error('CM CRC-Fehler.');
     if(await nvmReadWord(x.address,read)!==x.to)throw Error('NVM-Wort nicht verifiziert: '+x.index);
     owLabEvent('NVM-Wort '+x.index+' geschrieben und rückgelesen.');
-    if(r.testMode==='repro'){const probe=await owLabReproProbe('Nach NVM-Wort '+x.index,read);if(probe.result!=='success')throw Error('Kommunikation nach NVM-Wort '+x.index+' nicht bestätigt.');}
    }
    await maintWrite(0x4E,0);await maintWrite(0x4E,0x8800);await nvmWaitIdle(15000,25,80,read);
    const words=[];for(let i=0;i<64;i++){words.push(await nvmReadWord(i*2,read));owLabProgress('NVM-Rücklesekontrolle',i+1,64);}
@@ -7334,9 +8435,7 @@ if(typeof document!=='undefined') (function UI(){
    r.phase=started?'write-uncertain':'prewrite-failed';owLabEvent('Abbruch: '+e.message);throw e;
   }finally{
    try{
-    if(r.testMode==='repro'&&verified)await owLabReproProbe('Vor CM_CMD=0x0000 (abschliessende Schreibsperre)',read);
     await maintWrite(0x4E,0);
-    if(r.testMode==='repro'&&verified)await owLabReproProbe('Nach CM_CMD=0x0000 (vor USB-Trennung)',read);
     if(!ssp){const reply=await exchange('NVM DISARM');if(!/NVM DISARMED/i.test(reply))throw Error('NVM DISARM nicht bestätigt.');}
    }catch(e){verified=false;r.verified=false;r.phase='write-uncertain';owLabEvent('Schreibsperre nicht bestätigt: '+e.message);}
    st.ramWriteScope=null;st.nvmWorking=false;st.writing=false;st.calTask=false;renderStatus();
@@ -7357,7 +8456,6 @@ if(typeof document!=='undefined') (function UI(){
   r.attempts.push(trace);
   if(!owLabFwMatches(adapter,versions)){owLabEvent('Adapter/Firmware nicht bestätigt – '+label);return 'inconclusive';}
   if(!st.chip||!st.uid?.hex){
-   if(r.testMode==='repro')trace.independentRead=await owLabReproReadOnly('Erkennung fehlgeschlagen: '+label);
    trace.result=owLabNoAnswer(adapter)?'failed':'inconclusive';
    owLabEvent(label+': '+trace.result+' – '+$('connMsg').textContent);return trace.result;
   }
@@ -7370,7 +8468,6 @@ if(typeof document!=='undefined') (function UI(){
   if(!(r.programmed||r.original).every((x,i)=>x===actual[i])){trace.nvmMismatch=true;throw Error('NVM-Abweichung nach Neustart. Test gestoppt; kein weiteres Schreiben.');}
   const cfg=await readReg(0x06),pads=await readReg(0x0A);
   trace.ramAfter={cfg,pads,afe:await readReg(0x1C)};
-  if(r.testMode==='repro'){trace.independentRead=await owLabReproReadOnly(label);trace.nvmAfe=actual[28];trace.afeRamMatchesNvm=trace.ramAfter.afe===actual[28];}
   if(!(cfg&4)||r.worstMode&&(pads&0x0180)!==0x0180||P.plcAddressFromConfig(cfg,pads)!==st.plcAddress){owLabEvent('UID und NVM gelesen, dauerhafte RAM-PLC-Freigabe nicht bestätigt.');return 'inconclusive';}
   trace.result='success';r.postBoot=actual;
   trace.accessPath=st.psscRamRecovery?'RAM-Recovery':st.coldStartAfeRestored?'RAM-Messstart':'regulärer Zugriff';
@@ -7394,7 +8491,6 @@ if(typeof document!=='undefined') (function UI(){
   const coverage=['dauerhaft','4 ms','10 ms','200 ms','aus'].map(profile=>{const summaries=(r.matrixSummaries||[]).filter(x=>x.profile===profile);return profile+': '+(summaries.length?summaries.map(x=>x.firmwareLabel+' '+(x.blocked?'nicht durchgeführt':x.successes+'/'+x.total+' erfolgreich')).join(', '):'offen');});
   const durations=entries.map(x=>x.durationMs).filter(Number.isFinite);
   const timing=durations.length?'\nDauer pro Versuch: min '+(Math.min(...durations)/1000).toFixed(2)+' s · Mittel '+(durations.reduce((a,b)=>a+b,0)/durations.length/1000).toFixed(2)+' s · max '+(Math.max(...durations)/1000).toFixed(2)+' s':'';
-  if(r.testMode==='repro')return 'Kommunikations-Reproduktion · 1 Versuch je Startvariante\n'+(r.reproStages||[]).map(x=>x.label+': '+x.result).join('\n')+'\n'+lines.join('\n')+'\nOriginal wiederhergestellt: '+(r.restored?'ja, 64/64 bestätigt':'nicht bestätigt');
   if(r.worstMode)return 'Worst Case – NVM-Schritte: '+(r.worstWrites||[]).map(x=>x.step+' ('+(x.adapter||'ssp3')+', '+x.changes.length+' Wörter, CRC geprüft)').join(', ')+'\n'+(r.worstChecks||[]).map(x=>x.label+' #'+x.repeat+': '+x.result).join('\n')+'\nSchreibtest: '+(r.writerWorstPassed?'bestätigt':'nicht bestätigt')+' · Adaptervergleich: '+(r.compareOther===false?'nicht gewählt':r.compareWorstPassed||r.bridgeWorstPassed?'bestätigt':'nicht bestätigt')+' · Original wiederhergestellt: '+(r.restored?'ja':'nicht bestätigt');
   return 'Testmatrix ('+(r.testMode==='quick'?'5 Standardstarts':r.testMode==='endurance'?'100 Standardstarts':'3 Wiederholungen je Variante')+'; kein Abbruch nach erstem Erfolg)\n'+(lines.join('\n')||'Noch keine Matrixmessung.')+timing+'\n\nProfilabdeckung:\n'+coverage.join('\n')+'\nNur vorhandenes Profil bzw. freigegebene 4-ms-Umstellung wird geprüft.';
  }
@@ -7407,7 +8503,7 @@ if(typeof document!=='undefined') (function UI(){
    owLabSetStage('done','Kein Startup-Fenster aktiv; NVM nur gelesen. Kaltstartmatrix nicht durchgeführt.');await owLabCheckpoint('Matrix aus Sicherheitsgründen übersprungen');return;
   }
   r.matrix??=[];
-  const repetitions=r.testMode==='repro'?1:r.testMode==='quick'?5:r.testMode==='endurance'?100:3;
+  const repetitions=r.testMode==='quick'?5:r.testMode==='endurance'?100:3;
   const variants=['quick','endurance'].includes(r.testMode)?[{id:'auto',mode:'auto'}]:owLabVariants(adapter);
   let successes=0,failed=0,unknown=0;
   for(const variant of variants){
@@ -7436,8 +8532,7 @@ if(typeof document!=='undefined') (function UI(){
      const trace=r.attempts.at(-1);
      entry.result=result;
      entry.accessPath=trace?.accessPath||null;
-     if(r.testMode==='repro')entry.independentRead=trace?.independentRead||null;
-     entry.nvmVerified=!!trace?.postBoot&&CAL.sameNvmImage(trace.postBoot,baseline);
+     entry.nvmVerified=result==='success';
      entry.effectiveBaud=st.bridgeEffectiveBaud??null;
      entry.cookie=st.magicResult?.readVerified?'Registerzugriff nach Cookie bestätigt':st.magicResult?'nicht bestätigt':'nicht separat nachgewiesen';
      if(adapter==='ssp3'&&st.magicResult)entry.accessPath=st.magicResult.readVerified?'Magic-Cookie-Fallback':entry.accessPath;
@@ -7465,7 +8560,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   r.matrixSummary={profile,adapter,firmwareLabel:label,total:variants.length*repetitions,successes,failed,inconclusive:unknown,prewrite};
   (r.matrixSummaries??=[]).push({...r.matrixSummary});
-  r.phase=r.testMode==='repro'?'worst-hold':prewrite?'prepared':'complete';
+  r.phase=prewrite?'prepared':'complete';
   owLabSetStage(prewrite?'backup':'done','Matrix '+profile+' abgeschlossen: '+successes+' erfolgreich, '+failed+' fehlgeschlagen, '+unknown+' nicht eindeutig. Nicht gleichbedeutend mit bestandenem Magic-Cookie-Test.');
   await owLabCheckpoint('Testmatrix abgeschlossen');
   if(!st.chip&&st.port)await owLabDisconnect();
@@ -7577,201 +8672,6 @@ if(typeof document!=='undefined') (function UI(){
   }
   await owLabTest(port,adapter,versions,adapter==='ssp3'?'SSP3':'v0.14');
  }
- function owLabReproClassify(x){
-  if(!x.usb)return 'usb-unavailable';
-  if(x.uidValid&&x.afeValid)return 'uid-and-afe-confirmed';
-  if(x.uidValid)return 'uid-confirmed-afe-not-ready';
-  if(x.crcOk)return 'crc-valid-identity-unconfirmed';
-  if(x.badCrc)return 'crc-error';
-  if(x.edges)return 'edges-no-valid-frame';
-  return 'no-confirmed-frame';
- }
- async function owLabReproReadOnly(label){
-  const r=owLabRecord,entry={label,at:new Date().toISOString(),usb:!!st.port&&!!st.readerAlive&&!st.adapterNoReply,addresses:[]};
-  const rx=(st.bridgePlcAttempts||[]).flatMap(x=>x.addressProbes||[]);
-  entry.edges=rx.some(x=>x.edges>0);entry.badCrc=rx.some(x=>x.result==='PLC_BAD_CRC');entry.crcOk=rx.some(x=>x.result==='CRC_OK');
-  if(entry.usb&&st.iface==='plc'){
-   const old=st.plcAddress,session=st.sessionIndex,port=st.port;
-   const candidates=st.chip&&st.uid?.hex?[old]:[...new Set([old,0x6C,0x7C])];
-   try{
-    for(const address of candidates){
-     if(st.port!==port||st.sessionIndex!==session||st.closing)break;
-     st.plcAddress=address;
-     const p={address:'0x'+h(address),registers:{},errors:{}};
-     entry.addresses.push(p);
-     for(const reg of [0x1C,0x38,0x52,0x50,0x06,0x0A,0x04,0x36,0x2A,0x46]){
-      if(st.port!==port||st.sessionIndex!==session||st.closing)break;
-      try{p.registers[reg]=await readReg(reg,900);entry.crcOk=true;}
-      catch(e){p.errors[reg]=String(e.message||e);if(/CRC8-Prüfung/.test(p.errors[reg]))entry.badCrc=true;
-       if(reg===0x1C&&!entry.crcOk&&!entry.edges)break;}
-     }
-     const w=p.registers,v=w[0x38],hi=w[0x52],lo=w[0x50];
-     p.uidValid=Number.isInteger(v)&&Number.isInteger(hi)&&Number.isInteger(lo)&&(v&0xFFF8)===0x0020&&!!(hi||lo)&&!(hi===65535&&lo===65535);
-     if(p.uidValid){
-      p.uid=h(v,2)+h(hi,2)+h(lo,2);entry.uidValid=true;
-      if(r.uid&&p.uid!==r.uid)throw Error('Andere Chip-UID bei unabhängiger Diagnose.');
-     }
-     p.afe=w[0x1C]??null;p.afeBit11=p.afe===null?null:!!(p.afe&0x0800);
-     try{if(p.afe===null)throw Error('AFE nicht gelesen');decodeSafeAFE(p.afe);p.afeValid=true;}catch(e){p.afeValid=false;p.afeError=e.message;}
-     if(p.uidValid&&p.afeValid)entry.afeValid=true;
-    }
-   }finally{if(st.port===port&&st.sessionIndex===session)st.plcAddress=old;}
-  }
-  entry.result=owLabReproClassify(entry);
-  (r.independentReads??=[]).push(entry);return entry;
- }
- function owLabReproClassifierTests(){
-  const cases=[['USB aus',{},'usb-unavailable'],['Keine Flanken',{usb:true},'no-confirmed-frame'],['Flanken',{usb:true,edges:true},'edges-no-valid-frame'],['CRC falsch',{usb:true,badCrc:true},'crc-error'],['AFE=0 CRC gültig',{usb:true,crcOk:true},'crc-valid-identity-unconfirmed'],['AFE=0 UID gültig',{usb:true,crcOk:true,uidValid:true},'uid-confirmed-afe-not-ready'],['UID/AFE gültig',{usb:true,crcOk:true,uidValid:true,afeValid:true},'uid-and-afe-confirmed']];
-  return cases.map(([label,input,expected])=>({label,expected,actual:owLabReproClassify(input),pass:owLabReproClassify(input)===expected,simulated:true}));
- }
- async function owLabReproProbe(label,read=readReg){
-  const r=owLabRecord,entry={at:new Date().toISOString(),label,result:'inconclusive'};
-  (r.reproProbes??=[]).push(entry);
-  try{const uid=h(await read(0x38),2)+h(await read(0x52),2)+h(await read(0x50),2);entry.uid=uid;entry.cfg=await read(0x06);entry.cmStatus=await read(0x46);entry.result=uid===r.uid?'success':'uid-mismatch';}
-  catch(e){entry.error=String(e.message||e);entry.result='no-confirmed-response';}
-  owLabEvent(label+': '+entry.result,entry);
-  return entry;
- }
- async function owLabReproConnect(port,adapter,label){
-  const r=owLabRecord,versions=owLabWorstVersions(adapter);
-  const successful=(r.matrix||[]).filter(x=>x.adapter===adapter&&x.result==='success').map(x=>x.variant).reverse();
-  const variants=owLabVariants(adapter);
-  const choices=[null,...[...new Set([...successful,...variants.map(v=>v.id)])].map(id=>variants.find(v=>v.id===id)).filter(v=>v&&v.mode!=='auto')];
-  for(const variant of choices){
-   const old=$('plcBaud').value;
-   try{
-    owLabVariant=variant?{...variant,adapter}:null;
-    if(adapter==='bridge'&&variant?.rate)$('plcBaud').value=String(variant.rate);
-    await owLabReopen(port,adapter,label+' / '+(variant?.id||'auto'));
-    if(st.uid?.hex&&st.uid.hex!==r.uid)throw Error('Andere Chip-UID; kein Schreiben.');
-    if(owLabFwMatches(adapter,versions)&&st.uid?.hex===r.uid&&owLabWorstWriterReady(adapter)){
-     const actual=await owLabRead();
-     if(!CAL.sameNvmImage(actual,r.programmed||r.original))throw Error('NVM-Abweichung; kein Schreiben.');
-     return actual;
-    }
-   }catch(e){if(!owLabRetryableRead(e))throw e;owLabEvent('Recovery-Lesefehler: '+e.message);}
-   finally{owLabVariant=null;$('plcBaud').value=old;}
-  }
-  throw Error('Kein sicherer Recovery-Schreibzugriff bestätigt. Original nicht wiederhergestellt; JSON exportieren.');
- }
- async function owLabReproRestore(port,adapter){
-  const r=owLabRecord;
-  if(!r.original||!r.uid||['programming','write-uncertain'].includes(r.phase))throw Error('Unklarer Schreibzustand; keine automatische Wiederherstellung.');
-  r.restoreAdapter=adapter;r.phase='worst-hold';
-  await owLabCheckpoint('Original wiederherstellen: UID und vollständiges aktuelles NVM prüfen.');
-  const current=await owLabReproConnect(port,adapter,'Recovery vor Restore');
-  const plan=owLabWorstPlan(current,r.original,'restore');
-  if(plan.changes.length){r.planned=plan.after;r.changes=plan.changes;await owLabCheckpoint('Restore-Plan gesichert');await owLabWrite(plan);}
-  else{r.programmed=current.slice();r.verified=true;}
-  r.phase='worst-hold';await owLabCheckpoint('Original im NVM rückgelesen; Neustartprüfung folgt.');
-  await owLabReproConnect(port,adapter,'Original nach Neustart');
-  r.postBoot=await owLabRead();
-  if(!CAL.sameNvmImage(r.postBoot,r.original))throw Error('Original nach Neustart nicht bestätigt.');
-  r.restored=true;r.phase='complete';
-  r.reproCoverageComplete=r.reproRevision===3&&r.reproStages?.length===17&&r.reproStages.every(x=>/recovered/.test(x.result))&&r.endurance?.attempts.length===100&&r.endurance?.live.length>0;
-  owLabSetStage('done',(r.reproCoverageComplete?'Testmatrix vollständig abgearbeitet. ':'Test beendet – Teilprüfungen offen oder nicht bestätigt. ')+'Original-NVM 64/64 nach Wiederverbindung bestätigt; Einzelergebnisse im JSON.');
-  await owLabCheckpoint('Original wiederhergestellt.');
- }
- async function owLabReproStart(port){
-  const r=owLabRecord,adapter=r.writerAdapter,versions=owLabWorstVersions(adapter);
-  r.reproRevision=3;r.reproStages=[];r.reproProbes=[];r.independentReads=[];r.classifierTests=owLabReproClassifierTests();
-  r.coverageLimits=['Kein vollständiges fremdes NVM / keine fremden DSP- oder Werkskoeffizienten','AFE=0 wird klassifiziert/simuliert, nicht absichtlich ins NVM geschrieben','Nur der angeschlossene Programmer; kein automatischer physischer Adapterwechsel','I2C nicht automatisch getestet: separate Verdrahtung erforderlich','VDD/AODO und Magic-Cookie-Flanken nicht elektrisch gemessen'];
-  await owLabReopen(port,adapter,'Reproduktion: Originalverbindung');
-  owLabWorstWriterAssert(adapter);
-  if(r.uid&&r.uid!==st.uid.hex)throw Error('Andere Chip-UID.');
-  r.uid=st.uid.hex;r.writerFirmware=owLabFirmware();
-  owLabSetStage('backup','Testprint prüfen · 64 NVM-Wörter und CRC lesen');
-  r.original=await owLabRead();r.originalStartup=CAL.oneWireStartupStatus(r.original);
-  owLabWorstPlan(r.original,r.original,'restore');
-  await owLabCheckpoint('Original dauerhaft gesichert; freigegebene PLC-/Startup-, AODO-, AFE-Code- und CRC-Felder dürfen geändert werden.');
-  await owLabDrainLive();
-  st.calTask=true;st.writing=true;st.ramWriteScope='nvm';
-  try{
-   const before=await owLabReproProbe('Isolierter CM-Abschluss: vorher');
-   if(before.result!=='success')throw Error('Keine bestätigte Sensorantwort vor CM-Test.');
-   await maintWrite(0x4E,0);
-   const after=await owLabReproProbe('Isolierter CM-Abschluss: nachher');
-   if(after.result==='uid-mismatch')throw Error('Andere Chip-UID.');
-  }finally{st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();}
-  try{
-   await owLabMatrix(port,adapter,versions,'Original',false,true);
-   const phases=[
-    ['repro-perm4','Permanent PLC, Interface-Code 4'],
-    ['repro-perm6','Feldprofil: permanentes PLC / Interface-Code 6'],
-    ['repro-timed2','Feldübergang 6 → 2: 4 ms'],
-    ['repro-field200','Feldprofil: 200 ms'],['repro-field10','Feldprofil: 10 ms'],
-    ['repro-timed2','Feldprofil: 4 ms / beide Freigaben aktiv'],
-    ['repro-up-off','4 ms / Upstream aus'],['repro-rw-off','4 ms / Registerzugriff aus'],
-    ['repro-both-off','4 ms / beide Freigaben aus'],
-    ['repro-clip-off','4 ms / Clipping aus'],['repro-clip-on','4 ms / Clipping 0.25–4.75 V (nominal 5 V)'],
-    ['repro-field-output','Feldprofil / AODO-Modus, Skalierung und Clipping'],
-    ['repro-field-afe','Feldprofil / gültige AFE-Gain-Offset-Codes'],
-    ['repro-perm6','Feldübergang Wiederholung 2: permanent'],['repro-timed2','Feldübergang Wiederholung 2: 4 ms'],
-    ['repro-field-afe-perm','Feldübergang Wiederholung 3: AFE/AODO-Feldprofil permanent'],['repro-field-afe','Feldübergang Wiederholung 3: AFE/AODO-Feldprofil 4 ms']
-   ];
-   for(const [step,label] of phases){
-    const entry={step,label,result:'pending'};r.reproStages.push(entry);
-    const target=(()=>{try{return owLabWorstPlan(r.programmed||r.original,r.original,step)}catch(e){entry.result='skipped: '+e.message;return null}})();
-    if(!target){await owLabCheckpoint(label+' übersprungen: ungültiges Ziel');continue;}
-    const current=await owLabReproConnect(port,adapter,'Vor '+label);
-    const plan=owLabWorstPlan(current,r.original,step);
-    entry.before={cfg:current[17],pads0:current[18],pads1:current[19],afe:current[28],crc:current[63]};entry.target={cfg:plan.after[17],pads0:plan.after[18],pads1:plan.after[19],afe:plan.after[28],crc:plan.after[63]};entry.changedWords=plan.changes.map(x=>x.index);entry.exactFieldTransition=current[17]===0x6C06&&plan.after[17]===0x6C02&&current[18]===0x4000&&plan.after[18]===0x4000&&current[19]===0x099F&&plan.after[19]===0x099F;
-    if(plan.changes.length){r.planned=plan.after;r.changes=plan.changes;await owLabCheckpoint(label+' – exakter Änderungsplan');owLabSetStage('program',label);await owLabWrite(plan);}
-    else{r.programmed=current.slice();r.verified=true;owLabEvent(label+': Ziel bereits vorhanden; kein Schreibvorgang.');}
-    r.phase='worst-hold';await owLabCheckpoint(label+' – Recovery-Matrix folgt');
-    await owLabMatrix(port,adapter,versions,label);
-    entry.matrix={...r.matrixSummary};entry.result=entry.matrix.successes?(plan.changes.length?'programmed/recovered ':'already-present/recovered ')+'('+entry.matrix.successes+'/'+entry.matrix.total+')':'no-confirmed-recovery';
-    await owLabCheckpoint(label+': '+entry.result);
-    if(!entry.matrix.successes)throw Error('Keine bestätigte Recovery für '+label+'; keine weitere Testprogrammierung.');
-   }
-   await owLabReproEndurance(port,adapter);
-  }catch(e){
-   owLabEvent('Reproduktionsmatrix beendet: '+e.message);
-   if(['programming','write-uncertain'].includes(r.phase)||/Andere Chip-UID|NVM-Abweichung/.test(e.message))throw e;
-  }
-  await owLabReproRestore(port,adapter);
- }
- async function owLabReproEndurance(port,adapter){
-  const r=owLabRecord,versions=owLabWorstVersions(adapter);
-  r.endurance={target:100,attempts:[],live:[],nvmWrites:0};
-  await owLabCheckpoint('Dauertest: 100 Wiederverbindungen ohne NVM-Programmierung.');
-  for(let i=1;i<=100;i++){
-   owLabSetStage('restart','Dauertest: Wiederverbindung '+i+'/100');
-   const e={repeat:i,at:new Date().toISOString(),result:'inconclusive'},start=Date.now();
-   r.endurance.attempts.push(e);
-   try{
-    await owLabDisconnect();await sleep(1000);await owLabConnect(port,adapter);
-    e.startAttempts=debugValue(st.bridgePlcAttempts||[]);e.ssp3Trials=debugValue(st.startupTrials||[]);e.uid=st.uid?.hex||null;
-    if(e.uid&&e.uid!==r.uid)throw Error('Andere Chip-UID im Dauertest.');
-    if(owLabFwMatches(adapter,versions)&&st.chip&&e.uid===r.uid){
-     e.afe=await readReg(0x1C);e.cfg=await readReg(0x06);e.adc=await readReg(0x2A);
-     e.result='uid-and-registers-confirmed';
-     if(i%10===0||i===100){
-      e.nvmVerified=false;
-      const w=await owLabRead();
-      if(!CAL.sameNvmImage(w,r.programmed||r.original))throw Error('NVM-Abweichung im Dauertest.');
-      e.nvmVerified=true;
-     }
-    }else{e.result='no-confirmed-uid';e.diagnostic=await owLabReproReadOnly('Dauertest '+i);}
-   }catch(error){e.error=String(error.message||error);e.result='inconclusive';if(/Andere Chip-UID|NVM-Abweichung/.test(e.error))throw error;}
-   e.durationMs=Date.now()-start;
-   if(i%10===0||i===100)await owLabCheckpoint('Dauertest '+i+'/100 protokolliert');
-  }
-  await owLabReproConnect(port,adapter,'Dauertest: Live-Register');
-  owLabSetStage('verify','Live-Kommunikation 120 Sekunden prüfen');
-  const until=Date.now()+120000;
-  while(Date.now()<until){
-   const e={at:new Date().toISOString()};
-   try{
-    if(st.uid?.hex!==r.uid)throw Error('Andere Chip-UID im Live-Test.');
-    e.adc=await readReg(0x2A);e.afe=await readReg(0x1C);e.status=await readReg(0x36);e.ok=true;
-   }catch(error){e.error=String(error.message||error);e.ok=false;if(/Andere Chip-UID/.test(e.error))throw error;}
-   r.endurance.live.push(e);
-   if(r.endurance.live.length%30===0)await owLabCheckpoint('Live-Test: '+r.endurance.live.length+' Messungen');
-   await sleep(500);
-  }
-  await owLabCheckpoint('Dauertest und Live-Kommunikation abgeschlossen.');
- }
  async function owLabWorstVerify(port,adapter,versions,label,count=3){
   const r=owLabRecord;
   let successes=0;
@@ -7788,7 +8688,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   if(successes!==count)throw Error(label+': '+successes+'/'+count+' Wiederverbindungen bestätigt.');
  }
- const owLabWorstVersions=adapter=>adapter==='bridge'?(owLabRecord?.testMode==='repro'?['0.14','0.15','0.16','0.17']:['0.14']):null;
+ const owLabWorstVersions=adapter=>adapter==='bridge'?['0.14']:null;
  const owLabWorstName=adapter=>adapter==='bridge'?'ESP32 v0.14':'SSP3';
  async function owLabWorstWriteStep(port,step,adapter=owLabRecord.writerAdapter||'ssp3'){
   const r=owLabRecord,base=r.programmed||r.original,versions=owLabWorstVersions(adapter),name=owLabWorstName(adapter);
@@ -7852,21 +8752,14 @@ if(typeof document!=='undefined') (function UI(){
    if(!owLabLoaded)throw Error('Testprotokoll wird noch geladen.');
    if(action==='start'){
     if(owLabPending())throw Error('Offenen Test fortsetzen oder Protokoll exportieren.');
-    const testMode='repro';
-    const worstMode=['worst','repro'].includes(testMode);
-    adapter=st.port&&['ssp3','bridge'].includes(st.adapterKind)?st.adapterKind:($('adapterType').value==='bridge'?'bridge':'ssp3');
-    const compareOther=testMode==='worst'&&!!$('owLabWorstCompare')?.checked;
+    const testMode=$('owLabMode')?.value||'matrix';
+    const worstMode=testMode==='worst';
+    adapter=owLabAdapter();
+    const compareOther=worstMode&&!!$('owLabWorstCompare')?.checked;
     const readOnly=!worstMode&&(!!$('owLabReadOnly')?.checked||['quick','endurance'].includes(testMode));
     if(owLabRecord?.verified&&owLabRecord.uid===st.uid?.hex&&!readOnly&&!worstMode)throw Error('Sensor bereits programmiert. Adaptervergleich statt erneutem NVM-Schreiben verwenden.');
-    // The single visible start button explicitly authorizes the destructive DEV test.
-    // A browser USB chooser is only needed if there is no current connection.
-    port=st.port||await navigator.serial.requestPort();
-    if(!st.port){
-     const vid=port.getInfo?.().usbVendorId;
-     if(vid===0x0403)adapter='ssp3';
-     else if(vid===0x303A||vid===0x2341||vid===0x1A86||vid===0x10C4)adapter='bridge';
-    }
-    $('owLabAdapter').value=adapter;
+    if(!window.confirm('Entbehrlicher Testsensor, schaltbare Versorgung und AODO geprüft? '+(worstMode?'Worst Case: NVM am '+(adapter==='bridge'?'ESP32 v0.14':'SSP3')+' tatsächlich schreiben, 4 ms mit Upstream/Registerzugriff aus, '+(compareOther?'zweiten Programmer vergleichen, ':'')+'Original wiederherstellen. Bei Fehler kann der Sensor nicht erreichbar bleiben.':readOnly?'Nur vorhandenes NVM-Profil testen; keine NVM-Programmierung.':'Bei permanentem PLC einmalige 4-ms-NVM-Umstellung nach geprüfter Sicherung.')))return;
+    port=st.port&&owLabMatches(adapter)?st.port:await navigator.serial.requestPort();
     if(owLabRecord&&owLabRecord.runId)await owLabStore();
     owLabRecord={schema:1,runId:new Date().toISOString()+'-'+Math.random().toString(36).slice(2),appVersion:document.body.dataset.appVersion,uid:owLabMatches(adapter)?st.uid?.hex||null:null,baselineAdapter:adapter,testMode,worstMode,writerAdapter:worstMode?adapter:null,compareOther,matrixEnabled:true,matrixReadOnly:readOnly,matrix:[],phase:'preparing',createdAt:new Date().toISOString(),original:null,planned:null,changes:[],attempts:[],snapshots:[],events:[]};
     owLabJournal=[];owLabStorageError='';
@@ -7877,7 +8770,7 @@ if(typeof document!=='undefined') (function UI(){
     if(owLabRecord.worstMode&&owLabRecord.phase!=='complete'){
      if(action!=='continue')throw Error('Worst-Case-Test zuerst fortsetzen oder Original wiederherstellen.');
      const writer=owLabRecord.writerAdapter||'ssp3';
-     adapter=owLabRecord.testMode==='repro'?(st.port&&['ssp3','bridge'].includes(st.adapterKind)?st.adapterKind:writer):owLabRecord.phase==='worst-bridge'?(owLabRecord.compareOther===false?writer:writer==='bridge'?'ssp3':'bridge'):($('owLabRestoreAdapter')?.value||writer);
+     adapter=owLabRecord.phase==='worst-bridge'?(owLabRecord.compareOther===false?writer:writer==='bridge'?'ssp3':'bridge'):($('owLabRestoreAdapter')?.value||writer);
     }else if(action==='compare'){
      if(!owLabHasBaseline())throw Error('Kein verifiziertes Referenz-NVM vorhanden.');
      const target=$('owLabCompareAdapter').value;
@@ -7896,9 +8789,7 @@ if(typeof document!=='undefined') (function UI(){
    }
    owLabBusy=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;autoReconnectEnabled=false;cancelAutoReconnect();owLabRender();
    await owLabCheckpoint(action==='start'?'Geführten Hardwaretest gestartet.':'Test fortgesetzt: '+action);
-   if(owLabRecord.testMode==='repro'&&action==='start')await owLabReproStart(port);
-   else if(owLabRecord.testMode==='repro'&&owLabRecord.phase!=='complete')await owLabReproRestore(port,adapter);
-   else if(owLabRecord.worstMode&&action==='start')await owLabWorstStart(port);
+   if(owLabRecord.worstMode&&action==='start')await owLabWorstStart(port);
    else if(owLabRecord.worstMode&&owLabRecord.phase!=='complete')await owLabWorstContinue(port,adapter);
    else if(action==='start'||owLabRecord.phase==='await-ssp3'){
     await owLabPrepareAndProgram(port,adapter,action!=='start');
@@ -7922,32 +8813,26 @@ if(typeof document!=='undefined') (function UI(){
     owLabSnapshot('Ende der Testphase');
     try{await owLabCheckpoint('Phase abgeschlossen: '+owLabRecord.phase)}catch(e){owLabStorageError='Lokale Speicherung fehlgeschlagen: '+e.message+' – jetzt JSON exportieren.';}
     owLabBusy=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;autoReconnectEnabled=oldAuto;autoReconnectSuppressed=true;cancelAutoReconnect();
-    if(owLabRecord.phase!=='write-uncertain'&&owLabRecord.phase!=='programming'&&!(owLabRecord.testMode==='repro'&&!owLabRecord.restored&&owLabRecord.writeStarted)&&st.chip)startLive();
+    if(owLabRecord.phase!=='write-uncertain'&&owLabRecord.phase!=='programming'&&st.chip)startLive();
     owLabRender();
    }
    if(message)$('owLabState').textContent=message+(owLabStorageError?' · '+owLabStorageError:'');
   }
  }
- function openReproLab(){toggleSettings(false);$('owLabAdapter').value=st.port?st.adapterKind:$('adapterType').value;$('owLabMode').value='repro';owLabRender();if(!$('owLabDialog').open)$('owLabDialog').showModal();void owLabLoad().then(owLabRender);}
  // Optional lab initialization must never prevent the normal USB startup.
  try{
- $('owLabMode').value='repro';
- $('owLabStart').textContent='Kompletttest starten';
- $('owLabTitle').textContent='DEV R3 · Kommunikation & Recovery';
  $('expertMode').addEventListener('change',owLabRender);
-
- $('owLabOpen').addEventListener('click',openReproLab);
- window.addEventListener('hashchange',()=>{if(location.hash==='#kommunikation-test'&&uiReady)openReproLab();});
+ $('owLabOpen').addEventListener('click',()=>{toggleSettings(false);$('owLabAdapter').value=st.adapterKind==='ssp3'?'ssp3':'bridge';owLabRender();$('owLabDialog').showModal();void owLabLoad().then(owLabRender)});
  $('owLabAdapter').addEventListener('change',owLabRender);
  $('owLabMode')?.addEventListener('change',owLabRender);
  $('owLabCompare').addEventListener('click',()=>owLabRun('compare'));
  $('owLabClose').addEventListener('click',()=>{if(!owLabBusy)$('owLabDialog').close()});
  $('owLabDialog').addEventListener('cancel',e=>{if(owLabBusy)e.preventDefault()});
- $('owLabStart').addEventListener('click',()=>owLabRun(owLabPending()?'continue':'start'));
+ $('owLabStart').addEventListener('click',()=>owLabRun('start'));
  $('owLabContinue').addEventListener('click',()=>owLabRun('continue'));
  $('owLabManual').addEventListener('click',()=>{if(window.confirm('Sensorversorgung sicher trennen und wieder anschliessen; ESP32 v0.14 unverändert lassen. Danach wird der Start erneut geprüft.'))owLabRun('manual')});
  $('owLabFinish').addEventListener('click',async()=>{if(owLabBusy||!owLabRecord||owLabRecord.worstMode&&!owLabRecord.restored||!window.confirm('Test ohne weitere Programmierung abschliessen? Protokoll bleibt exportierbar.'))return;owLabRecord.phase='complete';owLabSetStage('done','Test durch Benutzer abgeschlossen.');try{await owLabCheckpoint('Test abgeschlossen')}catch(e){owLabStorageError=e.message}owLabRender()});
- $('owLabExport').addEventListener('click',()=>{if(owLabRecord)download('ELMOS_Kommunikation_Diagnose_'+(owLabRecord.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',JSON.stringify({schema:2,record:owLabRecord,journal:owLabJournal,storageError:owLabStorageError,exportedWhileRunning:owLabBusy,exportStage:owLabStage,exportDetail:owLabDetail,limitations:['VDD physikalisch nicht gemessen','Interne Magic-Cookie-Bits/Flanken der Firmware v0.14 über USB nicht sichtbar','Journal enthält alle während des Labortests erfassten Host-USB-Einträge und Registerlesungen. Bei Browserabsturz sind nur gespeicherte Checkpoints verfügbar.']},null,2))});
+ $('owLabExport').addEventListener('click',()=>{if(owLabRecord)download('ELMOS_OneWire_Lab_'+(owLabRecord.uid||'Diagnose')+'.json',JSON.stringify({schema:2,record:owLabRecord,journal:owLabJournal,storageError:owLabStorageError,exportedWhileRunning:owLabBusy,exportStage:owLabStage,exportDetail:owLabDetail,limitations:['VDD physikalisch nicht gemessen','Interne Magic-Cookie-Bits/Flanken der Firmware v0.14 über USB nicht sichtbar','Journal enthält alle während des Labortests erfassten Host-USB-Einträge und Registerlesungen. Bei Browserabsturz sind nur gespeicherte Checkpoints verfügbar.']},null,2))});
  owLabRender();
  }catch(error){
   debugAppend('errors',{kind:'labUiInit',message:String(error.message||error),stack:error.stack});
@@ -7968,6 +8853,5 @@ if(typeof document!=='undefined') (function UI(){
   return;
  }
  // Start automatic USB access only after all modules and the initial UI are ready.
- if(location.hash==='#kommunikation-test'){try{openReproLab()}catch(e){show('connMsg','DEV-Kommunikationstest: '+e.message,'error')}}
- else if(!demoEnabled&&webSerialAvailable())setTimeout(()=>auto().catch(()=>{}),350);
+ if(!demoEnabled&&webSerialAvailable())setTimeout(()=>auto().catch(()=>{}),350);
 })();

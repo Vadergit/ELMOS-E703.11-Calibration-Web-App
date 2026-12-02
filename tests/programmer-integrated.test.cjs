@@ -1,0 +1,178 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+test('programmer is a settings action, not a new window',()=>{
+ const html=read('index.html');
+ assert.match(html,/<button[^>]+id="programmerOpen"/);
+ assert.match(html,/programmer-integrated\.js\?v=6/);
+ assert.doesNotMatch(html,/<a href="firmware-update\.html"[^>]*class="settings-resource-link"/);
+});
+test('exclusive firmware handover closes original port before installer and restores same port',()=>{
+ const app=read('app.js'),run=app.slice(app.indexOf('async run({board,port,version,install,report})'),app.indexOf('function recoveryEligibility'));
+ assert.match(run,/programmerBusy=true;cancelAutoReconnect/);
+ assert.ok(run.indexOf('await st.cmdQueue')<run.indexOf('await disconnect()'));
+ assert.ok(run.indexOf('await disconnect()')<run.indexOf('await install(port)'));
+ assert.match(run,/ports\.includes\(port\)/);
+ assert.match(run,/await connect\(port\)/);
+ assert.match(run,/exchange\('\.VERSION'/);
+ assert.match(run,/finally\{\s*programmerBusy=false/);
+ assert.match(app,/return !programmerBusy&&!recoveryBlocked/);
+});
+test('flasher checks chip, avoids eraseAll, and offers bootloader permission only when needed',()=>{
+ const js=read('programmer-integrated.js');
+ assert.match(js,/ESP32-C3/);
+ assert.match(js,/eraseAll:false/);
+ assert.match(js,/calculateMD5Hash/);
+ assert.match(js,/if\(!boot\)boot=await requestBoot\(\)/);
+ assert.match(js,/host\.info\(\)\.port\|\|await navigator\.serial\.requestPort/);
+ assert.match(js,/await flashCaterina/);
+});
+
+const vm=require('node:vm');
+function harness({busy=false,closeOk=true,missing=false,wrongVersion=false,flashFails=false,fresh=false,wrongUsb=false,selectedBoard='esp',noReply=false,versionTimeout=false}={}){
+ const src=read('app.js'),start=src.indexOf(' function programmerUsbFamily(port)'),end=src.indexOf(' function recoveryEligibility(){',start);
+ assert.ok(start>=0&&end>start);
+ const events=[],port={readable:{},writable:{},getInfo:()=>wrongUsb?{usbVendorId:0x0403,usbProductId:0x6001}:{usbVendorId:0x303a,usbProductId:0x1001}};
+ const st={port,adapterKind:'bridge',bridgeBoard:fresh?null:'ESP32-C3 SuperMini',chip:!fresh,adapterNoReply:fresh,readerAlive:true,cmdQueue:Promise.resolve(),manualLivePause:false};
+ const context={window:{},st,demoEnabled:false,uiReady:true,programmerBusy:false,programmerProgressReporter:null,recoveryNeedsRefresh:false,
+ webSerialAvailable:()=>true,recoveryBlocked:()=>false,recoveryBusy:()=>busy,shouldConfirmPageLeave:()=>false,
+ cancelAutoReconnect:()=>events.push('cancelAuto'),clearTimeout:()=>{},postConnectProfileTimer:null,
+ stopLive:()=>events.push('stop'),startLive:()=>events.push('live'),renderStatus:()=>{},logging:()=>{},
+ disconnect:async()=>{events.push('disconnect');if(!closeOk)return false;st.port=null;port.readable=port.writable=null;st.chip=false;return true;},
+ navigator:{serial:{getPorts:async()=>missing?[]:[port]}},sleep:async()=>{},$:()=>({}),
+ connect:async p=>{assert.equal(p,port);events.push('connect');st.port=p;st.readerAlive=true;st.chip=true;st.adapterNoReply=noReply;st.bridgeBoard=noReply?null:'ESP32-C3 SuperMini';port.readable=port.writable={};},
+ exchange:async cmd=>{assert.equal(cmd,'.VERSION');events.push('version');if(versionTimeout)throw Error('Timeout');return wrongVersion?'# ESP32-C3 v0.17':'# ESP32-C3 v0.20';},
+ autoReconnectSuppressed:false};
+ vm.runInNewContext(src.slice(start,end),context);
+ const run=()=>context.window.ELMOS_PROGRAMMER.run({board:selectedBoard,port,version:'0.20',report:()=>{},install:async p=>{
+  assert.equal(p,port);assert.equal(st.port,null);assert.equal(context.programmerBusy,true);events.push('flash');if(flashFails)throw Error('flash error');
+ }});
+ return {events,context,st,run};
+}
+test('simulated successful update releases, flashes, reconnects exact port and verifies version in order',async()=>{
+ const h=harness();const result=await h.run();
+ assert.equal(result.connected,true);assert.equal(result.version,'0.20');
+ assert.deepEqual(h.events,['cancelAuto','stop','disconnect','flash','connect','version','live']);
+ assert.equal(h.context.programmerBusy,false);
+});
+test('pending operation or failed port release never starts a flash',async()=>{
+ for(const options of [{busy:true},{closeOk:false}]){
+  const h=harness(options);await assert.rejects(h.run());
+  assert.ok(!h.events.includes('flash'));assert.equal(h.context.programmerBusy,false);
+ }
+});
+test('missing original port does not reconnect to another device or claim verified version',async()=>{
+ const h=harness({missing:true});const result=await h.run();
+ assert.equal(result.connected,false);assert.ok(!h.events.includes('connect'));
+ assert.equal(h.context.autoReconnectSuppressed,true);
+});
+test('flash failure or mismatched version releases the busy state and does not report success',async()=>{
+ for(const options of [{wrongVersion:true},{flashFails:true}]){
+  const h=harness(options);await assert.rejects(h.run());
+  assert.equal(h.context.programmerBusy,false);
+ }
+});
+
+test('programmer redirects connection progress to one surface without opening a global modal',()=>{
+ const app=read('app.js');
+ const a=app.indexOf(' function renderOperationProgress(){'),b=app.indexOf(' async function withProgress(',a);
+ const events=[],panel={hidden:false},dialog={open:true,close(){events.push('close');this.open=false;},showModal(){events.push('open');this.open=true;}};
+ const dock={append(){events.push('dock');}};
+ const context={runningOperations:[{label:'USB',blocking:true}],programmerViewOpen:true,programmerProgressReporter:(label,meta)=>events.push([label,meta.phase]),$:(id)=>({operationProgress:panel,operationProgressDialog:dialog,operationProgressDock:dock,operationProgressBar:{}}[id])};
+ vm.runInNewContext(app.slice(a,b)+';renderOperationProgress();const op=beginOperation("USB reconnect",true);op.update("Handshake");op.finish();',context);
+ assert.equal(panel.hidden,true);
+ assert.equal(dialog.open,false);
+ assert.deepEqual(events,['close','dock',['USB reconnect',4],['Handshake',4]]);
+});
+test('programmer has one persistent step panel, thicker progress and opaque stable backdrop',()=>{
+ const js=read('programmer-integrated.js');
+ assert.match(js,/#programmerDialog::backdrop\{background:color-mix\(in srgb,Canvas 82%,#6e8194\)/);
+ assert.match(js,/height:16px/);
+ assert.match(js,/id="programmerBar"/);
+ assert.match(js,/Schritt '\+phase\+'\/5/);
+ assert.match(js,/percent:total>0/);
+ assert.doesNotMatch(js,/programmerProgress'\)\.hidden/);
+});
+
+test('integrated programmer shows original numbered pinout for selected board without expanding details',()=>{
+ const js=read('programmer-integrated.js'),original=read('firmware-update.html');
+ assert.doesNotMatch(js,/v0\.(20|17)[^<]*\(Labor\)/);
+ assert.match(js,/Firmware noch nicht vollständig hardwarevalidiert/);
+ for(const [name,id,asset] of [['esp32','Esp','esp32-c3-supermini'],['pro-micro','Pro','pro-micro']]){
+  const start=original.indexOf('<section class="board" aria-labelledby="'+name+'">');
+  const end=original.indexOf('</section>',start);
+  const board=original.slice(start,end);
+  const figure=board.match(/<figure>[\s\S]*?<\/figure>/)[0];
+  const table=board.match(/<table[\s\S]*?<\/table>/)[0];
+  assert.ok(js.includes(figure),'Original labelled board photo preserved');
+  assert.ok(js.includes(table),'Original complete pin mapping preserved');
+  assert.ok(fs.existsSync(path.join(__dirname,'..','assets','boards',asset+'.png')));
+  assert.match(js,new RegExp('id="programmerPinout'+id+'"'));
+ }
+ assert.match(js,/\$\('programmerPinoutEsp'\)\.hidden=board\.value!=='esp'/);
+ assert.match(js,/\$\('programmerPinoutPro'\)\.hidden=board\.value!=='pro'/);
+ assert.match(js,/<aside class="programmer-pinouts"/);
+ assert.doesNotMatch(js,/<details><summary>Anschlusspläne/);
+});
+
+test('new ESP32 without ELMOS firmware can flash the already-open USB port',async()=>{
+ const h=harness({fresh:true});
+ assert.equal(h.context.window.ELMOS_PROGRAMMER.info().awaitingFirmware,true);
+ assert.equal(h.context.window.ELMOS_PROGRAMMER.eligibility('esp'),'');
+ assert.equal((await h.run()).connected,true);
+ assert.ok(h.events.includes('flash'));
+});
+test('unconfirmed incompatible port or wrong board selection cannot flash',async()=>{
+ for(const options of [{fresh:true,wrongUsb:true},{fresh:true,selectedBoard:'pro'}]){
+  const h=harness(options);await assert.rejects(h.run(),/passt nicht/);
+  assert.ok(!h.events.includes('flash'));
+ }
+});
+test('unprogrammed known USB board is excluded from background sensor retries',()=>{
+ const app=read('app.js');
+ assert.match(app,/!programmerViewOpen&&!programmerAwaitingFirmware\(\)/);
+ assert.match(app,/n===3\|\|programmerAwaitingFirmware\(\)\|\|programmerBusy\)break/);
+ assert.match(app,/if\(programmerAwaitingFirmware\(\)\)\{\s*cancelAutoReconnect/);
+ assert.match(app,/vid===0x303a&&pid===0x1001/);
+ assert.match(app,/\[0x9203,0x9204,0x9205,0x9206\]/);
+});
+test('visible patch version and installer cache key advanced',()=>{
+ const html=read('index.html');
+ assert.match(html,/data-app-version="0\.7\.300"/);
+ assert.match(html,/E703\.11 · PSSC · v0\.7\.300/);
+ assert.match(html,/programmer-integrated\.js\?v=6&amp;release=0\.7\.300/);
+});
+
+test('completed flash with missing USB port explicitly instructs physical USB power cycle, not another flash',()=>{
+ const js=read('programmer-integrated.js');
+ assert.match(js,/USB-Kabel ab- und wieder anstecken/);
+ assert.match(js,/Firmware geschrieben\. USB-Kabel am Programmer abziehen, kurz warten und wieder einstecken/);
+ assert.match(js,/Kein erneutes Flashen nötig\. Die Firmware-Versionsprüfung steht noch aus/);
+});
+
+test('after flash a failed adapter handshake is attempted only once',async()=>{
+ const h=harness({noReply:true});
+ const result=await h.run();
+ assert.equal(result.connected,false);
+ assert.equal(h.events.filter(e=>e==='connect').length,1);
+ assert.equal(h.events.filter(e=>e==='flash').length,1);
+ assert.equal(h.st.port,null);
+});
+test('version query timeout after flash returns the manual USB restart state',async()=>{
+ const h=harness({versionTimeout:true});
+ assert.equal((await h.run()).connected,false);
+ assert.equal(h.events.filter(e=>e==='connect').length,1);
+ assert.equal(h.st.port,null);
+});
+test('mandatory USB restart modal is shown after failed reconnect, not during flash',()=>{
+ const js=read('programmer-integrated.js'),app=read('app.js');
+ assert.match(app,/for\(let i=0;i<6;i\+\+\)/);
+ assert.match(js,/restartDialog\.id='programmerRestartDialog'/);
+ assert.match(js,/restartDialog\.addEventListener\('cancel',e=>e\.preventDefault\(\)\)/);
+ assert.match(js,/if\(needsUsbRestart\)showRestartPrompt\(\)/);
+ assert.match(js,/USB wieder eingesteckt – weiter/);
+ assert.match(js,/if\(dialog\.open\)dialog\.close\(\)/);
+});

@@ -247,8 +247,6 @@ header.top .live-overview{grid-template-columns:repeat(5,minmax(0,1fr));min-widt
 header.top .live-kpi{min-width:0;min-height:58px;padding:5px 7px}
 header.top .live-kpi-reading,header.top .live-kpi-primary .live-kpi-reading{font-size:17px;line-height:1.18;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:normal;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
 header.top .live-kpi-label,header.top .live-kpi-unit{min-width:0;overflow-wrap:anywhere;white-space:normal}
-header.top .live-pressure-meta{flex-wrap:wrap;gap:3px}
-header.top .live-pressure-meta #livePressureUnit{min-width:0;overflow-wrap:anywhere}
 header.top .live-connection{min-width:0;width:100%}
 header.top .connection-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:100%;min-width:0;gap:5px}
 header.top .connection-actions>button,header.top .connection-actions>.chip{flex:0 0 auto;max-width:100%}
@@ -257,3 +255,40 @@ header.top #liveDiagnostic{min-width:0;overflow-wrap:anywhere}
 @media(max-width:1320px){header.top{grid-template-columns:minmax(205px,1fr) minmax(0,2fr)}header.top .brand{grid-row:1;grid-column:1}header.top .live-connection{grid-row:1;grid-column:2}header.top .live-overview{grid-row:2;grid-column:1/-1}}
 @media(max-width:620px){header.top{grid-template-columns:minmax(0,1fr)}header.top .brand{grid-row:1;grid-column:1}header.top .live-overview{grid-row:2;grid-column:1;grid-template-columns:repeat(3,minmax(0,1fr))}header.top .live-connection{grid-row:3;grid-column:1;align-items:flex-start}header.top .connection-actions,header.top .live-meta{justify-content:flex-start}header.top .live-kpi{min-height:45px}header.top .live-kpi-reading,header.top .live-kpi-primary .live-kpi-reading{font-size:15px}}
 @media(max-width:370px){header.top .live-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Optional USER-ID: no empty grid track when no ID is assigned. */
+@media(min-width:621px){header.top .live-overview.has-user-id{grid-template-columns:repeat(6,minmax(0,1fr))}}
+header.top .live-overview.has-user-id .live-kpi-primary{border-radius:0}
+header.top .live-kpi-user-id{border-radius:0 9px 9px 0}
+header.top .live-kpi-user-id .live-kpi-reading{font-size:16px}
+
+/* v0.7.226: all telemetry cards share label, value and unit tracks.
+   A multi-line status must never shift the number in only one card. */
+header.top .live-kpi{display:grid;grid-template-rows:minmax(2.3em,auto) auto 1fr;align-content:start;align-items:start;justify-content:stretch;row-gap:2px;padding:6px 7px;min-height:0}
+header.top .live-kpi[hidden]{display:none!important}
+header.top .live-kpi-label{font-size:10px;line-height:1.15;align-self:start}
+header.top .live-kpi-reading,header.top .live-kpi-primary .live-kpi-reading,header.top .live-kpi-user-id .live-kpi-reading{font-size:17px;line-height:1.18;align-self:start;white-space:nowrap;overflow-wrap:normal;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+header.top .live-kpi-unit{font-size:10px;line-height:1.15;align-self:start}
+@supports(grid-template-rows:subgrid){
+ header.top .live-overview{grid-auto-rows:auto;row-gap:0}
+ header.top .live-kpi{grid-row:span 3;grid-template-rows:subgrid;row-gap:2px}
+}
+@media(min-width:621px) and (max-width:1600px){
+ header.top .live-overview.has-user-id .live-kpi-reading{font-size:16px}
+}
+@media(max-width:620px){
+ header.top .live-kpi{padding:5px 6px}
+ header.top .live-kpi-reading,header.top .live-kpi-primary .live-kpi-reading,header.top .live-kpi-user-id .live-kpi-reading{font-size:15px}
+ header.top .live-kpi{border-radius:0}
+ header.top .live-kpi:nth-child(n+4){border-top:1px solid var(--line)}
+ header.top .live-kpi:nth-child(3n+1){border-left:0}
+}
+@media(max-width:370px){
+ header.top .live-kpi:nth-child(n+3){border-top:1px solid var(--line)}
+ header.top .live-kpi:nth-child(3n+1){border-left:1px solid var(--line)}
+ header.top .live-kpi:nth-child(2n+1){border-left:0}
+}
+
+/* v0.7.227: tooltip outside the grid flow. */
+header.top #livePressureCard:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+header.top #livePressureTooltip{position:absolute;pointer-events:none}

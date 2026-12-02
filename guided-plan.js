@@ -12,7 +12,6 @@ const ELMOS_GUIDED_PLAN=(()=>{
    tke:{label:'TK0 + TKE · 4 Punkte',pCount:2,tCount:2,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true,fitMode:'full',temperatures:[25,75]},
   custom:{label:'Individuell',pCount:3,tCount:2,pmin:0,pmax:100,unit:'%',complex:true,tempComp:true}
  });
- function temperatureCompensationEnabled(count,complexity,order){return Number(count)>1&&(complexity!=='advanced'||Number(order)>0)}
  function create(spec={}){
   const pCount=Number(spec.pCount??2),tCount=Number(spec.tCount??1),pmin=number(spec.pmin??0,'Unterer Druck'),pmax=number(spec.pmax??100,'Oberer Druck');
    const fitMode=spec.fitMode??'full';
@@ -60,6 +59,18 @@ const ELMOS_GUIDED_PLAN=(()=>{
  /** Classic cards and guided measurements use the same physical capture order:
   * all pressure points at one temperature, then the next temperature level.
   * Keep slot identity unchanged; this function only sorts display references. */
+ // Presentation order only: preserve the original physical slots, including extras.
+ function guidedCaptureOrder(points,startHigh=false){
+  if(!startHigh)return points;
+  const first=points[0]?.temperatureIndex;
+  const ordered=points.slice().sort((a,b)=>a.temperatureIndex===first&&b.temperatureIndex===first?b.pressureIndex-a.pressureIndex:0);
+  return ordered.map((p,index)=>({...p,index,extraSlot:p.slot.startsWith('extra')?(p.extraSlot??p.index):p.extraSlot}));
+ }
+ // Format the actual editable reference inputs, not a stale draft plan.
+ function captureReferenceDisplay(pressure,temperature,unit,thermal=false){
+  const fmt=(v,u)=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))?Number(v).toLocaleString('de-CH',{maximumFractionDigits:10})+' '+u:'—';
+  return {pressure:fmt(pressure,unit),temperature:fmt(temperature,'°C'),thermal:!!thermal};
+ }
  function sortReferences(items){
   if(!Array.isArray(items))throw Error('Messpunktliste fehlt');
   const cmp=(a,b)=>{
@@ -144,6 +155,43 @@ const ELMOS_GUIDED_PLAN=(()=>{
    return {kind:g.kind,from:g.from,to:g.to,count:values.length,min,max,delta:max-min};
   });
  }
- return {create,presets,temperatureCompensationEnabled,captureDelta,captureSpans,summarizeSpans,sortReferences};
+ // Only automate a unique model within the explicitly chosen calibration intent.
+ function fixedFitModel(plan){
+  if(!plan||plan.pCount!==2||plan.orderS!==1)return false;
+  if(plan.fitMode==='tk0')return plan.tCount===2&&plan.orderT===1&&plan.total===3;
+  if(plan.fitMode!=='full')return false;
+  return (plan.tCount===1&&plan.orderT===0&&plan.total===2)||
+   (plan.tCount===2&&plan.orderT===1&&plan.tempComp===true&&plan.total===4);
+ }
+ // Pure geometry for a signed deviation plot; scale expands to include
+ // a failed point rather than clipping it to the tolerance boundary.
+ function verificationPlot(tolerance,error){
+  if(!Number.isFinite(tolerance)||tolerance<=0)return null;
+  const extent=Math.max(tolerance*1.5,Number.isFinite(error)?Math.abs(error)*1.15:0);
+  const x=v=>24+352*(v/extent+1)/2;
+  return {extent,left:x(-tolerance),right:x(tolerance),zero:x(0),point:Number.isFinite(error)?x(error):null};
+ }
+ // One common signed-error axis, measurement slots left to right.
+ function verificationSeriesPlot(tolerance,points){
+  if(!Number.isFinite(tolerance)||tolerance<=0||!Array.isArray(points)||!points.length)return null;
+  const width=Math.max(440,80+points.length*58),height=240,left=76,right=width-18,top=16,bottom=195;
+  const maxError=Math.max(0,...points.map(p=>Number.isFinite(p.error)?Math.abs(p.error):0));
+  const extent=Math.max(tolerance*1.35,maxError*1.12);
+  const y=v=>top+(1-v/extent)*(bottom-top)/2;
+  const marks=points.map((p,i)=>({x:left+(right-left)*(i+.5)/points.length,y:Number.isFinite(p.error)?y(p.error):null}));
+  return {width,height,left,right,top,bottom,extent,zero:y(0),upper:y(tolerance),lower:y(-tolerance),marks};
+ }
+ // Real SSP3: programming readback is sufficient for software completion.
+ // Demo retains simulated reboot coverage; DIY retains the existing extra check.
+ function skipsPostBoot(s){return s.adapter==='ssp3'&&!s.demo;}
+ function finishPresentation(s){
+  if(skipsPostBoot(s)){
+   const verified=!!(s.nvmDone&&s.chip);
+   return {verified,showRestart:false,status:verified?'NVM gespeichert und vollständig verifiziert.':s.nvmDone?'NVM gespeichert; Sensor nicht verbunden.':'NVM-Schreibbestätigung fehlt. Keine Hardwarefreigabe.',warning:'Elektrischen Ausgang im normalen Betriebsmodus vor Freigabe extern messen.'};
+  }
+  const verified=!!(s.nvmDone&&s.postBootVerified&&s.chip);
+  return {verified,showRestart:!verified,status:verified?'NVM und Kaltstartprüfung erfolgreich.':s.nvmDone?'NVM gespeichert. Kaltstartprüfung ausstehend.':'NVM-Schreibbestätigung fehlt. Keine Hardwarefreigabe.',warning:verified?'Elektrischen Ausgang vor Freigabe extern messen.':'Kaltstart bestätigen und Ausgang extern messen.'};
+ }
+ return {create,presets,guidedCaptureOrder,captureReferenceDisplay,captureDelta,captureSpans,summarizeSpans,sortReferences,fixedFitModel,verificationPlot,verificationSeriesPlot,skipsPostBoot,finishPresentation};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_GUIDED_PLAN;

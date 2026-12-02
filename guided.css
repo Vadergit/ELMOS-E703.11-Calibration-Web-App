@@ -432,7 +432,10 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedWorkspace .gw-capture-spans strong{font-size:18px}
 
 /* Temperature-dependent controls only when required by the guided plan. */
-#guidedWorkspace[data-temperature-compensation="off"] :is(#gwPtcSetup,#gwPtcControls,#gwPtcPlot,#gwFitFields label:has(#calTOrder),#gwFitFields label:has(#calFitMode),#gwDspFields label:has(#calTempSource),.ptc-offline-diagnostic,#betaTemperatureToleranceLabel,#betaAlarmHelp,#ptcAlarmCurrent){display:none!important}
+#guidedWorkspace .ptc-offline-diagnostic{display:none!important}
+/* Preserve the temperature-source selector and any required external AFE controls.
+   Only hide the fit-order field when the selected plan and source are pressure-only. */
+#guidedWorkspace[data-temperature-compensation="off"] :is(#gwDspFields label:has(#calTempSource),#gwPtcSetup,#gwPtcControls,#gwPtcPlot,#gwFitFields label:has(#calTOrder),#betaTemperatureToleranceLabel){display:none!important}
 #guidedWorkspace[data-temperature-compensation="off"] #gwFitFields{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:630px){#guidedWorkspace[data-temperature-compensation="off"] #gwFitFields{grid-template-columns:1fr}}
 
@@ -468,6 +471,175 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 
 /* Normal calibration: the original NVM is already secured at entry; keep a recovery action if it is not verified. Analog staging recalculates S0/S1 itself. Standalone output and classic view retain their controls. */
 #gwPage7.gw-output-no-reread #outputNvmRead,
-#gwPage7.gw-output-auto-analog #expertOutputPreset,
-#gwPage7.gw-output-calibration #gwOutputSkipAlarm { display:none !important; }
-#gwPage7.gw-output-calibration #gwOutputSkipAlarm:only-child { display:none !important; }
+#gwPage7.gw-output-auto-analog #expertOutputPreset { display:none !important; }
+
+
+/* Unique guided fit: retain manual recovery actions, never conceal warnings. */
+#guidedWorkspace.gw-fixed-fit #gwFitFields{display:none!important}
+#guidedWorkspace.gw-fixed-fit-busy #gwFitActions{visibility:hidden;pointer-events:none}
+#guidedWorkspace.gw-fixed-fit-busy .gw-sideitems{pointer-events:none}
+
+/* Verification presentation, isolated from all calibration and write gates. */
+#guidedWorkspace .gw-verify-side{display:grid;align-content:start;gap:12px;min-width:0}
+#guidedWorkspace .gw-verify-series{overflow-x:auto;min-width:0}
+#guidedWorkspace .gw-verify-series svg{display:block;width:100%;height:auto;max-height:340px}
+#guidedWorkspace .gw-verify-track{fill:#b5c2cf;opacity:.16}
+#guidedWorkspace .gw-verify-band{fill:#72c49b;opacity:.32}
+#guidedWorkspace .gw-verify-limit{stroke:#39996d;stroke-width:1.3;stroke-dasharray:4 3}
+#guidedWorkspace .gw-verify-zero{stroke:currentColor;stroke-width:1.2;opacity:.6}
+#guidedWorkspace .gw-verify-grid{stroke:currentColor;opacity:.10;stroke-width:1}
+#guidedWorkspace .gw-verify-label{fill:currentColor;font-size:11px}
+#guidedWorkspace .gw-verify-value{fill:var(--verify-accent,currentColor);font-size:12px;font-weight:700}
+#guidedWorkspace .gw-verify-marker{fill:var(--verify-accent,#75899c);stroke:white;stroke-width:2}
+#guidedWorkspace .gw-verify-point.is-passed{--verify-accent:#16835d}
+#guidedWorkspace .gw-verify-point.is-failed{--verify-accent:#c43845}
+#guidedWorkspace .gw-verify-point.is-repeat{--verify-accent:#b47716}
+#guidedWorkspace .gw-verify-summary,#guidedWorkspace .gw-verify-empty{font-size:12px;line-height:1.45;margin:8px 0 0}
+#guidedWorkspace #gwPostBoot[hidden],#guidedWorkspace #gwFinishConfig[hidden]{display:none!important}
+#guidedWorkspace .gw-finish-more{margin-top:14px}
+#guidedWorkspace .gw-footer .gw-actions{justify-content:flex-end;align-items:center;flex-wrap:wrap}
+#guidedWorkspace .gw-footer #gwOutputSkipAlarm[hidden]{display:none!important}
+#guidedWorkspace .gw-footer #gwOutputSkipAlarm{white-space:normal;text-align:center}
+#guidedWorkspace .gw-footer #gwOutputSkipAlarm:disabled,#guidedWorkspace .gw-footer #gwNext:disabled{background:var(--card,#edf2f7);color:var(--muted,#697d90);border-color:var(--line,#c9d6e3);opacity:.75}
+@media(max-width:700px){#guidedWorkspace .gw-footer .gw-actions{justify-content:flex-start}#guidedWorkspace .gw-footer #gwOutputSkipAlarm{flex-basis:100%}}
+
+
+/* Guided DSP verification: normal scope and detailed results are optional reading. */
+#guidedWorkspace #gwVerifyStatuses[hidden]{display:none!important}
+#guidedWorkspace .gw-verify-details{margin-top:16px}
+#guidedWorkspace #gwVerifyDetails{padding-top:8px}
+#guidedWorkspace #gwVerifyDetails #calVerifyCoverage{background:transparent;border:0;box-shadow:none;padding:0;color:var(--ink);font-size:12px}
+#guidedWorkspace #gwVerifyDetails #calVerifyProgress{margin:8px 0}
+#guidedWorkspace #gwVerifyDetails #calRamMsg:not(.error){background:transparent;border:0;box-shadow:none;padding:0;color:var(--ink);font-size:12px}
+#guidedWorkspace #gwVerifyStatuses #calRamMsg.error{margin-top:10px}
+
+/* v0.7.217: compact NVM presentation and persisted series choices. */
+#guidedWorkspace .gw-series-options{min-width:0;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:12px 0;background:var(--paper)}
+#guidedWorkspace .gw-series-options legend{font-weight:700;padding:0 6px;color:var(--ink)}
+#guidedWorkspace .gw-series-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
+#guidedWorkspace .gw-series-option{display:flex;align-items:flex-start;gap:9px;padding:7px 0;border-bottom:1px solid var(--line);min-width:0;color:var(--ink)}
+#guidedWorkspace .gw-series-option input{flex:0 0 auto;width:17px;height:17px;margin:2px 0 0;accent-color:#2867a6}
+#guidedWorkspace .gw-series-option span{display:grid;gap:2px;min-width:0} #guidedWorkspace .gw-series-option small{font-size:12px;color:var(--muted);line-height:1.3}
+#guidedWorkspace .gw-nvm-compact{max-width:100%;display:grid;gap:8px} #guidedWorkspace .gw-nvm-compact .gw-panel-actions{margin:0} #guidedWorkspace .gw-nvm-compact .gw-panel-actions:empty{display:none}
+#guidedWorkspace .gw-nvm-summary{font-weight:600;font-size:14px;padding:10px 12px;background:var(--paper);border:1px solid var(--line);border-radius:8px} #guidedWorkspace .gw-nvm-summary.is-ready{border-color:#8bc6a7;color:var(--green,#17774a)}
+#guidedWorkspace #gwPage9.gw-nvm-ready #gwNvmPrepare{display:none} #guidedWorkspace #gwPage9:not(.gw-nvm-ready):not(.gw-nvm-busy) #nvmProgram{display:none}
+#guidedWorkspace .gw-nvm-more{border-top:1px solid var(--line);padding-top:10px} #guidedWorkspace .gw-nvm-more summary{font-weight:600;cursor:pointer} #guidedWorkspace .gw-nvm-warning{font-size:12px;color:var(--ink);margin:0}
+#guidedWorkspace #gwNvmAlerts .callout{margin:5px 0} #guidedWorkspace #gwNvmRecovery:empty{display:none}
+@media(max-width:650px){#guidedWorkspace .gw-series-grid{grid-template-columns:1fr}}
+
+/* v0.7.222: clearly distinguish the active input from the format switch. */
+#nvmUserIdField,#guidedWorkspace #gwNvmIdentification #nvmUserIdField{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 24px;margin:0;padding:0}
+#nvmUserIdField[hidden],#guidedWorkspace #gwNvmIdentification[hidden]{display:none!important}
+#nvmUserIdField .nvm-id-entry{min-width:0}
+#nvmUserIdField #nvmUserIdLabel{display:block;width:auto;color:var(--ink);font-weight:700}
+#nvmUserIdField #nvmUserId{display:block;width:240px;max-width:100%;box-sizing:border-box;margin-top:5px;font-variant-numeric:tabular-nums}
+#nvmUserIdField .nvm-id-preview{margin-top:5px}
+#nvmUserIdField .nvm-id-mode{display:grid;justify-items:start;gap:5px;border-left:1px solid var(--line);padding-left:20px}
+#nvmUserIdField .nvm-id-mode button{padding:8px 12px}
+#nvmUserIdField #nvmUserIdHint{grid-column:1/-1;margin:0;font-size:12px}
+#nvmUserIdField #nvmUserIdError{margin:5px 0 0}
+@media(max-width:600px){#nvmUserIdField,#guidedWorkspace #gwNvmIdentification #nvmUserIdField{grid-template-columns:minmax(0,1fr);gap:10px}#nvmUserIdField .nvm-id-mode{border-left:0;border-top:1px solid var(--line);padding:8px 0 0}}
+ 
+/* v0.7.219: sensor swap instructions on the left, transfer preferences on the right. */
+#guidedWorkspace #gwSwapPage:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:14px}
+#guidedWorkspace #gwSwapPage[hidden]{display:none!important}
+#guidedWorkspace #gwSwapPage .gw-tile{min-width:0;padding:16px 19px}
+#guidedWorkspace .gw-swap-instructions ol{padding-left:22px;margin:12px 0 16px;line-height:1.65}
+#guidedWorkspace .gw-swap-instructions p{font-size:13px;line-height:1.55;margin:8px 0}
+#guidedWorkspace .gw-swap-instructions .gw-panel-actions{margin-top:16px}
+#guidedWorkspace .gw-swap-settings .gw-series-options{margin:0;border:0;padding:0;background:transparent}
+#guidedWorkspace .gw-swap-settings .gw-series-options legend{padding:0;font-size:14px}
+#guidedWorkspace .gw-swap-settings .gw-series-grid{grid-template-columns:minmax(0,1fr);gap:0}
+#guidedWorkspace .gw-swap-settings .gw-series-option{padding:5px 0;align-items:center}
+#guidedWorkspace .gw-swap-settings .gw-series-option:last-child{border-bottom:0}
+#guidedWorkspace .gw-swap-settings .gw-series-option small{font-weight:400;line-height:1.25}
+@media(max-width:850px){#guidedWorkspace #gwSwapPage:not([hidden]){grid-template-columns:minmax(0,1fr)} }
+
+/* v0.7.224: correction of an individual reference measurement. */
+.cal-point-edit-actions{display:flex;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.cal-point-edit-actions .cal-point-delete{background:var(--paper);color:var(--red);border:1px solid var(--line);padding:7px 12px;font-size:12px;font-weight:650}
+.cal-point-edit-actions .cal-point-delete:hover:not(:disabled){border-color:var(--red);background:var(--paper)}
+#guidedWorkspace .gw-next-invalid{background:var(--paper);border-color:var(--yellow);color:var(--ink)}
+
+/* v0.7.284 – focused NVM form, no full-width readiness banner. */
+#guidedWorkspace #gwPage9 .gw-nvm-compact{max-width:760px;width:100%;box-sizing:border-box;gap:16px;align-content:start;padding:18px 20px}
+#guidedWorkspace #gwPage9 .gw-nvm-section{min-width:0;display:grid;gap:10px;align-content:start}
+#guidedWorkspace #gwPage9 .gw-nvm-section h3{margin:0;font-size:15px}
+#guidedWorkspace #gwPage9 .gw-nvm-save{padding-top:15px;border-top:1px solid var(--line)}
+#guidedWorkspace #gwPage9 #nvmUserIdField{grid-template-columns:minmax(0,240px) max-content;justify-content:start;align-items:start;gap:6px 16px}
+#guidedWorkspace #gwPage9 #nvmUserIdField .nvm-id-mode{border:0;padding:0;align-self:start}
+#guidedWorkspace #gwPage9 #nvmUserIdField #nvmUserId{width:100%}
+#guidedWorkspace #gwPage9 .gw-nvm-summary{justify-self:start;width:fit-content;max-width:100%;box-sizing:border-box;border:0;background:transparent;padding:0;font-size:13px}
+#guidedWorkspace #gwPage9 .gw-nvm-summary.is-ready::before{content:'✓';display:inline-block;margin-right:7px;font-weight:800}
+#guidedWorkspace #gwPage9 #gwNvmWrite{display:grid;justify-items:start;gap:8px;min-width:0}
+#guidedWorkspace #gwPage9 #nvmWriteStatus{width:auto;max-width:100%;box-sizing:border-box;margin:0;overflow-wrap:anywhere}
+#guidedWorkspace #gwPage9 #nvmProgram{max-width:100%;white-space:normal;text-align:left}
+#guidedWorkspace #gwPage9.gw-nvm-done #nvmProgram,#guidedWorkspace #gwPage9.gw-nvm-done #gwNvmPrepare{display:none}
+#guidedWorkspace #gwPage9 .gw-nvm-warning{font-size:12px;color:var(--muted);margin:0;max-width:55ch}
+@media(max-width:600px){#guidedWorkspace #gwPage9 #nvmUserIdField{grid-template-columns:minmax(0,1fr);gap:8px}#guidedWorkspace #gwPage9 .gw-nvm-compact{padding:14px}}
+
+/* v0.7.285 – one explicit save action for guided calibration. */
+#guidedWorkspace #gwPage9.gw-nvm-combined #gwNvmPrepare,#guidedWorkspace #gwPage9.gw-nvm-combined #nvmProgram{display:none!important}
+#guidedWorkspace #gwPage9 #gwNvmCombined{background:#a23d38;border-color:#a23d38;color:#fff;font-size:14px;padding:11px 16px;max-width:100%;white-space:normal;text-align:left}
+#guidedWorkspace #gwPage9 #gwNvmCombined[hidden]{display:none!important}
+#guidedWorkspace #gwPage9 #gwNvmCombined:disabled{opacity:.5}
+
+/* v0.7.286 – Auto-AFE: prominent pressure instruction and confirmed readback. */
+#guidedWorkspace .gw-auto-afe-prompt{display:grid;gap:5px;padding:14px 18px;margin:14px 0;background:var(--paper);border:1px solid var(--line);border-inline-start:4px solid var(--blue);border-radius:10px}
+#guidedWorkspace .gw-auto-afe-prompt>span{font-size:13px;font-weight:700;color:var(--muted)}
+#guidedWorkspace .gw-auto-afe-prompt>strong{font-size:clamp(30px,4vw,46px);line-height:1.15;color:var(--ink);font-weight:800}
+#guidedWorkspace .gw-auto-afe-prompt>p{margin:0;font-size:13px}
+#guidedWorkspace .gw-auto-afe-prompt.is-complete{border-inline-start-color:var(--green,#23845e)}
+#guidedWorkspace .gw-auto-afe-prompt.is-complete>strong{font-size:24px;color:var(--green,#23845e)}
+#guidedWorkspace .gw-auto-afe-summary h3{margin:8px 0;font-size:15px}
+#guidedWorkspace .gw-auto-afe-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:12px}
+#guidedWorkspace .gw-auto-afe-grid>div{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:4px}
+#guidedWorkspace .gw-auto-afe-grid small{color:var(--muted);font-size:12px}
+#guidedWorkspace .gw-auto-afe-grid strong{font-size:16px;color:var(--ink);overflow-wrap:anywhere}
+#guidedWorkspace #gwAutoAfeSummary[hidden],#guidedWorkspace #gwAutoAfeCapture[hidden],#guidedWorkspace #gwAutoAfeResult[hidden]{display:none!important}
+
+/* v0.7.287: compact completed Auto-AFE; manual AFE instructions unaffected. */
+#guidedWorkspace #gwPage3.gw-auto-afe-active .gw-afe-guide{display:none}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete #gwAFEMsg:has(.success){display:none}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-prompt{padding:8px 12px;margin:8px 0;gap:2px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete #gwAutoAfeStep:empty{display:none}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-prompt>strong{font-size:18px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-prompt>p{font-size:12px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:4px 10px;margin:4px 0 6px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-grid>div{padding:2px 0;gap:1px;border:0;background:transparent;min-width:0}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-grid strong{font-size:13px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-grid small{font-size:11px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-afe-chart{height:clamp(120px,24vh,200px)}
+#guidedWorkspace .gw-main:has(#gwPage3.gw-auto-afe-complete:not([hidden])) .gw-footer{position:sticky;bottom:0;z-index:8;background:var(--paper,#fff);padding:8px 0;margin-top:8px}
+#psscOutputActual{font-size:12px;line-height:1.45;margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow-wrap:anywhere}
+
+/* v0.7.288: prominent actual reference setpoints in guided capture. */
+#guidedWorkspace .gw-reference-targets{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 36px;padding:5px 0}
+#guidedWorkspace .gw-reference-targets>div{display:grid;gap:2px;min-width:0}
+#guidedWorkspace .gw-reference-targets small{font-size:12px;font-weight:650;color:var(--muted,#355b7a)}
+#guidedWorkspace .gw-reference-targets strong{font-size:clamp(28px,3.5vw,42px);line-height:1.12;font-weight:800;color:var(--ink,#173d55);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#guidedWorkspace .gw-reference-targets .is-reference strong{font-size:20px;font-weight:650}
+#guidedWorkspace .gw-point-nav button.gw-selected .gw-point-nav-label{font-size:15px}
+
+/* v0.7.289 – compact, accessible AFE mode switch. */
+#guidedWorkspace .gw-afe-mode{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px}
+#guidedWorkspace .gw-afe-mode>span{font-size:12px;font-weight:700;color:var(--muted,#506a80)}
+#guidedWorkspace .gw-afe-mode-switch{display:inline-flex;align-items:stretch;gap:3px;padding:3px;border:1px solid var(--line,#cbd9e6);border-radius:10px;background:var(--paper,#fff);max-width:100%}
+#guidedWorkspace .gw-afe-mode-switch button{display:flex;align-items:center;justify-content:center;gap:7px;padding:7px 14px;min-height:34px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted,#506a80);font-size:13px;font-weight:650;box-shadow:none;white-space:nowrap}
+#guidedWorkspace .gw-afe-mode-switch button small{font-size:10px;font-weight:500;opacity:.85}
+#guidedWorkspace .gw-afe-mode-switch button[aria-pressed="true"]{background:#07516b;color:#fff;border-color:#07516b}
+#guidedWorkspace .gw-afe-mode-switch button[aria-pressed="false"]:hover:not(:disabled){background:var(--card,#edf2f7);color:var(--ink,#173d55)}
+#guidedWorkspace .gw-afe-mode-switch button:focus-visible{outline:2px solid #438cc4;outline-offset:2px}
+#guidedWorkspace .gw-afe-mode-switch button:disabled{opacity:.65;cursor:not-allowed}
+
+/* Unified task navigation */
+#guidedNvmWorkspace .guided-tool-toolbar{gap:8px}
+#guidedNvmWorkspace #guidedNvmBack{margin-left:auto}
+#guidedNvmWorkspace #guidedNvmBack[hidden]{display:none!important}
+
+/* v0.7.293 – identical workspace-level task selection on every mask. */
+#guidedWorkspace .gw-heading-actions{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-left:auto}
+#guidedWorkspace .gw-heading-actions button.workspace-home,#guidedNvmWorkspace .guided-tool-toolbar button.workspace-home{background:#eaf3fc;color:#185984;border-color:#b6d4e9;font-weight:750;margin-left:auto}
+#guidedNvmWorkspace .guided-tool-toolbar{flex-wrap:wrap}
+#guidedNvmWorkspace #guidedNvmBack{margin-left:0}
+#guidedNvmWorkspace .guided-tool-toolbar button.workspace-home{margin-left:auto}

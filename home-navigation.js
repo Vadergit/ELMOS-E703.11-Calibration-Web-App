@@ -13,7 +13,8 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   const safety=api()?.navigationSafety?.()||{};
   const recording=!!logger()?.isBusy?.();
   const measuring=!!safety.measuring||!!archive()?.isMeasuring;
-  const critical=!!safety.critical||!!archive()?.isFinishing||!!guided()?.hasPendingOperation?.();
+  const automationBusy=!!window.ELMOS_AUTO_RUN?.isBusy?.()||!!window.ELMOS_AUTO_TEST?.isBusy?.()||!!window.ELMOS_CLIMATE?.isBusy?.();
+  const critical=!!safety.critical||!!archive()?.isFinishing||!!guided()?.hasPendingOperation?.()||automationBusy;
   const unfinished=!!archive()?.active||!!guided()?.hasUnfinishedTask?.()||recording||measuring;
   return {critical,recording,measuring,unfinished,archiveType:archive()?.current?.type||null};
  }
@@ -76,7 +77,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    const kind=s.recording?'Testaufzeichnung':s.archiveType==='verification'?'Nachmessung':
     s.archiveType==='calibration'?'Kalibrierung':s.archiveType==='output'?'Ausgangskonfiguration':
     s.measuring?'Messung':'angefangener Vorgang';
-   displayProblem('Aktive Aufgabe: '+kind+'. Möchtest du den Vorgang abbrechen und zur '+destination+' wechseln? Bereits gespeicherte Messwerte bleiben im Archiv. Eine laufende Leseantwort wird sicher beendet; der Sensor wird nicht getrennt. Bereits geänderte RAM-Einstellungen werden nicht zurückgesetzt und es erfolgt kein neues NVM-Schreiben.'+(api()?.navigationSafety?.()?.nvmDone?' Bereits programmierte NVM-Daten im Sensor bleiben unverändert.':''));
+   displayProblem('Aktive Aufgabe: '+kind+'. Möchtest du den Vorgang abbrechen und zur '+destination+' wechseln? Bereits gespeicherte Messwerte bleiben im Archiv. Eine laufende Leseantwort wird sicher beendet; der Sensor wird nicht getrennt. Temporäre DSP-/AODO-Werte werden nach Möglichkeit verifiziert wiederhergestellt. Andere RAM-Einstellungen (z. B. AFE) bleiben bestehen. Es erfolgt kein neues NVM-Schreiben.'+(api()?.navigationSafety?.()?.nvmDone?' Bereits programmierte NVM-Daten im Sensor bleiben unverändert.':''));
   }
   if(!dialog.open)dialog.showModal();
   return false;
@@ -116,7 +117,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    // Also clear classic-mode calibration points: the guided view may have
    // been closed while the same sensor's archive session stayed active.
    if(guided()?.hasUnfinishedTask?.()||abortedType==='calibration'||abortedType==='output')
-    api()?.clearHomeDraft?.();
+    await api()?.clearHomeDraft?.();
    return targetView==='classic'?classicNow():homeNow();
   }catch(error){
    if(status){status.hidden=false;status.textContent='Rückkehr nicht möglich: '+String(error.message||error)}
@@ -128,7 +129,21 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    if(stay)stay.disabled=false;
   }
  }
+ function requestDialogHome(button){
+  const close=$(button.dataset.taskHomeClose),dialog=button.closest('dialog');
+  if(!close||!dialog?.open)return false;
+  if(situation().critical)return requestHome();
+  if(close.disabled){window.alert('Ein Vorgang läuft noch. Bitte zuerst sicher abschliessen.');return false;}
+  close.click();
+  if(dialog.open)return false;
+  return requestHome();
+ }
  function init(){
+  document.addEventListener('click',event=>{
+   const button=event.target.closest?.('[data-task-home-close]');
+   if(button){event.preventDefault();requestDialogHome(button);return;}
+   if(event.target.closest?.('[data-workspace-home]')){event.preventDefault();requestHome();}
+  });
   $('guidedHomeTop')?.addEventListener('click',()=>requestHome());
   $('guidedHomeStay')?.addEventListener('click',closeDialog);
   $('guidedHomeAbort')?.addEventListener('click',()=>{void abortAndGoHome()});
@@ -136,7 +151,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    if(navigating)event.preventDefault();
   });
  }
- return {init,requestHome,requestClassic,situation,abortAndGoHome};
+ return {init,requestHome,requestClassic,requestDialogHome,situation,abortAndGoHome};
 })();
 if(typeof window!=='undefined')window.ELMOS_HOME_NAVIGATION=ELMOS_HOME_NAVIGATION;
 if(typeof document!=='undefined'){

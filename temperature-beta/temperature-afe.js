@@ -133,7 +133,24 @@ function buildTemperatureAFE(){
  const tc=adcTC/32768,k=g0+g1*tc+g2*tc*tc;
  return adcT+(adcT+goff*32768)*k;
 }
-function fitBridgeOffline(points,opts={},factory,fit){
+// Compare raw ADC_T at the same pressure, never the temperature drift of ADC_S.
+ // 32 digits is a conservative diagnostic floor, not a datasheet specification.
+ function bridgeTemperatureResponse(points){
+  const pairs=[];
+  const noise=p=>{const vals=(p.rawSamples||[]).map(x=>x.t).filter(Number.isFinite);return vals.length>1?Math.max(...vals)-Math.min(...vals):0;};
+  for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+   const a=points[i],b=points[j];
+   if(![a.pressure,b.pressure,a.temperature,b.temperature,a.adc_t,b.adc_t].every(Number.isFinite)||Math.abs(a.pressure-b.pressure)>1e-6)continue;
+   const deltaT=Math.abs(a.temperature-b.temperature);
+   if(deltaT<5)continue;
+   const hub=Math.abs(a.adc_t-b.adc_t),minimum=Math.max(32,2*Math.max(noise(a),noise(b)));
+   pairs.push({deltaT,hub,minimum,pressure:a.pressure,valid:hub>minimum});
+  }
+  if(!pairs.length)return null;
+  const maxDelta=Math.max(...pairs.map(x=>x.deltaT)),comparable=pairs.filter(x=>x.deltaT>=maxDelta-0.5);
+  return {...comparable.reduce((best,x)=>x.hub/x.minimum>best.hub/best.minimum?x:best),valid:comparable.some(x=>x.valid)};
+ }
+ function fitBridgeOffline(points,opts={},factory,fit){
  if(!factory||!Number.isInteger(factory.afe2)||(factory.afe2&0x0fff)!==0x014a||
     !Number.isInteger(factory.cfgEn)||(factory.cfgEn&12)!==8)
   throw Error("Brückenquelle, werkseitige TPGA/ADC_TC-Gains und Shunt-Kompensation erforderlich.");
@@ -147,7 +164,7 @@ function fitBridgeOffline(points,opts={},factory,fit){
  const result=fit(adjusted,opts);
  return {...result,temperatureSource:"bridge",temperatureCorrection:"dll-reference-float-model",correctedTemperatureDigits:adjusted.map(x=>x.adc_t),rawTemperatureDigits:adjusted.map(x=>x.rawAdcT),factoryWords:{g01:factory.g01,g2off:factory.g2off},offlineOnly:true};
 }
- return Object.freeze({SUPPLIES,SUPPLY_LIMITS,rpga,equivalent,linearRange,signal,estimate,validateProfile,resistanceBounds,probeOrder,assessProbe,plan,merge,correctedBridgeTemperature,fitBridgeOffline});
+ return Object.freeze({SUPPLIES,SUPPLY_LIMITS,rpga,equivalent,linearRange,signal,estimate,validateProfile,resistanceBounds,probeOrder,assessProbe,plan,merge,correctedBridgeTemperature,bridgeTemperatureResponse,fitBridgeOffline});
 }
 const ELMOS_TEMPERATURE_AFE=buildTemperatureAFE();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_TEMPERATURE_AFE;

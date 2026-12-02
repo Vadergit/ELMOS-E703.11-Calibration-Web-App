@@ -1,8 +1,134 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**App v0.7.291:** Auto-AFE ist der Standard im geführten Abgleich; bestätigte Ergebnisse bleiben bei unverändertem Sensorprofil beim Wechsel zu Manuell und zurück erhalten. Geräteautomatisierung bleibt separat aktivierbare Beta. [Auto-AFE-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe/auto-afe-ablauf) · [Automatisierte Prüfplatzabläufe](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#automatisierung).
+
+**App v0.7.285:** Geführter Kalibrierabschluss mit einem roten Button: vollständige NVM-Änderungsprüfung und anschliessende Programmierung nur bei bestehender Schreibfreigabe. Klassische Ansicht, separate Alarm-/Ausgangsaufgaben und alle NVM-Sicherheitsprüfungen unverändert.
+
+**App v0.7.284:** Vorhandene Sensor-ID aus UID-/sitzungsgebundenem, CRC-geprüftem NVM vorbelegen, bei nicht zugewiesener ID leer lassen. Manuelle Eingabe bleibt erhalten; Sensorwechsel und neuer Abgleich setzen alte Eingaben und Schreibstatus zurück. Geführte NVM-Seite kompakter; keine Änderung an NVM-Schreibfreigaben.
+
+**App v0.7.283:** SSP3-Abschluss ohne zusätzliche Neustartprüfung nach erfolgreich geschriebenem und vollständig verifiziertem NVM. DIY- und Demo-Neustartprüfung sowie alle Schreibschutz-/Vorabprüfungen bleiben unverändert. Elektrische Funktionsprüfung bleibt erforderlich.
+
+**Wiki v4.15:** 57 Artikel auf Deutsch und Englisch mit identischen Kapitel-Links, Auto-AFE Schritt für Schritt, automatisierte Prüfplatzabläufe (Beta), geführter RAM-Fit, Ausgangs-Istwerte, Sensor-ID, NVM-Abschluss, Brückenrechner V2 Beta 45 und Bridge-Firmware. Bestehende Formeln, Modelle, Registersuche, Favoriten und Druckansicht bleiben erhalten.
+
+
+**[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 57 Artikel, alle 64 NVM-Wörter, 84 Formelpaare, Glossar und interaktive Modellrechner.
+
+**[Elmos-Grenzrechner v1.4](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe-grenzen)** – nomineller und optionaler Eckwert-Druck-AFE-Rechner; zulässiger Nullpunkt, maximaler Druckhub, maximale TK0-Abweichung, automatische oder feste PGA1/PGA2-Auswahl, 17 DAC-Stufen, separate PGA1-/ADC-Grenzen. Live-Signalfluss, Nullpunktfenster, PGA1-/ADC-Grenzgrafiken, Temperatur-Hüllkurve, Eingabekacheln mit Einheiten und acht dynamische Formel-/Beispielpaare, Standard-Druckhub 1.75 mV/V sowie explizite DAC-Verschiebung und Restoffset. Keine Hardware- oder DSP-Freigabe. Numerischer Regressionstest: `node wiki-afe-limits.test.cjs`.
+
+**Mindesthub-Modus (v1.3):** DSP-Grenze (S_F/S4), 4000-Digits-Grenze der aktuellen App, Rohcode-Auflösung, frei einstellbares Rauschbudget und gemeinsame AFE-Intervalle. Synthetischer linearer Zweipunkt-Fit mit `calibration.js`; Post-Scaling separat erklärt, kein DLL-/Hardware-Nachweis. Nullpunkt bleibt Standardmodus.
+
+**Sensorauslegung (v1.4):** vollständiges Nullpunktfenster in mV/V oder mV bei definierter Messversorgung, exakte Intervallgrenzen, nominelle/Eckwert-Abdeckung, ADC-Hub, Rohbits, linearer DSP-Grenzwert und Kompromissbewertung. Intervallabdeckung ist keine Ausbeute; keine Hardwarefreigabe. Nullpunkt bleibt Standardmodus.
+
+## Brückenrechner V2 (Beta 45 · Versorgungseignung)
+
+Beta 45: STATUS.bs_fail ist ein gespeichertes W1C-Ereignis. Nur vor der ersten Messprofiländerung und bei bestätigtem Kaltstart, gleicher UID sowie unauffälligem HW_DIAG wird ausschliesslich Bit 7 im STATUS quittiert. Vorher drei Zustandsprüfungen, danach fünf über 500 ms; wiederkehrendes Ereignis oder Hardwarefehler sperren die Matrix. Keine erneute Quittierung während der Matrix oder Wiederherstellung. Bei gültigem Kaltstartnachweis kein unnötiger Neustart; kurze Vergleichsmatrix liest Originalprofil ohne zusätzlichen Idle/Start. Originale Diagnosefilter- und AFE-Wörter im JSON. Keine Änderung an Firmware, Widerstandsmodell, SVDD/RPGA2 oder NVM. Hardware-Retest ausstehend.
+
+### Beta 44 · kompakte Ergebnisübersicht
+
+Nullpunkt, Signalhub, TK0 und TKE sowie der Brückenwiderstand stehen im Vordergrund. ADC-Hub, druckbezogener TK0, AFE-Parameter und ausführliche Hinweise befinden sich in einem aufklappbaren Detailbereich; aktuelles Brückensignal und ADC_S bleiben nur im JSON-Protokoll. Messlogik und Sicherheitsprüfungen unverändert.
+
+## Brückenrechner (v0.7.280 · automatische I²C-Referenz)
+
+Im normalen Brückenrechner wird die passende digitale Referenz automatisch verwendet (Standard 10–90 %, sofern kein passendes Profil oder eigene Vorgabe vorhanden ist). Änderungen der beiden DSP-Endpunkte werden nach Verlassen des Feldes automatisch übernommen; Prozentwerte und Hub werden unmittelbar angezeigt. Kein zusätzlicher Übernahmebutton.
+
+## Brückenrechner V2 (Beta 43 · gemeinsame I²C-Referenz)
+
+Der digitale Bereich gilt für V2, normalen Brückenrechner und Sensorwert in Prozent. Manuelle Eingaben werden lokal an UID und vollständiges geprüftes NVM gebunden; ohne passenden Abgleich gilt die gekennzeichnete Standardvorgabe. Keine NVM-Programmierung.
+
+## Brückenrechner V2 (Beta 42 · DSP-Prozentanzeige)
+
+Die DSP-Endpunkte und der Hub werden live zusätzlich in Prozent des gesamten signed 16-Bit-Digitalbereichs (−32’768 bis +32’767) angezeigt. Die Prozentwerte des effektiv verwendeten Bereichs erscheinen auch im Ergebnis und im JSON. Keine Änderung der Messung.
+
+## Brückenrechner V2 (Beta 41 · digitaler DSP-Bereich)
+
+I²C: vor der Rückrechnung frei wählbare DSP-Endpunkte (signed 16 Bit), Standard −26’214 bis +26’214 entsprechend 10–90 % des Digitalbereichs. Passende gespeicherte Referenz optional bevorzugt; manuelle Eingabe hat nach Bearbeitung Vorrang. Nur Rückrechnung, kein Eingriff in den Abgleich oder die Impedanzmessung.
+
+## Brückenrechner V2 (Beta 40 · I²C-Auswertung)
+
+Beta 40: Bei abgeglichenem Sensor ohne bestätigten DSP-Endwert können Druckkennwerte mit ausdrücklich angenommenen ±25’000 Digits angezeigt werden. Passende gespeicherte Referenzen haben Vorrang. Vollständig zurückgeprüfte stabile Widerstands-Rohschätzungen werden separat gekennzeichnet angezeigt. Keine Änderung der Hardwaregrenzen oder NVM-Schreibrechte.
+
+## Brückenrechner V2 (Beta 39 · adaptive Kurzprüfung)
+
+Beta 39: Messstatus direkt unter den Messbuttons, oben sichtbar und während Scrollen fixiert. Normaler V2-Ablauf beendet die TPGA-Matrix nach mindestens zwei konsistenten, vollständig frischen und registerbestätigten gültigen Messprofilen (max. 2 % Abweichung); bei fehlender Bestätigung werden weitere zulässige Kombinationen wie bisher gemessen. Unnötige Profile im JSON als übersprungen protokolliert. Sechs ADC-Werte pro Profil, Sicherheitsgrenzen, Originalprofil-Wiederherstellung, vollständige RAM-/NVM-Prüfung und Widerstandsauswertung unverändert. Kein vollständiger theoretischer Versorgungssweep im kurzen Modus.
+
+
+Beta 38: Beide Sensorbrücken-Rechner zeigen TK0 in % FSO/K (bezogen auf Signalhub bei T1) und TKE in ppm/K. Interne Rohgrössen tk0 und tkr bleiben zur Kompatibilität unverändert, explizite neue Einheitenfelder ergänzt. Live-Formelansicht angepasst. V2 zeigt während der Impedanzmessung und Abschlussprüfung einen dauerhaft sichtbaren Ladeindikator; Start und Download bis zum Abschluss gesperrt. Keine Änderung an Widerstandsmessung, Firmware oder NVM.
+
+
+Beta 37: Ein Messablauf mit NVM-Rückrechnung über dieselbe Berechnungsfunktion wie V1, kompakte Kennwertkarten, anschliessender kurzer Strommessung und Originalzustandsprüfung. Widerstand als experimentelle Schätzung gekennzeichnet, Rohwerte und Vergleichsmodell bleiben im JSON. Keine Änderung der Messformel oder Firmware. Keine NVM-Programmierung. Fehlende Kennwerte werden nicht erfunden.
+
+
+Beta 36: Kurze Vergleichsmessung mit separatem experimentellem Faktor 2.83, unverändertem Rohwert, optionaler Referenz pro Lauf und VDD-Angabe. Keine Verwendung für Hardwarefreigabe, RPGA-Empfehlungen, Kalibrierung oder NVM. Vergleich nur bei bestätigter Wiederherstellung und mindestens zwei konsistenten, frisch belegten Profilen. Erweiterte Diagnose weiterhin optional. Seit v0.7.305 wird die separate stabile Rohschätzung ausserhalb des empfohlenen Bereichs mit 0.95916 empirisch korrigiert (Referenz 9.910 kΩ / Rohwert 10.332 kΩ); Rohwert und Faktor bleiben im JSON erhalten. Warnung und sämtliche Freigabebedingungen bleiben unverändert.
+
+
+Beta 35: Bekannte UID 002000FDF6F5: gezielter Strompfadtest zuerst; wiederholte Druck-AFE-Matrix nach Beta 33/34 ausgelassen. Physikalischer Konsistenzvergleich der Referenz mit nominaler MUX-Spannung, konservativen Intervallen, erforderlicher Versorgung und virtuellem Messwiderstand als Hypothesen; keine Korrektur. Keine Wiederholung unbestätigter START-Schreibbefehle, RPGA2/SVDD unverändert.
+
+
+Beta 34: STATUS_SYNC 0x32 bei PLC-Lese-Timeout einmal nach UID-Prüfung erneut lesen (kein ADC/DSP-Zugriff dazwischen, keine Schreibwiederholung). AFE-Teilresultate und PGA2-2.86-Vergleich auch nach Abbruch zusammenfassen; unvollständige Kontrollreihe kennzeichnen. Keine Änderung an Widerstandsformel, Versorgung, NVM oder allgemeiner USB-Steuerung.
+
+
+Beta 33: Kalibrierte Originalprofile werden zunächst im laufenden Zustand geprüft; überflüssiger initialer Idle/Start entfällt. Bei PLC-Timeout ausschliesslich STATUS/HW_DIAG einmal nach Wartezeit und erneuter UID-Prüfung lesen, mit Ereignisprotokoll. Keine Schreibbefehle oder ADC-/STATUS_SYNC-Datenregister wiederholen, keine Änderungen an USB-Verbindungssteuerung/Firmware, SVDD/RPGA2 oder NVM.
+
+
+Beta 32: Kein globaler Abbruch bei kalibriertem Druckprofil. Brückenstrommatrix mit unverändertem Druck-AFE; bei ungeradem RPGA-Code zuerst kleinere RPGA1-Stufe. Das beobachtete kalibrierte Profil 0x1C4B/0x13D6 erhält bei stabiler Unity-Referenz den internen Nullsignaltest mit Offset 0 und sichere PGA-/Offset-Variationen; kein unkompensiertes Sensorsignal erzwingen. Filter 190 Hz mit AADC 0.953854 unterstützt. Referenz 11.16 kΩ nur für bisherige UID. Keine NVM-Schreibbefehle oder RPGA2-/SVDD-Wechsel.
+
+
+Beta 31: Druck-AFE Gain-Sweep 4 PGA1 × 9 PGA2 je mit echtem Sensorsignal und internem Nullsignal; PGA2 2.86 zuerst (0x0980/0x2980). Offset-DAC ±1…8 bei Minimum-Gain je Eingangsmodus geplant. Jede zusätzliche Stufe nur mit bestätigter Live-Referenz, dokumentiertem Filterprofil und konservativer PGA1-/ADC_S-Reserve; bei Grenzwert Fehlerzweig stoppen und Originalprofil wiederherstellen. ADC_S-Limit beim dokumentierten 790-Hz-Filter ±17500 Digits. Alle Ergebnisse/Skips im gemeinsamen JSON; keine Ohm-Korrektur, keine RPGA2-/SVDD-Umschaltung, kein NVM-Schreiben.
+
+
+Beta 30: Nach PLC-Timeout in Beta 29 wird der interne Nullsignaltest zuerst durchgeführt, mit nur einem Unity-Brückenprofil vorab statt wiederholter TPGA-Matrix. Danach weitere AFE-Varianten und vollständige TPGA-/Polaritätsmatrix. Bei Abbruch bleiben gültige Rohmessungen und unbestätigte Teilmatrix-Auswertung erhalten; Fehlerphase dokumentiert. Keine Wiederholung unbestätigter Schreibbefehle, keine Änderung USB/Firmware, RPGA2/SVDD oder NVM.
+
+
+Beta 29: Erweiterter automatischer Prüfplatzlauf bei bestätigtem Minimum-Druck-AFE (CFG_AFE1 0x0800, Offset 0, PGA1 3.5, PGA2 2). Alle 16 TPGA-Kombinationen je zulässigem RPGA1-Code werden geplant und nach Live-Reserve geprüft. Internes PGA1-Nullsignal (s_pga1_zero) mit eigener Unity-Referenz und TPGA-Matrix, PGA2-/ADC_S-Invertierung; kein physisches Abtrennen. Modellvergleich 3 SVDD × 16 RPGA × 16 TPGA, ohne Änderung von RPGA2/SVDD. Werkskorrektur G01/G2OFF nur für dokumentierte Temperatur-Gain-Konfiguration; keine Ohm-Korrektur. Sicherheitsabbruch und RAM/NVM-Rückprüfung bleiben unverändert.
+
+
+Beta 28 (temporäres Prüfprogramm): zwei Buttons, feste Vergleichsreferenz 11.16 kΩ ±10 %, NVM/RAM-Vorprüfung, ursprünglicher Strompfad mit TPGA-/Polaritätsmatrix, separate Offset/PGA-/SIP-SIN-Diagnose, NVM/RAM-Abschlussprüfung. Ein JSON enthält alle Teiltests, Rohdaten, Fehler, übersprungene Profile und Fortschritt. STATUS.bs_fail wird als Fehler ausgewertet; kein erneutes Anfahren des fehlgeschlagenen RPGA-12-Profils oder Druck-ADC-AUS, keine RPGA2-/SVDD-Umschaltung. Kein NVM-Schreiben; keine hardwarevalidierte Absolutmessung.
+
+
+Beta 27: Der Hauptbutton behält RPGA2/SVDD unverändert. Bei Widerspruch zu einer unabhängigen Referenz wird die nominelle Schätzung als nicht plausibel verworfen. Nur die separate Referenzdiagnose mit bestätigter vollständiger angeschlossener Last darf einen einzelnen konservativ berechneten RPGA2-Kandidaten im Idle prüfen (Unity, danach bedingt TPGA1=2). SVDD, Factory-NVM, Adapterfirmware und USB unverändert; Abbruch bei HW-Diagnose, Original-RAM/NVM-Rückprüfung. Kein Korrekturfaktor und keine absolute Hardwarevalidierung.
+
+
+Beta 26: Feldbefund bei deaktivierter Druckkonversion (CFG_EN 0x1218): ADC_T=ADC_TC=32767, ADC_S-Update aus. Kein gültiger Stromwert. Dieser Zustand wird nicht mehr angefahren. Hauptbutton prüft stattdessen ADC_T normal/invertiert/normal (CFG_AFE2 0x1142 / 0x1542 / 0x1142) bei unveränderter Druckkonversion und Versorgung. Rohdaten, Kontrollreferenz, Halbsumme/Halbdifferenz nur diagnostisch; keine absolute Stromkorrektur. Kein NVM-Schreiben. Hardwarevalidierung ausstehend.
+
+Beta 25: Hauptbutton führt statt der vollständigen Druck-AFE-Matrix einen begrenzten Druck-ADC-EIN/AUS/EIN-Vergleich bei bestätigtem Factory-Profil durch (CFG_EN 0x121A / 0x1218 / 0x121A; s_cor_en, keine weiteren Bits). ADC_T/TC, ADC_S-Update, Rücklesung und Drift; AFE-Matrix bleibt im erweiterten Menü. Optionaler Referenzstrom/RPGA-Bereichsvergleich; native SSP3-Strommessung ist ein separater Hardwarepfad und nicht über ESP32 emulierbar. Keine RPGA2-/SVDD-Änderung, keine NVM-Programmierung. Hardwarevalidierung ausstehend.
+
+Beta 24: Hauptbutton ergänzt bei bestätigtem Factory-Druckprofil 0x0800, stabilem ADC_S innerhalb ±8000 Digits und gültigem Unity-Profil eine begrenzte RAM-Matrix: Referenz, DAC −1/+1, PGA1 6, PGA2 2.22, interne Invertierung und Schlussreferenz. Jede Variante wird im bestätigten Idle exakt freigegeben, nachgemessen und auf das Originalprofil zurückgesetzt. ADC_S/T/TC, Rohwörter, Register, nominale Stromänderung und Referenzdrift im JSON. Stop bei Hardwarefehler oder ADC-Grenze/Instabilität, keine Änderung von RPGA2/SVDD, keine Druckpfad-Deaktivierung ohne zusätzliche Freigabe. Keine Hardwarevalidierung.
+
+Beta 23 Feld-Diagnose: 11.16 kΩ extern gemessen, 3.984 kΩ nominal geschätzt (−64.3 %). Die absolute Ursache ist noch offen. TPGA-Profile sind keine unabhängigen Strommessungen; SVDD/RPGA2 bleiben unverändert. Erweiterter JSON-Export mit ADC_T/TC-Rohwort, STATUS_SYNC aus der Konversion, Zeitstempeln, Quellen-/Registerprüfung, Original-/End-RAM und NVM, Gain- und Einschwingvergleich sowie separatem Factory-Temperaturmodell. Optionale externe Referenz im Hauptbutton dient ausschliesslich dem Vergleich; keine Anpassung der Rechenwerte. Bei Referenzwiderspruch keine RPGA-Empfehlung. Ohne Referenz bleibt der Absolutwert ausdrücklich unbestätigt. Kein NVM-Schreiben.
+«Widerstand automatisch messen» benötigt keinen Sollwert. Die störungsfrei laufende RPGA2-/SVDD-Stufe bleibt unverändert; niedrigster RPGA1-/TPGA-Gain zuerst, weitere Profile nur mit gemessener Reserve. Nominaler Median, Modell-Toleranzband und Profilabweichung. Kein Ergebnis bei >2 % Profilabweichung, Hardwarefehler oder unbestätigter Wiederherstellung. Einzelprofil wird gekennzeichnet. Optionale Referenz nur für erweiterte Diagnose. Absolute Genauigkeit und weitere Lasten noch nicht hardwarevalidiert; keine automatische Umschaltung der Versorgungsstufe.
+
+Ein gespeicherter Messpunktentwurf allein sperrt die Brückenmessung nicht; fremde Temperatur-Baselines werden nicht als aktuelle RAM-Änderung gewertet. Offene ruhende Abgleichprotokolle können nach Bestätigung abgeschlossen werden (kein fremder Sensor-Snapshot). Aktive Messungen, ungespeicherte Abgleichpunkte und aktuelle temporäre AFE-Änderungen bleiben geschützt. Die vollständige RAM/NVM-Prüfung bleibt unverändert.
+
+Erstabgleich-Testprints: bei CRC-geprüftem, vom vorhandenen Erstabgleich-Prüfer erkanntem Druck-Blank sind exakt CFG_EN (ADC_S aktiv), CFG_PERIOD=1 und AFE1-Pflichtbit 11 als Startabweichungen zulässig. Ohne bestätigten Kaltstart bleiben sie gesperrt. Keine NVM-Änderung.
+
+SSP3-Kaltstart: die bereits im Kalibrierkern validierte exakte Schnittstellenabweichung NVM 0x6C06 / RAM 0x6C04 wird auch im V2 akzeptiert, ausschliesslich mit SSP3/PLC-Kontext und bestätigtem Kaltstart. Kein genereller Registermasken-Bypass.
+
+ESP32-Druck-Blank: Ein explizit beantworteter PLC START mit AFE-Nullantwort und danach UID-/CRC-geprüftem RAM-Messstart kann einen separaten V2-Prüfplatznachweis liefern. Bei Timing-fähiger Firmware sind die Starttiming-Daten obligatorisch. Kein Nachweis aus Timeout, PLC ACCESS oder fremder Sitzung. VDD bleibt physikalisch ungemessen; die normale NVM-Kaltstartfreigabe bleibt unverändert.
+
+Stabile ADC-Rohwerte ausserhalb des empfohlenen MUX-/RPGA2-Strombereichs werden separat als nicht freigegebene diagnostische Rohschätzung angezeigt; bevorzugt Profile im empfohlenen MUX-Fenster, mit konkretem Grenzwert, Profilabweichung und nominaler SVDD. Keine Änderung der Messwertfreigabe, kein automatischer RPGA2-Wechsel. Feldtrace 10 kΩ: ca. 10.287 kΩ, 233 µA unter 240 µA.
+
+I²C: V2-Lese-/RAM-Transport getrennt von NVM-Programmierung. DIY mit CRC und BRIDGE_GENERIC_RAM_V1 benötigt für temporäre Messprofile weiterhin explizit bestätigten direkten I²C-Kaltstart (UID/Port/Sitzung, kein RAM-Enable). SSP3-I²C ohne CRC erlaubt nur lesende NVM-/Registerdiagnose; kein automatischer Messpfad ohne verifizierten Startablauf. Normale NVM-Freigaben unverändert.
+
+I²C-Prüfplatzstart nutzt bei fehlendem Nachweis gezielt den vorhandenen Firmwarebefehl I2C COLD START statt I2C START mit möglichem One-Wire-Fallback. Adapterantwort, RAM_ENABLE, COLD_START und UID-Rücklesung werden diagnostiziert; keine Freigabe ohne direkten Nachweis. Keine Firmware- oder NVM-Schreibänderung.
+
+Kompatibilität mit ursprünglichem ESP32 v0.14 (Versionsantwort und Fähigkeiten geprüft): gezielter I2C START statt nicht vorhandenem I2C COLD START. Nur eindeutige RAM_ENABLE=0-Antwort, zweimalige UID-Rücklesung, identische vorherige UID/Sitzung und vollständige RAM/NVM-Prüfung erlauben den V2-RAM-Test. Host-Nachweis, VDD nicht gemessen, keine NVM-Schreibfreigabe. Neuere Firmware nutzt unverändert den expliziten Kaltstart.
+
+Ein Hauptbutton «Brücke ausmessen»: komplette bestehende Messmatrix, fünf frische ADC_S-Werte im Originalprofil, nominale mV/V-Rückrechnung über dieselbe Datenblattfunktion wie NVM-Endpunkte, gespeicherte Nullpunkt-/Hub-/TK-Werte soweit rekonstruierbar, RPGA-Empfehlung aus konservativen Stromgrenzen. Aktueller Druck unbekannt: Signal nur bei tatsächlichem Nulldruck als Nullpunkt interpretierbar. Keine neue Hubmessung ohne zweiten Druckpunkt. Erweitertes Diagnosemenü und Rohdaten eingeklappt; Neustart im Hauptdialog mitbestätigt. Keine RPGA2-Umschaltung ohne Hardwarevalidierung.
+
+### Bisheriger Referenzmodus (Beta 12)
+Die neue separate Messmatrix protokolliert bis zu acht dokumentierte RPGA1/TPGA-Profile, bei unverändertem RPGA2 und SVDD. Zuerst Unity-Gain messen; höhere Gains nur bei ausreichender Reserve. Erfasst erste/frische und verzögerte ADC_T/ADC_TC-Rohwerte (benachbarte Lesezugriffe), Register, Status, Zeitstempel und nominale Modellwerte. Originalprofil nach jeder Stufe, vollständige RAM-/NVM-Prüfung am Ende, JSON-Export. Keine absolute Ohm-Messung aus Matrixdaten; keine Factory- oder NVM-Änderung.
+**Aktiver Sicherheitsmodus:** Experimenteller Referenztest nur mit unabhängig gemessenem Brückenwiderstand, bestätigtem Kaltstart und vollständiger Bereichsabdeckung. RPGA2 bleibt unverändert; zuerst Originalprofil Idle/Start prüfen. Kein NVM-Schreiben. Bei fehlendem Kaltstartnachweis liest der Prüfplatztest zunächst NVM/RAM vollständig und verlangt dann eine separate Bestätigung für die bestehende Adapter-Neuinitialisierung. SSP3 benötigt seinen eigenen UID-/Sitzungsgebundenen Power-Start-Nachweis; im Notfall manuell stromlos machen. Hardwarevalidierung offen.
+Dokumentierte, durch den bestehenden Boot-Prüfer bestätigte One-Wire-/I²C-Startabweichungen werden vor der Messung toleriert. Alle 64 NVM-Wörter und der exakte ursprüngliche RAM-Zustand (62 Register) müssen nach dem Neustart weiterhin übereinstimmen.
+Zwei separate Messaktionen: «Aktuelle Stufe messen» und «RPGA-Test mit Referenz». Der RPGA-Test benötigt eine ausdrückliche Bestätigung des tatsächlichen Gesamtwiderstands. Original-, Ziel- und rückgelesener RPGA-Code werden angezeigt; blockierende RAM/NVM-Abweichungen werden einzeln aufgelistet.
+Separates Diagnosefenster im klassischen und geführten Brückenrechner. NVM-Analyse mit CRC8/CRC16; nominale ADC_T-Widerstandsschätzung. Temporäre Umschaltung nur bei NVM-identischem Konfigurations-RAM, kontinuierlicher Messung und bestätigtem DIY-Kaltstart über One-Wire oder I²C. RPGA bleibt ohne unabhängige Referenzmessung unverändert. Mit unabhängig gemessenem Gesamtwiderstand ist eine temporäre, datenblattgeprüfte RPGA-Auswahl möglich; SVDD bleibt unverändert. Kein NVM-Schreiben. Rückprüfung aller 64 NVM-Wörter und 62 gemappter RAM-Register. Noch nicht hardwarevalidiert; SSP3 zunächst nur lesende Analyse oder bereits kompatibler ADC_T-Pfad; DIY-I²C nutzt I2C COLD START mit RAM_ENABLE=0 und COLD_START=1. Nur am Prüfplatz verwenden.
+
 **Ein geführter Kalibrierassistent für den ELMOS E703.11 mit SSP3-Eval-Board, ESP32-C3 SuperMini oder Arduino Pro Micro.** Ziel ist ein verständlicher Abgleich, der auch ohne tiefere Vorkenntnisse Schritt für Schritt funktioniert. Wer mehr benötigt, kann zusätzliche Messpunkte, DSP-Parameter und einen geschützten Expertenmodus verwenden.
 
-**Version: v0.7.206-uiux · Separater UI/UX-Testbranch** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
+**Version: v0.7.262 · Brückenrechner V2 Beta 23** · [Änderungsverlauf](CHANGELOG.md) · **[Geplante Funktionen](ROADMAP.md)**
+
+Die SSC-Temperatur wird auch ohne Temperaturabgleich aus dem internen ADC_T oder, bei bestätigtem PTC-Modus mit aktiver interner Diodenmessung und Standardgains, aus ADC_TC anhand der typischen Elmos-Beispielkennlinie geschätzt. Der reine Druckfit bleibt temperaturunabhängig. Ein reiner Druckabgleich kann die gemessene Temperaturreferenz zur Einpunkt-Offsetkorrektur verwenden. Die Referenz wird nach erfolgreicher NVM-Programmierung pro Chip-UID im Browser gespeichert; bestehende Temperaturregister bleiben unverändert. Ein erkannter vollständiger Temperaturabgleich hat Vorrang. Näherungen sind keine individuell validierte Temperaturmessung.
+
+Die optionale Sensor-ID (USER-ID) wird standardmässig dezimal (0–65535) eingegeben. Der umgerechnete Hex-Wert steht direkt darunter; per Umschaltung ist auch die direkte Hex-Eingabe möglich. Das aktive Format ist direkt im Feldtitel sichtbar; die Umschaltung ist optisch getrennt. Ungültige Eingaben werden beim Tippen und Einfügen abgewiesen, ohne sie in einen anderen Zahlenwert umzudeuten. Eine leere Eingabe erhält die bisherige ID, die Chip-UID bleibt unverändert.
 
 Der **Demo-Modus** wird in den Einstellungen erst nach Aktivierung von **Expertenparameter** angezeigt. Er simuliert Sensorwerte und Schreibvorgänge; die echte Hardware wird dabei nicht programmiert.
 
@@ -13,23 +139,6 @@ Der **Demo-Modus** wird in den Einstellungen erst nach Aktivierung von **Experte
 > **Geführter Assistent:** Nach bestätigter Sensorverbindung stehen die Schritt-für-Schritt-Führung, die klassische Ansicht und der optionale Kompaktmodus zur Verfügung. Ein E703.11-Chip muss für den Abgleich verbunden sein. Als DIY-Programmer sind ESP32-C3 SuperMini und Arduino Pro Micro mit kompatibler Bridge-Firmware und integriertem Lastschalter vorgesehen. Die originalen ELMOS SSP3-Adapter bleiben separat unterstützt. Der vollständige Hardwaretest der DIY-Programmer ist noch offen.
 >
 > [Geführter Abgleich](docs/GEFUEHRTER_ASSISTENT.md) · [DIY-Programmer (ESP32-C3 / Pro Micro)](docs/USB_BRIDGE_GUIDE.md) · [Pinbelegung der zwei Boards](docs/ESP_BOARD_OPTIONS.md) · [DIY-Firmware-Installer](firmware-update.html)
-
-## Neu in v0.7.206-uiux – 28.11.2026
-
-- Separater Temperatur-AFE-Rechner in allen geführten Abgleichvarianten ausgeblendet. Die integrierte PTC-/EOC-Auslegung bleibt verfügbar; das eigenständige Werkzeug bleibt in der klassischen Expertenansicht.
-
-## Neu in v0.7.205-uiux – 28.11.2026
-
-- Druckabgleich ohne Temperaturkompensation blendet PTC/EOC-Auslegung, Temperatur-AFE, Temperaturmodell und Temperaturprognose aus. Ein Wechsel zur internen Quelle nutzt den vorhandenen geprüften RAM-Pfad; keine automatische NVM-Änderung.
-- Temperaturhilfe verwendet das Dialogdesign des Sensorbrücken-Rechners, mit Formel links und Rechenbeispiel rechts.
-- Kompaktere Seiten, Hinweise und Statuszeilen; relevante Warnungen bleiben sichtbar.
-
-## Neu in v0.7.204-uiux – 28.11.2026
-
-- Nach bestätigten Messpunkten: Berechnung und verifizierte RAM-Übernahme automatisch; Warnungen unterbrechen den Ablauf. Unabhängige DSP-Prüfung und dauerhaftes NVM-Schreiben bleiben manuell.
-- Kompaktere Hinweise, ADC_S-/ADC_T-Hübe mit Min/Max und Differenz vergleichbarer Intervalle; Wiederholungsmessung: neuester gültiger Referenzwert.
-- Persönliche Angaben, Sprache, Farbmodus und Nachmessungsstandards im Browser und optional im Archivordner als `user-settings.json`. Keine Sensorregister, Messwerte oder Schreibfreigaben im Profil.
-- Testbranch: vollständiger Browser- und Hardwaretest noch erforderlich; Main bleibt unverändert.
 
 ## Neu in v0.7.203 – 28.11.2026
 
@@ -60,7 +169,7 @@ Die erweiterten Temperaturpfade verfügen über DLL-Referenzdaten und separate S
 1. Kalibrierung dauerhaft ins NVM schreiben und alle 64 Wörter zurücklesen und prüfen.
 2. Bei ESP32-C3 und Arduino Pro Micro automatisch einen Kaltstart über den integrierten Lastschalter auslösen (GPIO10 bzw. D7). Die Lastschaltersteuerung ist fest aktiv; frühere deaktivierte Einstellungen werden nicht übernommen.
 3. Chip-UID, NVM, CRC8/CRC16, Bootregister, Brückenspannung und bei echtem Kalibrierabgleich die relevanten DSP-/Profilregister prüfen.
-4. Automatisch zur Abschlussprüfung wechseln und den tatsächlichen Neustartstatus anzeigen. Beim SSP3 bleibt die manuelle Kaltstartprüfung möglich. Fehler werden nicht als erfolgreiche Prüfung gewertet.
+4. Automatisch zur Abschlussprüfung wechseln und den tatsächlichen Neustartstatus anzeigen. Beim realen SSP3 endet der geführte Abgleich nach erfolgreicher vollständiger NVM-Rücklesung; keine manuelle Kaltstartbestätigung und kein erneuter Verbindungszwang. Die separate manuelle Prüfung bleibt in der klassischen Ansicht verfügbar. Fehler werden nicht als erfolgreiche Prüfung gewertet.
 
 Die elektrische Ausgangsmessung am Sensor bleibt erforderlich. Die automatische Neustartprüfung ersetzt keine Hardwarefreigabe. Die vollständige Testsuite nach dem Merge, die reale Hardwareprüfung der Erweiterungen und die Pages-Veröffentlichung wurden noch nicht verifiziert.
 

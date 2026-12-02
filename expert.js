@@ -2,6 +2,19 @@
 /* E703.11 Expert tools: read-only factory/boot inspection and chip-bound backups.
    No unrestricted raw writes. Permanent changes remain in the main NVM transaction. */
 const ELMOS_EXPERT=(()=>{
+ // Decode read-only AODO RAM values; never infer VDD or an unconfirmed DSP range.
+ function decodeOutputReadback(r,vdd,limit){
+  const word=v=>Number.isInteger(v)&&v>=0&&v<=65535;
+  if(!word(r?.en)||!word(r?.ao))throw Error('Ausgangsregister fehlen');
+  const signed=v=>v&0x8000?v-65536:v,mode=(r.en>>>9)&7,scaled=!!(r.en&64),limited=!!(r.en&128);
+  const gain=word(r.gainRaw)?signed(r.gainRaw)/4096:null,offset=word(r.offsetRaw)?signed(r.offsetRaw)/4096:null;
+  const analog=mode>=1&&mode<=3,volts=Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5;
+  const g=scaled?gain:1,o=scaled?offset:0;
+  const endpoint=analog&&volts&&Number.isInteger(limit)&&limit>=1000&&limit<=32000&&g!==null&&o!==null?[-limit,limit].map(d=>vdd/2*(1+(g*d+o*32768)/32768)):null;
+  const clipping=analog&&volts&&word(r.lo)&&word(r.hi)?[r.lo,r.hi].map(w=>vdd/2*(1+((signed(w)>>2)*4)/32768)):null;
+  const hysteresis=word(r.lo)&&word(r.hi)?[r.lo&3,r.hi&3]:null;
+  return {mode,scaled,limited,gain,offset,endpoint,clipping,hysteresis,pwmPeriod:mode===4?r.ao:null};
+ }
  function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
@@ -31,37 +44,36 @@ const ELMOS_EXPERT=(()=>{
    if(!hex)throw Error('Chip-ID nicht plausibel');
    st.uid={version,ser0,ser1,hex};renderBackups();
    try{
-    const en=await readReg(0x04),chipMode=(en>>>9)&7,ao=await readReg(0x10);
-    // Initial type follows the chip only when the operator has not already selected
-    // an output; target S0/S1 and proposed scaling are NEVER loaded from chip RAM.
-    if(!modeChoiceEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan&&chipMode>=1&&chipMode<=5)
-     $('expertOutputMode').value=String(chipMode);
-    const enabled=!!(en&(1<<6));
-    const gainRaw=enabled?await readReg(0xA2):null,offsetRaw=enabled?await readReg(0xA0):null;
-    const gain=enabled?CAL.fromQ(gainRaw,12):1,offset=enabled?CAL.fromQ(offsetRaw,12):0;
-    const modeLabel={0:'High-Z',1:'Analog Ratiometric · DAC 0',2:'Analog Ratiometric · DAC 1',3:'Analog Ratiometric · DAC 2',4:'PWM',5:'FM',6:'Alarm',7:'SDA'};
-    const status=$('psscCurrentOutputStatus');
-    if(status){
-     const lim=currentLimit(),vdd=Number($('psscVdd').value);
-     const voltage=chipMode>=1&&chipMode<=3&&Number.isFinite(vdd)&&Number.isFinite(lim)?
-      ' · Bei angenommenem DSP-Bereich ±'+lim+' und VDD '+vdd+' V: etwa '+((offset*32768-gain*lim)/32768*vdd/2+vdd/2).toFixed(5)+'–'+((offset*32768+gain*lim)/32768*vdd/2+vdd/2).toFixed(5)+' V':'';
-     status.textContent='Aus dem Chip gelesen (RAM, nur Information): '+(modeLabel[chipMode]||'Unbekannt')+
-      ' · scale_en '+(enabled?'ein':'aus')+' · AODO_F '+(enabled?gain.toFixed(6):'nicht aktiv')+
-      ' · AODO_O '+(enabled?offset.toFixed(6):'nicht aktiv')+
-      ' · CFG_EN=0x'+hx(en)+' · CFG_AODO=0x'+hx(ao)+voltage+
-      '. Die gewünschten S0/S1-Werte werden dadurch nicht überschrieben.';
-     status.className='callout'+(chipMode<1||chipMode>5?' warn':'');
+    const port=st.port,session=st.sessionIndex;
+    const en=await readReg(0x04),ao=await readReg(0x10);
+    let gainRaw=null,offsetRaw=null;
+    try{gainRaw=await readReg(0xA2);offsetRaw=await readReg(0xA0)}catch(error){if(en&64)throw error;}
+    // LIMIT registers are optional readback, not permission to change clipping.
+    let lo=null,hi=null;
+    try{lo=await readReg(0xA4);hi=await readReg(0xA6)}catch(_){}
+    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==hex||!st.chip)throw Error('Sensorverbindung während Ausgangslesung geändert');
+    if(lastOutputUid!==hex){
+     if(lastOutputUid!==null){outputEdited=false;modeChoiceEdited=false;manualScaling=false;}
+     lastOutputUid=hex;targetHydrated=false;targetNote='';
+     if(!outputEdited){const vdd=Number($('psscVdd').value);if(Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5){$('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));}}
     }
-    // Reading the existing chip must NEVER overwrite proposed S0/S1 values,
-    // their automatically calculated Gain/Offset, or an already staged proposal.
-    // E703.11 DS 6.3.2.6 / 6.4.1.1.
-    if(!st.expertOutputPlan&&!st.outputOnlyPlan&&!manualScaling&&isAnalog($('expertOutputMode').value)){
-     try{calculateAnalogScaling()}catch(e){show('expertOutputMsg','Ziel-Skalierung ungültig: '+e.message,'warn')}
+    outputReadback={uid:hex,port,session,en,ao,gainRaw,offsetRaw,lo,hi};
+    if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
+     const d=decodeOutputReadback(outputReadback,Number($('psscVdd').value),currentLimit());
+     $('expertOutputMode').value=d.mode>=1&&d.mode<=5?String(d.mode):'keep';
+     $('expertScaleEnable').checked=d.scaled;
+     $('expertScaleGain').value=d.gain===null?'':String(d.gain);
+     $('expertScaleOffset').value=d.offset===null?'':String(d.offset);
+     if(d.pwmPeriod!==null)$('expertPwmPeriod').value=String(d.pwmPeriod);
+     $('outputClippingMode').value='keep';
+     $('outputClipLow').value=d.clipping?String(Number(d.clipping[0].toFixed(6))):'';
+     $('outputClipHigh').value=d.clipping?String(Number(d.clipping[1].toFixed(6))):'';
+     manualScaling=true;
     }
-    refreshOutputReadOnly();
+    refreshOutputReadback();
     renderOutputMode();
-    show('expertOutputMsg','Chip-Ausgangsregister gelesen, S0/S1-Ziele unverändert. Bei einer neuen Kalibrierung wird die analoge Skalierung im NVM-Prüfschritt automatisch mitgeplant und mit S0/S1 verglichen; reine Ausgangsänderungen weiterhin separat vormerken.','success');
-   }catch(e){show('expertOutputMsg','Chip-UID erkannt. Ausgangsregister konnten noch nicht vollständig gelesen werden: '+e.message,'warn')}
+    show('expertOutputMsg','Ausgangsregister gelesen. Istwerte und Zielwerte sind getrennt. Bitte Ausgangskonfiguration prüfen und vormerken.','success');
+   }catch(e){outputReadback=null;refreshOutputReadback();show('expertOutputMsg','Chip-UID erkannt. Ausgangsregister konnten noch nicht vollständig gelesen werden: '+e.message,'warn')}
    return st.uid
   }
   async function onDetect(){try{await identify()}catch(e){st.uid=null;renderBackups();show('expertUidStatus','Chipkennung konnte nicht gelesen werden: '+e.message,'warn')}}
@@ -215,6 +227,7 @@ const ELMOS_EXPERT=(()=>{
      connected:!!(st.mode==='usb'&&st.port&&st.chip),
      busy:!!(st.writing||st.calTask||st.nvmWorking||st.closing),
      uid:valid?st.uid.hex:null,
+     iface:st.iface,
      readAt:trusted?proof.readAt:null,
      sessionProfile
     });
@@ -360,19 +373,55 @@ const ELMOS_EXPERT=(()=>{
    }catch(e){$('expertRegisterDump').textContent=e.message}finally{if(live&&st.chip)startLive()}
   }
   const outputValues=()=>({mode:$('expertOutputMode').value,scaleEnabled:$('expertScaleEnable').checked,
-   timedOneWire:isAnalog($('expertOutputMode').value)&&!$('outputTimedOneWire')?.disabled&&$('outputTimedOneWire')?.checked===true,
+   timedOneWire:isAnalog($('expertOutputMode').value)&&st.iface==='plc'&&st.nvmBackupVerified&&st.nvmBackup?.length===64&&CAL.aodoPinBlocked(st.nvmBackup),
    gain:Number($('expertScaleGain').value),offset:Number($('expertScaleOffset').value),pwmPeriod:Number($('expertPwmPeriod').value),
    clipping:isAnalog($('expertOutputMode').value)?{mode:$('outputClippingMode').value,
     low:$('outputClipLow').valueAsNumber,high:$('outputClipHigh').valueAsNumber,
     vdd:Number($('psscVdd').value)}:undefined});
 
-  let manualScaling=false,modeChoiceEdited=false;
+  let manualScaling=false,modeChoiceEdited=false,outputEdited=false,outputReadback=null,lastOutputUid=null,targetHydrated=false,targetNote='';
   const isAnalog=mode=>['1','2','3'].includes(String(mode));
   function currentLimit(){
    if(st.calStaged&&st.calfit)return st.calfit.outputLimit;
    return getActiveDSPRange()?.limit;
   }
+  function refreshOutputReadback(){
+   const status=$('psscCurrentOutputStatus'),actual=$('psscOutputActual');
+   const w=st.calibrationRamWorkspace,temporary=w?.outputApplied&&w.uid===st.uid?.hex&&w.port===st.port&&w.session===st.sessionIndex;
+   const r=temporary&&outputReadback?{...outputReadback,gainRaw:0x0C00,offsetRaw:0}:outputReadback;
+   const current=r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex;
+   const keep=$('outputClippingMode').querySelector('[value="keep"]');
+   if(!current){if(actual)actual.textContent='Ist-Ausgang: noch keine bestätigte Registerlesung für diesen Sensor.';if(status)status.textContent='Keine aktuelle Ausgangsregister-Lesung.';if(keep)keep.textContent='Unverändert lassen';return;}
+   const vdd=Number($('psscVdd').value),limit=currentLimit(),d=decodeOutputReadback(r,vdd,limit);
+   const modeLabel=['High-Z','Analog Ratiometric · DAC 0','Analog Ratiometric · DAC 1','Analog Ratiometric · DAC 2','PWM','FM','Alarm','SDA'];
+   const v=x=>Number.isFinite(x)?x.toFixed(4)+' V':'—';
+   const endpoints=d.endpoint?' · S0/S1 rechnerisch '+d.endpoint.map(v).join(' / ')+' bei VDD '+vdd+' V, DSP ±'+limit:' · S0/S1 ohne bestätigten DSP-Bereich nicht bestimmbar';
+   const clipping=d.limited?'aktiv':'inaktiv';
+   if(actual)actual.textContent='Ist-Ausgang (RAM): '+modeLabel[d.mode]+' · Scaling '+(d.scaled?'ein':'aus')+' · Clipping '+clipping+(d.clipping&&d.limited?' ('+d.clipping.map(v).join(' / ')+')':'')+(d.mode>=1&&d.mode<=3?endpoints:'');
+   if(status)status.textContent='RAM · '+modeLabel[d.mode]+' · scale_en '+(d.scaled?'ein':'aus')+' · AODO_F '+(d.gain===null?'—':d.gain.toFixed(6))+' · AODO_O '+(d.offset===null?'—':d.offset.toFixed(6))+' · CFG_EN=0x'+hx(r.en)+' · CFG_AODO=0x'+hx(r.ao)+' · LIMIT '+(d.clipping?d.clipping.map(v).join(' / '):'nicht gelesen')+' · Hysterese '+(d.hysteresis?.join(' / ')??'—')+'. Keine externe Spannungsmessung.';
+   if(temporary&&actual)actual.textContent+=' · Temporäre Prüfskalierung (RAM); Ausgangssollwerte unverändert.';
+   if(keep)keep.textContent='Unverändert lassen ('+clipping+')';
+   if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
+    if(d.clipping){$('outputClipLow').value=String(Number(d.clipping[0].toFixed(6)));$('outputClipHigh').value=String(Number(d.clipping[1].toFixed(6)));}
+    // Only populate valid linear targets. Out-of-range readback remains visible
+    // as actual; it cannot become a silently accepted calibration target.
+    if(!targetHydrated&&d.endpoint){
+     const [s0,s1]=d.endpoint,tolerance=0.002;
+     if(s0>=vdd*.1-tolerance&&s1<=vdd*.9+tolerance&&s1>s0){
+      $('psscS0').value=String(Number(Math.max(vdd*.1,s0).toFixed(5)));
+      $('psscS1').value=String(Number(Math.min(vdd*.9,s1).toFixed(5)));
+     }else{
+      $('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));
+      targetNote='Ausserhalb linearer Zielgrenzen: 10–90-%-Sollwerte vorgeschlagen.';
+     }
+     targetHydrated=true;
+    }
+    if(actual&&targetNote)actual.textContent+=' · '+targetNote;
+    if(actual&&!d.endpoint&&d.mode>=1&&d.mode<=3)actual.textContent+=' · S0/S1-Eingaben sind Sollwerte, keine ausgelesenen Spannungen.';
+   }
+  }
   function invalidateOutputPlan(){
+   outputEdited=true;
    // Any output edit invalidates ALL previously prepared NVM images, including normal calibration and restore plans.
    st.calImage=null;st.restorePlan=null;st.outputOnlyPlan=null;st.expertOutputPlan=null;
    show('expertOutputMsg','Ausgangseinstellungen geändert. Bitte erneut prüfen und vormerken. Am Chip wurde nichts geändert.','warn');
@@ -399,6 +448,7 @@ const ELMOS_EXPERT=(()=>{
   }
 
   function renderOutputPreview(){
+   refreshOutputReadback();
    const mode=$('expertOutputMode').value,limit=currentLimit();
    $('psscOutputLimit').value=Number.isInteger(limit)?'±'+limit.toLocaleString('de-CH'):'Ungültig';
    const label=$('psscScalingSource');
@@ -485,10 +535,12 @@ const ELMOS_EXPERT=(()=>{
     manualScaling=false;invalidateOutputPlan();show('expertOutputMsg','Scaling für '+(mode===4?'PWM':'FM')+' vorgeschlagen. Bitte prüfen und vormerken.','warn');
    }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}}
   }
-  function propose(){
+  function propose(event){
    try{
-    // Ausgangskonfiguration ist für alle Benutzer zugänglich.
-    if(isAnalog($('expertOutputMode').value)&&!manualScaling)calculateAnalogScaling();
+    // In the normal guided analogue workflow the single confirmation also
+    // recalculates S0/S1. Expert/manual and standalone modes retain their options.
+    const guidedAnalog=event?.currentTarget?.closest?.('#gwPage7.gw-output-auto-analog')&&!$('expertMode').checked;
+    if(isAnalog($('expertOutputMode').value)&&(!manualScaling||guidedAnalog))calculateAnalogScaling();
    const values=outputValues();
    if(isAnalog(values.mode)){
     const diagnostic=renderOutputPreview();
@@ -606,7 +658,7 @@ const ELMOS_EXPERT=(()=>{
    else {if(st.restorePlan&&st.calImage===st.restorePlan)st.calImage=null;st.restorePlan=null;}
    renderFlowState();
   });
-  function applyOutputProfile(cfg){
+  function applyOutputProfile(cfg,{deferAnalogScaling=false}={}){
    if(!cfg||typeof cfg!=='object')throw Error('Ausgangsprofil fehlt');
    const mode=String(cfg.mode);
    if(!['keep','1','2','3','4','5','onewire'].includes(mode))throw Error('Nicht erlaubter Ausgangsmodus im Profil');
@@ -621,9 +673,9 @@ const ELMOS_EXPERT=(()=>{
    $('expertScaleEnable').checked=!!cfg.scaleEnabled;
    $('expertScaleGain').value=String(cfg.gain);
    $('expertScaleOffset').value=String(cfg.offset);
-   modeChoiceEdited=true;
+   outputEdited=true;modeChoiceEdited=true;
    manualScaling=!isAnalog(mode);
-   if(isAnalog(mode))calculateAnalogScaling();
+   if(isAnalog(mode)&&!deferAnalogScaling)calculateAnalogScaling();
    renderOutputMode();invalidateOutputPlan();
   }
   function renderOutputMode(){
@@ -665,6 +717,7 @@ const ELMOS_EXPERT=(()=>{
   $('expertOutputMode').addEventListener('change',()=>{
    modeChoiceEdited=true;
    manualScaling=false;
+   outputEdited=true;
    if(isAnalog($('expertOutputMode').value)){
     try{calculateAnalogScaling()}catch(e){$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
    }
@@ -675,6 +728,7 @@ const ELMOS_EXPERT=(()=>{
    if(!Number.isFinite(vdd)||vdd<2.7||vdd>5.5){
     show('expertOutputMsg','Bitte zuerst VDD zwischen 2.7 und 5.5 V eingeben.','error');return;
    }
+   outputEdited=true;
    $('psscS0').value=String(Number((vdd*0.1).toFixed(5)));
    $('psscS1').value=String(Number((vdd*0.9).toFixed(5)));
    manualScaling=false;
@@ -686,15 +740,15 @@ const ELMOS_EXPERT=(()=>{
   });
   for(const id of ['psscVdd','psscS0','psscS1']){
    $(id).addEventListener('input',()=>{
-    manualScaling=false;
+    outputEdited=true;manualScaling=false;
     try{calculateAnalogScaling()}catch(e){$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
     invalidateOutputPlan();
    });
   }
-  $('expertScaleEnable').addEventListener('change',()=>{manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
-  for(const id of ['expertScaleGain','expertScaleOffset'])$(id).addEventListener('change',()=>{manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
+  $('expertScaleEnable').addEventListener('change',()=>{outputEdited=true;manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
+  for(const id of ['expertScaleGain','expertScaleOffset'])$(id).addEventListener('change',()=>{outputEdited=true;manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
   for(const id of ['outputClippingMode','outputClipLow','outputClipHigh'])
-   $(id).addEventListener('input',()=>{renderOutputMode();invalidateOutputPlan()});
+   $(id).addEventListener('input',()=>{outputEdited=true;renderOutputMode();invalidateOutputPlan()});
   $('expertPwmPeriod').addEventListener('change',invalidateOutputPlan);
   renderOutputMode();
   // Initialise the editable TARGET independently from existing chip values.
@@ -723,7 +777,8 @@ const ELMOS_EXPERT=(()=>{
   $('expertRestorePreview').addEventListener('click',prepareRestore);
   $('expertBackupImport').addEventListener('change',()=>withProgress('Backup-Datei wird geladen',importFile));
   renderBackups();refreshEEPROMViewer();
-  return {onDetect,identify,readNvm,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
+  return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init}
+ return {init,decodeOutputReadback}
 })();
+if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;

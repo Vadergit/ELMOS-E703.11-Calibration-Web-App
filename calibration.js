@@ -282,15 +282,43 @@ const ELMOS_CAL = (() => {
  function afeRepairAllowed(before,after,profile){
   return profile?.afeMandatoryRepair===true&&uncalibratedAfeBlank(before)&&!!(after[28]&0x0800)&&((before[28]^after[28])&0xe000)===0;
  }
- function planCalibrationProfile(original,ram,{orderT=0,recovery=false,allowOperatingChanges=false,allowSingleMeasurement=false,allowBridgeSupplyChange=!recovery,filterCatalog=[]}={}){
+ // Pressure-only fitting does not select or reconfigure a temperature source.
+ // A valid existing source may be used unchanged; mismatched or reserved profiles stay blocked.
+ function validatePressureOnlyTemperatureProfile(original,ram,{allowInternalRamModeChange=false}={}){
+  if(!Array.isArray(original)||original.length!==64||!word16(original[29])||!word16(original[16])||!word16(original[27])||!word16(ram?.[0x1e])||!word16(ram?.[4])||!word16(ram?.[0x1a]))throw Error('Druckabgleich: Temperaturprofil nicht vollständig gelesen.');
+  const source=temperatureSourceFromAfe2(ram[0x1e]);
+  if(source==='reserved'||(original[16]&12)===12)throw Error('Druckabgleich: reserviertes Temperaturprofil. Sensor-Konfiguration prüfen.');
+  const modeMask=source==='internal'&&allowInternalRamModeChange&&[0,4].includes(ram[4]&12)&&[0,4].includes(original[16]&12)?0x1000:0x100c;
+  if(ram[0x1e]!==original[29]||((ram[4]^original[16])&modeMask)!==0||((ram[0x1a]^original[27])&0xf0)!==0)throw Error('Druckabgleich: RAM-Temperaturprofil weicht vom Original-NVM ab. Sensor neu starten; keine automatische Temperaturumstellung.');
+  return source;
+ }
+ function assertPressureOnlyTemperatureUnchanged(before,after){
+  if([29,31,32,51,52,53,54].some(i=>before[i]!==after[i])||((before[16]^after[16])&0x100c)!==0||((before[27]^after[27])&0xf0)!==0)throw Error('Druckabgleich: Temperaturregister dürfen nicht verändert werden.');
+ }
+ // Full recalibration may deliberately replace a non-internal temperature source.
+ // Keep the supply, RPGA, factory data, communication and all unrelated bits.
+ function internalTemperatureConversion(original){
+  if(!sameNvmImage(original,original)||!['bridge','external'].includes(temperatureSourceFromAfe2(original[29]))||
+     (original[29]&0xf000)!==0x1000||(original[16]&0x8010)!==0x10||(original[16]&12)===12)
+   throw Error('Kein gültiges Ausgangsprofil für den vollständigen Temperatur-Neuabgleich.');
+  return {beforeAfe:original[29],afterAfe:(original[29]&0xf000)|0x0154,beforeMode:original[16]&0x100c,afterMode:0x1004};
+ }
+ function conversionMatches(original,after,profile){
+  if(!profile?.internalConversion)return false;
+  try{const t=internalTemperatureConversion(original);return JSON.stringify(t)===JSON.stringify(profile.internalConversion)&&after[29]===t.afterAfe&&(after[16]&0x100c)===t.afterMode;}catch(_){return false;}
+ }
+ function planCalibrationProfile(original,ram,{orderT=0,recovery=false,allowOperatingChanges=false,allowSingleMeasurement=false,allowBridgeSupplyChange=!recovery,filterCatalog=[],allowInternalConversion=false}={}){
   if(!sameNvmImage(original,original))throw Error('NVM-Vorabprüfung benötigt 64 gültige Wörter');
   for(const [addr] of PROFILE_REGS)if(!word16(ram[addr]))throw Error('Messregister 0x'+addr.toString(16)+' fehlt');
   if(![0,1,2,3].includes(orderT))throw Error('Ungültige Temperaturordnung');
   if(![0,2].includes(original[16]&3)||![0,2].includes(ram[4]&3))throw Error('CFG_EN.s_cor_en reserviert');
   if(!allowOperatingChanges&&((original[16]&3)!==2||(ram[4]&3)!==2))throw Error('Druckkorrektur deaktiviert; Programmer unterstützt die Aktivierung nicht');
-  if((ram[0x1e]&3)!==0)throw Error('Nur interne Temperaturquelle ist für den Abgleich validiert');
-  const temperatureEnable=orderT>0&&(original[16]&12)===0;
-  const temperatureTarget=temperatureEnable?4:(original[16]&12);
+  if(orderT===0)validatePressureOnlyTemperatureProfile(original,ram,{allowInternalRamModeChange:allowOperatingChanges});
+  else if((ram[0x1e]&3)!==0)throw Error('Nur interne Temperaturquelle ist für den Abgleich validiert');
+  const internalConversion=orderT>0&&allowInternalConversion?internalTemperatureConversion(original):null;
+  if(internalConversion&&(ram[0x1e]!==internalConversion.afterAfe||(ram[4]&0x100c)!==internalConversion.afterMode||((ram[0x1a]^original[27])&0xf0)!==0))throw Error('Interne Temperaturumstellung im RAM nicht bestätigt.');
+  const temperatureEnable=!internalConversion&&orderT>0&&(original[16]&12)===0;
+  const temperatureTarget=internalConversion||temperatureEnable?4:(original[16]&12);
   if(orderT>0&&temperatureTarget!==4)throw Error('Temperaturkorrektur für interne Quelle nicht validiert');
   if(temperatureEnable&&!allowOperatingChanges)throw Error('Temperaturaktivierung mit diesem Programmer nicht unterstützt');
   const ramTemp=ram[4]&12;
@@ -304,7 +332,8 @@ const ELMOS_CAL = (() => {
   for(const [addr,index] of PROFILE_REGS){
    if(PROFILE_WORDS.includes(index))continue;
    let mask=0xffff;
-   if(index===16)mask=0xff30;
+   if(index===16)mask=internalConversion?0xef30:0xff30;
+   if(index===29&&internalConversion)mask=0;
    if(index===SVDD_INDEX)mask=allowBridgeSupplyChange?0xffff&~SVDD_MASK:0xffff;
    if(index===28)mask=afeMandatoryRepair?0xe000:0xe800;
    if(((original[index]^ram[addr])&mask)!==0){
@@ -326,14 +355,16 @@ const ELMOS_CAL = (() => {
   if(svdd===SVDD_MASK)throw Error('CFG_AFE0: Brückenspannungsstufe 3 ist reserviert.');
   if((original[SVDD_INDEX]&SVDD_MASK)!==svdd)
    changed.push({index:SVDD_INDEX,from:original[SVDD_INDEX],to:ram[0x1a]});
-  if(temperatureEnable||pressureActivation){
+  if(temperatureEnable||pressureActivation||internalConversion){
    let target=original[16];
    if(temperatureEnable)target=(target&~12)|4;
+   if(internalConversion)target=(target&~0x100c)|internalConversion.afterMode;
    if(pressureActivation)target=(target&~3)|2;
    changed.push({index:16,from:original[16],to:target});
   }
   if(afeMandatoryRepair)changed.push({index:28,from:original[28],to:ram[0x1c]});
-  return {values,temperatureEnable,temperatureTarget,temperatureRamChange,afeMandatoryRepair,changed,replaceTemperature:orderT===0&&hasPressureTemperatureCompensation(original)};
+  if(internalConversion)changed.push({index:29,from:original[29],to:internalConversion.afterAfe});
+  return {values,temperatureEnable,temperatureTarget,temperatureRamChange,afeMandatoryRepair,changed,replaceTemperature:orderT===0&&hasPressureTemperatureCompensation(original),...(internalConversion?{internalConversion}:{})};
  }
  function operatingWordAllowed(i,after,profile){
   const k=PROFILE_WORDS.indexOf(i);
@@ -382,8 +413,9 @@ const ELMOS_CAL = (() => {
   for(let i=0;i<28;i++){
    if(allowTimedOneWire&&(i===17||i===18))continue;
    if(i===16){
+    const conversionMask=conversionMatches(before,after,operatingProfile)?0x100c:0;
     const pressureMask=(allowPressureCorrection&&validPressureActivation(before[i],after[i])?3:0)|temperatureActivationMask(before[i],after[i],operatingProfile);
-     const allowed=((7<<9)|(1<<6)|(1<<7))|(allowAlarmMask?((1<<5)|(1<<8)):0)|pressureMask;
+     const allowed=((7<<9)|(1<<6)|(1<<7))|(allowAlarmMask?((1<<5)|(1<<8)):0)|pressureMask|conversionMask;
     if(((before[i]^after[i])&~allowed)!==0)throw Error('1-Wire-Startschutz: Nicht erlaubte CFG_EN-Bits verändert');
    }else if(i===18&&allowAlarmMask&&before[i]!==after[i]){
     if(((before[i]^after[i])&0xF000)!==0)
@@ -404,6 +436,47 @@ const ELMOS_CAL = (() => {
   for(const index of [17,...(allowAlarmMask?[]:[18]),19])if(before[index]!==after[index]&&!(allowTimedOneWire&&index!==19))
    throw Error('1-Wire-Startschutz: Geschützte PLC-Startkonfiguration NVM '+index+' verändert');
   return true;
+ }
+ /** Final independent communication and write-list guard. No I/O, no mutation.
+  * Use the original verified NVM, not temporary RAM interface words.
+  */
+ function nvmCommunicationGuard(before,after,declared,{interfaceMode,allowTimedOneWire=false,allowAlarmMask=false,outputMode,requireAnalogWindow=false}={}){
+  const valid=w=>Array.isArray(w)&&w.length===64&&w.every(v=>Number.isInteger(v)&&v>=0&&v<=65535);
+  const fail=reason=>{throw Error('NVM Communication Guard: '+reason);};
+  if(!valid(before)||!valid(after))fail('Ungültiges 64-Wort-NVM-Abbild');
+  if(crc16(before)!==before[63]||crc16(after)!==after[63])fail('CRC16 ungültig');
+  if(!['plc','i2c'].includes(interfaceMode))fail('Unbekannte Schnittstelle');
+  const analog=((after[16]>>>9)&7)>=1&&((after[16]>>>9)&7)<=3;
+  if(allowTimedOneWire){
+   if(interfaceMode!=='plc'||!analog||outputMode==='onewire'||!(before[17]&4)||
+      after[17] !== (before[17]&~4)||after[18] !== (before[18]&~0x3000))
+    fail('Nicht erlaubte PLC-Umstellung; nur geprüfter Analogbetrieb mit 4 ms zulässig');
+  }else{
+   if(after[17]!==before[17])fail('CFG_SPI_I2C (0x22) verändert');
+   if(((after[18]^before[18])&(allowAlarmMask?0xF000:0xFFFF))!==0)
+    fail('CFG_PADS0 (0x24) / Startkonfiguration verändert');
+  }
+  if(after[19]!==before[19]||after[20]!==before[20])fail('Geschützte CFG_PADS1/2 verändert');
+  if(interfaceMode==='plc'){
+   const start=oneWireStartupStatus(after);
+   if(!start.ok)fail(start.errors.join('; '));
+   if(outputMode==='onewire'&&!start.permanent)fail('One Wire only benötigt permanentes PLC');
+   if(requireAnalogWindow&&analog&&outputMode!=='onewire'&&(start.permanent||start.startupWindow!==0))
+    fail('Analogausgang benötigt 4-ms-Startfenster und PLC_EN=0');
+  }
+  const changes=after.flatMap((to,index)=>to===before[index]?[]:[{index,address:index*2,from:before[index],to}]);
+  if(!Array.isArray(declared)||declared.length!==changes.length)fail('Änderungsliste passt nicht zum NVM-Abbild');
+  const byIndex=new Map();
+  for(const c of declared){
+   if(!c||!Number.isInteger(c.index)||byIndex.has(c.index))fail('Ungültiger oder doppelter Schreibindex');
+   byIndex.set(c.index,c);
+  }
+  for(const c of changes){
+   const d=byIndex.get(c.index);
+   if(!d||d.address!==c.address||d.from!==c.from||d.to!==c.to)
+    fail('Schreibadresse/Sollwert stimmt nicht mit geprüftem NVM überein: Wort '+c.index);
+  }
+  return Object.freeze(changes.map(c=>Object.freeze(c)));
  }
  /** Convert PSSC-style analog endpoints to validated E703.11 Q3.12 AODO scaling.
   * This calculates a proposal only; it does not write RAM or NVM.
@@ -565,7 +638,9 @@ const ELMOS_CAL = (() => {
    if(allowTimedOneWire&&!allowAnalogScaling)throw Error('Recovery-NVM: 4-ms-Umstellung benötigt bestätigte Analogskalierung.');
    const outputWords=new Set([16,57,58,59,60,...(allowTimedOneWire?[17,18]:[])]);
    const changed=after.map((word,index)=>word===before[index]?null:index).filter(index=>index!==null);
-   const pressureMask=(allowPressureCorrection&&validPressureActivation(before[16],after[16])?3:0)|temperatureActivationMask(before[16],after[16],operatingProfile);
+   const conversion=conversionMatches(before,after,operatingProfile);
+   const pressureMask=(allowPressureCorrection&&validPressureActivation(before[16],after[16])?3:0)|temperatureActivationMask(before[16],after[16],operatingProfile)|(conversion?0x100c:0);
+   if(conversion)calibrationWords.add(29);
     for(const index of PROFILE_WORDS)if(operatingWordAllowed(index,after,operatingProfile))calibrationWords.add(index);
     if(pressureMask)calibrationWords.add(16);
     const outputChanged=changed.some(index=>outputWords.has(index)&&(index!==16||!!((before[16]^after[16])&~pressureMask)));
@@ -603,6 +678,11 @@ const ELMOS_CAL = (() => {
      if(index===21&&operatingProfile.values[k]!==1)throw Error('Geändertes Messprofil: CFG_PERIOD muss 1 sein');
      cfg[index]=operatingProfile.values[k];
     }
+    if(operatingProfile.internalConversion){
+     const target=internalTemperatureConversion(original);
+     if(JSON.stringify(target)!==JSON.stringify(operatingProfile.internalConversion)||!(solution.orderT>0)||!Array.isArray(r.tcoeffs)||r.tcoeffs.length!==4)throw Error('Temperaturquellenwechsel benötigt vollständigen neuen Temperaturfit.');
+     cfg[29]=target.afterAfe;cfg[16]=(cfg[16]&~0x100c)|target.afterMode;
+    }
     if(operatingProfile.temperatureEnable){
      if((original[16]&12)!==0||!(solution.orderT>0)||!Array.isArray(r.tcoeffs)||r.tcoeffs.length!==4)throw Error('Temperaturaktivierung ohne vollständigen Temperaturabgleich');
      cfg[16]=(cfg[16]&~12)|4;
@@ -618,6 +698,7 @@ const ELMOS_CAL = (() => {
   }
   cfg[33]=r.so;cfg[34]=r.sf;for(let i=0;i<16;i++)cfg[35+i]=r.coeffs[i];
   if(r.tcoeffs){cfg[31]=r.to;cfg[32]=r.tf;for(let i=0;i<4;i++)cfg[51+i]=r.tcoeffs[i]}
+  if(solution.orderT===0)assertPressureOnlyTemperatureUnchanged(original,cfg);
   if(opts.userId!==undefined){
    if(!Number.isInteger(opts.userId)||opts.userId<0||opts.userId>0xFFFF)throw Error('USER-ID muss ein 16-Bit-Wert sein');
    cfg[30]=opts.userId;
@@ -626,7 +707,7 @@ const ELMOS_CAL = (() => {
   const allowTimedOneWire=opts.output?.timedOneWire===true;
   const permittedWords=[16,22,SVDD_INDEX,...(allowTimedOneWire?[17,18]:[])];
   for(let i=0;i<=27;i++)if(cfg[i]!==original[i]&&!permittedWords.includes(i)&&!operatingWordAllowed(i,cfg,operatingProfile))throw Error('Sicherheitsfehler: schreibgeschützter NVM-Bereich verändert');
-  if(cfg[16]!==original[16]&&(((cfg[16]^original[16])&~((7<<9)|(1<<6)|(1<<7)|(opts.activatePressureCorrection===true?3:0)|temperatureActivationMask(original[16],cfg[16],operatingProfile)))!==0))throw Error('CFG_EN: fremde Bits dürfen nicht verändert werden');
+  if(cfg[16]!==original[16]&&(((cfg[16]^original[16])&~((7<<9)|(1<<6)|(1<<7)|(opts.activatePressureCorrection===true?3:0)|temperatureActivationMask(original[16],cfg[16],operatingProfile)|(conversionMatches(original,cfg,operatingProfile)?0x100c:0)))!==0))throw Error('CFG_EN: fremde Bits dürfen nicht verändert werden');
   if(cfg.slice(0,16).some((v,i)=>v!==original[i]))throw Error('Werkskalibrierung verändert');
   protectStartupCommunication(original,cfg,{allowTimedOneWire,allowSvdd:opts.bridgeSupply!==undefined,allowPressureCorrection:opts.activatePressureCorrection===true,operatingProfile,interfaceMode:opts.interfaceMode});
   return {before:original.slice(),after:cfg,changes:cfg.map((v,i)=>v!==original[i]?{index:i,address:i*2,from:original[i],to:v}:null).filter(Boolean)};
@@ -650,6 +731,6 @@ const ELMOS_CAL = (() => {
   Number.isInteger(required)&&required>=1&&required<=10&&Array.isArray(records)&&
   Array.from({length:required},(_,slot)=>records.some(point=>
    point?.slot===slot&&Number.isFinite(point.errorBar))).every(Boolean);
- return {planOneWireReconnectTest,PROFILE_REGS,PROFILE_WORDS,uncalibratedPressureBlank,uncalibratedAfeBlank,planCalibrationProfile,sameMeasurementProfile,sameNvmImage,checkpointMatches,hasPressureTemperatureCompensation,SVDD_INDEX,SVDD_MASK,fit,suggestDspLimit,solveFit,crc16,crc8,configFrom,clippingThresholds,prepareOutputConfig,validateRecoveryCalibrationDiff,protectStartupCommunication,aodoPinBlocked,AODO_PLC_CONFLICT,i2cBootRegisterMatches,timedPlcRamMatches,oneWireBootRegisterMatches,oneWireStartupStatus,oneWireOnlyStatus,analogScaling,analogOutputStatus,elmosDspTarget,elmosTemperatureTarget,fromQ,q,signed,independentVerificationPoint,verificationPointsSufficient,temperatureSourceFromAfe2,dspTemperatureCelsius,isFactoryTemperatureProfile,factoryInternalTemperatureCelsius,factoryTemperatureAddresses,programmedTemperatureAddresses,programmedTemperatureProfileMatches};
+ return {nvmCommunicationGuard,internalTemperatureConversion,conversionMatches,validatePressureOnlyTemperatureProfile,assertPressureOnlyTemperatureUnchanged,planOneWireReconnectTest,PROFILE_REGS,PROFILE_WORDS,uncalibratedPressureBlank,uncalibratedAfeBlank,planCalibrationProfile,sameMeasurementProfile,sameNvmImage,checkpointMatches,hasPressureTemperatureCompensation,SVDD_INDEX,SVDD_MASK,fit,suggestDspLimit,solveFit,crc16,crc8,configFrom,clippingThresholds,prepareOutputConfig,validateRecoveryCalibrationDiff,protectStartupCommunication,aodoPinBlocked,AODO_PLC_CONFLICT,i2cBootRegisterMatches,timedPlcRamMatches,oneWireBootRegisterMatches,oneWireStartupStatus,oneWireOnlyStatus,analogScaling,analogOutputStatus,elmosDspTarget,elmosTemperatureTarget,fromQ,q,signed,independentVerificationPoint,verificationPointsSufficient,temperatureSourceFromAfe2,dspTemperatureCelsius,isFactoryTemperatureProfile,factoryInternalTemperatureCelsius,factoryTemperatureAddresses,programmedTemperatureAddresses,programmedTemperatureProfileMatches};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_CAL;

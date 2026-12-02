@@ -89,11 +89,11 @@
       .image-area { min-height: auto; }
     }
   </style>
-</head>
+<style>.task-home-nav{display:flex;justify-content:flex-end;align-items:center;margin:0 0 12px;gap:8px}.task-home-link{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px solid #b6d4e9;border-radius:8px;background:#eaf3fc;color:#185984!important;font-weight:650;font-size:13px;text-decoration:none!important;white-space:nowrap}.task-home-link:hover{background:#dcecf8}.task-home-link:focus-visible{outline:2px solid #438cc4;outline-offset:2px}</style></head>
 <body>
 <main>
   <header class="intro">
-  <a href="index.html">Zum Kalibrierassistenten</a>
+  <nav class="task-home-nav" aria-label="Aufgabenauswahl"><a class="task-home-link" href="index.html#aufgabenauswahl" target="_blank" rel="noopener noreferrer">↩ Aufgabenauswahl</a></nav>
   <h1>DIY-Programmer-Firmware aktualisieren</h1>
   <p>Trenne zuerst die USB-Verbindung im Kalibrierassistenten. Lass danach das Board per USB angeschlossen.</p>
   </header>
@@ -101,10 +101,20 @@
   <div class="boards">
 
   <section class="board" aria-labelledby="esp32">
-    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.16 (Test) / v0.14</span></h2>
+    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.20 / v0.17 / v0.16 / v0.14</span></h2>
     <p>One-Wire und I²C. Wähle im USB-Dialog den ESP32-C3 SuperMini.</p>
-    <p class="note"><strong>Neu in v0.14 (Labor):</strong> I²C-Erkennung auch für Sensoradressen 0x79–0x7F, einschliesslich 0x7D. Beide Adresspaare 0x6C/0x6D und 0x7C/0x7D am Sensor getestet. USB-Antworten werden vollständig gesendet, bevor der nächste Befehl verarbeitet wird. Die installierbare Firmware ist kompiliert. <strong>Der tatsächliche NVM-Schreibvorgang am Sensor ist noch nicht hardwarevalidiert.</strong> Nur mit einem entbehrlichen Testchip testen. Vor dem Firmwareupdate alle noch nicht gespeicherten Kalibrierdaten und das Original-NVM sichern. <a href="docs/ESP32_C3_PLC_TEST.md">Technische Details</a>.</p>
+    <p class="note"><strong>Neu in v0.14:</strong> I²C-Erkennung auch für Sensoradressen 0x79–0x7F, einschliesslich 0x7D. Beide Adresspaare 0x6C/0x6D und 0x7C/0x7D am Sensor getestet. USB-Antworten werden vollständig gesendet, bevor der nächste Befehl verarbeitet wird. Die installierbare Firmware ist kompiliert. <strong>Der tatsächliche NVM-Schreibvorgang am Sensor ist noch nicht hardwarevalidiert.</strong> Nur mit einem entbehrlichen Testchip testen. Vor dem Firmwareupdate alle noch nicht gespeicherten Kalibrierdaten und das Original-NVM sichern. <a href="docs/ESP32_C3_PLC_TEST.md">Technische Details</a>.</p>
     <div class="actions">
+    <p class="note"><strong>v0.20 – Kombi-Firmware:</strong> Standard One-Wire/I²C und SSC Recovery ohne Firmwarewechsel. Recovery ist experimentell, nur für entbehrliche Testhardware; NVM-Reparatur kann den SSC unzugänglich machen. Kombi-Hardwarevalidierung noch nicht vollständig abgeschlossen.</p>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.20-combined-dev/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.20 installieren (Standard + Recovery)</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+    <p class="note">SSC Recovery direkt in der Aufgabenauswahl des Kalibrierassistenten öffnen.</p>
+    <p class="note"><strong>v0.17:</strong> One-Wire unverändert aus der späteren v0.14-Quelle; I²C inklusive direktem Kaltstart und User-NVM-Schutz erhalten. Keine experimentellen One-Wire-Timing-Varianten. Hardware-Retest ausstehend; vor dem Update Original-NVM und Abgleichdaten sichern.</p>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.17/manifest.json">
+      <button type="button" slot="activate" disabled>ESP32 v0.17 installieren</button>
+      <span slot="unsupported">Chrome oder Edge auf dem Computer verwenden.</span>
+      <span slot="not-allowed">HTTPS oder localhost erforderlich.</span>
+    </esp-web-install-button>
+    <p>Ältere Versionen für Vergleich und Rückfall:</p>
     <p class="note"><strong>v0.16 (One-Wire-Testfirmware):</strong> Zusätzliche Startversuche für bereits analog abgeglichene Sensoren mit 4-ms-Startfenster. Timing-Diagnose, keine Änderung der NVM-Schreiblogik. Hardwareprüfung ausstehend. Vor dem Flashen Original-NVM und ungesicherte Abgleichdaten sichern.</p>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.16/manifest.json">
       <button type="button" slot="activate" disabled>ESP32 v0.16 installieren (Test)</button>
@@ -148,7 +158,7 @@
   </section>
 
   <section class="board" aria-labelledby="pro-micro">
-    <h2 id="pro-micro">Pro Micro <span class="version">v0.29 (Labor)</span></h2>
+    <h2 id="pro-micro">Pro Micro <span class="version">v0.29</span></h2>
     <p>One-Wire und I²C. Wähle die auf deinem Board angegebene Ausführung.</p>
     <div class="actions">
     <p><label for="proMicroClock">Ausführung</label>

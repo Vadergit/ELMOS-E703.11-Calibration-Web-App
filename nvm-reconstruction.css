@@ -190,3 +190,23 @@ html[data-theme="dark"] #nvmReconstruction .nvmrecon-import-feedback.is-error{ba
 #ptcHelpDialog .nvmrecon-formula-equation{font:600 15px/1.7 Georgia,"Times New Roman",serif;white-space:pre-wrap}
 #ptcHelpDialog .nvmrecon-formula-values{white-space:pre-wrap;font-variant-numeric:tabular-nums;padding:8px 0}
 @media(max-width:630px){#ptcHelpDialog .ptc-help-comparison{grid-template-columns:1fr}}
+
+/* More room for mathematical formula + actual numeric values. */
+:is(#nvmReconstruction .nvmrecon-formula-dialog,#ptcHelpDialog.nvmrecon-formula-dialog){max-width:min(1040px,calc(100vw - 24px))}
+
+/* I2C reference: compact, aligned with the standard reference fields. */
+#nvmReconstruction .nvmrecon-digital-range{min-width:0;min-inline-size:0;border:1px solid var(--nv-edge);border-radius:9px;background:var(--paper);padding:10px 12px;margin:10px 0 0}
+#nvmReconstruction .nvmrecon-digital-range[hidden]{display:none!important}
+#nvmReconstruction .nvmrecon-digital-header{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;margin-bottom:8px}
+#nvmReconstruction .nvmrecon-digital-header strong{font-size:12px;color:var(--ink)}
+#nvmReconstruction .nvmrecon-digital-auto{font-size:10.5px;font-weight:600;color:var(--nv-muted)}
+#nvmReconstruction .nvmrecon-digital-range>.nvmrecon-digital-grid{grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.2fr);align-items:stretch;gap:12px;margin:0}
+#nvmReconstruction .nvmrecon-digital-grid label{justify-content:flex-start;font-size:11px}
+#nvmReconstruction .nvmrecon-digital-grid label input{margin-top:5px}
+#nvmReconstruction .nvmrecon-digital-pct{font-size:10.5px;font-weight:500;color:var(--nv-muted);margin-top:4px}
+#nvmReconstruction .nvmrecon-digital-summary{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px;padding:8px 12px;background:var(--nv-soft);border:1px solid var(--nv-edge);border-radius:8px}
+#nvmReconstruction .nvmrecon-digital-label,#nvmReconstruction .nvmrecon-digital-span{font-size:10.5px;color:var(--nv-muted)}
+#nvmReconstruction .nvmrecon-digital-hub{font-size:17px;font-weight:750;font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
+#nvmReconstruction .nvmrecon-digital-note{font-size:11px;line-height:1.35;color:var(--nv-muted);margin:8px 0 0}
+@container (max-width:520px){#nvmReconstruction .nvmrecon-digital-range>.nvmrecon-digital-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#nvmReconstruction .nvmrecon-digital-summary{grid-column:1/-1}}
+@container (max-width:300px){#nvmReconstruction .nvmrecon-digital-range>.nvmrecon-digital-grid{grid-template-columns:1fr}}

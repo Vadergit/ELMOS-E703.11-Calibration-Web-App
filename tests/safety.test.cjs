@@ -1913,3 +1913,22 @@ test('Bridge polarity uses only CFG_AFE1 bit 12, preserves diagnostic bits and l
   assert.throws(()=>CAL.validateRecoveryCalibrationDiff(before,other,{allowPressureCorrection:true}));
   assert.throws(()=>CAL.configFrom(after,fit,0,{activatePressureCorrection:true}));
  });
+
+
+test('SSP3 guided completion needs verified NVM, not post-boot proof; DIY and demo retain reboot checks',()=>{
+ const s={adapter:'ssp3',chip:true,nvmDone:true,postBootVerified:false,demo:false};
+ assert.equal(GUIDED_PLAN.skipsPostBoot(s),true);
+ assert.equal(GUIDED_PLAN.finishPresentation(s).verified,true);
+ assert.equal(GUIDED_PLAN.finishPresentation(s).showRestart,false);
+ assert.equal(GUIDED_PLAN.finishPresentation({...s,nvmDone:false}).verified,false);
+ assert.equal(GUIDED_PLAN.finishPresentation({...s,chip:false}).verified,false);
+ for(const variant of [{adapter:'bridge'},{demo:true}]){
+  const v={...s,...variant};
+  assert.equal(GUIDED_PLAN.skipsPostBoot(v),false);
+  assert.equal(GUIDED_PLAN.finishPresentation(v).verified,false);
+  assert.equal(GUIDED_PLAN.finishPresentation(v).showRestart,true);
+  assert.equal(GUIDED_PLAN.finishPresentation({...v,postBootVerified:true}).verified,true);
+ }
+ const app=read('app.js');
+ assert.ok(app.includes('!ELMOS_GUIDED_PLAN.skipsPostBoot({adapter:st.adapterKind,demo:demoEnabled})'));
+});

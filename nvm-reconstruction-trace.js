@@ -13,7 +13,7 @@ const ELMOS_NVM_TRACE=(()=>{
   span:['Spanne · Rückrechnung','spanne'],
   tk0:['TK0 · Nullpunkt-Temperaturgang','tk0'],
   tk0bar:['TK0 · druckbezogen','tk0bar'],
-  tkr:['TKR · relativer Temperaturgang','tkr'],
+  tkr:['TKE · Temperaturgang der Empfindlichkeit','tkr'],
   adcspan:['ADC-Spanne · Rohwertdifferenz','adcspan'],
   adcT:['ADC_T · Temperatur-Rohwerte','temperatur'],
   adcS0:['ADC_S · Nullpunkt','druck'],
@@ -101,19 +101,19 @@ const ELMOS_NVM_TRACE=(()=>{
      f(a.full,8)+' − ('+f(a.zero,8)+') = '+f(a.span,8)+' mV/V')
    ];out.result=ending(a.span,'mV/V');
   }else if(key==='tk0'){
-   out.summary='Nullpunktverschiebung zwischen zwei Temperaturen, bezogen auf 100 K.';
+   out.summary='Nullpunktverschiebung zwischen zwei Temperaturen, bezogen auf den Signalhub bei T1.';
    out.steps=[
     step('Beide Nullpunkte rückrechnen','B0(T1) und B0(T2) aus der DSP-Druckkennlinie',
      f(s.ta,1)+' °C → '+f(a.zero,8)+' mV/V; '+f(s.tb,1)+' °C → '+f(b.zero,8)+' mV/V'),
     step('Temperaturdifferenz bestimmen','ΔT = T2 − T1',f(s.tb,2)+' − '+f(s.ta,2)+' = '+f(dt,2)+' K'),
-    step('TK0 auf 100 K normieren','TK0 [mV/V / 100 K] = (B0(T2) − B0(T1)) / ΔT × 100',
-     '('+f(b.zero,8)+' − '+f(a.zero,8)+') / '+f(dt,2)+' × 100 = '+f(finite(r.tk0)?r.tk0*100:null,7))
-   ];out.result=ending(finite(r.tk0)?r.tk0*100:null,'mV/V / 100 K');
+    step('TK0 auf Referenzhub normieren','TK0 [% FSO/K] = (B0(T2) − B0(T1)) / (Span(T1) × ΔT) × 100',
+     '('+f(b.zero,8)+' − '+f(a.zero,8)+') / ('+f(a.span,8)+' × '+f(dt,2)+') × 100 = '+f(r.tk0PercentFsoPerK,7))
+   ];out.result=ending(r.tk0PercentFsoPerK,'% FSO/K');
   }else if(key==='tk0bar'){
    out.summary='Temperaturbedingte Nullpunktänderung als äquivalenter Fehler in der eingestellten Druckeinheit.';
    out.steps=[
     step('Druckspanne festlegen','Δp = pmax − pmin',f(s.pmax,4)+' − '+f(s.pmin,4)+' = '+f(s.pmax-s.pmin,4)+' '+(s.pressureUnit||'bar')),
-    step('Nullpunktgang und Referenzspanne einsetzen','TK0,p = TK0 / Spanne(T1) × Δp',
+    step('Nullpunktgang und Referenzspanne einsetzen','TK0,p = absoluter Nullpunktgang [mV/V/K] / Spanne(T1) × Δp',
      f(r.tk0,8)+' / '+f(a.span,8)+' × '+f(s.pmax-s.pmin,5)+' = '+f(r.tk0Bar,8)+' '+(s.pressureUnit||'bar')+'/K'),
     step('Auf 100 K beziehen','TK0,p,100K = TK0,p × 100',
      f(r.tk0Bar,8)+' × 100 = '+f(finite(r.tk0Bar)?r.tk0Bar*100:null,6)+' '+(s.pressureUnit||'bar')+' / 100 K',
@@ -124,9 +124,9 @@ const ELMOS_NVM_TRACE=(()=>{
    out.steps=[
     step('Druckspannen vergleichen','Span(T) = B,max(T) − B,min(T)',
      'Span(T1) = '+f(a.span,8)+' mV/V; Span(T2) = '+f(b.span,8)+' mV/V'),
-    step('Auf Prozent pro 100 K normieren','TKR [% / 100 K] = (Span(T2) / Span(T1) − 1) / (T2 − T1) × 10’000',
-     '('+f(b.span,8)+' / '+f(a.span,8)+' − 1) / '+f(dt,2)+' × 10’000 = '+f(finite(r.tkr)?r.tkr*10000:null,7))
-   ];out.result=ending(finite(r.tkr)?r.tkr*10000:null,'% / 100 K');
+    step('Auf ppm/K normieren','TKE [ppm/K] = (Span(T2) / Span(T1) − 1) / (T2 − T1) × 1’000’000',
+     '('+f(b.span,8)+' / '+f(a.span,8)+' − 1) / '+f(dt,2)+' × 1’000’000 = '+f(r.tkePpmPerK,3))
+   ];out.result=ending(r.tkePpmPerK,'ppm/K');
   }else if(key==='adcspan'){
    out.summary='Differenz der rückgerechneten Druck-ADC-Rohwerte bei Temperatur 1.';
    out.steps=[
