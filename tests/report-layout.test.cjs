@@ -5,3 +5,14 @@ const html='<html><head></head><body><main><header>Header</header><h2>Results</h
 test('layout presets are validated and persisted',()=>{const m=new Map(),s={getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v)};layout.save({header:'ultra',photos:'top',photoSize:'small'},s);assert.deepEqual(layout.read(s),{header:'ultra',photos:'top',photoSize:'small'});assert.equal(layout.normalize({header:'invalid'}).header,'current')});
 test('photos can be moved without duplication or changing their content',()=>{const out=layout.decorate(html,{header:'side',photos:'top',photoSize:'small'});assert.ok(out.includes('</header>'+photo));assert.equal(out.split(photo).length,2);assert.ok(out.includes('max-height:120px'));assert.ok(out.includes('main .report-front{display:grid'));assert.ok(layout.decorate(html,{photos:'bottom'}).includes('<h2>Results</h2>'+photo));});
 test('each layout adds CSS without altering report text',()=>{for(const header of ['current','compact','ultra','side']){const out=layout.decorate(html,{header});assert.ok(out.includes('id="report-layout-css"'));assert.ok(out.includes('<h2>Results</h2>'));}});
+
+test('middle photos follow both metadata sections and precede measurements',()=>{
+ const front='<div class="report-front"><section class="report-front-section"><h2>Sensor</h2><div class="grid">Data</div></section><section class="report-front-section"><h2>Conditions</h2><div class="grid">Limits</div></section></div>';
+ const image=photo.replace('Test','$& literal caption');
+ const src='<html><head></head><body><main><header>Header</header>'+front+'<h2>Results</h2>'+image+'</main></body></html>';
+ const out=layout.decorate(src,{header:'side',photos:'middle'});
+ assert.ok(out.includes(front+image+'<h2>Results</h2>'));
+ assert.equal(out.split(image).length,2);
+ assert.equal(layout.normalize({photos:'middle'}).photos,'middle');
+ assert.ok(layout.decorate(html,{photos:'middle'}).includes('<h2>Results</h2>'+photo));
+});
