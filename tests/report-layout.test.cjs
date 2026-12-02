@@ -1,0 +1,7 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const layout=require('../report-layout.js');
+const photo='<section class="elmos-report-photos"><h2>Fotos</h2><div>Test</div></section>';
+const html='<html><head></head><body><main><header>Header</header><h2>Results</h2>'+photo+'</main></body></html>';
+test('layout presets are validated and persisted',()=>{const m=new Map(),s={getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v)};layout.save({header:'ultra',photos:'top',photoSize:'small'},s);assert.deepEqual(layout.read(s),{header:'ultra',photos:'top',photoSize:'small'});assert.equal(layout.normalize({header:'invalid'}).header,'current')});
+test('photos can be moved without duplication or changing their content',()=>{const out=layout.decorate(html,{header:'side',photos:'top',photoSize:'small'});assert.ok(out.includes('</header>'+photo));assert.equal(out.split(photo).length,2);assert.ok(out.includes('max-height:120px'));assert.ok(out.includes('main .report-front{display:grid'));assert.ok(layout.decorate(html,{photos:'bottom'}).includes('<h2>Results</h2>'+photo));});
+test('each layout adds CSS without altering report text',()=>{for(const header of ['current','compact','ultra','side']){const out=layout.decorate(html,{header});assert.ok(out.includes('id="report-layout-css"'));assert.ok(out.includes('<h2>Results</h2>'));}});
