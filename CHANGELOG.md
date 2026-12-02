@@ -1,3 +1,10 @@
+## v0.7.323 – One-Wire-Diagnose: alle möglichen Testphasen abarbeiten
+
+- SSC-Einzelfehler und USB-Timeouts getrennt protokollieren. Nach bestätigtem Diagnoseende wird der lesende Diagnosemodus ohne Sensorneustart erneut geöffnet; gleiche Chip-ID muss erneut bestätigt sein.
+- Lesende Testphasen maximal dreimal versuchen. Ein nicht eindeutig abgeschlossener Kaltstart wird nicht blind wiederholt; weitere freigegebene Kaltstarts nur bei zulässiger Identität. Abhängige Tests ohne bestätigte Identität begründet überspringen.
+- Fortschritt zählt abgearbeitete bzw. begründet übersprungene Testphasen. Abschlussübersicht, verständliche Ergebnisse, farbliche Kennzeichnung, ein JSON-Download. Automatische USB-Freigabeprüfung mit bis zu drei Versuchen; bei unbestätigtem sicheren Zustand bleibt die USB-Sperre bestehen.
+- Kein Eingriff in Kalibrierung, NVM oder Firmware v0.23. JavaScript-Syntaxprüfung und sechs simulierte Ablaufvarianten erfolgreich; Hardware- und Deployment-Validierung offen.
+
 ## v0.7.312 – ESP32 v0.23 als optionale Testfirmware
 
 - Identische bereits kompilierte v0.23-Binärdateien aus DEV im Main-Firmware-Updater verfügbar, v0.21 bleibt Standard. Ausschliesslich für v0.23-fähige Recovery-Startbefehle verlängerte Antwortfrist. PLC-Diagnose weiterhin in DEV. Keine Übernahme der experimentellen Kalibratorlogik oder Änderung der NVM-Funktionen. Vollständige Hardwarevalidierung offen.
