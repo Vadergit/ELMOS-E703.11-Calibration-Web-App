@@ -2,6 +2,7 @@
 (() => {
 const $=id=>document.getElementById(id);
 const phaseList=[['IDLE','Leerlauf 30 s'],['ADC','ADC_S autonom 60 s'],['I50','Intervall 50 ms'],['I100','Intervall 100 ms'],['I250','Intervall 250 ms'],['I500','Intervall 500 ms'],['I1000','Intervall 1 s'],['G500','IFG 500 µs'],['G1000','IFG 1 ms'],['G3500','IFG 3,5 ms'],['G7000','IFG 7 ms'],['LIVE','Live-Register autonom 60 s']];
+const host=window.parent!==window?window.parent.ELMOS_PLC_STABILITY:null;
 let port,reader,writer,buffer='',report=null,busy=false,stopRequested=false,commandRunning=false,sessionOpen=false,currentCommand='';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function log(dir,value){const t=new Date().toISOString();if(report)report.transport.push({at:t,dir,value});const el=$('log');el.textContent=(el.textContent+t.slice(11,23)+' '+dir+' '+value+'\n').slice(-28000);el.scrollTop=el.scrollHeight;}
@@ -66,17 +67,17 @@ async function fault(){
 async function noResetProbe(){await phase('DIAG PROBE','Fehlerdiagnose ohne Reset',30000);}
 async function close(){
  try{if(sessionOpen&&!commandRunning){await exchange('DIAG END');sessionOpen=false;}}catch(e){log('ERR',String(e));}
- try{await reader?.cancel();}catch{}try{reader?.releaseLock();}catch{}try{writer?.releaseLock();}catch{}try{await port?.close();}catch{}
+ try{await reader?.cancel();}catch{}try{reader?.releaseLock();}catch{}try{writer?.releaseLock();}catch{}try{await port?.close();}catch(e){report.releaseError=String(e.message||e);log('ERR',report.releaseError);}
  port=reader=writer=null;buffer='';
 }
 async function run(){
  if(busy)return;busy=true;stopRequested=false;sessionOpen=false;buffer='';$('start').disabled=true;$('stop').disabled=false;$('download').disabled=true;$('results').replaceChildren();$('log').textContent='';$('wave').replaceChildren();$('faultText').textContent='Noch kein Fehler erfasst.';$('uid').textContent='Chip-ID noch nicht bestätigt';$('progress').value=0;
- report={schema:'ELMOS-PLC-STABILITY-v1',startedAt:new Date().toISOString(),settings:{io:$('io').value,coldAllowed:$('cold').checked},identity:null,phases:[],faults:[],commands:[],transport:[],outcome:'running',vddMeasured:false,nvmWrites:0};
+ report={schema:'ELMOS-PLC-STABILITY-v1',startedAt:new Date().toISOString(),settings:{connection:'existing',coldAllowed:$('cold').checked},identity:null,phases:[],faults:[],commands:[],transport:[],outcome:'running',vddMeasured:false,nvmWrites:0};
  try{
-  if(!navigator.serial)throw Error('Web Serial benötigt Chrome oder Edge über HTTPS.');
-  port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303A,usbProductId:0x1001}]});
-  report.usb=port.getInfo();if(report.usb.usbVendorId!==0x303A||report.usb.usbProductId!==0x1001)throw Error('USB-Kennung passt nicht zum ESP32-C3.');
-  await port.open({baudRate:115200});reader=port.readable.getReader();writer=port.writable.getWriter();
+  if(!host)throw Error('PLC-Diagnose im Kalibrator öffnen.');
+  port=await host.acquire();report.usb=port.info;report.settings.io=port.io;
+  report.settings.coldAllowed=report.settings.coldAllowed&&port.coldAllowed;
+  reader=port.readable.getReader();writer=port.writable.getWriter();
   const v=await exchange('.VERSION');report.firmware=v.trim();const caps=await exchange('BRIDGE_INFO');
   if(!caps.includes('PLC_STABILITY_DIAG_V1'))throw Error('ESP32-Firmware v0.23 mit Diagnosefunktion erforderlich.');
   const begin=await exchange('DIAG BEGIN '+report.settings.io);if(!response(begin).startsWith('BEGIN '))throw Error('Diagnosemodus nicht freigegeben: '+begin);
@@ -121,6 +122,7 @@ async function run(){
  }catch(e){report.error=String(e.message||e);report.outcome=stopRequested?'cancelled':'error';log('ERR',report.error);}
  finally{await close();report.endedAt=new Date().toISOString();status('Diagnose beendet · '+report.outcome+' · JSON exportieren');busy=false;$('start').disabled=false;$('stop').disabled=true;$('download').disabled=false;}
 }
+if(host){const cfg=host.settings();$('cold').checked=cfg.coldAllowed;$('cold').disabled=!cfg.coldAllowed;const fw=cfg.firmware.match(/\bv\d+(?:\.\d+)+\b/i)?.[0];$('connection').textContent='Bestehende USB-Verbindung'+(fw?' · Firmware '+fw:'')+' wird übernommen.';}else{$('start').disabled=true;$('cold').disabled=true;$('connection').textContent='Bitte PLC-Diagnose direkt im Kalibrator öffnen.';const a=document.createElement('a');a.href='./';a.textContent='Zum Kalibrator';$('connection').append(' ',a);}
 $('start').onclick=run;
 $('stop').onclick=async()=>{stopRequested=true;status('Abbruch angefordert …');if(commandRunning&&writer&&/^DIAG (RUN |FIND$|PROBE$)/.test(currentCommand)){try{await writer.write(new TextEncoder().encode('!'));}catch(e){log('ERR',String(e));}}};
 $('download').onclick=()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ELMOS_PLC_Stability_'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};

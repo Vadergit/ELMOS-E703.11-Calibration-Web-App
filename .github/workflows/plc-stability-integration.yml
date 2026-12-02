@@ -1,0 +1,20 @@
+name: PLC stability integration
+on:
+  push:
+    branches: [ui-ux-redesign]
+    paths:
+      - 'app.js'
+      - 'one-wire-stability*'
+      - 'index.html'
+      - 'tests/plc-stability-integration.test.cjs'
+      - '.github/workflows/plc-stability-integration.yml'
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/plc-stability-integration.test.cjs tests/one-wire-stability.test.cjs

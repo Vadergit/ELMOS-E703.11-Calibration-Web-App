@@ -209,7 +209,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  return (!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -418,10 +418,10 @@ if(typeof document!=='undefined') (function UI(){
   banner.hidden=!visible;
   if(!visible)return;
   if(autoInfo){
-   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!programmerAwaitingFirmware();
+   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold&&!programmerAwaitingFirmware();
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
-   const autoText=programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+   const autoText=stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
     'Auto-Connect: Aktiv · Sensorerkennung läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
@@ -508,7 +508,7 @@ if(typeof document!=='undefined') (function UI(){
   if(addrRow)addrRow.hidden=st.iface!=='plc'||!$('expertMode').checked;
   if($('plcAddressLabel'))$('plcAddressLabel').textContent=(st.chip||st.readOnlySensor)&&st.plcAddressVerified?
    '0x'+h(st.plcAddress)+' (Sensorregister bestätigt)':
-   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?'Sensor verbunden':st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?'USB-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':'USB verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?'USB / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
+   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?'Sensor verbunden':st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?'USB-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':'USB verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');const detectedFw=connected?(debugTrace.versionReply?.raw||'').match(/\bv\d+(?:\.\d+)+\b/i)?.[0]:null;const fwLabel=connected?(detectedFw|| (st.adapterKind==='ssp3'&&st.firmware?st.firmware:'—')):'—';$('fw').textContent=fwLabel;$('fw').title=connected?st.firmware:'';if($('liveFirmware')){$('liveFirmware').textContent=fwLabel==='—'?'':'FW '+fwLabel;$('liveFirmware').hidden=fwLabel==='—';}$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?'USB / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
  $('connectionBaudOptions').hidden=!$('expertMode').checked;
  $('iface').querySelector('option[value=spi]').disabled=st.adapterKind==='bridge';
  $('plcBaud').closest('label').hidden=st.iface!=='plc';
@@ -2559,7 +2559,7 @@ if(typeof document!=='undefined') (function UI(){
 
  // SSC Recovery shares this page's physical Web Serial connection. A modal
  // owns an exclusive raw-stream lease; the existing reader is never replaced.
- let recoveryLease=null,recoveryAcquiring=false,recoveryNeedsRefresh=false;
+ let recoveryLease=null,recoveryAcquiring=false,recoveryNeedsRefresh=false,stabilityReconnectHold=false;
  let programmerBusy=false;
  const recoveryBlocked=()=>recoveryLease||recoveryAcquiring;
  function recoveryBusy(){
@@ -2726,10 +2726,70 @@ if(typeof document!=='undefined') (function UI(){
    }};
   }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(st.chip&&!st.manualLivePause)startLive();throw e;}
  }
+
+ function stabilityEligibility(){
+  if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed)return 'Zuerst den ESP32 im Kalibrator verbinden.';
+  if(st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc')return 'Die Stabilitätsanalyse benötigt einen ESP32 im One-Wire-Modus.';
+  if(!debugTrace.bridgeInfo?.capabilities?.includes('PLC_STABILITY_DIAG_V1'))return 'Firmware v0.23 oder neuer installieren.';
+  if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
+  return '';
+ }
+ async function acquireStabilityPort(){
+  const reason=stabilityEligibility();if(reason)throw Error(reason);
+  const physical=st.port,session=st.sessionIndex;
+  const io=st.bridgeSinglePin?'GPIO4':'SPLIT',coldAllowed=!!st.sensorPowerEnabled;
+  recoveryAcquiring=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;cancelAutoReconnect();clearTimeout(postConnectProfileTimer);
+  try{
+   stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
+   if(st.port!==physical||st.sessionIndex!==session||!st.readerAlive||st.responseWait||recoveryBusy()||shouldConfirmPageLeave(st))throw Error('Diagnosezugriff nicht frei.');
+   const lease={kind:'stability',physical,controller:null,entered:false,exit:false,tail:'',released:false,rxError:false};
+   const readable=new ReadableStream({start(c){lease.controller=c},cancel(){lease.controller=null}});
+   const writable=new WritableStream({async write(bytes){
+    if(recoveryLease!==lease||st.port!==physical||st.sessionIndex!==session||!st.readerAlive||!physical.writable)throw Error('Diagnoseverbindung verloren.');
+    const command=new TextDecoder().decode(bytes).trim();
+    const allowed=/^(?:\.VERSION|BRIDGE_INFO|DIAG (?:FIND|FAULT|PROBE|END|SAMPLE|DUMP \d{1,4}|RUN (?:IDLE|ADC|I50|I100|I250|I500|I1000|G500|G1000|G3500|G7000|LIVE))|!)$/.test(command);
+    if(!allowed&&command!=='DIAG BEGIN '+io&&!(coldAllowed&&/^DIAG COLD (NORMAL|ADAPTIVE)$/.test(command)))throw Error('Diagnosebefehl nicht freigegeben.');
+    if(command==='DIAG BEGIN '+io)lease.entered=true;
+    const w=physical.writable.getWriter();try{await w.write(bytes)}finally{w.releaseLock()}
+   }});
+   recoveryLease=lease;recoveryAcquiring=false;
+   logging('PLC-Diagnose: vorhandene USB-Sitzung exklusiv übernommen; Live-Messung pausiert.');
+   return {readable,writable,io,coldAllowed,info:physical.getInfo?.()||{},async close(){
+    if(recoveryLease!==lease)return;
+    if(lease.entered&&!lease.exit&&!lease.rxError)throw Error('Diagnoseende nicht bestätigt. USB bleibt sicher gesperrt; Protokoll exportieren.');
+    recoveryLease=null;lease.released=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;
+    if(lease.entered){
+     // Firmware DIAG BEGIN revokes the prior cold-start authorization.
+     // Invalidate the stale browser proof even for a successful read-only run.
+     stabilityReconnectHold=true;cancelAutoReconnect();
+     if(st.chip)markSensorUnavailable('PLC-Diagnose beendet; Sensorfreigabe erneut prüfen.');
+     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,plcAddressVerified:false,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,calibrationPreflight:null,calStaged:false,calVerified:false,calImage:null,nvmDone:false});
+     cancelAutoReconnect();renderStatus();
+     show('connMsg','PLC-Diagnose beendet. USB bleibt verbunden. Bericht exportieren; bei Bedarf Sensor am selben Anschluss neu initialisieren.','success');
+    }else if(st.chip&&!st.manualLivePause)startLive();
+   }};
+  }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(st.chip&&!st.manualLivePause)startLive();throw e;}
+ }
+ function openStability(){
+  const reason=stabilityEligibility();if(reason){show('connMsg',reason,'warn');return;}
+  let dialog=$('plcStabilityDialog');
+  if(!dialog){
+   dialog=document.createElement('dialog');dialog.id='plcStabilityDialog';dialog.style.cssText='width:min(1100px,96vw);max-width:96vw;height:92vh;max-height:92vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;overflow:hidden;background:var(--panel,#fff)';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="plcStabilityClose">Zurück zum Kalibrator</button></div><iframe title="PLC-Stabilitätsanalyse" src="one-wire-stability.html?embedded=1&v=0.7.314" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   document.body.append(dialog);
+   const close=()=>{if(recoveryBlocked()){alert('Diagnose läuft noch oder das Ende ist nicht bestätigt. Zuerst Bericht sichern und Diagnose abschliessen.');return;}dialog.close();if(!stabilityReconnectHold&&!autoReconnectSuppressed&&!st.chip)scheduleAutoReconnect();};
+   $('plcStabilityClose').addEventListener('click',close);
+   dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
+  }
+  cancelAutoReconnect();if(!dialog.open)dialog.showModal();
+ }
+ window.ELMOS_PLC_STABILITY=Object.freeze({acquire:acquireStabilityPort,eligibility:stabilityEligibility,settings:()=>({coldAllowed:!!st.sensorPowerEnabled,firmware:debugTrace.versionReply?.raw||''})});
+ document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-stability]')){e.preventDefault();openStability();}});
+
  function recoveryReceive(bytes){
   const l=recoveryLease;if(!l)return false;
   l.tail+=new TextDecoder().decode(bytes);
-  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(line==='RECOVERY_EXIT_OK STANDARD_MODE')l.exit=true;}
+  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;}
   if(l.tail.length>8192)l.tail=l.tail.slice(-8192);
   if(l.controller)try{l.controller.enqueue(bytes.slice())}catch(e){l.controller=null;}
   return true;
@@ -4250,6 +4310,7 @@ if(typeof document!=='undefined') (function UI(){
   cancelAutoReconnect();
   st.liveUserIdProof=null;
   resetNvmUserId();clearNvmWriteFeedback();
+  stabilityReconnectHold=false;
   st.reinitRunning=true;st.ramRecoveryAttempted=false;st.ramRecoveryRetryable=false;
   st.psscRamRecovery=false;st.coldStartAfeRestored=false;st.calibrationPreflight=null;
   st.startupTrials=[];
@@ -4410,6 +4471,7 @@ if(typeof document!=='undefined') (function UI(){
   progress?.update('USB-Port offen · Adapter und Firmware werden geprüft');
   liveSecondaryIndex=0;
   reconnectSsp3OnUsb=true;
+  stabilityReconnectHold=false;
   st.port=port;st.mode='usb';st.sensorLost=false;st.adapterNoReply=false;
   autoReconnectSuppressed=false;cancelAutoReconnect();
   autoPortInfo=port?.getInfo?.()||null;
