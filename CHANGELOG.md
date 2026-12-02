@@ -1,3 +1,9 @@
+## v0.7.306 – DEV-Einstieg
+
+- Direkter Button «DEV» im Kopfbereich zur separaten Hardware-Testversion unter `dev/`.
+- Stabile Kalibrier-, Firmware- und Kommunikationslogik unverändert; keine Übernahme experimenteller Logik in Main.
+- DEV ist separat versioniert und enthält die automatische Programmer-Erkennung sowie den Kommunikationsschutz aus dem Entwicklungsbranch.
+
 ## v0.7.305 – Brückenrechner V2: separater Faktor für Rohschätzung
 
 Feldanzeige v0.7.304 zeigte eine Rohschätzung ausserhalb des empfohlenen Bereichs (10.332 kΩ), nicht den experimentellen Vergleich. Faktor 2.83 für den ursprünglichen Vergleich wiederhergestellt. Separate empirische Anzeige-Korrektur 0.95916 für stabile, ausserhalb des empfohlenen Bereichs liegende Rohschätzungen (DMM 9.910 kΩ). Unveränderter Rohwert, Faktor und korrigierter Wert im JSON und technischen Details; Messbereichswarnung bleibt. Keine absolute Verifikation, keine Änderung der Hardware-, RAM-/NVM-Schutz- oder Freigabelogik.

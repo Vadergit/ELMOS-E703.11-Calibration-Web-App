@@ -1,0 +1,645 @@
+
+/* Guided beta – isolated by html.guided-active. Classic and compact layouts remain intact. */
+html.guided-active .content,html.guided-active #compactWorkspace{display:none!important}
+html.guided-active .wrap{max-width:1500px}
+html.guided-active body{background:#f5f7fb}
+#guidedWorkspace[hidden]{display:none!important}
+#guidedWorkspace{min-height:calc(100vh - 124px);margin:15px auto 0;max-width:1220px;color:#213348}
+.gw-shell{background:#fff;border:1px solid #e0e7f0;border-radius:20px;box-shadow:0 14px 52px rgba(35,62,95,.07);min-height:660px;display:grid;grid-template-columns:220px minmax(0,1fr);overflow:hidden}
+.gw-sidebar{background:#f8fafd;border-right:1px solid #e4eaf2;padding:28px 15px;display:flex;flex-direction:column;gap:15px}
+.gw-backlogo{display:flex;align-items:center;gap:9px;font-size:12px;color:#668098;font-weight:700;margin:0 10px 10px}
+.gw-backlogo>span{background:#e7f0fb;color:#2469a5;padding:6px;border-radius:8px}
+.gw-sideitems{display:grid;gap:4px}
+.gw-sideitem{border:0;border-radius:10px;display:flex;align-items:center;gap:10px;text-align:left;color:#6e8197;background:transparent;padding:10px 11px;min-width:0;font-weight:550;font-size:12px;cursor:default}
+.gw-sideitem .gw-no{display:grid;place-items:center;background:#e8edf3;color:#6b7e90;border-radius:50%;width:23px;height:23px;flex-shrink:0;font-size:11px;font-weight:750}
+.gw-sideitem.is-active{color:#155690;background:#e7f2fd;font-weight:760}
+.gw-sideitem.is-active .gw-no{background:#276eaf;color:#fff}
+.gw-sideitem.is-done{color:#426481;cursor:pointer}
+.gw-sideitem.is-done .gw-no{background:#dff4eb;color:#16866a}
+.gw-sidebar-footer{margin-top:auto;padding:13px 11px;border-top:1px solid #e0e8f0;font-size:11px;color:#718397;line-height:1.6}
+.gw-main{padding:32px 38px 20px;display:flex;flex-direction:column;min-width:0}
+.gw-topline{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.gw-kicker{letter-spacing:.1em;color:#2871b0;font-size:11px;font-weight:850;text-transform:uppercase}
+.gw-topline .gw-chipstatus{font-size:11px;color:#316954;background:#eff9f4;border:1px solid #d7eae0;padding:5px 9px;border-radius:99px}
+.gw-topline .gw-chipstatus.is-offline{color:#90661c;background:#fff8eb;border-color:#f0e0ba}
+.gw-progressbar{height:4px;background:#eaf0f7;border-radius:99px;margin:17px 0 25px;overflow:hidden}
+.gw-progressbar>span{height:100%;background:#2873b9;border-radius:inherit;display:block;transition:width .2s}
+.gw-title{font-weight:780;font-size:27px;letter-spacing:-.9px;line-height:1.2;margin:0 0 10px}
+.gw-desc{font-size:14px;color:#63788e;max-width:680px;line-height:1.65;margin:0 0 22px}
+.gw-page[hidden]{display:none!important}
+.gw-page{flex:1;min-height:270px}
+.gw-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.gw-columns.gw-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.gw-columns.gw-four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.gw-tile{border:1px solid #dfe7f0;border-radius:13px;padding:18px;background:#fff;min-width:0}
+.gw-tile h3{font-size:14px;color:#264765;margin:0 0 8px}
+.gw-tile p{margin:4px 0 10px;font-size:12px;color:#687d91;line-height:1.55}
+.gw-tile.is-soft{background:#f8fbff}
+.gw-tile.is-warning{background:#fffaf3;border-color:#e9d9b8}
+.gw-choice{width:100%;text-align:left;border:1.5px solid #e1e8f1;border-radius:15px;padding:18px;min-height:120px;display:flex;flex-direction:column;gap:8px;background:#fff;transition:border-color .15s,background .15s}
+.gw-choice strong{font-size:15px;color:#244365}
+.gw-choice small{font-size:12px;line-height:1.5;color:#70849a;font-weight:450}
+.gw-choice[aria-pressed=true],.gw-choice:hover{background:#f0f7ff;border-color:#5fa1d8}
+.gw-choice .gw-choice-icon{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:#eaf2fa;color:#22669f;font-size:17px}
+.gw-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.gw-fields.gw-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.gw-fields.gw-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.gw-fields label{font-size:12px;color:#576d81;font-weight:650;min-width:0}
+.gw-fields input,.gw-fields select{width:100%;padding:9px 10px;min-height:39px;background:#fff;border:1px solid #cddae7;border-radius:8px;font-size:13px;min-width:0}
+.gw-fields .toggle{font-size:12px}
+.gw-fieldnote{font-size:11px;color:#73869c;margin-top:6px}
+.gw-preset-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 18px}
+.gw-preset{background:#fff;border:1.5px solid #e2eaf1;border-radius:12px;padding:15px;text-align:left;min-height:93px}
+.gw-preset[aria-pressed=true]{background:#eef7ff;border-color:#438ac3}
+.gw-preset strong,.gw-preset small{display:block}
+.gw-preset strong{font-size:13px;color:#254767}
+.gw-preset small{font-size:11px;font-weight:450;color:#6d8196;margin-top:5px;line-height:1.45}
+.gw-summary{background:#f5f9fe;border:1px solid #dde9f6;border-radius:12px;padding:13px 15px;margin:14px 0;font-size:12px;color:#385f82}
+.gw-summary strong{font-size:13px}
+.gw-matrix{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0}
+.gw-matrix>span{display:inline-flex;align-items:center;gap:6px;border:1px solid #d4e2f0;border-radius:7px;background:#fff;padding:5px 8px;font-size:11px}
+.gw-matrix>span b{color:#3472ae}
+.gw-panel-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.gw-panel-actions button{font-size:12px;padding:9px 13px;border-radius:8px}
+.gw-panel-actions button.primary{background:#2867a6;color:#fff}
+.gw-control .callout{margin:6px 0;font-size:12px}
+.gw-control .afe-step-panel{margin:0;padding:6px 2px}
+.gw-control .afe-step-row{grid-template-columns:minmax(160px,1fr) minmax(190px,230px)}
+.gw-control .afe-step-title{font-size:14px}
+.gw-control .afe-step-subtitle{font-size:11px}
+.gw-control #gainInfo{font-size:12px;color:#53718d;margin-top:10px}
+.gw-control .cal-point-row{border:0;padding:0;margin:0}
+.gw-control .cal-point-row:not(.gw-point-active){display:none!important}
+.gw-control .cal-point-row.gw-point-active{display:block!important}
+.gw-control .cal-point-row .fieldrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 170px;gap:9px;align-items:end}
+.gw-control .cal-point-row .fieldrow label{min-width:0}
+.gw-control .cal-point-row .fieldrow input{width:100%;min-width:0}
+.gw-control .cal-point-row .cal-card-action button{width:100%;white-space:normal}
+.gw-control .cal-point-row .between{margin:4px 0 13px}
+.gw-control .cal-point-row .between h3{font-size:15px}
+.gw-control .cal-point-row .cal-measure-result{padding:12px;margin:12px 0}
+.gw-points-layout{display:grid;grid-template-columns:215px minmax(0,1fr);gap:16px}
+.gw-point-nav{display:grid;gap:5px;align-content:start;max-height:510px;overflow:auto}
+.gw-point-nav button{width:100%;border:1px solid transparent;background:#f8fafc;border-radius:9px;text-align:left;font-weight:550;padding:10px;color:#617a93;font-size:12px}
+.gw-point-nav button.gw-selected{border-color:#9dc7e9;background:#edf7ff;color:#2369a5}
+.gw-point-nav button.gw-done{color:#1c8063}
+.gw-point-nav button.gw-done::before{content:'✓  '}
+.gw-control .profile-afe{padding:9px;margin:10px 0}
+.gw-alert{padding:10px 13px;border-radius:9px;background:#f2f7fc;border:1px solid #d9e6f4;color:#456882;font-size:12px;margin:10px 0;line-height:1.55}
+.gw-alert.warn{background:#fff9ef;border-color:#eadab9;color:#896126}
+.gw-alert.error{background:#fff2f2;border-color:#eac5c5;color:#a43d41}
+.gw-alert.success{background:#f0faf5;border-color:#c7e5d6;color:#1c795a}
+.gw-footer{border-top:1px solid #e4eaf1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:18px;margin-top:20px}
+.gw-footer .gw-actions{display:flex;gap:8px}
+.gw-footer button{padding:10px 17px;font-size:13px;min-height:40px;border-radius:10px}
+.gw-footer button.primary{background:#236cac;color:#fff;border-color:#236cac}
+.gw-footer button:disabled{opacity:.45}
+.gw-footer small{color:#8295a8;font-size:11px}
+.gw-control #nvmProgram{background:#a23d38;border-color:#a23d38;color:#fff;font-size:14px;padding:11px 16px}
+.gw-control #nvmProgram:disabled{opacity:.5}
+.gw-control #nvmDiffDetails{margin:8px 0}
+.gw-control pre.monoarea{max-height:220px;font-size:11px}
+.gw-secondary-link{background:none;border:0;padding:2px 0;color:#286daa;font-weight:650;cursor:pointer}
+.gw-bridge-chip{font-size:11px;background:#fff5e7;border:1px solid #ead8b6;border-radius:7px;padding:7px 10px;color:#8f6829;display:inline-block}
+.gw-advanced[hidden]{display:none!important}
+html.guided-active #guidedWorkspace [hidden]{display:none!important}
+@media(max-width:1120px){.gw-shell{grid-template-columns:170px minmax(0,1fr)}.gw-main{padding:25px 25px 18px}.gw-sidebar{padding:20px 10px}.gw-fields.gw-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:790px){.gw-shell{grid-template-columns:1fr}.gw-sidebar{padding:12px;display:block}.gw-backlogo,.gw-sidebar-footer{display:none}.gw-sideitems{display:flex;gap:6px;overflow:auto}.gw-sideitem{min-width:100px;padding:7px}.gw-main{padding:22px 17px}.gw-title{font-size:22px}.gw-columns,.gw-columns.gw-three,.gw-preset-grid{grid-template-columns:1fr}.gw-points-layout{grid-template-columns:1fr}.gw-point-nav{display:flex;overflow:auto}.gw-point-nav button{min-width:140px}.gw-control .cal-point-row .fieldrow{grid-template-columns:repeat(2,minmax(0,1fr))}.gw-control .cal-point-row .cal-card-action{grid-column:1/-1}}
+@media(max-width:520px){.gw-fields,.gw-fields.gw-3,.gw-fields.gw-4{grid-template-columns:1fr}.gw-main{padding:17px 12px}.gw-footer{flex-direction:column;align-items:stretch}.gw-footer .gw-actions{justify-content:space-between}.gw-topline .gw-chipstatus{display:none}}
+
+/* v0.6.0-beta.3: polished sensor setup, genuine shared AFE graph and live finish monitor.
+   Deliberately scoped to the guided workspace: the classic and compact UI keep their CSS. */
+#guidedWorkspace .gw-main{padding:27px 32px 18px}
+#guidedWorkspace .gw-desc{margin-bottom:17px}
+#guidedWorkspace .gw-progressbar{margin:14px 0 19px}
+#guidedWorkspace .gw-page .gw-tile{border-radius:14px;padding:18px 19px;box-shadow:0 1px 2px rgba(28,59,92,.025)}
+#guidedWorkspace .gw-section-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:17px}
+#guidedWorkspace .gw-section-head h3{font-size:14px;font-weight:760;margin:0 0 4px;color:#1d3f5f;letter-spacing:-.015em}
+#guidedWorkspace .gw-section-head p{font-size:11px;margin:0;color:#7b8da0;line-height:1.4}
+#guidedWorkspace .gw-section-no{width:27px;height:27px;flex:0 0 27px;border-radius:8px;display:grid;place-items:center;background:#e9f3fc;color:#256aa7;font-size:10px;font-weight:850}
+#guidedWorkspace .gw-subheading{margin:18px 0 10px;padding-top:12px;border-top:1px solid #e9eff6;color:#345777;font-size:11px;font-weight:750;letter-spacing:.015em}
+#guidedWorkspace .gw-setup-grid{align-items:stretch;gap:13px}
+#guidedWorkspace .gw-setup-grid>.gw-tile{height:100%;min-width:0}
+#guidedWorkspace .gw-setup-page .gw-fields{align-items:start}
+#guidedWorkspace .gw-setup-page .gw-fields label{font-size:11px;line-height:1.45;min-width:0;color:#586e85}
+#guidedWorkspace .gw-setup-page .gw-fields input,#guidedWorkspace .gw-setup-page .gw-fields select{display:block;box-sizing:border-box;min-width:0;width:100%;height:39px;margin-top:7px;padding:8px 10px;font-weight:640;font-size:13px;border:1px solid #cfdeec;border-radius:8px}
+#guidedWorkspace .gw-setup-pressure{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#guidedWorkspace .gw-setup-temps{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#guidedWorkspace .gw-voltage-endpoint{background:#f7faff;border:1px solid #e0eaf5;border-radius:10px;padding:10px 12px;min-width:0}
+#guidedWorkspace .gw-voltage-label{display:block;font-size:11px;color:#526e89;font-weight:700;margin:0 0 7px}
+#guidedWorkspace .gw-voltage-endpoint label{font-size:11px;display:flex;align-items:center;gap:7px;white-space:nowrap;color:#6b8296}
+#guidedWorkspace .gw-voltage-endpoint input{width:100%;min-width:0;height:36px;margin:0;font-weight:750;font-size:14px}
+#guidedWorkspace .gw-setup-hint{margin:12px 0 0;color:#677f93;font-size:11px;line-height:1.55}
+#guidedWorkspace .gw-setup-summary{margin:11px 0 0;padding:11px 15px;font-size:11px;border:1px solid #dfe9f3;border-radius:10px;background:#f7faff;color:#496a87}
+
+/* AFE uses the classic live ADC_S chart. No duplicate data source or draw loop. */
+#guidedWorkspace .gw-afe-layout{grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:13px;align-items:start}
+#guidedWorkspace .gw-afe-page .gw-tile{min-height:0}
+#guidedWorkspace .gw-afe-controls .afe-step-panel{padding:0;margin:3px 0 0}
+#guidedWorkspace .gw-afe-controls .afe-step-row{grid-template-columns:minmax(95px,1fr) minmax(155px,205px);gap:8px;padding:10px 2px}
+#guidedWorkspace .gw-afe-controls .afe-step-title{font-size:12px}
+#guidedWorkspace .gw-afe-controls .afe-step-subtitle{font-size:10px}
+#guidedWorkspace .gw-afe-controls #gainInfo{padding:10px 11px;border-radius:8px;background:#f4f8fd;color:#436583;font-size:11px;line-height:1.45}
+#guidedWorkspace .gw-afe-controls #gwAFEMsg{margin:8px 0}
+#guidedWorkspace .gw-afe-controls .callout{font-size:11px}
+#guidedWorkspace .gw-afe-guide{margin-top:14px;border-top:1px solid #e7eef5;padding-top:13px}
+#guidedWorkspace .gw-afe-guide strong{font-size:12px;color:#325776}
+#guidedWorkspace .gw-afe-guide ol{margin:8px 0 9px;padding-left:18px;display:grid;gap:5px}
+#guidedWorkspace .gw-afe-guide li{font-size:11px;color:#5e748a;line-height:1.42}
+#guidedWorkspace .gw-afe-guide small{display:block;font-size:10px;color:#946b35;background:#fff9ed;border:1px solid #f1dfbf;padding:8px 10px;border-radius:8px;line-height:1.45}
+#guidedWorkspace .gw-monitor-head,#guidedWorkspace .gw-finish-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#guidedWorkspace .gw-monitor-head h3{font-size:14px;letter-spacing:-.01em;margin:0 0 4px}
+#guidedWorkspace .gw-monitor-head p{font-size:11px;margin:0;color:#7b8fa3}
+#guidedWorkspace .gw-live-badge{display:inline-block;flex-shrink:0;padding:5px 9px;border:1px solid #e3e9ee;background:#f6f8fa;color:#788797;border-radius:99px;font-size:10px;font-weight:760;white-space:nowrap}
+#guidedWorkspace .gw-live-badge.is-live{color:#1b805e;background:#eef9f3;border-color:#d3e9dd}
+#guidedWorkspace .gw-afe-current{display:flex;align-items:baseline;gap:9px;margin:17px 0 10px}
+#guidedWorkspace .gw-afe-current strong{font-variant-numeric:tabular-nums;font-size:32px;color:#163e64;letter-spacing:-1px;line-height:1}
+#guidedWorkspace .gw-afe-current span{font-size:12px;color:#70879d}
+#guidedWorkspace .gw-afe-chart{width:100%;height:215px;overflow:hidden;background:#fbfdff;border:1px solid #e0eaf4;border-radius:11px}
+#guidedWorkspace .gw-afe-chart #chart,#guidedWorkspace .gw-finish-chart #chart{display:block;width:100%;height:100%;margin:0;border:0;box-shadow:none;max-width:none;border-radius:0;background:transparent}
+#guidedWorkspace .gw-chart-legend{display:flex;flex-wrap:wrap;gap:12px;margin:9px 0 15px;color:#6b8297;font-size:10px}
+#guidedWorkspace .gw-chart-legend span::before{content:'';display:inline-block;width:15px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+#guidedWorkspace .gw-legend-limit::before{background:#b8c5d2}
+#guidedWorkspace .gw-legend-dsp::before,.afe-dsp-swatch{display:inline-block;height:0;border-top:2px dashed #8261b4;width:15px;margin-right:5px;vertical-align:middle;background:transparent}
+#guidedWorkspace .gw-legend-dsp{color:var(--ink)}
+.afe-dsp-reference{font-size:12px;margin-top:5px}
+#guidedWorkspace .gw-legend-zero::before{background:#b8cbdc}
+#guidedWorkspace .gw-legend-line::before{background:#2867a6}
+#guidedWorkspace .gw-afe-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:5px}
+#guidedWorkspace .gw-afe-kpis>div{min-width:0;border:1px solid #e2ebf4;border-radius:9px;background:#f7faff;padding:10px 8px}
+#guidedWorkspace .gw-afe-kpis span{display:block;color:#778da2;font-size:10px;margin-bottom:4px}
+#guidedWorkspace .gw-afe-kpis strong{display:block;color:#234f73;font-size:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#guidedWorkspace .gw-monitor-actions{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-top:11px;flex-wrap:wrap}
+#guidedWorkspace #gwAfeLiveActions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#guidedWorkspace #gwAfeLiveActions button,#guidedWorkspace .gw-secondary-btn{font-size:11px;min-height:32px;padding:7px 10px;border:1px solid #d3e2f0;background:#fff;color:#2c6594;border-radius:8px;font-weight:650}
+#guidedWorkspace #gwAfeLiveActions .pill{font-size:10px;padding:5px 8px}
+#guidedWorkspace .gw-secondary-btn:hover{background:#eef6fd}
+#guidedWorkspace .gw-afe-quality{margin-top:10px;border-radius:9px;padding:9px 11px;border:1px solid #e4ebf3;background:#f8fafc;color:#536f86;font-size:11px;line-height:1.48}
+#guidedWorkspace .gw-afe-quality.is-warning{background:#fff6ea;border-color:#f1dab3;color:#8d5d20}
+#guidedWorkspace .gw-afe-quality.is-good{background:#f1faf5;border-color:#d5eddd;color:#257250}
+#guidedWorkspace .gw-afe-quality.is-neutral{background:#f6f9ff;border-color:#dce7f5;color:#45698a}
+#guidedWorkspace #gwAfeMessage{margin-top:7px}
+#guidedWorkspace #gwAfeMessage .callout{font-size:11px;line-height:1.35}
+
+/* Completion: clear measured DSP value; requested analogue voltages are not asserted as measured. */
+#guidedWorkspace .gw-finish-signal{border:1px solid #d9e7f4;border-radius:17px;padding:24px 28px;background:#f7fbff}
+#guidedWorkspace .gw-finish-top h3{font-size:17px;margin:3px 0 0;color:#254767}
+#guidedWorkspace .gw-finish-number{display:flex;align-items:baseline;justify-content:center;gap:13px;min-height:104px;margin:19px 0 2px}
+#guidedWorkspace .gw-finish-number strong{font-size:clamp(47px,7vw,78px);font-variant-numeric:tabular-nums;letter-spacing:-.065em;font-weight:830;line-height:1.15;color:#16598c;overflow-wrap:anywhere}
+#guidedWorkspace .gw-finish-number span{font-size:22px;color:#6684a0;font-weight:600;white-space:nowrap}
+#guidedWorkspace .gw-finish-caption{text-align:center;color:#5e768d;font-size:12px;line-height:1.5;max-width:800px;margin:4px auto 20px}
+#guidedWorkspace .gw-finish-bar{height:9px;border-radius:99px;background:#e0eaf5;overflow:hidden}
+#guidedWorkspace .gw-finish-bar span{display:block;height:100%;width:0;background:#2674b0;border-radius:inherit;transition:width .35s}
+#guidedWorkspace .gw-finish-limits{display:flex;justify-content:space-between;margin:7px 0 18px;color:#7389a1;font-size:11px}
+#guidedWorkspace .gw-finish-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+#guidedWorkspace .gw-finish-kpis>div{border:1px solid #e1eaf4;background:#fff;border-radius:9px;padding:11px 12px;min-width:0}
+#guidedWorkspace .gw-finish-kpis span{display:block;color:#71869a;font-size:10px;margin-bottom:6px}
+#guidedWorkspace .gw-finish-kpis strong{display:inline;color:#254c6c;font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#guidedWorkspace .gw-finish-kpis small{color:#8599aa;font-size:10px;margin-left:4px}
+#guidedWorkspace .gw-finish-bottom{margin-top:13px;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr)}
+#guidedWorkspace .gw-finish-chart{height:180px;overflow:hidden;border:1px solid #e5edf5;border-radius:11px;background:#fcfdff}
+#guidedWorkspace .gw-finish-checklist .gw-alert{font-size:12px;margin:10px 0}
+#guidedWorkspace .gw-finish-checklist>p{font-size:11px;line-height:1.5;color:#577189}
+#guidedWorkspace .gw-finish-warning{color:#98723b!important}
+#guidedWorkspace .gw-finish-checklist #gwBackClassic{margin-top:10px}
+
+@media(max-width:1120px){
+ #guidedWorkspace .gw-main{padding:24px 24px 18px}
+ #guidedWorkspace .gw-afe-layout{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)}
+ #guidedWorkspace .gw-afe-controls .afe-step-row{grid-template-columns:minmax(65px,1fr) minmax(125px,160px)}
+}
+@media(max-width:850px){
+ #guidedWorkspace .gw-setup-grid,#guidedWorkspace .gw-afe-layout,#guidedWorkspace .gw-finish-bottom{grid-template-columns:1fr}
+ #guidedWorkspace .gw-setup-grid>.gw-tile{height:auto}
+ #guidedWorkspace .gw-afe-chart{height:240px}
+}
+@media(max-width:600px){
+ #guidedWorkspace .gw-main{padding:17px 13px}
+ #guidedWorkspace .gw-setup-pressure{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #guidedWorkspace .gw-setup-temps{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #guidedWorkspace .gw-afe-kpis{gap:5px}
+ #guidedWorkspace .gw-afe-kpis strong{font-size:14px}
+ #guidedWorkspace .gw-afe-chart{height:205px}
+ #guidedWorkspace .gw-finish-signal{padding:16px 14px}
+ #guidedWorkspace .gw-finish-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #guidedWorkspace .gw-finish-number strong{font-size:49px}
+}
+
+.verify-point{align-items:end;margin-bottom:10px}
+.verify-point[hidden]{display:none}
+.verify-point-status{display:block;margin-top:4px}
+#guidedWorkspace #calVerifyRows{width:100%}
+
+/* Standalone guided test logger: original calibration wizard is not modified. */
+#guidedWorkspace.gw-logger-mode .gw-shell{grid-template-columns:minmax(0,1fr)}
+#guidedWorkspace.gw-logger-mode .gw-sidebar{display:none}
+#guidedWorkspace.gw-logger-mode .gw-main{padding:30px 36px}
+#guidedWorkspace .tl-lead{display:flex;flex-wrap:wrap;align-items:center;gap:13px;margin-bottom:17px}
+#guidedWorkspace .tl-lead strong{padding:6px 12px;border-radius:9px;background:#eaf3fc;color:#245d90}
+#guidedWorkspace .tl-lead span{color:#657e98;font-size:12px}
+#guidedWorkspace .tl-box{border:1px solid #dde8f3;border-radius:13px;padding:17px 19px;margin-bottom:13px;background:#fbfdff}
+#guidedWorkspace .tl-box[hidden]{display:none!important}
+#guidedWorkspace .tl-box h3{font-size:15px;margin:4px 0 12px;color:#284768}
+#guidedWorkspace .tl-box label{display:grid;gap:6px;margin:8px 0;font-size:12px;color:#475e76;font-weight:650}
+#guidedWorkspace .tl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px}
+#guidedWorkspace .tl-grid input,#guidedWorkspace .tl-grid select,#guidedWorkspace .tl-box textarea{width:100%;min-width:0;border:1px solid #c9d9e8;border-radius:8px;padding:10px 12px;font-size:13px;color:#25354a;background:#fff}
+#guidedWorkspace .tl-box textarea{resize:vertical}
+#guidedWorkspace .tl-box .tl-check{display:flex;align-items:center;gap:9px;margin:16px 0}
+#guidedWorkspace .tl-check input{width:auto}
+#guidedWorkspace .tl-note{font-size:12px;line-height:1.55;color:#526f89;background:#f0f6fd;padding:12px;border-radius:8px}
+#guidedWorkspace .tl-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+#guidedWorkspace .tl-kpis>div{display:grid;gap:3px;padding:11px;background:#f0f5fa;border-radius:9px}
+#guidedWorkspace .tl-kpis small{font-size:10px;color:#6a7e94}
+#guidedWorkspace .tl-kpis strong{font-size:22px;color:#234667;word-break:break-word}
+#guidedWorkspace .tl-current{margin:14px 0;font-weight:650;color:#24496e}
+#guidedWorkspace .tl-actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+#guidedWorkspace .tl-reading{font-size:12px;color:#4f6882;border-bottom:1px solid #e3eaf3;padding:8px 0}
+#guidedWorkspace .tl-message{font-size:12px;line-height:1.6;padding:11px 14px;border-radius:9px;background:#edf4fb;color:#335a7a}
+#guidedWorkspace .tl-message.tl-error{background:#fff1f1;color:#a63c45}
+@media(max-width:1050px){.gw-columns.gw-four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){#guidedWorkspace .tl-grid{grid-template-columns:1fr}#guidedWorkspace .tl-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#guidedWorkspace.gw-logger-mode .gw-main{padding:18px 14px}}
+
+/* Guided task launcher v0.7.6: six options in two compact rows. */
+.gw-columns.gw-six{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.gw-columns.gw-six .gw-choice{padding:16px;min-height:143px}
+@media(max-width:1000px){.gw-columns.gw-six{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.gw-columns.gw-six{grid-template-columns:1fr}.gw-columns.gw-six .gw-choice{min-height:110px}}
+
+
+/* v0.7.9: brief confirmation only; captured states remain in the left point list. */
+#guidedWorkspace .gw-point-confirmation[hidden]{display:none!important}
+#guidedWorkspace .gw-point-confirmation{
+ display:inline-flex;align-items:center;max-width:100%;
+ margin:0 0 8px;padding:5px 9px;border:1px solid #8cc9aa;
+ background:#eaf7ef;color:#176445;border-radius:7px;font-size:12px;font-weight:700;
+}
+#guidedWorkspace .gw-next-point{
+ border:2px solid #4b9bd1;background:#eef7ff;
+ padding:14px 16px!important;display:grid;gap:5px;margin-bottom:14px;
+}
+#guidedWorkspace .gw-next-heading{font-size:15px;color:#145983}
+#guidedWorkspace .gw-next-detail{font-size:12px;line-height:1.6;color:#355b7a}
+#guidedWorkspace .gw-next-point.gw-next-complete{
+ background:#e7f6ef;border-color:#69b592;
+}
+#guidedWorkspace .gw-next-point.gw-next-complete .gw-next-heading{color:#165e44}
+#guidedWorkspace .gw-point-nav button{
+ display:grid;gap:6px;padding:11px 12px;line-height:1.35;
+ border:1px solid #cedbe8;
+}
+#guidedWorkspace .gw-point-nav button.gw-done{
+ background:#e6f6ed;color:#165e44;border-color:#7cc3a0;
+}
+#guidedWorkspace .gw-point-nav button.gw-selected{
+ background:#e7f3ff;color:#145e92;border:2px solid #438cc4;
+}
+#guidedWorkspace .gw-point-nav button.gw-done::before{content:none}
+#guidedWorkspace .gw-point-nav-label{font-size:12px;font-weight:750;color:inherit}
+#guidedWorkspace .gw-point-nav-state{font-size:11px;font-weight:650;color:inherit;opacity:.9}
+#guidedWorkspace .gw-point-nav-data{font-size:11px;color:var(--ink,#28465f);font-variant-numeric:tabular-nums}
+#guidedWorkspace .gw-point-nav-delta{font-size:11px;font-weight:750;color:#206d9f;line-height:1.45;font-variant-numeric:tabular-nums}
+#guidedWorkspace .gw-point-nav-meta{font-size:10px;color:#688097}
+#guidedWorkspace .gw-point-nav button.gw-done .gw-point-nav-delta{color:#136346}
+#guidedWorkspace .gw-point-nav{max-height:640px}
+#guidedWorkspace .gw-point-nav button{min-width:0}
+
+#guidedWorkspace .gw-point-nav button.gw-pending:not(.gw-selected) .gw-point-nav-state{color:#62798f}
+@media(max-width:600px){
+ #guidedWorkspace .gw-point-confirmation{padding:5px 8px}
+ #guidedWorkspace .gw-next-point{padding:11px!important}
+}
+
+.gw-next-heading:has(.gw-point-hub){display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
+.gw-point-hub{font-size:.82em;font-variant-numeric:tabular-nums}
+
+.gw-heading-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 20px}
+#guidedWorkspace .gw-preset-launch{min-height:44px;flex-shrink:0;padding:10px 16px}
+#guidedWorkspace .gw-preset-launch:hover{border-color:#438ac3}
+#gwPresetDialog{box-sizing:border-box;width:min(850px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:22px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px}
+#gwPresetDialog::backdrop{background:rgb(16 32 48 / 45%)}
+.gw-preset-dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+.gw-preset-dialog-heading h3{margin:0}
+@media(max-width:600px){.gw-heading-row{flex-wrap:wrap;margin-bottom:14px}}
+
+
+/* v0.7.92: compact wizard without hiding any essential fields. */
+#guidedWorkspace{margin:7px auto 0;min-height:calc(100vh - 90px)}
+#guidedWorkspace .gw-shell{min-height:530px}
+#guidedWorkspace .gw-sidebar{padding:15px 10px;gap:7px}
+#guidedWorkspace .gw-backlogo{margin:0 6px 5px}
+#guidedWorkspace .gw-sideitems{gap:2px}
+#guidedWorkspace .gw-sideitem{padding:7px 8px;gap:7px}
+#guidedWorkspace .gw-sidebar-footer{padding:8px 8px;font-size:10px;line-height:1.4}
+#guidedWorkspace .gw-main{padding:17px 22px 12px}
+#guidedWorkspace .gw-progressbar{margin:8px 0 13px}
+#guidedWorkspace .gw-title{font-size:24px;margin-bottom:5px}
+#guidedWorkspace .gw-desc{font-size:12px;line-height:1.4;margin-bottom:11px}
+#guidedWorkspace .gw-page{min-height:180px}
+#guidedWorkspace .gw-columns{gap:9px}
+#guidedWorkspace .gw-columns.gw-six{gap:9px}
+#guidedWorkspace .gw-columns.gw-six .gw-choice{min-height:93px;padding:10px 12px;gap:5px;border-radius:11px}
+#guidedWorkspace .gw-choice .gw-choice-icon{width:24px;height:24px;font-size:14px}
+#guidedWorkspace .gw-choice strong{font-size:13px}
+#guidedWorkspace .gw-choice small{font-size:11px;line-height:1.35}
+#guidedWorkspace .gw-footer{padding-top:10px;margin-top:12px}
+#guidedWorkspace .gw-footer button{min-height:34px;padding:7px 13px}
+@media(max-width:790px){
+ #guidedWorkspace .gw-sidebar{padding:10px}
+ #guidedWorkspace .gw-main{padding:16px 13px 12px}
+ #guidedWorkspace .gw-columns.gw-six .gw-choice{min-height:88px}
+}
+
+/* Guided connection workspace: available from every step, including after a lost sensor. */
+#guidedWorkspace .gw-connection-top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#guidedWorkspace .gw-connection-link{border:1px solid #b7cfe4;border-radius:9px;background:#eef6ff;color:#205a8a;font-weight:700;font-size:12px;padding:6px 10px;min-height:32px}
+#guidedWorkspace .gw-connection-link[aria-expanded="true"]{background:#dceefe;border-color:#73a6d2}
+#guidedWorkspace .gw-connection-page .gw-fields{margin-top:13px}
+#guidedWorkspace .gw-connection-page .gw-panel-actions{align-items:center}
+#guidedWorkspace .gw-connection-page .gw-panel-actions a{font-size:12px;color:#23679d;text-decoration:underline}
+#guidedWorkspace .gw-connection-page .gw-connection-hint{margin:12px 0;color:#5d7085;font-size:11px}
+#guidedWorkspace .gw-connection-diagnostic{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:300px;border:1px solid #d5e3ef;border-radius:9px;background:#f7fafc;padding:12px;font:11px/1.5 ui-monospace,Consolas,monospace}
+#guidedWorkspace .gw-connection-diagnostic[hidden]{display:none}
+html[data-theme="dark"] #guidedWorkspace .gw-connection-link{background:#1a344a;color:#daecff;border-color:#486782}
+html[data-theme="dark"] #guidedWorkspace .gw-connection-diagnostic{background:#162536;color:#d6e5f1;border-color:#3c5266}
+@media(max-width:740px){#guidedWorkspace .gw-connection-page .gw-columns,#guidedWorkspace .gw-connection-page .gw-fields{grid-template-columns:1fr}#guidedWorkspace .gw-connection-top-actions{justify-content:flex-start}}
+
+#guidedWorkspace .gw-connection-backbar{margin:0 0 12px}
+#guidedWorkspace .gw-connection-backbar button{background:#eef6ff;color:#165a8c;border:1px solid #a3c5e4;font-weight:750}
+#guidedWorkspace .gw-connection-page [data-gw-expert][hidden]{display:none!important}
+#guidedWorkspace .gw-connection-page .gw-connection-advanced{margin-top:12px;padding:10px 12px;border:1px solid #cbddeb;border-radius:10px}
+#guidedWorkspace .gw-connection-page .gw-connection-consent{display:flex;align-items:flex-start;gap:8px;font-size:12px}
+#guidedWorkspace .gw-connection-page .gw-connection-consent input{margin-top:3px}
+
+/* Guided expert connection: use the same persisted GPIO10/D7 power control as classic. */
+#guidedWorkspace .gw-connection-page .gw-connection-power{
+ display:flex;align-items:center;gap:9px;margin:12px 0 0;
+ font-size:12px;font-weight:650;color:var(--text,#30475d);
+}
+#guidedWorkspace .gw-connection-page .gw-connection-power[hidden]{display:none}
+#guidedWorkspace .gw-connection-page .gw-connection-power input{
+ width:16px;height:16px;flex:0 0 auto;accent-color:var(--accent,#0877b9);
+}
+#guidedWorkspace .gw-connection-page #gwConnectionPowerHint[hidden]{display:none}
+
+/* Guided mode: automatic preflight stays active, routine maintenance UI does not. */
+.preflight-guided-title{display:none}
+html.guided-active #calPreflightPanel:not(.guided-draft-recovery){display:none!important}
+html.guided-active #calPreflightPanel .preflight-classic-title,html.guided-active #calRunPreflight{display:none!important}
+html.guided-active #calPreflightPanel .preflight-guided-title{display:block}
+html.guided-active #calPreflightPanel #calPreflightStatus:not(.error):not(.warn){display:none}
+
+/* Read-only guided calculator overlay: guided workspace remains mounted. */
+#guidedNvmWorkspace[hidden],html.guided-nvm-active #guidedWorkspace,html.archive-active #guidedNvmWorkspace{display:none!important}
+#guidedNvmWorkspace{margin:15px auto 0;max-width:1220px;min-width:0;padding:clamp(14px,2vw,28px)}
+#guidedNvmWorkspace .guided-tool-toolbar{display:flex;align-items:center;justify-content:flex-start;margin-bottom:16px}
+#guidedNvmWorkspace .guided-tool-toolbar button{background:var(--paper);color:var(--blue);border:1px solid var(--line);font-weight:750}
+#guidedNvmWorkspace #nvmReconstruction{min-width:0}
+
+/* Quick adapter connection on guided task selection. */
+#guidedWorkspace .gw-quick-connect{margin:0 0 14px;gap:10px 16px;padding:12px 14px;align-items:center}
+#guidedWorkspace .gw-quick-copy{flex:1 1 220px;min-width:0}
+#guidedWorkspace .gw-quick-actions{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;min-width:0}
+#guidedWorkspace .gw-quick-actions label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;min-width:0;margin:0}
+#guidedWorkspace .gw-quick-actions select{min-height:34px;max-width:100%;padding:5px 8px;font-size:12px}
+#guidedWorkspace .gw-quick-actions button{min-height:34px;font-size:12px;padding:6px 11px;white-space:normal}
+html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;color:#f4d9a1;border-color:#846c3b}
+@media(max-width:650px){#guidedWorkspace .gw-quick-actions{width:100%}#guidedWorkspace .gw-quick-actions label{flex:1 1 120px}#guidedWorkspace .gw-quick-actions button{flex:1 1 100%}}
+
+/* A pressure-only fit has no selectable thermal model. */
+#guidedWorkspace #gwFitFields.gw-fit-without-temperature{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:520px){#guidedWorkspace #gwFitFields.gw-fit-without-temperature{grid-template-columns:1fr}}
+
+/* Shared temperature help: formula and corresponding example, not two copies. */
+
+/* Compact raw spans: no separate coloured status cards. */
+#guidedWorkspace .gw-capture-spans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:6px 16px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+#guidedWorkspace .gw-capture-spans>div{display:grid;gap:2px;min-width:0;font-size:12px}
+#guidedWorkspace .gw-capture-spans strong{font-size:20px;line-height:1.15;color:inherit;white-space:nowrap}
+#guidedWorkspace .gw-capture-spans small{font-size:11px;opacity:.85}
+
+/* Comparable span variation: neutral, compact, no redundant status tiles. */
+#guidedWorkspace .gw-span-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px 20px;margin-top:8px;font-variant-numeric:tabular-nums}
+#guidedWorkspace .gw-span-overview>div{display:grid;gap:2px;min-width:0}
+#guidedWorkspace .gw-span-overview strong{font-size:20px;line-height:1.15;color:inherit}
+#guidedWorkspace .gw-span-overview small,#guidedWorkspace .gw-span-overview span{font-size:12px}
+
+/* Compact guided workflow: quiet normal status; warnings and errors always visible. */
+#guidedWorkspace .gw-fit-help{margin:0;padding:10px;align-self:start;border:1px solid var(--line);border-radius:8px;font-size:12px}
+#guidedWorkspace .gw-afe-guide{padding:5px 0;margin:7px 0 0;background:transparent;border:0}
+#guidedWorkspace .gw-afe-guide>summary{font-size:12px;cursor:pointer}
+#guidedWorkspace #gwFitStatuses .callout.success,#guidedWorkspace #gwAFEMsg .callout.success,#guidedWorkspace #gwPointMessages .callout.success{background:transparent;border:0;padding:3px 0;margin:3px 0;font-size:11px}
+#guidedWorkspace #gwFitStatuses .callout:not(.warn):not(.error):not(.success){background:transparent;border:0;padding:3px 0;margin:3px 0}
+#guidedWorkspace .gw-capture-spans strong{font-size:18px}
+
+/* Temperature-dependent controls only when required by the guided plan. */
+#guidedWorkspace .ptc-offline-diagnostic{display:none!important}
+/* Preserve the temperature-source selector and any required external AFE controls.
+   Only hide the fit-order field when the selected plan and source are pressure-only. */
+#guidedWorkspace[data-temperature-compensation="off"] :is(#gwDspFields label:has(#calTempSource),#gwPtcSetup,#gwPtcControls,#gwPtcPlot,#gwFitFields label:has(#calTOrder),#betaTemperatureToleranceLabel){display:none!important}
+#guidedWorkspace[data-temperature-compensation="off"] #gwFitFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:630px){#guidedWorkspace[data-temperature-compensation="off"] #gwFitFields{grid-template-columns:1fr}}
+
+/* Guided polish: quieter normal status and shorter panels; never hide errors. */
+#guidedWorkspace .gw-inline-help{margin:5px 0;padding:5px 0;border:0;font-size:12px}
+#guidedWorkspace .gw-inline-help>summary{font-size:12px}
+#guidedWorkspace .gw-nvm-safety{align-self:start;border-left:3px solid var(--yellow);padding:8px 12px;font-size:12px;color:var(--ink)}
+#guidedWorkspace .gw-nvm-safety p{margin:5px 0;font-size:12px}
+#guidedWorkspace .gw-page .gw-tile{padding:13px 15px;border-radius:10px;box-shadow:none}
+#guidedWorkspace .gw-page .gw-tile p{margin:3px 0 6px}
+#guidedWorkspace .gw-summary:not(.gw-next-point){background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:7px 0;margin:8px 0;color:var(--ink)}
+#guidedWorkspace .gw-page :is(.gw-fieldnote,.gw-setup-hint){font-size:11px;line-height:1.4}
+#guidedWorkspace .gw-footer{margin-top:8px;padding-top:8px}
+#guidedWorkspace .gw-main{padding-block:13px 10px}
+#guidedWorkspace .gw-page{min-height:0}
+#guidedWorkspace .gw-desc{margin-bottom:8px}
+#guidedWorkspace :is(#gwOutputStatuses,#gwNvmMessages,#gwAFEMsg,#gwPointMessages,#gwVerifyStatuses) .callout:not(.warn):not(.error):not([role="alert"]){background:transparent;border:0;padding:3px 0;margin:3px 0;color:var(--ink);font-size:11px}
+@media(max-width:630px){#guidedWorkspace .gw-page .gw-tile{padding:10px}}
+
+/* Responsive guided navigation: allow the grid and its scrolling tracks to shrink
+   to the available viewport, without clipping labels or wrapping the whole page. */
+#guidedWorkspace,#guidedWorkspace .gw-shell,#guidedWorkspace .gw-sidebar,#guidedWorkspace .gw-sideitems,#guidedWorkspace .gw-main,#guidedWorkspace .gw-page{min-width:0;max-width:100%}
+#guidedWorkspace .gw-sideitems{grid-template-columns:minmax(0,1fr)}
+#guidedWorkspace .gw-sideitem>span:last-child{min-width:0;overflow-wrap:anywhere;white-space:normal}
+#guidedWorkspace .gw-topline,#guidedWorkspace .gw-footer .gw-actions{flex-wrap:wrap}
+#guidedWorkspace .gw-page button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:790px){
+ #guidedWorkspace .gw-shell{grid-template-columns:minmax(0,1fr)}
+ #guidedWorkspace .gw-sideitems{overflow-x:auto;max-width:100%;overscroll-behavior-inline:contain}
+ #guidedWorkspace .gw-sideitem{flex:0 0 auto;min-width:100px;max-width:180px;width:auto}
+ #guidedWorkspace .gw-point-nav{min-width:0;max-width:100%}
+}
+
+/* Normal calibration: the original NVM is already secured at entry; keep a recovery action if it is not verified. Analog staging recalculates S0/S1 itself. Standalone output and classic view retain their controls. */
+#gwPage7.gw-output-no-reread #outputNvmRead,
+#gwPage7.gw-output-auto-analog #expertOutputPreset { display:none !important; }
+
+
+/* Unique guided fit: retain manual recovery actions, never conceal warnings. */
+#guidedWorkspace.gw-fixed-fit #gwFitFields{display:none!important}
+#guidedWorkspace.gw-fixed-fit-busy #gwFitActions{visibility:hidden;pointer-events:none}
+#guidedWorkspace.gw-fixed-fit-busy .gw-sideitems{pointer-events:none}
+
+/* Verification presentation, isolated from all calibration and write gates. */
+#guidedWorkspace .gw-verify-side{display:grid;align-content:start;gap:12px;min-width:0}
+#guidedWorkspace .gw-verify-series{overflow-x:auto;min-width:0}
+#guidedWorkspace .gw-verify-series svg{display:block;width:100%;height:auto;max-height:340px}
+#guidedWorkspace .gw-verify-track{fill:#b5c2cf;opacity:.16}
+#guidedWorkspace .gw-verify-band{fill:#72c49b;opacity:.32}
+#guidedWorkspace .gw-verify-limit{stroke:#39996d;stroke-width:1.3;stroke-dasharray:4 3}
+#guidedWorkspace .gw-verify-zero{stroke:currentColor;stroke-width:1.2;opacity:.6}
+#guidedWorkspace .gw-verify-grid{stroke:currentColor;opacity:.10;stroke-width:1}
+#guidedWorkspace .gw-verify-label{fill:currentColor;font-size:11px}
+#guidedWorkspace .gw-verify-value{fill:var(--verify-accent,currentColor);font-size:12px;font-weight:700}
+#guidedWorkspace .gw-verify-marker{fill:var(--verify-accent,#75899c);stroke:white;stroke-width:2}
+#guidedWorkspace .gw-verify-point.is-passed{--verify-accent:#16835d}
+#guidedWorkspace .gw-verify-point.is-failed{--verify-accent:#c43845}
+#guidedWorkspace .gw-verify-point.is-repeat{--verify-accent:#b47716}
+#guidedWorkspace .gw-verify-summary,#guidedWorkspace .gw-verify-empty{font-size:12px;line-height:1.45;margin:8px 0 0}
+#guidedWorkspace #gwPostBoot[hidden],#guidedWorkspace #gwFinishConfig[hidden]{display:none!important}
+#guidedWorkspace .gw-finish-more{margin-top:14px}
+#guidedWorkspace .gw-footer .gw-actions{justify-content:flex-end;align-items:center;flex-wrap:wrap}
+#guidedWorkspace .gw-footer #gwOutputSkipAlarm[hidden]{display:none!important}
+#guidedWorkspace .gw-footer #gwOutputSkipAlarm{white-space:normal;text-align:center}
+#guidedWorkspace .gw-footer #gwOutputSkipAlarm:disabled,#guidedWorkspace .gw-footer #gwNext:disabled{background:var(--card,#edf2f7);color:var(--muted,#697d90);border-color:var(--line,#c9d6e3);opacity:.75}
+@media(max-width:700px){#guidedWorkspace .gw-footer .gw-actions{justify-content:flex-start}#guidedWorkspace .gw-footer #gwOutputSkipAlarm{flex-basis:100%}}
+
+
+/* Guided DSP verification: normal scope and detailed results are optional reading. */
+#guidedWorkspace #gwVerifyStatuses[hidden]{display:none!important}
+#guidedWorkspace .gw-verify-details{margin-top:16px}
+#guidedWorkspace #gwVerifyDetails{padding-top:8px}
+#guidedWorkspace #gwVerifyDetails #calVerifyCoverage{background:transparent;border:0;box-shadow:none;padding:0;color:var(--ink);font-size:12px}
+#guidedWorkspace #gwVerifyDetails #calVerifyProgress{margin:8px 0}
+#guidedWorkspace #gwVerifyDetails #calRamMsg:not(.error){background:transparent;border:0;box-shadow:none;padding:0;color:var(--ink);font-size:12px}
+#guidedWorkspace #gwVerifyStatuses #calRamMsg.error{margin-top:10px}
+
+/* v0.7.217: compact NVM presentation and persisted series choices. */
+#guidedWorkspace .gw-series-options{min-width:0;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:12px 0;background:var(--paper)}
+#guidedWorkspace .gw-series-options legend{font-weight:700;padding:0 6px;color:var(--ink)}
+#guidedWorkspace .gw-series-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
+#guidedWorkspace .gw-series-option{display:flex;align-items:flex-start;gap:9px;padding:7px 0;border-bottom:1px solid var(--line);min-width:0;color:var(--ink)}
+#guidedWorkspace .gw-series-option input{flex:0 0 auto;width:17px;height:17px;margin:2px 0 0;accent-color:#2867a6}
+#guidedWorkspace .gw-series-option span{display:grid;gap:2px;min-width:0} #guidedWorkspace .gw-series-option small{font-size:12px;color:var(--muted);line-height:1.3}
+#guidedWorkspace .gw-nvm-compact{max-width:100%;display:grid;gap:8px} #guidedWorkspace .gw-nvm-compact .gw-panel-actions{margin:0} #guidedWorkspace .gw-nvm-compact .gw-panel-actions:empty{display:none}
+#guidedWorkspace .gw-nvm-summary{font-weight:600;font-size:14px;padding:10px 12px;background:var(--paper);border:1px solid var(--line);border-radius:8px} #guidedWorkspace .gw-nvm-summary.is-ready{border-color:#8bc6a7;color:var(--green,#17774a)}
+#guidedWorkspace #gwPage9.gw-nvm-ready #gwNvmPrepare{display:none} #guidedWorkspace #gwPage9:not(.gw-nvm-ready):not(.gw-nvm-busy) #nvmProgram{display:none}
+#guidedWorkspace .gw-nvm-more{border-top:1px solid var(--line);padding-top:10px} #guidedWorkspace .gw-nvm-more summary{font-weight:600;cursor:pointer} #guidedWorkspace .gw-nvm-warning{font-size:12px;color:var(--ink);margin:0}
+#guidedWorkspace #gwNvmAlerts .callout{margin:5px 0} #guidedWorkspace #gwNvmRecovery:empty{display:none}
+@media(max-width:650px){#guidedWorkspace .gw-series-grid{grid-template-columns:1fr}}
+
+/* v0.7.222: clearly distinguish the active input from the format switch. */
+#nvmUserIdField,#guidedWorkspace #gwNvmIdentification #nvmUserIdField{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 24px;margin:0;padding:0}
+#nvmUserIdField[hidden],#guidedWorkspace #gwNvmIdentification[hidden]{display:none!important}
+#nvmUserIdField .nvm-id-entry{min-width:0}
+#nvmUserIdField #nvmUserIdLabel{display:block;width:auto;color:var(--ink);font-weight:700}
+#nvmUserIdField #nvmUserId{display:block;width:240px;max-width:100%;box-sizing:border-box;margin-top:5px;font-variant-numeric:tabular-nums}
+#nvmUserIdField .nvm-id-preview{margin-top:5px}
+#nvmUserIdField .nvm-id-mode{display:grid;justify-items:start;gap:5px;border-left:1px solid var(--line);padding-left:20px}
+#nvmUserIdField .nvm-id-mode button{padding:8px 12px}
+#nvmUserIdField #nvmUserIdHint{grid-column:1/-1;margin:0;font-size:12px}
+#nvmUserIdField #nvmUserIdError{margin:5px 0 0}
+@media(max-width:600px){#nvmUserIdField,#guidedWorkspace #gwNvmIdentification #nvmUserIdField{grid-template-columns:minmax(0,1fr);gap:10px}#nvmUserIdField .nvm-id-mode{border-left:0;border-top:1px solid var(--line);padding:8px 0 0}}
+ 
+/* v0.7.219: sensor swap instructions on the left, transfer preferences on the right. */
+#guidedWorkspace #gwSwapPage:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:14px}
+#guidedWorkspace #gwSwapPage[hidden]{display:none!important}
+#guidedWorkspace #gwSwapPage .gw-tile{min-width:0;padding:16px 19px}
+#guidedWorkspace .gw-swap-instructions ol{padding-left:22px;margin:12px 0 16px;line-height:1.65}
+#guidedWorkspace .gw-swap-instructions p{font-size:13px;line-height:1.55;margin:8px 0}
+#guidedWorkspace .gw-swap-instructions .gw-panel-actions{margin-top:16px}
+#guidedWorkspace .gw-swap-settings .gw-series-options{margin:0;border:0;padding:0;background:transparent}
+#guidedWorkspace .gw-swap-settings .gw-series-options legend{padding:0;font-size:14px}
+#guidedWorkspace .gw-swap-settings .gw-series-grid{grid-template-columns:minmax(0,1fr);gap:0}
+#guidedWorkspace .gw-swap-settings .gw-series-option{padding:5px 0;align-items:center}
+#guidedWorkspace .gw-swap-settings .gw-series-option:last-child{border-bottom:0}
+#guidedWorkspace .gw-swap-settings .gw-series-option small{font-weight:400;line-height:1.25}
+@media(max-width:850px){#guidedWorkspace #gwSwapPage:not([hidden]){grid-template-columns:minmax(0,1fr)} }
+
+/* v0.7.224: correction of an individual reference measurement. */
+.cal-point-edit-actions{display:flex;justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.cal-point-edit-actions .cal-point-delete{background:var(--paper);color:var(--red);border:1px solid var(--line);padding:7px 12px;font-size:12px;font-weight:650}
+.cal-point-edit-actions .cal-point-delete:hover:not(:disabled){border-color:var(--red);background:var(--paper)}
+#guidedWorkspace .gw-next-invalid{background:var(--paper);border-color:var(--yellow);color:var(--ink)}
+
+/* v0.7.284 – focused NVM form, no full-width readiness banner. */
+#guidedWorkspace #gwPage9 .gw-nvm-compact{max-width:760px;width:100%;box-sizing:border-box;gap:16px;align-content:start;padding:18px 20px}
+#guidedWorkspace #gwPage9 .gw-nvm-section{min-width:0;display:grid;gap:10px;align-content:start}
+#guidedWorkspace #gwPage9 .gw-nvm-section h3{margin:0;font-size:15px}
+#guidedWorkspace #gwPage9 .gw-nvm-save{padding-top:15px;border-top:1px solid var(--line)}
+#guidedWorkspace #gwPage9 #nvmUserIdField{grid-template-columns:minmax(0,240px) max-content;justify-content:start;align-items:start;gap:6px 16px}
+#guidedWorkspace #gwPage9 #nvmUserIdField .nvm-id-mode{border:0;padding:0;align-self:start}
+#guidedWorkspace #gwPage9 #nvmUserIdField #nvmUserId{width:100%}
+#guidedWorkspace #gwPage9 .gw-nvm-summary{justify-self:start;width:fit-content;max-width:100%;box-sizing:border-box;border:0;background:transparent;padding:0;font-size:13px}
+#guidedWorkspace #gwPage9 .gw-nvm-summary.is-ready::before{content:'✓';display:inline-block;margin-right:7px;font-weight:800}
+#guidedWorkspace #gwPage9 #gwNvmWrite{display:grid;justify-items:start;gap:8px;min-width:0}
+#guidedWorkspace #gwPage9 #nvmWriteStatus{width:auto;max-width:100%;box-sizing:border-box;margin:0;overflow-wrap:anywhere}
+#guidedWorkspace #gwPage9 #nvmProgram{max-width:100%;white-space:normal;text-align:left}
+#guidedWorkspace #gwPage9.gw-nvm-done #nvmProgram,#guidedWorkspace #gwPage9.gw-nvm-done #gwNvmPrepare{display:none}
+#guidedWorkspace #gwPage9 .gw-nvm-warning{font-size:12px;color:var(--muted);margin:0;max-width:55ch}
+@media(max-width:600px){#guidedWorkspace #gwPage9 #nvmUserIdField{grid-template-columns:minmax(0,1fr);gap:8px}#guidedWorkspace #gwPage9 .gw-nvm-compact{padding:14px}}
+
+/* v0.7.285 – one explicit save action for guided calibration. */
+#guidedWorkspace #gwPage9.gw-nvm-combined #gwNvmPrepare,#guidedWorkspace #gwPage9.gw-nvm-combined #nvmProgram{display:none!important}
+#guidedWorkspace #gwPage9 #gwNvmCombined{background:#a23d38;border-color:#a23d38;color:#fff;font-size:14px;padding:11px 16px;max-width:100%;white-space:normal;text-align:left}
+#guidedWorkspace #gwPage9 #gwNvmCombined[hidden]{display:none!important}
+#guidedWorkspace #gwPage9 #gwNvmCombined:disabled{opacity:.5}
+
+/* v0.7.286 – Auto-AFE: prominent pressure instruction and confirmed readback. */
+#guidedWorkspace .gw-auto-afe-prompt{display:grid;gap:5px;padding:14px 18px;margin:14px 0;background:var(--paper);border:1px solid var(--line);border-inline-start:4px solid var(--blue);border-radius:10px}
+#guidedWorkspace .gw-auto-afe-prompt>span{font-size:13px;font-weight:700;color:var(--muted)}
+#guidedWorkspace .gw-auto-afe-prompt>strong{font-size:clamp(30px,4vw,46px);line-height:1.15;color:var(--ink);font-weight:800}
+#guidedWorkspace .gw-auto-afe-prompt>p{margin:0;font-size:13px}
+#guidedWorkspace .gw-auto-afe-prompt.is-complete{border-inline-start-color:var(--green,#23845e)}
+#guidedWorkspace .gw-auto-afe-prompt.is-complete>strong{font-size:24px;color:var(--green,#23845e)}
+#guidedWorkspace .gw-auto-afe-summary h3{margin:8px 0;font-size:15px}
+#guidedWorkspace .gw-auto-afe-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:12px}
+#guidedWorkspace .gw-auto-afe-grid>div{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:4px}
+#guidedWorkspace .gw-auto-afe-grid small{color:var(--muted);font-size:12px}
+#guidedWorkspace .gw-auto-afe-grid strong{font-size:16px;color:var(--ink);overflow-wrap:anywhere}
+#guidedWorkspace #gwAutoAfeSummary[hidden],#guidedWorkspace #gwAutoAfeCapture[hidden],#guidedWorkspace #gwAutoAfeResult[hidden]{display:none!important}
+
+/* v0.7.287: compact completed Auto-AFE; manual AFE instructions unaffected. */
+#guidedWorkspace #gwPage3.gw-auto-afe-active .gw-afe-guide{display:none}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete #gwAFEMsg:has(.success){display:none}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-prompt{padding:8px 12px;margin:8px 0;gap:2px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete #gwAutoAfeStep:empty{display:none}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-prompt>strong{font-size:18px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-prompt>p{font-size:12px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:4px 10px;margin:4px 0 6px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-grid>div{padding:2px 0;gap:1px;border:0;background:transparent;min-width:0}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-grid strong{font-size:13px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-auto-afe-grid small{font-size:11px}
+#guidedWorkspace #gwPage3.gw-auto-afe-complete .gw-afe-chart{height:clamp(120px,24vh,200px)}
+#guidedWorkspace .gw-main:has(#gwPage3.gw-auto-afe-complete:not([hidden])) .gw-footer{position:sticky;bottom:0;z-index:8;background:var(--paper,#fff);padding:8px 0;margin-top:8px}
+#psscOutputActual{font-size:12px;line-height:1.45;margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow-wrap:anywhere}
+
+/* v0.7.288: prominent actual reference setpoints in guided capture. */
+#guidedWorkspace .gw-reference-targets{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 36px;padding:5px 0}
+#guidedWorkspace .gw-reference-targets>div{display:grid;gap:2px;min-width:0}
+#guidedWorkspace .gw-reference-targets small{font-size:12px;font-weight:650;color:var(--muted,#355b7a)}
+#guidedWorkspace .gw-reference-targets strong{font-size:clamp(28px,3.5vw,42px);line-height:1.12;font-weight:800;color:var(--ink,#173d55);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#guidedWorkspace .gw-reference-targets .is-reference strong{font-size:20px;font-weight:650}
+#guidedWorkspace .gw-point-nav button.gw-selected .gw-point-nav-label{font-size:15px}
+
+/* v0.7.289 – compact, accessible AFE mode switch. */
+#guidedWorkspace .gw-afe-mode{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:0 0 12px}
+#guidedWorkspace .gw-afe-mode>span{font-size:12px;font-weight:700;color:var(--muted,#506a80)}
+#guidedWorkspace .gw-afe-mode-switch{display:inline-flex;align-items:stretch;gap:3px;padding:3px;border:1px solid var(--line,#cbd9e6);border-radius:10px;background:var(--paper,#fff);max-width:100%}
+#guidedWorkspace .gw-afe-mode-switch button{display:flex;align-items:center;justify-content:center;gap:7px;padding:7px 14px;min-height:34px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted,#506a80);font-size:13px;font-weight:650;box-shadow:none;white-space:nowrap}
+#guidedWorkspace .gw-afe-mode-switch button small{font-size:10px;font-weight:500;opacity:.85}
+#guidedWorkspace .gw-afe-mode-switch button[aria-pressed="true"]{background:#07516b;color:#fff;border-color:#07516b}
+#guidedWorkspace .gw-afe-mode-switch button[aria-pressed="false"]:hover:not(:disabled){background:var(--card,#edf2f7);color:var(--ink,#173d55)}
+#guidedWorkspace .gw-afe-mode-switch button:focus-visible{outline:2px solid #438cc4;outline-offset:2px}
+#guidedWorkspace .gw-afe-mode-switch button:disabled{opacity:.65;cursor:not-allowed}
+
+/* Unified task navigation */
+#guidedNvmWorkspace .guided-tool-toolbar{gap:8px}
+#guidedNvmWorkspace #guidedNvmBack{margin-left:auto}
+#guidedNvmWorkspace #guidedNvmBack[hidden]{display:none!important}
+
+/* v0.7.293 – identical workspace-level task selection on every mask. */
+#guidedWorkspace .gw-heading-actions{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-left:auto}
+#guidedWorkspace .gw-heading-actions button.workspace-home,#guidedNvmWorkspace .guided-tool-toolbar button.workspace-home{background:#eaf3fc;color:#185984;border-color:#b6d4e9;font-weight:750;margin-left:auto}
+#guidedNvmWorkspace .guided-tool-toolbar{flex-wrap:wrap}
+#guidedNvmWorkspace #guidedNvmBack{margin-left:0}
+#guidedNvmWorkspace .guided-tool-toolbar button.workspace-home{margin-left:auto}

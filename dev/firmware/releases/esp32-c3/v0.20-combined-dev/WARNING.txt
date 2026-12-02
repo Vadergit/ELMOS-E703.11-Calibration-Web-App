@@ -1,0 +1,1 @@
+DEV firmware: normal bridge commands retained; explicit Recovery R5 mode is experimental and only for expendable test hardware. NVM repair requires UID and CRC confirmation. Hardware validation pending.
