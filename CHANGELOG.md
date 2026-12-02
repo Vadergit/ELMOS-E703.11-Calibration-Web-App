@@ -1,3 +1,7 @@
+## v0.7.344 – Mittiges Firmenlogo im Protokollkopf
+
+- Position «Oben mittig» korrigiert: Titel links, Firmenlogo exakt in der Mitte und Status rechts, gemeinsam in einer einzigen horizontalen Zeile. Keine separate Logo-Zeile. Gespeicherte Einstellungen, Logo-Höhen und andere Positionen bleiben unverändert.
+
 ## v0.7.343 – Firmenlogo neben dem Protokollstatus
 
 - Zusätzliche Logo-Position «Rechts · links neben Status» in den persönlichen PDF-Einstellungen. Logo und Status stehen horizontal nebeneinander, vertikal zentriert. Die Logo-Höhe bleibt separat einstellbar. Bisherige Positionen und gespeicherte Vorgaben bleiben erhalten. Live-Vorschau und PDF verwenden dieselbe Darstellung.
