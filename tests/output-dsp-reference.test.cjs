@@ -19,8 +19,10 @@ test('manual output reference is sensor/session-bound, validated and never overr
  st.sessionIndex=1;st.uid={hex:'B'};assert.equal(f.currentLimit(),32000);
  st.uid={hex:'A'};st.chip=false;assert.equal(f.currentLimit(),32000);
 });
-test('output reference is visible in guided mode and shared by the final write guard',()=>{
+test('output reference is only in the popup, with expert edit and final write guard',()=>{
  assert.match(read('index.html'),/id="outputManualDspLimit"/);
- assert.ok(read('guided.js').includes("moveId('outputDspReference','gwOutputDspReference')"));
+ assert.ok(!read('index.html').includes('id="outputDspReference"'));
+ assert.ok(read('guided.js').includes("moveId('outputReferenceEdit','gwExpertOutputFields')"));
+ assert.match(read('index.html'),/<div id="outputRiskReferenceField" hidden>/);
  assert.ok(read('app.js').includes('st.outputOnlyPlan.limit!==expert.currentOutputLimit()'));
 });
