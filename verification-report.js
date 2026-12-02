@@ -97,6 +97,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    [tr('Prüfer','Examiner'),meta.operator],
    [tr('Auftrag / Projekt','Order / Project'),meta.project],
    [tr('Prüfort / Prüfstand','Test location / bench'),meta.location],
+   [tr('Prüfmittel','Test equipment'),meta.externalInstruments],
       [tr('Kalibrierzertifikat / Referenz','Calibration certificate / reference'),meta.instrumentCertificate],
    [tr('Zusätzliche Informationen','Additional information'),meta.notes]
   ].filter(x=>x[1]).map(x=>fld(x[0],x[1])).join('');
