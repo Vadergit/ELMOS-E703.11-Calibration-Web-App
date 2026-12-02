@@ -939,7 +939,9 @@ const ELMOS_EXPERT=(()=>{
    renderOutputPreview();invalidateOutputPlan();
   });
   // Prompt after a completed edit, not while the user is typing a number.
-  $('outputManualDspLimit').addEventListener('change',()=>requestOutputPopup());
+  for(const id of ['outputManualDspLimit','psscVdd','psscS0','psscS1','outputClippingMode','outputClipLow','outputClipHigh']){
+   $(id).addEventListener('change',event=>{if(event.isTrusted)requestOutputPopup();});
+  }
   $('outputTimedOneWire')?.addEventListener('change',invalidateOutputPlan);
   $('expertOutputMode').addEventListener('change',()=>{
    modeChoiceEdited=true;
