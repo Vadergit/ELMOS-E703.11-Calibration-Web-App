@@ -1,3 +1,8 @@
+## v0.7.342 – Individuelle Firmenlogo-Position und Grösse
+
+- Persönliche PDF-Gestaltung: Firmenlogo links, mittig oder rechts im Kopf; maximale Höhe automatisch oder 8, 12, 18, 24 bzw. 30 mm. Proportionen bleiben erhalten. Bestehende Einstellungen behalten standardmässig rechts und die automatische, zum Header passende Grösse.
+- Änderungen sofort in der Live-Vorschau und allen neuen PDF-Exporten sichtbar, automatisch lokal gespeichert. Logo-Upload oberhalb der Vorschau.
+
 ## v0.7.341 – Automatische Druckbereichszuordnung
 
 - Manuelle Bestätigung der Druckskalierung in der Nachmessung entfernt. Gültige digitale Prozentwerte werden automatisch dem angegebenen kalibrierten Druckbereich zugeordnet. Widersprüchliche Sensorprofile und ungültige Messwerte bleiben von der Toleranzbewertung ausgeschlossen. Die verwendete Zuordnung wird im Protokoll dokumentiert. Temperaturbestätigung bleibt unverändert.
