@@ -256,3 +256,8 @@ html[data-theme="dark"] #archiveWorkspace .ar-archive-verification-graph{border-
 #archiveWorkspace .vg-derived-grid>div{display:grid;gap:3px;padding:8px;border:1px solid var(--line,#d5e2eb);border-radius:7px;background:var(--paper,Canvas);color:var(--ink,CanvasText)}
 #archiveWorkspace .vg-derived-grid strong{font-size:18px;font-variant-numeric:tabular-nums}
 #archiveWorkspace .vg-derived-grid small{font-size:11px;overflow-wrap:anywhere}
+
+#archiveWorkspace .ar-tolerance-setup{border:1px solid var(--line,#d5e2eb);border-radius:10px;padding:12px;margin:12px 0}
+#archiveWorkspace .ar-tolerance-setup h3{margin:0 0 8px;font-size:14px}
+#archiveWorkspace .ar-tolerance-setup .ar-grid{margin-top:10px}
+#archiveWorkspace #arActiveToleranceSummary{font-weight:600;margin:8px 0}
