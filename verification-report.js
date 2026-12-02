@@ -166,7 +166,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    '<main class="sheet"><header><div><div class="muted">ELMOS E703.11 · '+esc(application+(version?' v'+version:''))+'</div>'+
    '<h1>'+esc(tr('Nachmessung – Prüfprotokoll','Verification test report'))+'</h1>'+
    '<div class="muted">'+esc(dt(record.startedAt))+' – '+esc(dt(record.endedAt))+'</div></div>'+
-   '<b>'+esc(status(archiveStatus))+'</b></header>'+
+   (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<b>'+esc(status(archiveStatus))+'</b>'):'<b>'+esc(status(archiveStatus))+'</b>')+'</header>'+
    '<p class="muted">'+esc(progress)+'</p>'+
    (correctedLegacyStatus?'<p class="muted">'+esc(tr(
     'Statushinweis: In diesem älteren Archiv wurde «Unvollständig» gespeichert, obwohl alle Prüfpunkte erfasst wurden. Die Anzeige wurde korrigiert; die ursprüngliche Archivdatei bleibt unverändert.',
