@@ -250,6 +250,7 @@ const ELMOS_ARCHIVE=(()=>{
    status:'running',label,chipUID:meta.uid||null,customUID:meta.customUID||null,
    linkedCalibrationId:type==='verification'?(nearest?.id||null):null,
    equipment:safe(meta.equipment),software:safe(meta.software),initial:null,final:null,plan:plan?clone(plan):null,
+   personalProfile:window.ELMOS_PERSONAL_PROFILE?.read()||null,
    events:[{at:iso(),kind:'started',data:{type,plan:plan?{mode:plan.mode,cycles:plan.cycles,steps:plan.steps.length}:null}}]};
   S.filename=C.filename(S.record);
   if(type==='testlog'){
@@ -284,7 +285,7 @@ const ELMOS_ARCHIVE=(()=>{
  async function beginAutomaticVerification(plan,config,metadata){
   if(!['pressure','temperature','combined'].includes(plan?.mode)||!Array.isArray(plan.steps)||!plan.steps.length)throw Error('Automatischer Druckprüfplan ungültig');
   const record=await begin('verification',plan,{label:metadata.label});
-  record.verificationMetadata=safe(metadata);
+  record.verificationMetadata=safe({...metadata,operator:metadata.operator||window.ELMOS_PERSONAL_PROFILE?.operator(record.personalProfile)||'',location:metadata.location||record.personalProfile?.location||''});
   record.calibrationTool=calibrationToolFromMeta(bridge()?.meta?.());
   record.verificationConfig=safe(config);
   await event('automatic_pressure_configuration',{config,metadata});
@@ -293,7 +294,7 @@ const ELMOS_ARCHIVE=(()=>{
  async function beginAutomaticLogging(plan,config,metadata){
   if(!['pressure','temperature','combined'].includes(plan?.mode)||!Array.isArray(plan.steps)||!plan.steps.length)throw Error('Automatischer Loggingplan ungültig');
   const record=await begin('testlog',plan,{label:metadata.label});
-  const opts={name:metadata.label,dutName:metadata.dut||'',description:metadata.notes||'',operator:metadata.operator||'',category:plan.mode==='pressure'?'pressure':plan.mode==='temperature'?'temperature':'general',manual:false,automatic:true,intervalMs:null,samplesPerPoint:config.samples||1,sampleSpacingMs:config.sampleSpacingMs||0,aggregation:'median',durationMs:null,profile:safe(config),metadata:safe(metadata)};
+  const opts={name:metadata.label,dutName:metadata.dut||'',description:metadata.notes||'',operator:metadata.operator||window.ELMOS_PERSONAL_PROFILE?.operator(record.personalProfile)||'',category:plan.mode==='pressure'?'pressure':plan.mode==='temperature'?'temperature':'general',manual:false,automatic:true,intervalMs:null,samplesPerPoint:config.samples||1,sampleSpacingMs:config.sampleSpacingMs||0,aggregation:'median',durationMs:null,profile:safe(config),metadata:safe(metadata)};
   record.testConfiguration=safe(opts);
   await event('test_configuration',opts);
   await event('automatic_logging_profile',{plan,config,metadata});
@@ -1744,6 +1745,7 @@ const ELMOS_ARCHIVE=(()=>{
  function init(){
   if(!$('archiveWorkspace'))return;
   $('archiveWorkspace').innerHTML=UI();
+  window.ELMOS_PERSONAL_PROFILE?.applyDefaults();
   addPressureUI();
   if(window.ELMOS_ARCHIVE_PHOTOS?.mount){
    const mount=window.ELMOS_ARCHIVE_PHOTOS.mount;
@@ -1849,7 +1851,7 @@ const ELMOS_ARCHIVE=(()=>{
   }
   S.view=view==='verification'?'verification':'archive';
   $('archiveWorkspace').classList.toggle('ar-guided-verification',S.view==='verification');
-  if(S.view==='verification'){refreshDetectedCalibrationTool();autoCalibrationRange();}
+  if(S.view==='verification'){if(!S.record)window.ELMOS_PERSONAL_PROFILE?.applyDefaults();refreshDetectedCalibrationTool();autoCalibrationRange();}
   text('arViewTitle',S.view==='verification'?'Nachmessung':'Kalibrierarchiv');
   text('arViewSubtitle',S.view==='verification'?
    'Druck- und Temperaturprüfpläne mit Hysterese und vollständigem lokalen Protokoll':
