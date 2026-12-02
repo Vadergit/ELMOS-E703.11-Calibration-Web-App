@@ -2779,6 +2779,7 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(st.chip&&!st.manualLivePause)startLive();throw e;}
  }
  function openStability(){
+  if(!$('expertMode').checked)return;
   const reason=stabilityEligibility();if(reason){alert(reason);return;}
   let dialog=$('plcStabilityDialog');
   if(!dialog){
