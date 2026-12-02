@@ -37,7 +37,7 @@ const ELMOS_GUIDED=(()=>{
   ['offset','AFE-Offset','Bei Abwahl: auf 0 setzen.',false],
   ['bridgeSupply','Brückenspannung','Bei Abwahl: Wert des neuen Sensors.',true],
   ['bridgeInvert','Brückenpolarität','Bei Abwahl: Wert des neuen Sensors.',true],
-  ['filter','ADC-Tiefpass','Bei Abwahl: Filter des neuen Sensors.',true],
+  ['filter','ADC-Tiefpass','Bei Abwahl: Standardpreset beim Erstabgleich, sonst vorhandener Filter.',false],
   ['dsp','DSP-Zielbereich','Bei Abwahl: Standardwert (±32’000 Digits).',false],
   ['output','Ausgang & Clipping','Bei Abwahl: Ausgang neu wählen.',true],
   ['alarm','Alarme & Fehler','Bei Abwahl: keine Alarmänderung übernehmen.',true]
@@ -1269,7 +1269,7 @@ const ELMOS_GUIDED=(()=>{
    if(task==='calibration'){
     window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
     msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn');
-    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({seriesRetryArchiveId,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
+    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
     catch(e){showStartRecovery(null);if(startWaitCancelled&&!seriesSettings){msg('Start abgebrochen.','warn');return;}msg('Neuer Abgleich konnte nicht vorbereitet werden: '+e.message,'error');if(!seriesSettings)showStartRecovery('error');return;}
    }
    if(task==='calibration'&&!seriesSettings){

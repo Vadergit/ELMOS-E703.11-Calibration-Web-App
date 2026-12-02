@@ -7869,7 +7869,27 @@ if(typeof document!=='undefined') (function UI(){
    await pause(200);
   }
  }
- async function prepareNewCalibration({onWait,isCancelled,seriesRetryArchiveId=null}={}){
+ // Default only for a positively identified pressure-blank device, never on connect.
+ async function applyFirstCalibrationFilter(words){
+  if(!CAL.uncalibratedPressureBlank(words))return;
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  const current=()=>!!uid&&st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&!st.closing&&hasCurrentNvmBackup()&&st.nvmBackup===words;
+  if(!current()||await readCalibrationUid()!==uid)throw Error('Original-NVM oder Sensoridentität für ADC-Standardpreset nicht bestätigt.');
+  const target=[0x59A3,0x319A,0x01F4];
+  const matches=values=>Array.isArray(values)&&values.length===target.length&&target.every((word,i)=>values[i]===word);
+  const index=filterProfiles.findIndex(([,values])=>matches(values));
+  if(index<0)throw Error('ADC-Standardpreset fehlt im dokumentierten Filterkatalog.');
+  st.filterWords=await readFilterProfile();
+  if(!current()||await readCalibrationUid()!==uid)throw Error('Sensor während Filterlesung gewechselt.');
+  renderFilterProfile();
+  if(!matches(st.filterWords)){
+   if($('afeFilterProfile').disabled)throw Error('ADC-Standardpreset kann mit diesem Programmer bzw. seiner Firmware nicht ins RAM übernommen werden.');
+   await applyFilterProfile(index);
+   if(!current()||await readCalibrationUid()!==uid||!matches(await readFilterProfile()))throw Error('ADC-Standardpreset konnte nicht bestätigt werden. Filter und Programmer prüfen.');
+  }
+  logging('Erstabgleich: ADC-Standardpreset Bessel · 190 Hz · 8 kS/s · 14 Bit im RAM bestätigt. Kein NVM-Schreiben.');
+ }
+ async function prepareNewCalibration({onWait,isCancelled,seriesRetryArchiveId=null,preferSeriesFilter=false}={}){
   if(newCalibrationBusy)throw Error('Vorbereitung eines neuen Abgleichs läuft bereits.');
   if(!st.chip||!st.port||st.closing)throw Error('Zuerst Sensor verbinden.');
   newCalibrationBusy=true;
@@ -7923,6 +7943,7 @@ if(typeof document!=='undefined') (function UI(){
    Object.assign(st.regs,profile);st.boot=await bootSnapshot();st.afe0=profile[0x1A];
    st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.trend=[];st.history=[];
    if(draft)lsSet(checkpointKey(priorUid),'');
+   if(!preferSeriesFilter)await applyFirstCalibrationFilter(words);
    resetDspRiskForNewCalibration();
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
    logging('Neuer Abgleich: '+path+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
@@ -7959,7 +7980,7 @@ if(typeof document!=='undefined') (function UI(){
   },true);
  }
 
- const seriesTransferDefaults=Object.freeze({plan:true,pga1:true,pga2:true,offset:false,bridgeSupply:true,bridgeInvert:true,filter:true,dsp:false,output:true,alarm:true});
+ const seriesTransferDefaults=Object.freeze({plan:true,pga1:true,pga2:true,offset:false,bridgeSupply:true,bridgeInvert:true,filter:false,dsp:false,output:true,alarm:true});
  function seriesTransferSelection(input){
   return Object.fromEntries(Object.entries(seriesTransferDefaults).map(([key,value])=>[key,typeof input?.[key]==='boolean'?input[key]:value]));
  }
