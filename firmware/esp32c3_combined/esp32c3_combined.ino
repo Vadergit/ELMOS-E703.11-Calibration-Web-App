@@ -243,7 +243,9 @@ static constexpr AdaptiveStartProfile adaptiveProfiles[] = {
   {125000,1500,50,100,false}, {125000,1500,50,100,true},
   {125000,1500,50,100,true}, {125000,1250,50,100,true},
   {125000,1750,50,100,true}, {187500,1500,50,100,true},
-  {100000,1500,50,500,true}
+  {100000,1500,50,500,true},
+  // R5 recovered sensors with a 4 ms startup window using this sequence.
+  {100000,100,400,100,true}
 };
 static bool adaptiveReadUid(uint8_t slave,unsigned baud,uint16_t (&uid)[3]) {
   constexpr uint8_t regs[]={0x38,0x52,0x50};
@@ -598,7 +600,7 @@ static void onCommand(const char *command) {
     disarmNvm();
     answer("# E70311-BRIDGE V1 CAPS=PLC_UID,PLC_READ,PLC_WRITE,NVM,POWER_GPIO_10,PSSC_RAM,AFE_FILTER,BRIDGE_CAL_NVM,BRIDGE_AODO_OUTPUT_NVM_TEST,BRIDGE_GENERIC_RAM_V1,BRIDGE_USER_NVM_V1,PLC_RX_DIAG,PLC_GPIO4_IO,I2C_CRC,BRIDGE_I2C_NVM_V1,RECOVERY_R5_EXPLICIT,PLC_ADAPTIVE_START_V1");
   } else if (strcmp(command, ".VERSION") == 0) {
-    answer("# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.21");
+    answer("# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.21+plc-100k");
   } else if (strcmp(command, "BRIDGE_PING") == 0) {
     answer("# PONG ESP32-C3 SUPERMini PLC_UID");
   } else if (strcmp(command, "BRIDGE_STATS") == 0) {
