@@ -127,6 +127,9 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    fld(tr('Umgebungsdruck','Ambient pressure'),Number.isFinite(config.ambientPressure)?n(config.ambientPressure,5)+' '+(config.pressureUnit||''):null),
    fld(tr('Umgebungstemperatur','Ambient temperature'),Number.isFinite(config.ambientTemperature)?n(config.ambientTemperature,2)+' °C':null)
   ].join('');
+
+  const metricRows=window.ELMOS_VERIFICATION_METRICS?.rows(record,en())||[];
+  const metricsHtml=metricRows.length?'<h2>'+esc(tr('Berechnete Kennwerte','Calculated metrics'))+'</h2><div class="grid">'+metricRows.map(m=>'<div class="datum"><small>'+esc(m.label)+'</small><strong>'+esc(m.value)+'</strong><small>'+esc(m.detail)+'</small></div>').join('')+'</div><p class="muted">'+esc(tr('Nur bestätigte Messwerte unter vergleichbaren Prüfbedingungen; keine zusätzliche Toleranzbewertung.','Confirmed readings under comparable test conditions only; no additional tolerance verdict.'))+'</p>':'';
   const graphics=[];
   for(let i=0;i<series.length;i+=20){
    const slice=series.slice(i,i+20);
@@ -218,6 +221,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    '<h2>'+esc(tr('Kalibrierwerkzeug, Adapter und Sensor','Calibration tool, adapter and sensor'))+'</h2><div class="grid">'+info+'</div>'+
    (extras?'<h2>'+esc(tr('Weitere Protokollangaben','Additional report details'))+'</h2><div class="grid">'+extras+'</div>':'')+
    '<h2>'+esc(tr('Prüfbedingungen','Test conditions'))+'</h2><div class="grid">'+settings+'</div>'+
+   metricsHtml+
    '<h2>'+esc(tr('Grafische Auswertung','Graphical evaluation'))+'</h2>'+
    (graphics.join('')||'<p>'+esc(tr('Keine auswertbaren Daten gespeichert.','No evaluable data stored.'))+'</p>')+
    '<h2>'+esc(tr('Alle Prüfpunkte und Ergebnisse','All verification points and results'))+'</h2>'+
