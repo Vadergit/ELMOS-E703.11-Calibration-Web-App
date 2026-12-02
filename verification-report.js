@@ -84,8 +84,9 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    fld(tr('Chip-UID','Chip UID'),record.chipUID),
    fld(tr('USER-ID','User ID'),record.customUID),
    fld(tr('Kalibrierwerkzeug (automatisch)','Calibration tool (automatic)'),application+(version?' v'+version:'')),
-   fld(tr('Verwendeter Adapter (automatisch)','Adapter used (automatic)'),adapter),
-      fld(tr('Kommunikation','Interface'),communicationLabel(tool.interface||record.equipment?.interface)),
+   fld(tr('Kommunikation','Interface'),communicationLabel(tool.interface||record.equipment?.interface)),
+   fld(tr('Verwendeter Adapter','Adapter used'),adapter),
+   fld(tr('Adapter-Version','Adapter version'),tool.adapterFirmware||record.equipment?.adapterFirmware||record.equipment?.firmware||null),
    fld(tr('Protokoll-ID','Report ID'),record.id),
    fld(tr('Beginn','Started'),dt(record.startedAt)),
    fld(tr('Ende','Ended'),dt(record.endedAt))
