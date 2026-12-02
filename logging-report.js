@@ -147,7 +147,7 @@ const ELMOS_LOGGING_REPORT=(()=>{
    '<button onclick="window.print()">Als PDF speichern / Drucken</button></div>'+
    '<main><header><div><div class="muted">ELMOS E703.11 · Kalibrierassistent</div>'+
    '<h1>Test / Logging – Prüfprotokoll</h1><div class="muted">'+esc(meta.name||'Sensorprotokoll')+
-   '</div></div><strong>'+esc(record.status||'–')+'</strong></header>'+
+   '</div></div>'+ (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<strong>'+esc(record.status||'–')+'</strong>'):'<strong>'+esc(record.status||'–')+'</strong>')+'</header>'+
    '<div class="metrics">'+
     [['Messpunkte',rows.length],['Rohsamples',countSamples],['Fehler',errors],['Ausgefallene Intervalle',telemetry.missedSlots??0]]
     .map(([name,count])=>'<div class="metric"><b>'+esc(count)+'</b>'+esc(name)+'</div>').join('')+
