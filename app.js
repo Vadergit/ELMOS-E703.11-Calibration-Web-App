@@ -7724,7 +7724,7 @@ if(typeof document!=='undefined') (function UI(){
    equipment:{adapter:demoEnabled?'Demo':st.adapterKind==='ssp3'?'ELMOS SSP3':st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):st.adapterKind,
     adapterKind:st.adapterKind,board:st.adapterKind==='bridge'?st.bridgeBoard:null,
     // SSP3 .VERSION or USB bridge firmware: not a version of the E703.11 sensor.
-    firmware:st.firmware,adapterFirmware:st.firmware,serialPort:serialPortInfo(st.port),
+    firmware:st.firmware,adapterFirmware:st.adapterKind==='bridge'?(String(debugTrace.versionReply?.raw||'').match(/\b[vV](\d+(?:\.\d+)+)\b/)?.[1]||null):st.firmware,serialPort:serialPortInfo(st.port),
     interface:st.iface,plcAddress:'0x'+h(st.plcAddress),plcAddressVerified:st.plcAddressVerified,
     supply:archiveVoltages()}
   };
