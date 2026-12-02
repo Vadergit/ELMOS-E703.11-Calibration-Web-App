@@ -19,7 +19,7 @@ function tickActivity(){
 function status(t,duration=0,hint=''){phaseStarted=performance.now();phaseDuration=duration;activityHint=hint;$('status').textContent=t;tickActivity();}
 function progressStep(){completedSteps++;$('progress').value=completedSteps;$('stepCount').textContent=completedSteps+' / '+totalSteps;}
 function beginActivity(){runStarted=phaseStarted=performance.now();lastRx=0;completedSteps=0;totalSteps=14+($('cold').checked?10:0);$('progress').max=totalSteps;$('progress').value=0;$('stepCount').textContent='0 / '+totalSteps;$('activityPanel').dataset.state='running';$('activityState').textContent='Diagnose läuft';status('Bestehende Verbindung übernehmen',0,'Live-Abfragen werden pausiert');clearInterval(activityTimer);activityTimer=setInterval(tickActivity,250);}
-function finishActivity(){tickActivity();clearInterval(activityTimer);activityTimer=null;const outcome=report.outcome;const good=outcome==='pass'&&!releasePending;$('activityPanel').dataset.state=good?'success':outcome==='cancelled'&&!releasePending?'cancelled':'error';$('activityState').textContent=good?'Diagnose abgeschlossen':outcome==='cancelled'&&!releasePending?'Diagnose abgebrochen':'Diagnose mit Fehler beendet';$('status').textContent=report.error|| (releasePending?'Diagnoseende nicht bestätigt':good?'Alle Testphasen abgeschlossen':outcome==='cancelled'?'Abbruch bestätigt':'Kommunikationsfehler festgestellt');$('activityDetail').textContent=releasePending?'USB bleibt sicher reserviert. JSON exportieren und Diagnoseende erneut prüfen.':'JSON-Bericht steht zum Export bereit.';}
+function finishActivity(){tickActivity();clearInterval(activityTimer);activityTimer=null;const outcome=report.outcome;const good=outcome==='pass'&&!releasePending;$('activityPanel').dataset.state=good?'success':outcome==='cancelled'&&!releasePending?'cancelled':'error';$('activityState').textContent=good?'Diagnose abgeschlossen':outcome==='cancelled'&&!releasePending?'Diagnose abgebrochen':'Diagnose mit Fehler beendet';$('status').textContent=report.error|| (releasePending?'Diagnoseende nicht bestätigt':good?'Alle Testphasen abgeschlossen':outcome==='cancelled'?'Abbruch bestätigt':outcome==='completed_with_failures'?'Alle Testphasen abgeschlossen · Fehler protokolliert':'Kommunikationsfehler festgestellt');$('activityDetail').textContent=releasePending?'USB bleibt sicher reserviert. JSON exportieren und Diagnoseende erneut prüfen.':'JSON-Bericht steht zum Export bereit.';}
 async function nextChunk(deadline){
  if(!pendingRead)pendingRead=reader.read();
  let timer;
@@ -122,7 +122,39 @@ async function fault(){
  const f={raw,sample:samples(raw)[0]||null,edges:rows(raw).map(l=>/^# EDGE (\d+) (\d+) ([01])$/.exec(l)).filter(Boolean).map(m=>({index:+m[1],cycles:+m[2],high:+m[3]}))};
  report.faults.push(f);renderFault(f);
 }
-async function noResetProbe(){await phase('DIAG PROBE','Fehlerdiagnose ohne Reset',30000);}
+async function noResetProbe(){
+ status('Fehlerdiagnose ohne Reset',0,'Lesende Registerprüfung');
+ let raw,result;
+ try{raw=await exchange('DIAG PROBE',12000);result=response(raw);}
+ catch(e){
+  const last=report.commands.at(-1);if(last?.command!=='DIAG PROBE'||last.error!=='Antwortzeit überschritten')throw e;
+  raw=last.partialResponse||'';result='PROBE_INCOMPLETE';buffer='';
+  log('WARN','Diagnoseabschluss fehlt; sichere vorhandene Registerdaten.');
+ }
+ const list=await dump();
+ const entry=addResult('Fehlerdiagnose ohne Reset',result,list,raw);
+ if(result!=='PROBE_DONE')entry.transportWarning='probe_completion_missing';
+}
+async function continueAfterFailure(){
+ const expected=report.identity?.uid;
+ if(!expected||stopRequested)return false;
+ // Saved fault and phase data remain in report. No sensor power cycle or port reopen.
+ status('Kommunikation mit Standardpause prüfen',0,'Kein Sensorneustart');
+ const end=await exchange('DIAG END',6000,true);if(response(end)!=='END')return false;
+ sessionOpen=false;
+ sessionOpen=true;const begin=await exchange('DIAG BEGIN '+report.settings.io,12000);
+ if(!response(begin).startsWith('BEGIN '))return false;
+ const raw=await exchange('DIAG FIND',20000);
+ const list=await dump();
+ const found=response(raw)==='FOUND'&&report.identity?.uid===expected&&list.length>=6;
+ addResult('Wiederprüfung ohne Reset',found?'FOUND':'NOT_VERIFIED',list,raw);
+ if(!found){report.identity={...report.identity,expectedUid:expected};return false;}
+ const sample=await exchange('DIAG SAMPLE');const data=await dump();
+ const ok=response(sample)==='PASS'&&data.length===1&&data[0].result==='CRC_OK';
+ addResult('Standardpause · ADC_S',ok?'PASS':'FAILED',data,sample);
+ if(!ok)await fault();
+ return ok;
+}
 async function close(){
  status('Diagnosemodus wird beendet',0,'Warte auf bestätigte Freigabe');
  try{
@@ -168,7 +200,13 @@ async function run(){
    if(stopRequested)break;
    const result=await phase('DIAG RUN '+code,name,85000);
    if(result==='CANCELLED'||stopRequested)break;
-   if(result!=='PASS'){await fault();await noResetProbe();report.outcome='autonomous_failure';return;}
+   if(result!=='PASS'){
+    report.testFailures=(report.testFailures||0)+1;
+    await fault();
+    try{await noResetProbe();}catch(e){(report.probeErrors||=[]).push(String(e.message||e));log('WARN','Fehlerdiagnose unvollständig: '+String(e.message||e));}
+    if(!await continueAfterFailure()){report.outcome='autonomous_failure';return;}
+    log('INFO','Gleiche UID und ADC_S mit Standardpause bestätigt. Nächster Test ohne Neustart.');
+   }
   }
   if(stopRequested){report.outcome='cancelled';return;}
   status('Browser-Einzelabfragen 60 s laufen …',60000,'Einzelabfragen über die bestehende USB-Verbindung');const start=performance.now();let list=[],failed=false;
@@ -180,7 +218,7 @@ async function run(){
   }
   addResult('Browser ADC_S 60 s',failed?'FAILED':stopRequested?'CANCELLED':'PASS',list,'Browser-gesteuerte Einzelbefehle inklusive Debug-Dump');
   if(failed){await fault();await noResetProbe();report.outcome='browser_failure';return;}
-  if(!stopRequested)progressStep();report.outcome=stopRequested?'cancelled':'pass';
+  if(!stopRequested)progressStep();report.outcome=stopRequested?'cancelled':report.testFailures?'completed_with_failures':'pass';
  }catch(e){report.error=String(e.message||e);report.outcome=stopRequested?'cancelled':'error';log('ERR',report.error);}
  finally{await close();report.endedAt=new Date().toISOString();finishActivity();busy=false;$('start').disabled=releasePending;$('cold').disabled=releasePending||!host?.settings().coldAllowed;$('stop').disabled=true;$('download').disabled=false;}
 }

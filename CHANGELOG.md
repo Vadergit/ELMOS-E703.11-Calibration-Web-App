@@ -1,3 +1,7 @@
+## DEV v0.7.318 – Diagnose nach Fehler fortsetzen
+
+- Fehler und Teilantworten sichern. Weitere Phasen nur bei erneut bestätigter gleicher UID und gültiger ADC_S-Abfrage mit Standardpause; kein Kaltstart und keine neue USB-Port-Auswahl. Diagnosemodus wird hierzu neu eröffnet. Gesamtergebnis bleibt bei Phasenfehlern ausdrücklich fehlerhaft.
+
 ## DEV v0.7.317 – Kaltstarttest optional
 
 - Kaltstarttest beim Laden der PLC-Diagnose standardmässig deaktiviert. Nur ausdrücklich gesetztes Häkchen erlaubt Kaltstartversuche; vorhandene Hardwarefreigabe bleibt Voraussetzung. Keine Firmwareänderung.

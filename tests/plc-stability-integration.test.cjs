@@ -25,3 +25,11 @@ test('lost phase terminator: validate complete summary and full dump',()=>{
 });
 
 test('cold-start diagnostics are opt-in by default',()=>{assert.match(ui,/\$\('cold'\)\.checked=false;/);assert.doesNotMatch(ui,/\$\('cold'\)\.checked=cfg\.coldAllowed/);assert.doesNotMatch(page,/<input[^>]*id="cold"[^>]*\bchecked\b/);});
+
+test('continue after a recorded phase failure only with same UID and standard-gap sample',()=>{
+ assert.match(ui,/await fault\(\);[\s\S]*?await continueAfterFailure\(\)/);
+ assert.match(ui,/report\.identity\?\.uid===expected/);
+ assert.match(ui,/data\[0\]\.result==='CRC_OK'/);
+ assert.match(ui,/completed_with_failures/);
+ assert.match(app,/lease\.entered=true;lease\.exit=false/);
+});
