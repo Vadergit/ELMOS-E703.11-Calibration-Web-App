@@ -2726,8 +2726,9 @@ if(typeof document!=='undefined') (function UI(){
 
  async function bridgeAccess({power=false,recover=false}={}){
   const command=recover?'PLC RECOVER'+(power?' START':''):power?'PLC START':'PLC ACCESS';
-  const response=await exchange(command,power&&!recover&&st.bridgeStartupTiming?12000:3500);
-  for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_START_TIMING ')))logging(row);
+  const field=debugTrace.bridgeInfo?.capabilities?.includes('PLC_FIELD_START_V1');
+  const response=await exchange(command,power&&recover&&field?30000:power&&!recover&&st.bridgeStartupTiming?12000:3500);
+  for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_FIELD_TRIAL ')||l.startsWith('# PLC_START_TIMING ')))logging(row);
   if(!st.bridgePsscRam)return;
   const status=response.match(/PLC ACCESS ADDR=(6C|7C) RAM_RECOVERY=([01])/);
   if(!status)throw Error((st.bridgeBoard||'DIY-Programmer')+' hat die One-Wire-Adresse nicht bestätigt');

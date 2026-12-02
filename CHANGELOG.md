@@ -1,3 +1,7 @@
+## v0.7.312 – ESP32 v0.23 als optionale Testfirmware
+
+- Identische bereits kompilierte v0.23-Binärdateien aus DEV im Main-Firmware-Updater verfügbar, v0.21 bleibt Standard. Ausschliesslich für v0.23-fähige Recovery-Startbefehle verlängerte Antwortfrist. PLC-Diagnose weiterhin in DEV. Keine Übernahme der experimentellen Kalibratorlogik oder Änderung der NVM-Funktionen. Vollständige Hardwarevalidierung offen.
+
 ## v0.7.311 – Automatische Programmer-Erkennung
 
 Die erprobte DEV-Programmer-Auswahl ist jetzt standardmässig im Main aktiv: USB-Kennung und Firmware-Handshake für SSP3, ESP32-C3 und Pro Micro, manuelle Auswahl weiterhin möglich. Automatik gilt auch beim Wiederverbinden und im geführten Modus. Unbekannte oder widersprüchliche Zuordnungen werden vor Sensorbefehlen gesperrt. Die Sensor-Schnittstelle bleibt manuell gewählt. Keine Übernahme des experimentellen SSP3-Startfallbacks, des neuen NVM-Guards oder der DEV-Demo-Sperre. Offline-Tests ergänzt; Hardwarevalidierung offen.

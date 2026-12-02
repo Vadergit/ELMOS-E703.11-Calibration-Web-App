@@ -2749,7 +2749,7 @@ if(typeof document!=='undefined') (function UI(){
     const command=new TextDecoder().decode(bytes).trim();
     const allowed=/^(?:\.VERSION|BRIDGE_INFO|DIAG (?:FIND|FAULT|PROBE|END|SAMPLE|DUMP \d{1,4}|RUN (?:IDLE|ADC|I50|I100|I250|I500|I1000|G500|G1000|G3500|G7000|LIVE))|!)$/.test(command);
     if(!allowed&&command!=='DIAG BEGIN '+io&&!(coldAllowed&&/^DIAG COLD (NORMAL|ADAPTIVE)$/.test(command)))throw Error('Diagnosebefehl nicht freigegeben.');
-    if(command==='DIAG BEGIN '+io)lease.entered=true;
+    if(command==='DIAG BEGIN '+io){lease.entered=true;lease.exit=false;lease.tail='';}
     const w=physical.writable.getWriter();try{await w.write(bytes)}finally{w.releaseLock()}
    }});
    recoveryLease=lease;recoveryAcquiring=false;
@@ -2775,7 +2775,7 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('plcStabilityDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='plcStabilityDialog';dialog.style.cssText='width:min(1100px,96vw);max-width:96vw;height:92vh;max-height:92vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;overflow:hidden;background:var(--panel,#fff)';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="plcStabilityClose">Zurück zum Kalibrator</button></div><iframe title="PLC-Stabilitätsanalyse" src="one-wire-stability.html?embedded=1&v=0.7.317" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="plcStabilityClose">Zurück zum Kalibrator</button></div><iframe title="PLC-Stabilitätsanalyse" src="one-wire-stability.html?embedded=1&v=0.7.318" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=()=>{if(recoveryBlocked()){alert('Diagnose läuft noch oder das Ende ist nicht bestätigt. Zuerst Bericht sichern und Diagnose abschliessen.');return;}dialog.close();if(!stabilityReconnectHold&&!autoReconnectSuppressed&&!st.chip)scheduleAutoReconnect();};
    $('plcStabilityClose').addEventListener('click',close);
