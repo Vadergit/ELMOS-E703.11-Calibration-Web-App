@@ -1,3 +1,7 @@
+## v0.7.307 – DEV: automatische Programmer-Erkennung
+
+USB-Kennung wählt SSP3 / ESP32-C3 / Pro Micro; vor Sensorzugriff muss die passende Firmware antworten. Manuelle Alternative bleibt erhalten; widersprüchliche oder unbekannte automatische Zuordnung wird blockiert. Keine automatische Umstellung der Sensorschnittstelle, keine Firmware- oder NVM-Guard-Änderung. Beide Laufzeiten, Diagnoseexport und geführte Auswahl ergänzt. Hardwarevalidierung offen.
+
 ## v0.7.306 – DEV: unabhängiger NVM Communication Guard
 
 Nur DEV, Basis Main v0.7.305. Kommunikationswörter und 4-ms-Analogumstellung unabhängig prüfen; vollständige Schreibdifferenz aus geprüftem NVM-Abbild neu ableiten, mit Vorschau vergleichen und unveränderlich speichern. Sitzung und Plan vor Freigabe und vor jedem Wort prüfen; vollständige Rücklesung gegen unveränderliches Ziel. SSP3-Neustartregeln, Recovery und Hardware-Firmware unverändert. Hardwarevalidierung offen.
