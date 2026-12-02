@@ -149,7 +149,7 @@ const ELMOS_LOGGING_REPORT=(()=>{
    '</title><style>'+css+photosCss+'</style></head><body>'+ 
    '<div class="toolbar"><span>PDF-Bericht: Im Druckdialog «Als PDF speichern» auswählen.</span>'+
    '<button onclick="window.print()">Als PDF speichern / Drucken</button></div>'+
-   '<main><header><div><div class="muted">ELMOS E703.11 · Kalibrierassistent</div>'+
+   '<main><header><div>'+
    '<h1>Test / Logging – Prüfprotokoll</h1><div class="muted">'+esc(meta.name||'Sensorprotokoll')+
    '</div></div>'+ (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<strong>'+esc(record.status||'–')+'</strong>'):'<strong>'+esc(record.status||'–')+'</strong>')+'</header>'+
    '<div class="metrics">'+
