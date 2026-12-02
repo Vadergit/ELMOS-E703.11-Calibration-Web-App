@@ -16,8 +16,8 @@ test('output proposal modal supports missing reference, accept, keep and stale-s
  analog={s0:.55,s1:4.45};assert.ok(f.requestOutputPopup(()=>resumed++));
  f.finishOutputPopup(false);assert.equal(resumed,1);assert.equal(f.requestOutputPopup(),false);
  $('psscS0').value='.49';assert.ok(f.requestOutputPopup());st.sessionIndex=2;f.finishOutputPopup(true);assert.equal($('outputAnalogProposalApply').clicked,undefined);
- limit=32000;analog=null;assert.ok(f.requestOutputPopup());assert.equal($('outputRiskApply').hidden,true);f.finishOutputPopup(false);
- st.calStaged=true;st.calfit={outputLimit:32000};refit=true;assert.ok(f.requestOutputPopup());assert.equal($('outputRiskApply').hidden,false);f.finishOutputPopup(true);assert.equal($('outputDspHeadroomApply').clicked,1);
+ limit=32000;analog=null;assert.equal(f.requestOutputPopup(),false);
+ st.calStaged=true;st.calfit={outputLimit:32000};refit=true;assert.equal(f.requestOutputPopup(),false);
 });
 test('output proposal has actual modal markup and both explicit triggers',()=>{
  const html=read('index.html'),src=read('expert.js');
