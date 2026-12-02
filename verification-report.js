@@ -163,10 +163,12 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
   const progress=tr('Messpunkte erfasst: ','Measurement points recorded: ')+summ.measured+' / '+summ.total;
   const hasUnconfirmedScaling=series.some(x=>x.valueSource==='unverified-percent'||x.status==='unknown');
   const hasReconstruction=series.some(x=>x.item?.sample?.sensorValueMapping?.source==='aodo-reconstructed-range');
+  const hasConfiguredRange=series.some(x=>x.item?.sample?.sensorValueMapping?.source==='configured-range');
   const reportNotice=[
    series.some(x=>x.status==='recorded')?tr('Erfasst ohne Toleranzbewertung.','Recorded without tolerance assessment.'):'',
    hasUnconfirmedScaling?tr('Bewertung offen: Druck- oder Temperaturskalierung nicht bestätigt. Digitale Signalwerte bleiben dokumentiert.','Assessment pending: pressure or temperature scaling not confirmed. Digital readings are retained.'):'',
-   hasReconstruction?tr('Druckauswertung: AODO-Rekonstruktion mit angegebenem kalibriertem Druckbereich.','Pressure evaluation: AODO reconstruction using the entered calibrated pressure range.'):''
+   hasReconstruction?tr('Druckauswertung: AODO-Rekonstruktion mit angegebenem kalibriertem Druckbereich.','Pressure evaluation: AODO reconstruction using the entered calibrated pressure range.'):'',
+   hasConfiguredRange?tr('Druckauswertung mit angegebenem kalibriertem Druckbereich.','Pressure evaluation using the entered calibrated pressure range.'):''
   ].filter(Boolean).join(' ');
   const photosHtml=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?
    ELMOS_ARCHIVE_PHOTOS.reportPhotos(record.photos):'';
