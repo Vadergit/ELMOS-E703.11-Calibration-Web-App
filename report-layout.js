@@ -2,8 +2,8 @@
 /* Local report layout only; never writes measurement or sensor data. */
 const ELMOS_REPORT_LAYOUT=(()=>{
  const key='elmos-report-layout-v1';
- const defaults={header:'current',photos:'bottom',photoSize:'normal'};
- const choices={header:['current','compact','ultra','side'],photos:['top','middle','bottom'],photoSize:['normal','small']};
+ const defaults={header:'current',photos:'bottom',photoSize:'normal',logoPosition:'right',logoHeight:'auto'};
+ const choices={header:['current','compact','ultra','side'],photos:['top','middle','bottom'],photoSize:['normal','small'],logoPosition:['left','center','right'],logoHeight:['auto','8','12','18','24','30']};
  function normalize(input){return Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v.includes(input?.[k])?input[k]:defaults[k]]))}
  function read(storage){try{return normalize(JSON.parse((storage||localStorage).getItem(key)||'{}'))}catch{return {...defaults}}}
  function save(input,storage){const value=normalize(input);(storage||localStorage).setItem(key,JSON.stringify(value));return value}
@@ -13,9 +13,13 @@ const ELMOS_REPORT_LAYOUT=(()=>{
  const side=compact+'main .report-front{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:start}main .report-front-section{display:block;min-width:0}main .report-front-section .grid,main .report-front-section .meta{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 7px}main .report-front-section .datum{padding:2px 1px}main .report-front-section .datum strong{font-size:10px}main .report-front-section h2{font-size:12px}';
  function css(input){
   const p=normalize(input);
+  const branding='main header:has(>.report-brand)>div:first-child{min-width:0;overflow-wrap:anywhere}'+
+   (p.logoHeight==='auto'?'':'main header .report-brand-logo{max-height:'+p.logoHeight+'mm!important}')+
+   (p.logoPosition==='left'?'main header:has(>.report-brand){display:grid;grid-template-columns:minmax(0,35%) minmax(0,1fr) auto;align-items:start}main header>.report-brand{display:contents!important}main header>.report-brand>.report-brand-logo{grid-column:1;grid-row:1;justify-self:start}main header:has(>.report-brand)>div:first-child{grid-column:2;grid-row:1}main header>.report-brand>.report-brand-status{grid-column:3;grid-row:1;justify-self:end;text-align:right}':
+    p.logoPosition==='center'?'main header:has(>.report-brand){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}main header>.report-brand{display:contents!important}main header>.report-brand>.report-brand-logo{grid-column:1/-1;grid-row:1;justify-self:center;max-width:65%!important}main header:has(>.report-brand)>div:first-child{grid-column:1;grid-row:2}main header>.report-brand>.report-brand-status{grid-column:2;grid-row:2;justify-self:end;text-align:right}':'');
   return common+(p.header==='compact'?compact:p.header==='ultra'?ultra:p.header==='side'?side:'')+
    (p.photoSize==='small'?'.elmos-report-photos{margin:8px 0}.elmos-report-photo-row{gap:8px}.elmos-report-photo img{max-height:120px;width:auto}.elmos-report-photo figcaption{margin-top:2px;font-size:9px}':'')+
-   '@media print{.report-front{break-inside:auto}.report-front-section{break-inside:auto}.report-front-section .grid,.report-front-section .meta{break-inside:auto;page-break-inside:auto}}';
+   branding+'@media print{.report-front{break-inside:auto}.report-front-section{break-inside:auto}.report-front-section .grid,.report-front-section .meta{break-inside:auto;page-break-inside:auto}}';
  }
  function decorate(html,input){
   const p=input?normalize(input):read();
@@ -56,8 +60,9 @@ const ELMOS_REPORT_LAYOUT=(()=>{
  }
  function mount(){
   const header=document.getElementById('reportLayoutHeader'),photos=document.getElementById('reportLayoutPhotos'),size=document.getElementById('reportLayoutPhotoSize'),preview=document.getElementById('reportLayoutPreview'),status=document.getElementById('reportLayoutStatus'),show=document.getElementById('reportLayoutShowPhotos'),dialog=document.getElementById('personalProfilePage');
-  if(!header||!photos||!size||!preview||!status||!show||!dialog)return;
-  const load=()=>{const p=read();header.value=p.header;photos.value=p.photos;size.value=p.photoSize};
+  const logoPosition=document.getElementById('reportLayoutLogoPosition'),logoHeight=document.getElementById('reportLayoutLogoHeight');
+  if(!header||!photos||!size||!preview||!status||!show||!dialog||!logoPosition||!logoHeight)return;
+  const load=()=>{const p=read();header.value=p.header;photos.value=p.photos;size.value=p.photoSize;logoPosition.value=p.logoPosition;logoHeight.value=p.logoHeight};
   function render(){
    try{
     const r=previewRecord(show.checked);
@@ -65,8 +70,8 @@ const ELMOS_REPORT_LAYOUT=(()=>{
     preview.srcdoc=html.replace('</head>','<style>body{background:#e8edf1!important}.toolbar{display:none!important}main{margin:8px auto!important;padding:16px!important;box-shadow:none!important}main svg{max-width:100%;height:auto}</style></head>');
    }catch(e){preview.srcdoc='<p>Vorschau derzeit nicht verfügbar.</p>'}
   }
-  function changed(){try{save({header:header.value,photos:photos.value,photoSize:size.value});status.textContent='Layout gespeichert';render()}catch(e){status.textContent='Speichern fehlgeschlagen';load();render()}}
-  for(const input of [header,photos,size])input.addEventListener('change',changed);
+  function changed(){try{save({header:header.value,photos:photos.value,photoSize:size.value,logoPosition:logoPosition.value,logoHeight:logoHeight.value});status.textContent='Layout gespeichert';render()}catch(e){status.textContent='Speichern fehlgeschlagen';load();render()}}
+  for(const input of [header,photos,size,logoPosition,logoHeight])input.addEventListener('change',changed);
   show.addEventListener('change',render);
   document.getElementById('personalProfileOpen')?.addEventListener('click',()=>{load();render()});
   document.getElementById('personalProfileForm')?.addEventListener('submit',()=>render());
