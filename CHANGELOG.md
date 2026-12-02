@@ -1,3 +1,8 @@
+## v0.7.330 – Firmenlogo in PDF-Berichten
+
+- Optionales Firmenlogo unter Einstellungen → PDF-Voreinstellungen. PNG, JPG und SVG werden proportional auf ein lokales PNG reduziert; Vorschau, Ersetzen und Entfernen sind verfügbar.
+- Logo bleibt nach Neuladen im lokalen Browser gespeichert und erscheint oben rechts in Kalibrier-, Nachmessungs- und Test/Logging-PDFs (auch bei aktivierten Automations-Beta-Funktionen). Ohne Logo bleibt der bisherige Berichtskopf unverändert. Keine Übertragung, keine Änderung an Archivdaten oder Sensorparametern.
+
 ## v0.7.329 – DSP-Standard ±30’000 Digits
 
 - Neue Druckabgleiche mit ±30’000 Digits als Standard im klassischen und geführten Modus. Bei bestätigter DSP-Sättigung Reduktionsvorschläge ±28’500, ±25’000 und bei Bedarf kleinere Schritte. Bestehende Messpunkte bleiben erhalten; erneute RAM- und DSP-Prüfung erforderlich.
