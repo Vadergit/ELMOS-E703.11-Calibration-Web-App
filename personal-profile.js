@@ -2,14 +2,14 @@
 /* Personal report defaults are browser-local; snapshot only when a new record starts. */
 const ELMOS_PERSONAL_PROFILE=(()=>{
  const key='elmos-personal-profile-v1';
- const limits={firstName:60,lastName:60,initials:20,company:120,department:120,location:160};
+ const limits={firstName:60,lastName:60,initials:20,company:120,department:120,location:160,externalInstruments:3000,instrumentCertificate:200};
  function normalize(value){return Object.fromEntries(Object.entries(limits).map(([k,max])=>[k,typeof value?.[k]==='string'?value[k].trim().slice(0,max):'']))}
  function read(storage){try{return normalize(JSON.parse((storage||localStorage).getItem(key)||'{}'))}catch{return normalize({})}}
  function save(value,storage){const profile=normalize(value);(storage||localStorage).setItem(key,JSON.stringify(profile));return profile}
  function operator(p){return [p?.firstName,p?.lastName].filter(Boolean).join(' ')||p?.initials||''}
  const defaults=new WeakMap();
  function applyDefault(field,value){if(!field)return;if(!defaults.has(field)?!field.value:field.value===defaults.get(field)){field.value=value;defaults.set(field,value)}}
- function applyDefaults(){const p=read();applyDefault(document.getElementById('arVerificationOperator'),operator(p));applyDefault(document.getElementById('arVerificationLocation'),p.location);applyDefault(document.getElementById('tlOperator'),operator(p))}
+ function applyDefaults(){const p=read();applyDefault(document.getElementById('arVerificationOperator'),operator(p));applyDefault(document.getElementById('arVerificationLocation'),p.location);applyDefault(document.getElementById('tlOperator'),operator(p));applyDefault(document.getElementById('arVerificationInstruments'),p.externalInstruments);applyDefault(document.getElementById('arVerificationCertificate'),p.instrumentCertificate)}
  function mount(){
   const dialog=document.getElementById('personalProfilePage'),open=document.getElementById('personalProfileOpen'),form=document.getElementById('personalProfileForm'),status=document.getElementById('personalProfileStatus'),back=document.getElementById('personalProfileBack');
   if(!dialog||!open||!form||!status||!back)return;
