@@ -5029,6 +5029,11 @@ if(typeof document!=='undefined') (function UI(){
  function guidedDspRetryAvailable(){
   return window.ELMOS_GUIDED?.canRetryDspLimit?.()===true;
  }
+ // Prefer the production calibration steps before smaller fallback reductions.
+ function saturationDspLimit(current){
+  if(!Number.isInteger(current)||current<=1000||current>32000)return null;
+  return [30000,28500,25000].find(limit=>limit<current)??Math.max(1000,Math.floor((current-1500)/500)*500);
+ }
  function applySuggestedDspLimit(proposed){
   if(st.calTask||st.writing||st.nvmWorking||st.closing||!st.chip)return;
   if(!Number.isInteger(proposed)||proposed<1000||proposed>=Number($('calDspLimit').value))return;
@@ -5481,7 +5486,7 @@ if(typeof document!=='undefined') (function UI(){
       description:'STATUS_SYNC.dsp_sat ist gesetzt (0x'+h(status,2)+'). DSP_S beträgt aktuell '+
        fmt(dsp)+' Digits.',
       advice:'Der Status kann noch von einer vorherigen Konversion stammen. Bitte einen unabhängigen Prüfpunkt messen. Wird dsp_sat erneut gemeldet, den DSP-Endwert verkleinern, neu berechnen und die Koeffizienten erneut ins RAM übertragen. Bis zur bestandenen Prüfung bleibt NVM gesperrt.',
-      suggestedLimit:Math.max(1000,Math.floor(((st.calfit?.outputLimit??32000)-1500)/500)*500)
+      suggestedLimit:saturationDspLimit(st.calfit?.outputLimit??30000)
      });
     }
    }catch(error){logging('Optionale STATUS_SYNC-Prüfung nach RAM-Schreiben: '+error.message)}
@@ -5552,22 +5557,21 @@ if(typeof document!=='undefined') (function UI(){
    Object.assign(visualAttempt,{error:errorBar,actual:got,expected:target});
    updateDSP(got,'usb');
    if(stat&0x0400){
-    const candidate=Math.max(1000,Math.floor((outputLimit-1500)/500)*500);
+    const candidate=saturationDspLimit(outputLimit);
     showDspRiskPopup({
      key:'verification-saturation:'+outputLimit+':'+(st.uid?.hex||''),
      type:'DSP-Prüfung fehlgeschlagen',
      title:'DSP-Sättigung bestätigt – NVM gesperrt',
      description:'STATUS_SYNC=0x'+h(stat,2)+' (dsp_sat gesetzt). DSP_S='+fmt(got)+
       ' Digits, erwartet '+fmt(Math.round(target))+' Digits bei '+p+' '+pressureUnit()+'.',
-     advice:'Prüfe zuerst den tatsächlich anliegenden Druck und die Temperatur. Danach DSP-Zielwert auf beispielsweise ±'+fmt(candidate)+
-      ' Digits reduzieren und die Koeffizienten erneut berechnen, ins RAM schreiben und unabhängig prüfen. Die ursprünglichen Messpunkte bleiben erhalten.',
+     advice:'Prüfe zuerst den tatsächlich anliegenden Druck und die Temperatur. '+(candidate===null?'DSP-Zielwert bereits am Minimum. AFE, Signal und Messbedingungen prüfen.':'DSP-Zielwert auf ±'+fmt(candidate)+' Digits reduzieren, Koeffizienten erneut berechnen, ins RAM schreiben und unabhängig prüfen.')+' Die ursprünglichen Messpunkte bleiben erhalten.',
      suggestedLimit:candidate
     });
     throw Error('DSP-Sättigung bei der unabhängigen Prüfung: STATUS_SYNC=0x'+h(stat,2)+
      ' (dsp_sat gesetzt), DSP_S='+fmt(got)+' Digits, Soll='+target.toFixed(0)+
      ' Digits bei '+p+' '+pressureUnit()+'. Der Chip meldet interne Sättigung, auch wenn der Anzeigewert plausibel aussieht. '+
      'Prüfe den tatsächlich anliegenden Druck und die Temperatur. Danach zurück zu Schritt 6 «Koeffizienten», '+
-     'DSP-Endwert beispielsweise auf ±'+fmt(candidate)+' Digits reduzieren, neu berechnen und die Koeffizienten erneut ins RAM übertragen. '+
+     (candidate===null?'DSP-Endwert bereits am Minimum. AFE, Signal und Messbedingungen prüfen. ':'DSP-Endwert auf ±'+fmt(candidate)+' Digits reduzieren, neu berechnen und die Koeffizienten erneut ins RAM übertragen. ')+
      'Messpunkte nicht löschen. NVM bleibt bis zu einer bestandenen neuen DSP-Prüfung gesperrt.');
    }
    await window.ELMOS_ARCHIVE?.event('verification_attempt',{slot,pressure:p,temperature:temp,dspS:got,dspTarget:target,statusSync:stat,pressureDeviation:errorBar,tolerance:tol,pass:Math.abs(errorBar)<=tol,supply:archiveVoltages()});
@@ -7634,7 +7638,7 @@ if(typeof document!=='undefined') (function UI(){
   });
  }
  try{
-  expert=ELMOS_EXPERT.init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference(),canRefitOutputDsp:()=>!!(st.calStaged&&st.calfit&&st.calpoints?.length>=st.calfit.points&&(!window.ELMOS_GUIDED?.isOpen?.()||guidedDspRetryAvailable())),refitOutputDsp:applySuggestedDspLimit});
+  expert=ELMOS_EXPERT.init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
   ELMOS_ALARM_EDITOR.init({st,CAL,hasCurrentNvmBackup,applyAlarmRam,renderFlowState,show,nvmTransportSupported,getActiveDSPRange});
  }catch(error){
   show('connMsg','Softwareinitialisierung fehlgeschlagen: '+error.message+' · Bitte Seite vollständig neu laden (Ctrl+F5). USB wurde nicht geöffnet.','error');
