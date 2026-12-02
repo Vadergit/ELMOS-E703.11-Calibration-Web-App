@@ -172,7 +172,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    ELMOS_ARCHIVE_PHOTOS.reportPhotos(record.photos):'';
   const photosCss=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?ELMOS_ARCHIVE_PHOTOS.pdfCss:'';
   const css='*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#15344b;font-family:Arial,sans-serif;font-size:11px;line-height:1.3}.toolbar{background:#124260;color:#fff;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:20px}.toolbar button{background:white;color:#124260;border:0;border-radius:7px;padding:10px 16px;font-weight:bold;cursor:pointer}.sheet{background:white;max-width:990px;margin:12px auto;padding:22px 30px;box-shadow:0 8px 28px #314e642a}header{display:flex;justify-content:space-between;gap:10px;border-bottom:2px solid #176487;padding-bottom:8px}h1{font-size:22px;margin:2px 0}h2{color:#1a4d6d;font-size:13px;margin:12px 0 5px}.muted{color:#6a8292;font-size:10px}.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}.kpi{border:1px solid #d8e6ef;background:#f6f9fb;border-radius:6px;padding:5px 7px}.kpi b{display:block;font-size:17px;color:#174c6d}.kpi span{font-size:9px;color:#587286}.kpi.green b{color:#177953}.kpi.red b{color:#ab373c}.kpi.yellow b{color:#936923}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px 12px}.datum{min-width:0;border-bottom:1px solid #e4ebf1;padding:3px 2px;overflow-wrap:anywhere;white-space:pre-wrap}.datum small{color:#6d8191;font-size:9px;display:block}.datum strong{font-size:11px;color:#2b4c62}.plot{border:1px solid #dae6ef;border-radius:6px;padding:5px;margin:7px 0;break-inside:avoid;page-break-inside:avoid}.plot-label{font-size:10px;font-weight:bold;color:#2d5d7d}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#edf4f9;text-align:left;color:#365d77;padding:4px 5px}td{border-top:1px solid #e3ebf1;padding:3px 5px;vertical-align:top}.tag{font-size:9px;padding:3px 5px;border-radius:4px;white-space:nowrap}.tag.pass{background:#e7f7ed;color:#167450}.tag.fail{background:#ffe9eb;color:#a6323e}.tag.unknown{background:#fff2d7;color:#8d661b}.tag.pending{background:#e9f0f5;color:#63798a}.warning{background:#fff8e6;border-left:3px solid #cfa341;padding:6px;margin:8px 0;color:#725c2b}.footer{border-top:1px solid #dce7ef;margin-top:12px;padding-top:6px;color:#6a8292;font-size:9px;display:flex;justify-content:space-between;gap:10px}@page{size:A4;margin:11mm 12mm}@media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar{display:none}.sheet{max-width:none;padding:0;margin:0;box-shadow:none}h2{page-break-after:avoid;break-after:avoid}.kpis,.datum{break-inside:avoid;page-break-inside:avoid}.grid{break-inside:auto}tr{break-inside:avoid}}';
-  return '<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
+  const markup='<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
    esc(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Verification_'+(record.chipUID||'Unknown'))+'</title><style>'+css+photosCss+'</style></head><body>'+ 
    '<div class="toolbar"><span>'+esc(tr('PDF-Bericht: «Als PDF speichern» im Druckdialog auswählen.','PDF report: Choose Save as PDF in the print dialog.'))+
    '</span><button onclick="window.print()">'+esc(tr('Als PDF speichern / Drucken','Save as PDF / Print'))+'</button></div>'+
@@ -184,9 +184,9 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    (correctedLegacyStatus?'<p class="muted">'+esc(tr(
     'Statushinweis: In diesem älteren Archiv wurde «Unvollständig» gespeichert, obwohl alle Prüfpunkte erfasst wurden. Die Anzeige wurde korrigiert; die ursprüngliche Archivdatei bleibt unverändert.',
     'Status note: This older archive stored Incomplete even though every point was recorded. The display was corrected; the original archive file was not changed.'))+'</p>':'')+
-   '<h2>'+esc(tr('Kalibrierwerkzeug, Adapter und Sensor','Calibration tool, adapter and sensor'))+'</h2><div class="grid">'+info+'</div>'+
+   '<div class="report-front"><section class="report-front-section"><h2>'+esc(tr('Kalibrierwerkzeug, Adapter und Sensor','Calibration tool, adapter and sensor'))+'</h2><div class="grid">'+info+'</div></section><section class="report-front-section">'+
    (extras?'<h2>'+esc(tr('Weitere Protokollangaben','Additional report details'))+'</h2><div class="grid">'+extras+'</div>':'')+
-   '<h2>'+esc(tr('Prüfbedingungen','Test conditions'))+'</h2><div class="grid">'+settings+'</div>'+
+   '<h2>'+esc(tr('Prüfbedingungen','Test conditions'))+'</h2><div class="grid">'+settings+'</div></section></div>'+
    metricsHtml+
    '<h2>'+esc(tr('Grafische Auswertung','Graphical evaluation'))+'</h2>'+
    (graphics.join('')||'<p>'+esc(tr('Keine auswertbaren Daten gespeichert.','No evaluable data stored.'))+'</p>')+
@@ -197,6 +197,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    photosHtml+(reportNotice?'<div class="'+(hasUnconfirmedScaling?'warning':'muted')+'">'+esc(reportNotice)+'</div>':'')+ 
    '<div class="footer"><span>ELMOS E703.11 · '+esc(tr('Lokales Prüfprotokoll','Local verification report'))+'</span>'+
    '<span>'+esc(record.id)+' · '+esc(tr('Erstellt','Generated'))+' '+esc(dt(new Date().toISOString()))+'</span></div></main></body></html>';
+  return typeof window!=='undefined'&&window.ELMOS_REPORT_LAYOUT?window.ELMOS_REPORT_LAYOUT.decorate(markup):markup;
  }
  function print(record){
   if(!record||record.type!=='verification')return false;
