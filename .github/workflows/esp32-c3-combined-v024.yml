@@ -57,7 +57,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           (cd firmware/releases/esp32-c3/v0.24-combined && sha256sum -c SHA256SUMS.txt)
-          node --test tests/programmer-integrated.test.cjs
+          REQUIRE_V024_RELEASE=1 node --test tests/programmer-integrated.test.cjs
           git add firmware/releases/esp32-c3/v0.24-combined
           if ! git diff --cached --quiet; then
             git commit -m "release: compiled Codex ESP32-C3 v0.24"

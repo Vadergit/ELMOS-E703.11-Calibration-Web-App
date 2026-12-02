@@ -19,7 +19,7 @@ test('exclusive firmware handover closes original port before installer and rest
  assert.match(run,/await connect\(port\)/);
  assert.match(run,/exchange\('\.VERSION'/);
  assert.match(run,/finally\{\s*programmerBusy=false/);
- assert.match(app,/return !programmerBusy&&!recoveryBlocked/);
+ assert.match(app,/return !stabilityReconnectHold[^;]*&&!programmerBusy&&!recoveryBlocked\(\)/);
 });
 test('flasher checks chip, avoids eraseAll, and offers bootloader permission only when needed',()=>{
  const js=read('programmer-integrated.js');
@@ -141,9 +141,11 @@ test('unprogrammed known USB board is excluded from background sensor retries',(
 });
 test('visible patch version and installer cache key advanced',()=>{
  const html=read('index.html');
- assert.match(html,/data-app-version="0\.7\.300"/);
- assert.match(html,/E703\.11 · PSSC · v0\.7\.300/);
- assert.match(html,/programmer-integrated\.js\?v=6&amp;release=0\.7\.300/);
+ const version=html.match(/data-app-version="(0\.7\.\d+)"/)?.[1];
+ assert.ok(version);
+ assert.ok(Number(version.split('.')[2])>=349);
+ assert.ok(html.includes('E703.11 · PSSC · v'+version));
+ assert.ok(html.includes('programmer-integrated.js?v=6&amp;release='+version));
 });
 
 test('completed flash with missing USB port explicitly instructs physical USB power cycle, not another flash',()=>{
@@ -180,7 +182,7 @@ test('mandatory USB restart modal is shown after failed reconnect, not during fl
 
 test('ESP32 v0.24 is the default and has all flash parts',()=>{
  const js=read('programmer-integrated.js');
- assert.match(js,/'0\.24':'v0\.24-combined-test'/);
+ assert.match(js,/'0\.24':'v0\.24-combined'/);
  assert.match(js,/<option value="0\.24" selected>v0\.24<\/option>/);
  const dir='firmware/releases/esp32-c3/v0.24-combined/';
  const fw=read('firmware/esp32c3_combined_v024/esp32c3_combined_v024.ino');
@@ -189,7 +191,7 @@ test('ESP32 v0.24 is the default and has all flash parts',()=>{
  assert.doesNotMatch(js,/v0\.24-combined-test/);
  assert.match(read('firmware-update.html'),/v0\.24-combined\/manifest\.json/);
  // The initial build commit must not fall back to any previous v0.24 binary.
- if(!fs.existsSync(path.join(__dirname,'..',dir,'manifest.json')))return;
+ if(!fs.existsSync(path.join(__dirname,'..',dir,'manifest.json'))){assert.notEqual(process.env.REQUIRE_V024_RELEASE,'1','compiled release is required during publication');return;}
  const manifest=JSON.parse(read(dir+'manifest.json'));
  assert.equal(manifest.version,'0.24');
  assert.equal(manifest.new_install_prompt_erase,false);

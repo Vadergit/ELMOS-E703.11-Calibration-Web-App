@@ -1,3 +1,7 @@
+## v0.7.350 – Veröffentlichung der Codex-Firmware v0.24
+
+- Veraltete Regressionstest-Erwartungen an den Release-Pfad, die App-Version und die erweiterte Auto-Reconnect-Sperre korrigiert. Firmware-Build muss vor Veröffentlichung die vollständigen Dateien und Prüfsummen nachweisen. Installer lädt ohne Cache und meldet fehlende v0.24 ohne Flashversuch. Keine Änderung am Codex-Firmwarequellcode.
+
 ## v0.7.349 – ESP32 v0.24 aus Codex-Stand neu aufbauen
 
 - v0.24 bleibt Standardauswahl. Neuer, separater Release-Pfad verhindert das erneute Flashen der bisherigen DEV-v0.24. Exakter Codex-Quellstand cc91b172d550e91dedcba47e8fc90ccf89bf38f1 (v0.21+plc-100k), nur die .VERSION-Kennung geändert. Vorhandene v0.21-Binärdateien bleiben unverändert.

@@ -13,7 +13,7 @@ function checkClock(port,clock){
  if(i.usbVendorId===0x1b4f&&clock!==([0x9203,0x9204].includes(i.usbProductId)?'8':'16'))throw Error('Gewählte Taktfrequenz passt nicht zum Pro Micro.');
 }
 async function get(url,kind){
- const response=await fetch(url);if(!response.ok)throw Error('Firmware-Datei fehlt: '+url);
+ const response=await fetch(url,{cache:'no-store'});if(!response.ok){if(url.includes('/v0.24-combined/')&&response.status===404)throw Error('Firmware v0.24 ist noch nicht verfügbar. Es wurde nichts geflasht.');throw Error('Firmware-Datei fehlt: '+url);}
  return response[kind]();
 }
 async function prepareEsp(version){
