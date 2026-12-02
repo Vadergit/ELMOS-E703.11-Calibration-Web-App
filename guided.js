@@ -141,6 +141,7 @@ const ELMOS_GUIDED=(()=>{
      <section class="gw-tile gw-control">
       <div class="gw-section-head"><div><h3>Ausgang konfigurieren</h3><p>AODO-Ausgangsart und Zielwerte</p></div></div>
       <div class="gw-fields" id="gwOutputFields"></div>
+      <div id="gwOutputDspReference"></div>
       <div id="gwOutputVoltage">
        <div class="gw-subheading">Versorgung und Zielspannungen</div>
        <div class="gw-fields gw-output-voltage-fields">
@@ -228,6 +229,7 @@ const ELMOS_GUIDED=(()=>{
   moveLabel('expertScaleEnable','gwOutputFields');
   moveLabel('psscVdd','gwVddHolder');
   moveLabel('psscS0','gwS0Holder');moveLabel('psscS1','gwS1Holder');
+  moveId('outputDspReference','gwOutputDspReference');
   moveId('psscDefaultScaling','gwScalingActions');
   for(const id of ['expertScaleGain','expertScaleOffset'])moveLabel(id,'gwExpertOutputFields');
   for(const id of ['expertOutputPreset','expertOutputStage','outputNvmRead'])moveId(id,'gwOutputActions');
