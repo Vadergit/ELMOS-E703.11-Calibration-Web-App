@@ -1,3 +1,7 @@
+## DEV v0.7.314 – integrierte PLC-Diagnose
+
+- Diagnose als Dialog mit exklusiver Übernahme der vorhandenen USB-Sitzung; kein erneutes Öffnen oder Auswählen. Verdrahtung und Versorgungssteuerung werden übernommen. Auto-Reconnect und Live-Abfragen pausieren. Nach Diagnoseende alte Sensor-Schreibfreigaben invalidiert; keine automatische Neuinitialisierung nach Fehler. Firmwareversion aus echter .VERSION-Antwort in Kopfzeile und Verbindungsübersicht. ESP32-Firmware v0.23 unverändert.
+
 ## DEV v0.7.313 – One-Wire-Stabilitätsanalyse / ESP32 v0.23
 
 - Separater expliziter Firmware-Diagnosemodus: UID-Prüfung, autonome Lesematrix, Rohflanken des ersten Fehlers, keine automatische Wiederinitialisierung nach Fehler, JSON-Export und optional bestätigte Kaltstartserie. Keine NVM-Programmierung. Standardkommunikation und v0.21/0.22 bleiben verfügbar. Diagnose im DEV-Header. Hardwarevalidierung offen.
