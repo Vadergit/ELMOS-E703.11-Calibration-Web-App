@@ -284,6 +284,46 @@ static const char *adaptiveColdStart() {
   return "!BRIDGE PLC_NO_VALID_FRAME";
 }
 
+// Additional bounded field fallback, invoked only by explicit PLC RECOVER START.
+// Keep the original v0.21 adaptive profiles and standard access unchanged.
+struct FieldProfile { unsigned baud,start,gap,off; uint16_t cfg; };
+static constexpr FieldProfile fieldProfiles[]={
+ {125000,1500,50,100,0x6C04},{125000,500,50,100,0x6C05},
+ {125000,1000,50,100,0x6C05},{125000,2000,50,100,0x6C05},
+ {125000,1500,50,500,0x6C05},{125000,1500,50,1000,0x6C05},
+ {125000,1500,0,100,0x6C05},{125000,1500,200,100,0x6C05},
+ {150000,1500,50,100,0x6C05},{187500,1500,50,100,0x6C04},
+ {100000,500,50,100,0x6C04},{200000,1000,50,100,0x6C05}
+};
+static const char *fieldColdStart(){
+ const auto oldDelay=plc::startupDelayUs;const auto oldGap=plc::gapOverrideUs;
+ const auto oldOff=plc::powerOffMs;const auto oldSlave=activeSlave;
+ for(unsigned i=0;i<sizeof(fieldProfiles)/sizeof(fieldProfiles[0]);++i){
+  const auto &p=fieldProfiles[i];
+  plc::configurePins(); // Release AODO and reset the selected GPIO mode.
+  plc::startupDelayUs=p.start;plc::gapOverrideUs=p.gap;plc::powerOffMs=p.off;
+  plc::powerOffBeforeStart();
+  unsigned offLevel=gpio_get_level(plc::singlePin?plc::Tx:plc::Rx);
+  recovery::fixedBroadcast(0xAC,0x2B42,p.baud,true);
+  recovery::fixedBroadcast(0x0E,0x5CFD,p.baud,false);
+  recovery::fixedBroadcast(0x06,p.cfg,p.baud,false);
+  plc::gapOverrideUs=0;
+  for(uint8_t slave:{uint8_t(0x6D),uint8_t(0x7D)}){
+   uint16_t first=0,uid[3]{},repeat[3]{};size_t edges=0;bool initial=false;
+   const char *e=plc::readWord(0x38,p.baud,first,nullptr,slave,&edges,&initial);
+   bool ok=adaptiveReadUid(slave,p.baud,uid)&&adaptiveReadUid(slave,p.baud,repeat)&&!memcmp(uid,repeat,sizeof(uid));
+   const char *probeError="UID_UNVERIFIED";
+   if(ok){plc::gapOverrideUs=oldGap;probeError=probeAtRate(slave,p.baud);}
+   Serial.printf("# PLC_FIELD_TRIAL n=%u baud=%u start=%u gap=%u off=%u cfg=%04X addr=%02X off_level=%u rx=%u edges=%u first=%s uid=%u probe=%s\r\n",i+1,p.baud,p.start,p.gap,p.off,unsigned(p.cfg),unsigned(slave&0xFE),offLevel,unsigned(initial),unsigned(edges),e?e:"CRC_OK",unsigned(ok),probeError?probeError:"OK");
+   if(ok&&!probeError){plcBaud=p.baud;recoveryUsed=true;plc::startupDelayUs=oldDelay;plc::powerOffMs=oldOff;return nullptr;}
+   plc::gapOverrideUs=0;
+   if(ok){plc::startupDelayUs=oldDelay;plc::gapOverrideUs=oldGap;plc::powerOffMs=oldOff;activeSlave=oldSlave;return "!BRIDGE PLC_FIELD_IDENTITY_ONLY";}
+  }
+ }
+ plc::startupDelayUs=oldDelay;plc::gapOverrideUs=oldGap;plc::powerOffMs=oldOff;activeSlave=oldSlave;
+ return "!BRIDGE PLC_NO_VALID_FRAME";
+}
+
 static const char *openPlcAccess(bool powerCycle, bool recover = false) {
   disarmNvm();
   if (powerCycle) {
@@ -326,6 +366,7 @@ static const char *openPlcAccess(bool powerCycle, bool recover = false) {
     }
   }
   if (error && powerCycle) error = adaptiveColdStart();
+  if (error && powerCycle && recover && !strcmp(error,"!BRIDGE PLC_NO_VALID_FRAME")) error = fieldColdStart();
   if (!error) error = startContinuousAfterCookie();
   return error;
 }
@@ -596,9 +637,9 @@ static void onCommand(const char *command) {
     answer("# NVM DISARMED");
   } else if (strcmp(command, "BRIDGE_INFO") == 0) {
     disarmNvm();
-    answer("# E70311-BRIDGE V1 CAPS=PLC_UID,PLC_READ,PLC_WRITE,NVM,POWER_GPIO_10,PSSC_RAM,AFE_FILTER,BRIDGE_CAL_NVM,BRIDGE_AODO_OUTPUT_NVM_TEST,BRIDGE_GENERIC_RAM_V1,BRIDGE_USER_NVM_V1,PLC_RX_DIAG,PLC_GPIO4_IO,I2C_CRC,BRIDGE_I2C_NVM_V1,RECOVERY_R5_EXPLICIT,PLC_ADAPTIVE_START_V1");
+    answer("# E70311-BRIDGE V1 CAPS=PLC_UID,PLC_READ,PLC_WRITE,NVM,POWER_GPIO_10,PSSC_RAM,AFE_FILTER,BRIDGE_CAL_NVM,BRIDGE_AODO_OUTPUT_NVM_TEST,BRIDGE_GENERIC_RAM_V1,BRIDGE_USER_NVM_V1,PLC_RX_DIAG,PLC_GPIO4_IO,I2C_CRC,BRIDGE_I2C_NVM_V1,RECOVERY_R5_EXPLICIT,PLC_ADAPTIVE_START_V1,PLC_FIELD_START_V1");
   } else if (strcmp(command, ".VERSION") == 0) {
-    answer("# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.21");
+    answer("# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.22");
   } else if (strcmp(command, "BRIDGE_PING") == 0) {
     answer("# PONG ESP32-C3 SUPERMini PLC_UID");
   } else if (strcmp(command, "BRIDGE_STATS") == 0) {

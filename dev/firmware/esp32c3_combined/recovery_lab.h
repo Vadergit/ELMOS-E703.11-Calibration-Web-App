@@ -3,7 +3,7 @@
 #include "plc_read.h"
 // Explicit troubleshooting mode only. Never used by normal bridge commands.
 namespace recovery {
-static constexpr const char *VERSION="0.21-COMBINED/R5";
+static constexpr const char *VERSION="0.22-COMBINED/R5";
 static constexpr unsigned rates[]={187500,100000,25000,50000,125000,150000,200000};
 static constexpr uint8_t slaves[]={0x6D,0x7D};
 static constexpr uint16_t modes[]={0x6C04,0x6C05,0x6C06};
@@ -388,7 +388,7 @@ static void leave(){
   found=false;repairPrepared=false;stopRequested=false;
   plc::gapOverrideUs=-1;plc::startupDelayUs=500;plc::powerOffMs=100;
 }
-static void version(){Serial.println("ELMOS ESP32-C3 Recovery Lab 0.19-R5 NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY TROUBLESHOOTING_ONLY COMBINED=0.21");}
+static void version(){Serial.println("ELMOS ESP32-C3 Recovery Lab 0.19-R5 NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY TROUBLESHOOTING_ONLY COMBINED=0.22");}
 static bool command(const char *cmd){
   if(!strcmp(cmd,"VERSION")){version();return true;}
   if(!strcmp(cmd,"SNAPSHOT")){snapshot();return true;}
