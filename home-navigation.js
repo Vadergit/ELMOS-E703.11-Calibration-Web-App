@@ -77,7 +77,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    const kind=s.recording?'Testaufzeichnung':s.archiveType==='verification'?'Nachmessung':
     s.archiveType==='calibration'?'Kalibrierung':s.archiveType==='output'?'Ausgangskonfiguration':
     s.measuring?'Messung':'angefangener Vorgang';
-   displayProblem('Aktive Aufgabe: '+kind+'. Möchtest du den Vorgang abbrechen und zur '+destination+' wechseln? Bereits gespeicherte Messwerte bleiben im Archiv. Eine laufende Leseantwort wird sicher beendet; der Sensor wird nicht getrennt. Bereits geänderte RAM-Einstellungen werden nicht zurückgesetzt und es erfolgt kein neues NVM-Schreiben.'+(api()?.navigationSafety?.()?.nvmDone?' Bereits programmierte NVM-Daten im Sensor bleiben unverändert.':''));
+   displayProblem('Aktive Aufgabe: '+kind+'. Möchtest du den Vorgang abbrechen und zur '+destination+' wechseln? Bereits gespeicherte Messwerte bleiben im Archiv. Eine laufende Leseantwort wird sicher beendet; der Sensor wird nicht getrennt. Temporäre DSP-/AODO-Werte werden nach Möglichkeit verifiziert wiederhergestellt. Andere RAM-Einstellungen (z. B. AFE) bleiben bestehen. Es erfolgt kein neues NVM-Schreiben.'+(api()?.navigationSafety?.()?.nvmDone?' Bereits programmierte NVM-Daten im Sensor bleiben unverändert.':''));
   }
   if(!dialog.open)dialog.showModal();
   return false;
@@ -117,7 +117,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    // Also clear classic-mode calibration points: the guided view may have
    // been closed while the same sensor's archive session stayed active.
    if(guided()?.hasUnfinishedTask?.()||abortedType==='calibration'||abortedType==='output')
-    api()?.clearHomeDraft?.();
+    await api()?.clearHomeDraft?.();
    return targetView==='classic'?classicNow():homeNow();
   }catch(error){
    if(status){status.hidden=false;status.textContent='Rückkehr nicht möglich: '+String(error.message||error)}

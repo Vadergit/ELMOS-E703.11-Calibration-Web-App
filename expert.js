@@ -58,7 +58,7 @@ const ELMOS_EXPERT=(()=>{
      if(!outputEdited){const vdd=Number($('psscVdd').value);if(Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5){$('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));}}
     }
     outputReadback={uid:hex,port,session,en,ao,gainRaw,offsetRaw,lo,hi};
-    if(!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
+    if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
      const d=decodeOutputReadback(outputReadback,Number($('psscVdd').value),currentLimit());
      $('expertOutputMode').value=d.mode>=1&&d.mode<=5?String(d.mode):'keep';
      $('expertScaleEnable').checked=d.scaled;
@@ -386,7 +386,9 @@ const ELMOS_EXPERT=(()=>{
    return getActiveDSPRange()?.limit;
   }
   function refreshOutputReadback(){
-   const status=$('psscCurrentOutputStatus'),actual=$('psscOutputActual'),r=outputReadback;
+   const status=$('psscCurrentOutputStatus'),actual=$('psscOutputActual');
+   const w=st.calibrationRamWorkspace,temporary=w?.outputApplied&&w.uid===st.uid?.hex&&w.port===st.port&&w.session===st.sessionIndex;
+   const r=temporary&&outputReadback?{...outputReadback,gainRaw:0x0C00,offsetRaw:0}:outputReadback;
    const current=r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex;
    const keep=$('outputClippingMode').querySelector('[value="keep"]');
    if(!current){if(actual)actual.textContent='Ist-Ausgang: noch keine bestätigte Registerlesung für diesen Sensor.';if(status)status.textContent='Keine aktuelle Ausgangsregister-Lesung.';if(keep)keep.textContent='Unverändert lassen';return;}
@@ -397,8 +399,9 @@ const ELMOS_EXPERT=(()=>{
    const clipping=d.limited?'aktiv':'inaktiv';
    if(actual)actual.textContent='Ist-Ausgang (RAM): '+modeLabel[d.mode]+' · Scaling '+(d.scaled?'ein':'aus')+' · Clipping '+clipping+(d.clipping&&d.limited?' ('+d.clipping.map(v).join(' / ')+')':'')+(d.mode>=1&&d.mode<=3?endpoints:'');
    if(status)status.textContent='RAM · '+modeLabel[d.mode]+' · scale_en '+(d.scaled?'ein':'aus')+' · AODO_F '+(d.gain===null?'—':d.gain.toFixed(6))+' · AODO_O '+(d.offset===null?'—':d.offset.toFixed(6))+' · CFG_EN=0x'+hx(r.en)+' · CFG_AODO=0x'+hx(r.ao)+' · LIMIT '+(d.clipping?d.clipping.map(v).join(' / '):'nicht gelesen')+' · Hysterese '+(d.hysteresis?.join(' / ')??'—')+'. Keine externe Spannungsmessung.';
+   if(temporary&&actual)actual.textContent+=' · Temporäre Prüfskalierung (RAM); Ausgangssollwerte unverändert.';
    if(keep)keep.textContent='Unverändert lassen ('+clipping+')';
-   if(!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
+   if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
     if(d.clipping){$('outputClipLow').value=String(Number(d.clipping[0].toFixed(6)));$('outputClipHigh').value=String(Number(d.clipping[1].toFixed(6)));}
     // Only populate valid linear targets. Out-of-range readback remains visible
     // as actual; it cannot become a silently accepted calibration target.

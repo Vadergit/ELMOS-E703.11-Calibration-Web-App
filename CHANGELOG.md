@@ -1,3 +1,7 @@
+## v0.7.301 – Kalibrier-RAM und Ausgangsvorgaben trennen
+
+Bei neuen DSP-Koeffizienten wird der ursprüngliche RAM-Zustand UID-gebunden gesichert. Für aktive analoge AODO-Skalierung gilt während der DSP-Prüfung eine temporäre, begrenzte RAM-Skalierung (Faktor 0.75, Offset 0). Ausgangssollwerte, AFE, Temperaturpfad ohne neue Temperaturberechnung, Kommunikation und NVM bleiben unverändert. Frische DSP-Konversion statt Altstatus nach RAM-Übernahme. Neue Messpunkte/Referenzwerte invalidieren abgeleitete Ausgangspläne. Beim bestätigten Abbruch werden gesicherte DSP-/AODO-RAM-Werte rückgelesen und wiederhergestellt; andere RAM-Einstellungen bleiben unverändert. Das endgültige NVM darf keine übersteuernde analoge AODO-Skalierung enthalten. Keine Änderung an Firmware oder geschützten NVM-Bereichen. PWM/FM behalten ihre bisherige Behandlung.
+
 ## v0.7.300 – Eindeutiger USB-Neustart nach dem Flashen
 
 Nach der Firmwareinstallation kurze USB-Erkennung (bis zu 3,5 s Wartezeit) und höchstens ein automatischer Verbindungsaufbau statt wiederholter Handshakes. Wenn die Verbindung oder Versionsabfrage nicht gelingt, erscheint ein separat zu bestätigendes Pop-up zum physischen Ab- und erneuten Anstecken des USB-Kabels. Flashen wird nicht wiederholt. Die Firmware-Version bleibt bis zur Prüfung unbestätigt. Keine Änderung an Firmware-Binärdateien oder Sensor-NVM-Schreiblogik.

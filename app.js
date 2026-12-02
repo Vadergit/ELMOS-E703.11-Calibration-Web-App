@@ -2499,6 +2499,7 @@ if(typeof document!=='undefined') (function UI(){
  function invalidateCalculation(reason){
   if($('calDspProposal'))$('calDspProposal').hidden=true;
   st.calfit=null;st.calImage=null;st.calStaged=false;st.calVerified=false;st.calValidation=[];
+  st.expertOutputPlan=null;st.outputOnlyPlan=null;
   $('calCoeffList').textContent='Noch nicht berechnet.';
   $('calVerifyList').textContent='Noch keine unabhängigen Prüfpunkte.';
   show('calFitMsg',reason||'Koeffizienten müssen neu berechnet werden.','warn');
@@ -2522,6 +2523,7 @@ if(typeof document!=='undefined') (function UI(){
  const erasePoints=()=>{
   clearNvmWriteFeedback();
   st.points={lo:null,hi:null};st.verify=null;st.calpoints=[];st.calfit=null;st.calImage=null;st.calStaged=false;st.calVerified=false;st.calValidation=[];
+  st.expertOutputPlan=null;st.outputOnlyPlan=null;
   renderCalPoints();$('lowVal').textContent='Noch nicht erfasst';$('highVal').textContent='Noch nicht erfasst';$('hub').textContent='—';$('middle').textContent='—';$('usage').textContent='—';
   $('calCoeffList').textContent='Noch nicht berechnet.';$('calVerifyList').textContent='Noch keine unabhängigen Prüfpunkte.';
   show('calMsg','Messpunkte nach einer Änderung erneut aufnehmen.');renderCalPoints();renderFlowState()
@@ -5087,7 +5089,10 @@ if(typeof document!=='undefined') (function UI(){
     if(![0,2].includes(previous&3)||word!==target||word===previous)throw Error('CFG_EN: nur bestätigte Druck-/Temperaturaktivierung während SSP3-Kalibrierung erlaubt');
    }
    const devTempWrite=ptcDev&&!demoEnabled&&st.ramWriteScope==='dev-temperature'&&st.devTemperatureWrite?.[addr]===word&&([0x04,0x1A,0x1E].includes(addr)||(st.temperatureRestoring===true&&CAL_REGS.includes(addr)));
-   const permitted=devTempWrite||calibrationPressureWrite||(st.ramWriteScope==='afe-filter'&&filterRegisters.includes(addr))||
+   const w=st.calibrationRamWorkspace;
+   const calibrationAodoWrite=st.ramWriteScope==='calibration'&&calibrationWorkspaceCurrent(w)&&
+    (addr===0xA0||addr===0xA2)&&w.expected?.addr===addr&&w.expected?.value===word;
+   const permitted=devTempWrite||calibrationPressureWrite||calibrationAodoWrite||(st.ramWriteScope==='afe-filter'&&filterRegisters.includes(addr))||
    (st.ramWriteScope==='alarm'&&[0x04,0x08,0x9C,0x9E,0xA8,0xAA].includes(addr))||
    (st.ramWriteScope==='dsp-verification'&&addr===0x36&&(word===0x0408||(ptcDev&&devPtcFit()&&word===0x0418)))||
    CAL_REGS.includes(addr)||addr===0x4A||addr===0x4E||addr===0x22;
@@ -5237,10 +5242,63 @@ if(typeof document!=='undefined') (function UI(){
   finally{if(started){await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false}renderStatus();if(started&&!postBoot&&!st.manualLivePause&&st.chip&&!st.nvmWorking)startLive()}
   return !!st.nvmBackupVerified
  }
+ // A new fit owns its calculated RAM words, not the user's output settings.
+ function neutralAodoRamPlan(cfgEn){
+  const mode=(cfgEn>>>9)&7;
+  return mode>=1&&mode<=3&&(cfgEn&0x40)?[[0xA2,0x0C00],[0xA0,0]]:[];
+ }
+ function calibrationWorkspaceCurrent(w){
+  return !!w&&w===st.calibrationRamWorkspace&&st.chip&&!st.closing&&!st.sensorLost&&
+   w.port===st.port&&w.session===st.sessionIndex&&w.uid===st.uid?.hex;
+ }
+ async function beginCalibrationRamWorkspace(cfgEn){
+  let w=st.calibrationRamWorkspace;
+  if(calibrationWorkspaceCurrent(w))return w;
+  const uid=st.uid?.hex,port=st.port,session=st.sessionIndex;
+  if(!uid||!hasCurrentNvmBackup()||await readCalibrationUid()!==uid)throw Error('Kalibrier-RAM: Original-NVM und Chip-UID nicht bestätigt.');
+  const temporary=neutralAodoRamPlan(cfgEn),original={};
+  for(const addr of [...CAL_REGS,...temporary.map(([a])=>a)])original[addr]=await readReg(addr);
+  if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||await readCalibrationUid()!==uid)throw Error('Sensor während RAM-Sicherung gewechselt.');
+  w={uid,port,session,original,temporary,touched:new Set(),expected:null,outputApplied:false};
+  st.calibrationRamWorkspace=w;
+  await window.ELMOS_ARCHIVE?.event('calibration_ram_baseline',{uid,original,temporary,originalNvm:st.nvmBackup.slice()});
+  return w;
+ }
+ async function writeCalibrationWorkspaceWord(w,addr,value){
+  if(!calibrationWorkspaceCurrent(w)||!Object.hasOwn(w.original,addr))throw Error('Kalibrier-RAM: gesicherte Sensorsession fehlt.');
+  w.touched.add(addr);w.expected={addr,value};
+  try{
+   await maintWrite(addr,value);
+   const actual=await readReg(addr);
+   if(actual!==value)throw Error('Kalibrier-RAM Rücklesefehler 0x'+h(addr)+': 0x'+h(actual,2)+' statt 0x'+h(value,2));
+  }finally{w.expected=null;}
+ }
+ async function restoreCalibrationRamWorkspace(w){
+  if(!calibrationWorkspaceCurrent(w)||await readCalibrationUid()!==w.uid)throw Error('RAM-Wiederherstellung: Sensor-UID nicht bestätigt. Sensor neu starten.');
+  const addresses=[...w.touched].sort((a,b)=>Number(a===0xA0||a===0xA2)-Number(b===0xA0||b===0xA2));
+  for(const addr of addresses)await writeCalibrationWorkspaceWord(w,addr,w.original[addr]);
+  if(await readCalibrationUid()!==w.uid)throw Error('RAM-Wiederherstellung: Sensor gewechselt.');
+  st.calibrationRamWorkspace=null;
+  logging('Kalibrier-RAM: vorherige DSP-/AODO-Werte rückgelesen und wiederhergestellt. NVM unverändert.');
+ }
+ async function discardCalibrationRamWorkspace(){
+  const w=st.calibrationRamWorkspace;
+  if(!calibrationWorkspaceCurrent(w)||st.nvmDone){st.calibrationRamWorkspace=null;return;}
+  const resume=st.live&&!st.manualLivePause;
+  stopLive();st.calTask=true;st.writing=true;st.ramWriteScope='calibration';
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   await ramGrant();await restoreCalibrationRamWorkspace(w);
+  }finally{
+   await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false;
+   renderStatus();if(resume&&st.chip&&!st.closing)startLive();
+  }
+ }
  async function applyCalRam(){
   return withProgress('Koeffizienten werden ins RAM geschrieben',()=>applyCalRamOperation(),true);
  }
  async function applyCalRamOperation(){
+  let workspace=null;
   try{
    if(!coefficientSettingsCurrent())throw Error('Zuerst Koeffizienten für den aktuellen DSP-Endwert berechnen');
    if(!st.port||!st.chip)throw Error('USB-Verbindung zum Chip fehlt');
@@ -5255,10 +5313,19 @@ if(typeof document!=='undefined') (function UI(){
    }
    if(st.calpoints.some(p=>p.temperatureSource!==activeTemp.temperatureSource))throw Error('Temperaturquelle hat sich seit der Messpunktaufnahme geändert. RAM-Schreiben gesperrt.');
    const before=await bootSnapshot();await ramGrant();
+   if(!demoEnabled){
+    workspace=await beginCalibrationRamWorkspace(before[4]);
+    for(const [addr,value] of workspace.temporary)await writeCalibrationWorkspaceWord(workspace,addr,value);
+    workspace.outputApplied=workspace.temporary.length>0;
+    if(workspace.outputApplied)logging('DSP-Prüfung: temporäres AODO_F=0.75, AODO_O=0 im RAM; Ausgangssollwerte und NVM bleiben unverändert.');
+   }
    const r=st.calfit.registers;
    const changes=[[0x70,r.so],[0x72,r.sf],...r.coeffs.map((v,i)=>[0x74+2*i,v])];
    if(r.tcoeffs)changes.push([0x6C,r.to],[0x6E,r.tf],...r.tcoeffs.map((v,i)=>[0x94+2*i,v]));
-   for(const [addr,value] of changes){await maintWrite(addr,value);const actual=await readReg(addr);if(actual!==value)throw Error(`DSP-RAM Rücklesefehler 0x${h(addr)}: 0x${h(actual,2)} statt 0x${h(value,2)}`)}
+   for(const [addr,value] of changes){
+    if(workspace)await writeCalibrationWorkspaceWord(workspace,addr,value);
+    else{await maintWrite(addr,value);const actual=await readReg(addr);if(actual!==value)throw Error(`DSP-RAM Rücklesefehler 0x${h(addr)}: 0x${h(actual,2)} statt 0x${h(value,2)}`)}
+   }
    const opProfile=demoEnabled?null:confirmedOperatingProfile();
     if(!demoEnabled&&st.adapterKind==='ssp3'&&st.iface==='plc'&&((before[4]&3)!==2||(opProfile?.temperatureRamChange&&(before[4]&12)!==opProfile.temperatureTarget))){
      if(![0,2].includes(before[4]&3))throw Error('CFG_EN.s_cor_en reserviert. Sensorprofil prüfen.');
@@ -5276,13 +5343,20 @@ if(typeof document!=='undefined') (function UI(){
    verificationAttempts.delete(st.calfit);
    st.calStaged=true;st.calVerified=false;st.calValidation=[];st.calImage=null;st.dsp=null;renderDSPLive();
    await window.ELMOS_ARCHIVE?.event('calibration_ram_written',{registerChanges:changes,verified:true,supply:archiveVoltages()});
-   // Diagnostic only: an actual DSP saturation may be visible immediately
-   // after RAM staging. Do not silently treat a successful readback as a
-   // successful DSP fit. STATUS_SYNC can reflect a previous conversion, so
-   // independent measurement in step 7 remains mandatory.
+   // Only assess fresh conversions, not flags caused by intermediate writes.
+   // Independent DSP verification remains mandatory.
    let saturationWarning='';
    try{
+    if(!demoEnabled){
+     st.ramWriteScope='dsp-verification';
+     try{await maintWrite(0x36,devPtcFit()?0x0418:0x0408)}finally{st.ramWriteScope='calibration'}
+     await triggerSingleMeasurement({capture:true});
+     let fresh=false;
+     for(let attempt=0;attempt<15;attempt++){if((await readReg(0x36))&0x0008){fresh=true;break}await sleep(80);}
+     if(!fresh)throw Error('Keine frische DSP-Konversion nach RAM-Übernahme bestätigt.');
+    }
     const status=await readReg(0x32);
+    if(!demoEnabled&&!(status&0x0008))throw Error('DSP-Status nicht als frisch bestätigt.');
     if(status&0x0400){
      const dsp=P.sign16(await readReg(0x30));
      saturationWarning='STATUS_SYNC.dsp_sat gesetzt (0x'+h(status,2)+'), DSP_S aktuell '+
@@ -5304,8 +5378,13 @@ if(typeof document!=='undefined') (function UI(){
     'DSP-Koeffizienten ins RAM übertragen. Bitte Prüfdruck einstellen und DSP_S kontrollieren.',saturationWarning?'warn':'warn');
   }catch(e){
    st.calStaged=false;st.calVerified=false;st.calImage=null;
-   logging('DSP-RAM-Übernahme: '+e.message);
-   ca('calRamStageMsg','RAM-Übernahme fehlgeschlagen: '+e.message,'error');
+   let recoveryNote='';
+   if(workspace&&calibrationWorkspaceCurrent(workspace)){
+    try{await restoreCalibrationRamWorkspace(workspace);recoveryNote=' Vorherige DSP-/AODO-RAM-Werte wiederhergestellt.';}
+    catch(restoreError){recoveryNote=' RAM-Wiederherstellung nicht bestätigt: '+restoreError.message+'. Sensor vollständig neu starten; NVM nicht verändert.';}
+   }
+   logging('DSP-RAM-Übernahme: '+e.message+recoveryNote);
+   ca('calRamStageMsg','RAM-Übernahme fehlgeschlagen: '+e.message+recoveryNote,'error');
   }
   finally{if(st.calTask){await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false}renderStatus();if(!st.manualLivePause&&st.chip&&!st.nvmWorking)startLive()}
  }
@@ -5336,6 +5415,9 @@ if(typeof document!=='undefined') (function UI(){
    const outputLimit=st.calfit.outputLimit??32000;
    demoPort?.setReference(p,temp);
    if(!demoEnabled){
+    const w=st.calibrationRamWorkspace;
+    if(!calibrationWorkspaceCurrent(w))throw Error('Kalibrier-RAM-Sicherung fehlt. Koeffizienten erneut ins RAM übertragen.');
+    for(const [addr,value] of w.temporary)if(await readReg(addr)!==value)throw Error('Temporäre AODO-Skalierung verändert. Koeffizienten erneut ins RAM übertragen.');
     // Keep the event from the previous conversion separately. Only the DSP
     // saturation and pressure update bits are acknowledged in this scope.
     const previousStatus=await readReg(0x36);
@@ -5649,6 +5731,11 @@ if(typeof document!=='undefined') (function UI(){
      calibrationBeforeAlarm:image.after.slice()};
    }
    const finalMode=(image.after[16]>>9)&7;
+   if(finalMode>=1&&finalMode<=3&&(image.after[16]&0x40)){
+    const gain=CAL.fromQ(image.after[58],12),offset=CAL.fromQ(image.after[57],12)*32768;
+    if(Math.max(Math.abs(offset-gain*st.calfit.outputLimit),Math.abs(offset+gain*st.calfit.outputLimit))>32767)
+     throw Error('Endgültige AODO-Skalierung würde nach Neustart sättigen. Ausgang passend zum neuen DSP-Zielbereich konfigurieren; keine NVM-Freigabe.');
+   }
    if(selectedOutputMode!=='onewire'&&finalMode>=1&&finalMode<=3){
     const out=CAL.analogOutputStatus(image.after,
      Number($('psscS0').value),Number($('psscS1').value),
@@ -6117,7 +6204,7 @@ if(typeof document!=='undefined') (function UI(){
    const cm=await readReg(0x46);if(cm&(1<<6))throw Error('Chip meldet CM CRC Fehler');
    if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach Programmierung abweichend');
    const verifiedOutputLimit=outputOnly?st.outputOnlyPlan?.limit:st.calfit?.outputLimit;
-   st.nvmDone=true;st.temperatureBaseline=null;st.nvmBackup=after;st.nvmBackupVerified=true;
+   st.nvmDone=true;st.calibrationRamWorkspace=null;st.temperatureBaseline=null;st.nvmBackup=after;st.nvmBackupVerified=true;
    // Display only: do not grant NVM write permission or change the backup proof.
    st.liveUserIdProof={port:st.port,session:st.sessionIndex,uid:id,value:after[30]};
    renderLiveUserId();
@@ -7699,6 +7786,7 @@ if(typeof document!=='undefined') (function UI(){
    await reinitializeSensor({newCalibrationStart:path});
    if(st.port!==port||st.sessionIndex!==session||!st.chip||st.uid?.hex!==priorUid)throw Error('Sensor nach Neustart nicht mit derselben UID bestätigt. Verbindung prüfen.');
    if(!newCalibrationRestartProven(path,{port,session,uid:priorUid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart,manualConfirmed}))throw Error('Sensorneustart nicht bestätigt. Keine neue Kalibrierung gestartet.');
+   st.calibrationRamWorkspace=null;
    st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==priorUid)throw Error('Sensor nach NVM-Lesung gewechselt.');
@@ -7956,13 +8044,14 @@ if(typeof document!=='undefined') (function UI(){
     st.reinitRunning||st.startupRunning||st.diagRunning||
     st.ramMeasurementStarting||st.bridgeReadBusy),
    measuring:!!st.calTask,
-   points:st.calpoints.length,calStaged:!!st.calStaged,
+   points:st.calpoints.length,calStaged:!!st.calStaged||calibrationWorkspaceCurrent(st.calibrationRamWorkspace),
    nvmDone:!!st.nvmDone,calVerified:!!st.calVerified
   }),
   abortActiveMeasurementForHome:()=>{homeNavigationAbortRequested=true},
   clearHomeMeasurementAbort:()=>{homeNavigationAbortRequested=false},
-  clearHomeDraft:()=>{
+  clearHomeDraft:async()=>{
    if(st.calTask||st.writing||st.nvmWorking)throw Error('Ein aktiver Chipvorgang darf nicht verworfen werden.');
+   await discardCalibrationRamWorkspace();
    erasePoints();
    st.calStaged=false;st.calVerified=false;renderFlowState();
   },
