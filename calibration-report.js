@@ -68,7 +68,10 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
   const equipment=record.equipment||{},software=record.software||{};
   const state=typeof window!=='undefined'&&window.ELMOS_ARCHIVE_CORE?.displayStatus?
    window.ELMOS_ARCHIVE_CORE.displayStatus(record):record.status;
+  const personal=record.personalProfile||{};
+  const personalName=[personal.firstName,personal.lastName].filter(Boolean).join(' ')||personal.initials;
   const deviceFields=[
+   ...[[tr('Prüfer','Examiner'),personalName],[tr('Kürzel','Initials'),personal.initials],[tr('Firma','Company'),personal.company],[tr('Abteilung','Department'),personal.department],[tr('Prüfort / Prüfstand','Test location / bench'),personal.location]].filter(([,v])=>v),
    [tr('Sensor UID','Sensor UID'),record.chipUID],
    [tr('Benutzer-ID','User ID'),record.customUID||record.initial?.configuredUserId],
    [tr('Adapter / Board','Adapter / board'),equipment.adapter],
