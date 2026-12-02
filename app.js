@@ -2655,7 +2655,7 @@ if(typeof document!=='undefined') (function UI(){
   if(st.chip||st.readOnlySensor)return deny('communicating','Kommunikation bereits aufgebaut – keine Recovery nötig.');
   if(recoveryBusy())return deny('busy','Laufender Sensorvorgang oder ungesicherte Abgleichdaten. Zuerst abschliessen.');
   if(st.adapterNoReply||st.bridgeBoard!=='ESP32-C3 SuperMini')return deny('adapter','ESP32-USB-Kommunikation noch nicht bestätigt. Programmer prüfen.');
-  if(!debugTrace.bridgeInfo?.capabilities?.includes('RECOVERY_R5_EXPLICIT'))return deny('firmware','Kombi-Firmware v0.20 (Standard + Recovery) auf dem ESP32 installieren.');
+  if(!debugTrace.bridgeInfo?.capabilities?.includes('RECOVERY_R5_EXPLICIT'))return deny('firmware','Kombi-Firmware v0.21 (Standard + Recovery) auf dem ESP32 installieren.');
   return {allowed:true,code:'ready',message:'ESP32-C3 verbunden · SSC nicht erreichbar. Recovery kann gestartet werden.'};
  }
 
@@ -2663,7 +2663,7 @@ if(typeof document!=='undefined') (function UI(){
   const eligibility=recoveryEligibility();if(!eligibility.allowed)throw Error(eligibility.message);
   if(recoveryBlocked())throw Error('Recovery besitzt bereits den USB-Zugriff.');
   if(demoEnabled)throw Error('Recovery ist im Demo-Modus nicht verfügbar.');
-  if(st.bridgeBoard==='Arduino Pro Micro')throw Error('SSC Recovery benötigt den ESP32-C3 SuperMini mit Kombi-Firmware v0.20.');
+  if(st.bridgeBoard==='Arduino Pro Micro')throw Error('SSC Recovery benötigt den ESP32-C3 SuperMini mit Kombi-Firmware v0.20 oder neuer.');
   if(!st.port||!st.readerAlive||st.adapterKind!=='bridge')throw Error('Zuerst ESP32-C3 mit dem Kalibrierassistenten verbinden. Der bereits gewählte Port wird danach übernommen.');
   if(recoveryBusy())throw Error('Zuerst laufende Messungen, Archiv oder Abgleich abschliessen. Keine ungesicherten Messpunkte verwerfen.');
   const physical=st.port;
@@ -2913,8 +2913,9 @@ if(typeof document!=='undefined') (function UI(){
 
  async function bridgeAccess({power=false,recover=false}={}){
   const command=recover?'PLC RECOVER'+(power?' START':''):power?'PLC START':'PLC ACCESS';
-  const response=await exchange(command,power&&!recover&&st.bridgeStartupTiming?12000:3500);
-  for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_START_TIMING ')))logging(row);
+  const adaptive=debugTrace.bridgeInfo?.capabilities?.includes('PLC_ADAPTIVE_START_V1');
+  const response=await exchange(command,power&&adaptive?18000:power&&!recover&&st.bridgeStartupTiming?12000:3500);
+  for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_START_TIMING ')||l.startsWith('# PLC_ADAPTIVE_START ')))logging(row);
   if(!st.bridgePsscRam)return;
   const status=response.match(/PLC ACCESS ADDR=(6C|7C) RAM_RECOVERY=([01])/);
   if(!status)throw Error((st.bridgeBoard||'DIY-Programmer')+' hat die One-Wire-Adresse nicht bestätigt');

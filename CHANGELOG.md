@@ -1,3 +1,7 @@
+## v0.7.303 – ESP32 v0.21: adaptiver One-Wire-Kaltstart
+
+Bei fehlender Verbindung und bestätigter Versorgungssteuerung folgen begrenzte Recovery-abgeleitete Startprofile mit 125 kBd/1’500 µs/50 µs und weiteren Varianten. Doppelter UID-Nachweis, normaler Registerzugriff und bestehende NVM-Schutzprüfung bleiben Pflicht. Fallback ändert nur flüchtige Register; kein NVM-Repair, keine automatische Änderung des 4-ms-Fensters. Erfolgreiches Timing und effektive Baudrate im USB-Protokoll. Expliziter SSC Recovery weiterhin separat. v0.21 im integrierten Programmer nach erfolgreichem Firmware-Build verfügbar; v0.20 bleibt Rückfallversion. Hardwarevalidierung ausstehend.
+
 ## v0.7.302 – 4-ms-One-Wire-Startfenster für Analogbetrieb verbindlich
 
 Im geprüften PLC-Umstellungspfad wird das 4-ms-Startfenster automatisch vorgemerkt (SSP3 und unterstützte DIY-Bridge); keine abwählbare Checkbox mehr. Bereits vorhandene 4-ms-Konfiguration bleibt erhalten. Andere nicht permanent konfigurierte Startfenster werden nicht ungeprüft umgeschrieben; ein abweichendes analoges PLC-Ziel-NVM wird gesperrt. One Wire only, I²C, Recovery und bestehende Schreibschutz-/Kaltstartprüfungen bleiben unverändert. Die RAM-Kommunikation wird erst beim späteren Sensorneustart von der neuen NVM-Konfiguration abgelöst.

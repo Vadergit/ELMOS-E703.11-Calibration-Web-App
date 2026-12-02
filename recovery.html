@@ -15,8 +15,8 @@
 @keyframes activity-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.activity[data-state="running"] .activity-dot{animation:none;background:var(--blue)}}
 </style></head>
 <body><main><header><strong>ELMOS E703.11 · SSC Recovery</strong><a class="nav" href="./#aufgabenauswahl">Zur Aufgabenauswahl</a></header>
-<h1>One-Wire-Kommunikation wiederherstellen</h1><p class="note">Automatische Wiederherstellung mit ESP32-C3 · Kombi-Firmware v0.20</p>
-<article><div class="warn"><strong>Nur Troubleshooting · nicht für Produktion</strong><br>Starten erlaubt die gezielte NVM-Reparatur nach verifizierter UID und CRC. Permanentes PLC und 200-ms-Startfenster werden aktiviert; AODO bleibt auch ohne Programmer belegt. Nur entbehrliche Testhardware verwenden. Recovery nicht garantiert; der SSC kann unzugänglich werden oder beschädigt werden. Unterstützt wird ausschliesslich der ESP32-C3 SuperMini mit Kombi-Firmware v0.20. SSP3 und Pro Micro werden nicht unterstützt. Während des Schreibens nicht trennen.</div>
+<h1>One-Wire-Kommunikation wiederherstellen</h1><p class="note">Automatische Wiederherstellung mit ESP32-C3 · Kombi-Firmware v0.20 oder v0.21</p>
+<article><div class="warn"><strong>Nur Troubleshooting · nicht für Produktion</strong><br>Starten erlaubt die gezielte NVM-Reparatur nach verifizierter UID und CRC. Permanentes PLC und 200-ms-Startfenster werden aktiviert; AODO bleibt auch ohne Programmer belegt. Nur entbehrliche Testhardware verwenden. Recovery nicht garantiert; der SSC kann unzugänglich werden oder beschädigt werden. Unterstützt wird ausschliesslich der ESP32-C3 SuperMini mit Kombi-Firmware v0.20 oder v0.21. SSP3 und Pro Micro werden nicht unterstützt. Während des Schreibens nicht trennen.</div>
 <div id="availability" class="note" role="status" aria-live="polite" style="margin:12px 0 0;font-weight:600"></div><div class="row"><button id="start" class="primary" disabled>Recovery starten</button><button id="download" disabled>Recovery-Log herunterladen</button></div>
 <div id="status" role="status" aria-live="polite">Recovery übernimmt den bestehenden USB-Port des Kalibrierassistenten.</div>
 <div id="activity" class="activity" data-state="idle"><div class="activity-top"><span class="activity-dot" aria-hidden="true"></span><span id="activityTitle">Bereit</span></div><div id="activityDetail">Noch kein Recovery-Vorgang gestartet.</div><div class="activity-meta"><span id="elapsed">Laufzeit: –</span><span id="stepElapsed">Schritt: –</span><span id="lastRx">Letzter USB-Empfang: –</span><span id="rxCount">Empfangene Zeilen: 0</span></div><div id="activityWarning" role="status" aria-live="polite" hidden></div></div><div id="stage" class="stage">Sensor erkennen → NVM prüfen → Kommunikation reparieren → Neustart prüfen</div><progress id="progress" max="5" value="0"></progress>
@@ -105,7 +105,7 @@ function issue(cmd){void send(cmd).catch(error);}
 function finishWithoutWrite(msg){reason=msg;phase='exiting';setStatus(msg+' · USB freigeben');summary('Recovery nicht abgeschlossen',msg);issue('RECOVERY EXIT');}
 function onLine(line){
  lastLineAt=Date.now();rxLines++;lines.push({at:new Date().toISOString(),line});scheduleLog();let m;
- if(phase==='version'&&line.startsWith('ELMOS ESP32-C3 Recovery Lab')&&line.includes('COMBINED=0.20')&&line.includes('TROUBLESHOOTING_ONLY')){firmware='0.20-COMBINED/R5';waitVersion?.(true);waitVersion=null;}
+ if(phase==='version'&&line.startsWith('ELMOS ESP32-C3 Recovery Lab')&&/COMBINED=0\.(20|21)\b/.test(line)&&line.includes('TROUBLESHOOTING_ONLY')){firmware=line.match(/COMBINED=(0\.(?:20|21))\b/)[1]+'-COMBINED/R5';waitVersion?.(true);waitVersion=null;}
  if(phase==='search'){
   if((m=line.match(/^TRIAL n=(\d+) rate=(\d+) off_ms=(\d+) startup_us=(\d+) gap_us=(\d+).*?cfg=([0-9A-F]{4})/))){trial=+m[1];successfulTrial=m.slice(2).join(' / ');setStatus('Sensor suchen · Versuch '+trial,1);}
   if((m=line.match(/^RECOVERED UID=([0-9A-F]{12}) .*?afe=([0-9A-F]{4})/))){uid=m[1];afe=parseInt(m[2],16);if(!trial)successfulTrial='Direkter Zugriff ohne Startversuch';setStatus('Sensor erkannt · Original-NVM lesen',2);}
@@ -161,7 +161,7 @@ $('start').onclick=async()=>{
   localStorage.setItem(KEY+'.probe','ok');if(localStorage.getItem(KEY+'.probe')!=='ok')throw Error('Interne Sicherung nicht verfügbar');localStorage.removeItem(KEY+'.probe');
   const p=embedded?await hostBridge.acquire():await navigator.serial.requestPort();await p.open({baudRate:115200});port=p;phase='version';void readLoop(p);
   const v=new Promise(resolve=>{waitVersion=resolve;setTimeout(()=>{if(waitVersion===resolve){waitVersion=null;resolve(false);}},5000);});
-  await send('VERSION');if(!await v)throw Error('Kombi-Firmware v0.20 nicht erkannt. Firmware-Updater verwenden.');
+  await send('VERSION');if(!await v)throw Error('Kombi-Firmware v0.20 oder v0.21 nicht erkannt. Firmware-Updater verwenden.');
   phase='search';setStatus('One-Wire-Kommunikation suchen',1);await send('RECOVERY START');
  }catch(e){error(e);if(reader)try{await reader.cancel()}catch{}else{phase='idle';sync();}}
 };

@@ -237,6 +237,53 @@ static const char *probeAddresses() {
   return error;
 }
 
+// Bounded, volatile-only cold-start fallback derived from R5 recovery.
+struct AdaptiveStartProfile { unsigned baud, delayUs, gapUs, offMs; bool ramEnable; };
+static constexpr AdaptiveStartProfile adaptiveProfiles[] = {
+  {125000,1500,50,100,false}, {125000,1500,50,100,true},
+  {125000,1500,50,100,true}, {125000,1250,50,100,true},
+  {125000,1750,50,100,true}, {187500,1500,50,100,true},
+  {100000,1500,50,500,true}
+};
+static bool adaptiveReadUid(uint8_t slave,unsigned baud,uint16_t (&uid)[3]) {
+  constexpr uint8_t regs[]={0x38,0x52,0x50};
+  for(unsigned i=0;i<3;i++)if(plc::readWord(regs[i],baud,uid[i],nullptr,slave))return false;
+  return recovery::validUid(uid);
+}
+static const char *adaptiveColdStart() {
+  const auto oldDelay=plc::startupDelayUs;
+  const auto oldGap=plc::gapOverrideUs;
+  const auto oldOff=plc::powerOffMs;
+  const auto oldBaud=plcBaud;
+  const auto oldSlave=activeSlave;
+  const bool oldRecovery=recoveryUsed;
+  for(unsigned i=0;i<sizeof(adaptiveProfiles)/sizeof(adaptiveProfiles[0]);++i){
+    const auto &p=adaptiveProfiles[i];
+    plc::startupDelayUs=p.delayUs;plc::gapOverrideUs=p.gapUs;plc::powerOffMs=p.offMs;
+    plc::powerOffBeforeStart();
+    // No USB logging or browser round trip inside the startup window.
+    recovery::fixedBroadcast(0xAC,0x2B42,p.baud,true);
+    recovery::fixedBroadcast(0x0E,0x5CFD,p.baud,false);
+    if(p.ramEnable)recovery::fixedBroadcast(0x06,0x6C05,p.baud,false);
+    plc::gapOverrideUs=0;
+    for(uint8_t slave:{uint8_t(0x6D),uint8_t(0x7D)}){
+      uint16_t first=0,afe=0,uid[3]{},repeat[3]{};
+      plc::readWord(0x38,p.baud,first,nullptr,slave);
+      plc::readWord(0x1C,p.baud,afe,nullptr,slave);
+      if(!adaptiveReadUid(slave,p.baud,uid)||!adaptiveReadUid(slave,p.baud,repeat)||memcmp(uid,repeat,sizeof(uid)))continue;
+      plc::gapOverrideUs=oldGap;
+      if(probeAtRate(slave,p.baud)){plc::gapOverrideUs=0;continue;}
+      plcBaud=p.baud;recoveryUsed=p.ramEnable;
+      plc::startupDelayUs=oldDelay;plc::powerOffMs=oldOff;
+      Serial.printf("# PLC_ADAPTIVE_START profile=%u BAUD=%u START_US=%u GAP_US=%u OFF_MS=%u RAM_ENABLE=%u UID=%04X%04X%04X NVM_WRITES=0\r\n",i+1,p.baud,p.delayUs,p.gapUs,p.offMs,unsigned(p.ramEnable),unsigned(uid[0]),unsigned(uid[1]),unsigned(uid[2]));
+      return nullptr;
+    }
+  }
+  plc::startupDelayUs=oldDelay;plc::gapOverrideUs=oldGap;plc::powerOffMs=oldOff;
+  plcBaud=oldBaud;activeSlave=oldSlave;recoveryUsed=oldRecovery;
+  return "!BRIDGE PLC_NO_VALID_FRAME";
+}
+
 static const char *openPlcAccess(bool powerCycle, bool recover = false) {
   disarmNvm();
   if (powerCycle) {
@@ -278,6 +325,7 @@ static const char *openPlcAccess(bool powerCycle, bool recover = false) {
       }
     }
   }
+  if (error && powerCycle) error = adaptiveColdStart();
   if (!error) error = startContinuousAfterCookie();
   return error;
 }
@@ -314,9 +362,9 @@ static void establishAccess(bool powerCycle, bool recover = false) {
       return;
     }
   }
-  char response[40];
-  snprintf(response, sizeof(response), "# PLC ACCESS ADDR=%02X RAM_RECOVERY=%u",
-           unsigned(activeSlave & 0xFE), unsigned(recoveryUsed));
+  char response[80];
+  snprintf(response, sizeof(response), "# PLC ACCESS ADDR=%02X RAM_RECOVERY=%u BAUD=%u",
+           unsigned(activeSlave & 0xFE), unsigned(recoveryUsed), plcBaud);
   answer(response);
 }
 
@@ -548,9 +596,9 @@ static void onCommand(const char *command) {
     answer("# NVM DISARMED");
   } else if (strcmp(command, "BRIDGE_INFO") == 0) {
     disarmNvm();
-    answer("# E70311-BRIDGE V1 CAPS=PLC_UID,PLC_READ,PLC_WRITE,NVM,POWER_GPIO_10,PSSC_RAM,AFE_FILTER,BRIDGE_CAL_NVM,BRIDGE_AODO_OUTPUT_NVM_TEST,BRIDGE_GENERIC_RAM_V1,BRIDGE_USER_NVM_V1,PLC_RX_DIAG,PLC_GPIO4_IO,I2C_CRC,BRIDGE_I2C_NVM_V1,RECOVERY_R5_EXPLICIT");
+    answer("# E70311-BRIDGE V1 CAPS=PLC_UID,PLC_READ,PLC_WRITE,NVM,POWER_GPIO_10,PSSC_RAM,AFE_FILTER,BRIDGE_CAL_NVM,BRIDGE_AODO_OUTPUT_NVM_TEST,BRIDGE_GENERIC_RAM_V1,BRIDGE_USER_NVM_V1,PLC_RX_DIAG,PLC_GPIO4_IO,I2C_CRC,BRIDGE_I2C_NVM_V1,RECOVERY_R5_EXPLICIT,PLC_ADAPTIVE_START_V1");
   } else if (strcmp(command, ".VERSION") == 0) {
-    answer("# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.20");
+    answer("# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v0.21");
   } else if (strcmp(command, "BRIDGE_PING") == 0) {
     answer("# PONG ESP32-C3 SUPERMini PLC_UID");
   } else if (strcmp(command, "BRIDGE_STATS") == 0) {
