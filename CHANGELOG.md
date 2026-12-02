@@ -1,3 +1,7 @@
+## v0.7.333 – Adapter-Version im Nachmessungs-PDF
+
+- «Verwendeter Adapter» ohne Zusatz «(automatisch)»; rechts daneben die gespeicherte Adapter-Firmware. Fehlende Versionen bleiben als «–» gekennzeichnet.
+
 ## v0.7.332 – Persönliche Einstellungen
 
 - Eigene Einstellungsseite innerhalb der App (ohne Seitenreload) für Vorname, Nachname, Kürzel, Firma, Abteilung, Prüfstand und bestehendes Firmenlogo. Lokale Speicherung im Browser.
