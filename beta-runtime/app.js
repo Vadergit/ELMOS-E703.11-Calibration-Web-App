@@ -5682,6 +5682,9 @@ if(typeof document!=='undefined') (function UI(){
    const id=st.uid?.hex;
    if(!id||st.uid.ser0!==st.nvmBackup[0]||st.uid.ser1!==st.nvmBackup[1])throw Error('48-Bit-Chip-UID muss vor dem Schreiben verifiziert werden');
    const initial=st.calImage.before,modified=st.calImage.after;
+   const approvedBefore=Object.freeze(initial.slice()),approvedAfter=Object.freeze(modified.slice());
+   const approvedPlan=st.calImage;
+   const approvedSession=st.sessionIndex,approvedPort=st.port,approvedIface=st.iface;
    // Freeze the measured reference before other archive/UI callbacks can
    // change the active fit or clear the current calibration points.
    const temperatureFitOrder=st.calfit?.orderT;
@@ -5704,6 +5707,20 @@ if(typeof document!=='undefined') (function UI(){
    if(timedOneWire&&(alarmIntegrated||!timedOneWireReady(st.nvmBackup)||
       !$('outputTimedOneWire')?.checked||$('outputTimedOneWire').disabled))
     throw Error('4-ms-NVM-Umstellung nicht freigegeben: Ausgangsauswahl, Original-NVM und aktive One-Wire-Verbindung prüfen. Bei DIY-Programmern gilt weiterhin der Kaltstartschutz.');
+   const guardOptions=Object.freeze({interfaceMode:approvedIface,allowTimedOneWire:timedOneWire,
+    allowAlarmMask:alarmOnly||alarmIntegrated,outputMode:restoring||alarmOnly?undefined:st.expertOutputPlan?.mode,
+    requireAnalogWindow:!restoring&&!alarmOnly});
+   const approvedChanges=CAL.nvmCommunicationGuard(approvedBefore,approvedAfter,approvedPlan.changes,guardOptions);
+   const assertApprovedPlan=()=>{
+    if(st.calImage!==approvedPlan||st.sessionIndex!==approvedSession||st.port!==approvedPort||
+       st.iface!==approvedIface||st.uid?.hex!==id||st.closing||st.sensorLost||
+       st.calImage.before!==initial||st.calImage.after!==modified||
+       initial.some((w,i)=>w!==approvedBefore[i])||modified.some((w,i)=>w!==approvedAfter[i])||
+       initial.length!==64||modified.length!==64||
+       (!restoring&&!alarmOnly&&st.expertOutputPlan?.mode!==guardOptions.outputMode))
+     throw Error('NVM Communication Guard: Sitzung oder geprüfter NVM-Plan verändert. Erneut prüfen.');
+    CAL.nvmCommunicationGuard(initial,modified,st.calImage.changes,guardOptions);
+   };
    const allowSvdd=!restoring&&!outputOnly&&!alarmOnly;
     const operatingProfile=allowSvdd&&!demoEnabled?confirmedOperatingProfile():null;
     if(allowSvdd&&!demoEnabled){assertPreflightForFit();if(JSON.stringify(st.calImage.operatingProfile)!==JSON.stringify(operatingProfile))throw Error('Messprofil-Freigabe veraltet. Änderungsliste erneut erstellen.');}
@@ -5741,7 +5758,7 @@ if(typeof document!=='undefined') (function UI(){
    const allowInternalConversion=allowSvdd&&CAL.conversionMatches(initial,modified,operatingProfile);
    if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT===0)CAL.assertPressureOnlyTemperatureUnchanged(initial,modified);
    const allowedNormal=new Set([16,22,CAL.SVDD_INDEX,...(allowDevTemperature||allowInternalConversion?[29]:[]),...(operatingProfile?CAL.PROFILE_WORDS:[]),28,30,31,32,33,34,...Array.from({length:16},(_,i)=>35+i),51,52,53,54,57,58,59,60,63,...(timedOneWire?[17,18]:[]),...(alarmIntegrated?[18,55,56,61,62]:[])]);
-   const forbidden=st.calImage.changes.find(c=>restoring?(c.index<28||c.index>63):alarmOnly?![16,18,55,56,61,62,63].includes(c.index):outputOnly?![16,22,57,58,59,60,63,...(timedOneWire?[17,18]:[])].includes(c.index):!allowedNormal.has(c.index));
+   const forbidden=approvedChanges.find(c=>restoring?(c.index<28||c.index>63):alarmOnly?![16,18,55,56,61,62,63].includes(c.index):outputOnly?![16,22,57,58,59,60,63,...(timedOneWire?[17,18]:[])].includes(c.index):!allowedNormal.has(c.index));
    if(forbidden)throw Error('Unzulässige NVM-Änderung: Wort '+forbidden.index+' (Adresse 0x'+h(forbidden.index*2)+')');
    if(alarmIntegrated){
     if(!(st.adapterKind==='ssp3'||st.bridgeUserNvm)||!ELMOS_ALARM_EDITOR.pendingForCalibration()||!$('nvmAutoBackup').checked)
@@ -5789,7 +5806,7 @@ if(typeof document!=='undefined') (function UI(){
     throw Error('Das aktive Archivprotokoll gehört nicht zu diesem Sensor oder Vorgang. Bitte das falsche Protokoll zuerst abschliessen.');
    if(st.calImage?.before!==initial||st.calImage?.after!==modified)
     throw Error('Der vorbereitete NVM-Plan wurde beim Start des Archivs verändert. Kein NVM-Schreiben. Änderungsliste erneut prüfen.');
-   if(!await archive.event('nvm_before',{uid:id,words:initial,plannedWords:modified,changes:st.calImage.changes,operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',supply:archiveVoltages(),calibrationReport:!outputOnly&&!alarmOnly?report():null}))
+   if(!await archive.event('nvm_before',{uid:id,words:approvedBefore,plannedWords:approvedAfter,changes:approvedChanges,operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',supply:archiveVoltages(),calibrationReport:!outputOnly&&!alarmOnly?report():null}))
     throw Error('Archivprotokoll konnte nicht geschrieben werden. NVM bleibt unverändert.');
    nvmWriteFeedback('Archivprotokoll bereit. Chip und NVM werden vor dem Schreiben erneut geprüft …');
    const saveOldNvm=$('nvmAutoBackup').checked;
@@ -5868,6 +5885,8 @@ if(typeof document!=='undefined') (function UI(){
     validateDevTemperatureConfiguration({source:selectedTemperatureSource(),afe0:actualAfe0,afe2:actualAfe2,cfgEn:actualEn},await bootSnapshot(),st.ptcHardware?.biasMode);
     if(selectedTemperatureSource()==='bridge'&&(await readReg(0x66)!==initial[11]||await readReg(0x68)!==initial[12]))throw Error('DEV: Werkstrimm im RAM wurde verändert. NVM-Schreiben gesperrt.');
    }
+   // Revalidate the immutable plan after all awaited preflight operations.
+   assertApprovedPlan();
    // Only USER region access is authorized; NEVER unlock factory calibration area.
    nvmWriteFeedback('Chip bestätigt, NVM-Schreibfreigabe wird angefordert …');
    if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
@@ -5877,12 +5896,15 @@ if(typeof document!=='undefined') (function UI(){
     if(!armReply.includes('# NVM ')||!armReply.includes('ARMED'))
      throw Error('NVM-Freigabe durch die USB-Bridge nicht bestätigt: '+armReply.slice(0,140));
    }
+   assertApprovedPlan();
    for(const x of [0x98BD,0x25BF,0x36D8])await maintWrite(0x4E,x);
    const status=await readReg(0x46);if(!(status&8))throw Error('NVM User-Bereich nicht freigegeben (CM_STATUS.ep_en=0)');
+   assertApprovedPlan();
    const order=index=>timedOneWire&&index===17?62.5:index;
-   const changes=st.calImage.changes.slice().sort((a,b)=>order(a.index)-order(b.index));
+   const changes=approvedChanges.slice().sort((a,b)=>order(a.index)-order(b.index));
    nvmWriteFeedback('NVM-Programmierung beginnt: '+changes.length+' geänderte Wörter …','progress',0,changes.length);
    let done=0;for(const c of changes){
+    assertApprovedPlan();
     if(c.index<16||c.index>63)throw Error('Werksbereich gesperrt');
     await maintWrite(0x4A,c.to);chipProgrammingStarted=true;await maintWrite(0x4E,0xA300|c.address);
     const flags=await nvmWaitIdle(18000);if(flags&(1<<6))throw Error('CM_STATUS.crc_error während NVM-Programmierung');
@@ -5900,7 +5922,7 @@ if(typeof document!=='undefined') (function UI(){
     progress.update('NVM wird rückgelesen',i+1,64);
     nvmWriteFeedback('NVM-Rücklesung und Kontrolle: '+(i+1)+'/64','progress',i+1,64);
    }
-   if(after.some((x,i)=>x!==modified[i]))throw Error('Abschliessender 64-Wort-NVM-Vergleich fehlgeschlagen');
+   if(after.some((x,i)=>x!==approvedAfter[i]))throw Error('Abschliessender 64-Wort-NVM-Vergleich fehlgeschlagen');
    if(CAL.crc16(after)!==after[63])throw Error('Abschliessende NVM-CRC16-Prüfung fehlgeschlagen');
    const cm=await readReg(0x46);if(cm&(1<<6))throw Error('Chip meldet CM CRC Fehler');
    if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach Programmierung abweichend');

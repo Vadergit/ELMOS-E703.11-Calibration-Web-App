@@ -6014,7 +6014,7 @@ if(typeof document!=='undefined') (function UI(){
       !$('outputTimedOneWire')?.checked||$('outputTimedOneWire').disabled))
     throw Error('4-ms-NVM-Umstellung nicht freigegeben: Ausgangsauswahl, Original-NVM und aktive One-Wire-Verbindung prüfen. Bei DIY-Programmern gilt weiterhin der Kaltstartschutz.');
    const guardOptions=Object.freeze({interfaceMode:approvedIface,allowTimedOneWire:timedOneWire,
-    allowAlarmMask:alarmOnly||alarmIntegrated,outputMode:st.expertOutputPlan?.mode,
+    allowAlarmMask:alarmOnly||alarmIntegrated,outputMode:restoring||alarmOnly?undefined:st.expertOutputPlan?.mode,
     requireAnalogWindow:!restoring&&!alarmOnly});
    const approvedChanges=CAL.nvmCommunicationGuard(approvedBefore,approvedAfter,approvedPlan.changes,guardOptions);
    const assertApprovedPlan=()=>{
@@ -6023,7 +6023,7 @@ if(typeof document!=='undefined') (function UI(){
        st.calImage.before!==initial||st.calImage.after!==modified||
        initial.some((w,i)=>w!==approvedBefore[i])||modified.some((w,i)=>w!==approvedAfter[i])||
        initial.length!==64||modified.length!==64||
-       st.expertOutputPlan?.mode!==guardOptions.outputMode)
+       (!restoring&&!alarmOnly&&st.expertOutputPlan?.mode!==guardOptions.outputMode))
      throw Error('NVM Communication Guard: Sitzung oder geprüfter NVM-Plan verändert. Erneut prüfen.');
     CAL.nvmCommunicationGuard(initial,modified,st.calImage.changes,guardOptions);
    };

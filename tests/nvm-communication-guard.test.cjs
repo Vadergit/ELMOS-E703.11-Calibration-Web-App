@@ -35,9 +35,11 @@ test('reject altered addresses, values, omitted and duplicate writes even with v
   assert.throws(()=>check(a,b,{},bad),/NVM Communication Guard/);
 });
 test('writer uses checked immutable diff and compares full readback to approved target',()=>{
- const app=fs.readFileSync(require('node:path').join(__dirname,'..','app.js'),'utf8');
+ for(const path of ['app.js','beta-runtime/app.js']){
+ const app=fs.readFileSync(require('node:path').join(__dirname,'..',path),'utf8');
  const writer=app.slice(app.indexOf(' async function nvmProgramOperation('),app.indexOf(' async function postBootCheck('));
  assert.ok(writer.indexOf('assertApprovedPlan();')<writer.indexOf('for(const x of [0x98BD'));
  assert.match(writer,/const changes=approvedChanges\.slice\(\)/);
  assert.match(writer,/if\(after\.some\(\(x,i\)=>x!==approvedAfter\[i\]\)\)/);
+ }
 });
