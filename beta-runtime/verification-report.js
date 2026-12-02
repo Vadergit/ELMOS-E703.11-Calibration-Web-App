@@ -204,7 +204,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
     '<table><thead><tr><th>Z / P / M</th><th>'+esc(tr('Soll / Ist °C','Target / actual °C'))+'</th><th>'+esc(tr('Soll / Ist bar','Target / actual bar'))+'</th><th>ADC_T / ADC_TC</th><th>DSP_T</th><th>Δ °C</th><th>Δ bar</th><th>'+esc(tr('Ergebnis','Result'))+'</th></tr></thead><tbody>'+
     climateGroups.map(x=>'<tr><td>'+esc(x.cycle+' / '+(x.step+1)+' / '+x.repeat)+'</td><td>'+esc(n(x.targetC,1)+' / '+n(x.c,1))+'</td><td>'+esc(n(x.targetBar,5)+' / '+n(x.bar,5))+'</td><td>'+esc(n(x.adcT,0)+' / '+n(x.adcTC,0))+'</td><td>'+esc(n(x.dspT,0))+'</td><td>'+esc(n(x.tempError,4))+'</td><td>'+esc(n(x.pressureError,6))+'</td><td>'+badge(x.pass===true?'pass':x.pass===false?'fail':'unknown')+'</td></tr>').join('')+
     '</tbody></table>':'';
-  return '<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
+  const markup='<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
    esc(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Verification_'+(record.chipUID||'Unknown'))+'</title><style>'+css+photosCss+'</style></head><body>'+ 
    '<div class="toolbar"><span>'+esc(tr('PDF-Bericht: «Als PDF speichern» im Druckdialog auswählen.','PDF report: Choose Save as PDF in the print dialog.'))+
    '</span><button onclick="window.print()">'+esc(tr('Als PDF speichern / Drucken','Save as PDF / Print'))+'</button></div>'+
@@ -216,9 +216,9 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    (correctedLegacyStatus?'<p class="muted">'+esc(tr(
     'Statushinweis: In diesem älteren Archiv wurde «Unvollständig» gespeichert, obwohl alle Prüfpunkte erfasst wurden. Die Anzeige wurde korrigiert; die ursprüngliche Archivdatei bleibt unverändert.',
     'Status note: This older archive stored Incomplete even though every point was recorded. The display was corrected; the original archive file was not changed.'))+'</p>':'')+
-   '<h2>'+esc(tr('Kalibrierwerkzeug, Adapter und Sensor','Calibration tool, adapter and sensor'))+'</h2><div class="grid">'+info+'</div>'+
+   '<div class="report-front"><section class="report-front-section"><h2>'+esc(tr('Kalibrierwerkzeug, Adapter und Sensor','Calibration tool, adapter and sensor'))+'</h2><div class="grid">'+info+'</div></section><section class="report-front-section">'+
    (extras?'<h2>'+esc(tr('Weitere Protokollangaben','Additional report details'))+'</h2><div class="grid">'+extras+'</div>':'')+
-   '<h2>'+esc(tr('Prüfbedingungen','Test conditions'))+'</h2><div class="grid">'+settings+'</div>'+
+   '<h2>'+esc(tr('Prüfbedingungen','Test conditions'))+'</h2><div class="grid">'+settings+'</div></section></div>'+
    metricsHtml+
    '<h2>'+esc(tr('Grafische Auswertung','Graphical evaluation'))+'</h2>'+
    (graphics.join('')||'<p>'+esc(tr('Keine auswertbaren Daten gespeichert.','No evaluable data stored.'))+'</p>')+
@@ -229,6 +229,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    autoHtml+climateHtml+photosHtml+(reportNotice?'<div class="'+(hasUnconfirmedScaling?'warning':'muted')+'">'+esc(reportNotice)+'</div>':'')+ 
    '<div class="footer"><span>ELMOS E703.11 · '+esc(tr('Lokales Prüfprotokoll','Local verification report'))+'</span>'+
    '<span>'+esc(record.id)+' · '+esc(tr('Erstellt','Generated'))+' '+esc(dt(new Date().toISOString()))+'</span></div></main></body></html>';
+  return typeof window!=='undefined'&&window.ELMOS_REPORT_LAYOUT?window.ELMOS_REPORT_LAYOUT.decorate(markup):markup;
  }
  function print(record){
   if(!record||record.type!=='verification')return false;
