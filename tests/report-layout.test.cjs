@@ -28,3 +28,11 @@ test('logo position and size are persisted and validated independently of the re
  assert.equal(layout.normalize({logoPosition:'invalid',logoHeight:'999'}).logoPosition,'right');
  assert.equal(layout.normalize({logoHeight:'999'}).logoHeight,'auto');
 });
+
+test('logo can sit to the left of the status with independent height',()=>{
+ const m=new Map(),s={getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v)};
+ layout.save({logoPosition:'beside-status',logoHeight:'12',header:'ultra'},s);
+ const p=layout.read(s);assert.equal(p.logoPosition,'beside-status');assert.equal(p.logoHeight,'12');
+ const css=layout.css(p);assert.match(css,/flex-direction:row!important;align-items:center!important/);assert.match(css,/max-height:12mm!important/);
+ assert.doesNotMatch(layout.css({logoPosition:'right'}),/flex-direction:row!important/);
+});
