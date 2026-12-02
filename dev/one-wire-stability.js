@@ -37,7 +37,7 @@ async function exchange(cmd,timeout=12000,expectEnd=false){
   let text;
   while(true){
    const m=/(?:^|\n):\r?\n/.exec(buffer);
-   if(m){const end=m.index+m[0].length;text=buffer.slice(0,end);buffer=buffer.slice(end);log('RX',text);if(!expectEnd||response(text)==='END')break;if(performance.now()>=deadline)throw Error('Diagnoseende nicht bestätigt');continue;}
+   if(m){const end=m.index+m[0].length;text=buffer.slice(0,end);buffer=buffer.slice(end);log('RX',text);if(!expectEnd||response(text)===(expectEnd===true?'END':expectEnd))break;if(performance.now()>=deadline)throw Error('Erwartete USB-Abschlussmeldung fehlt');continue;}
    await nextChunk(deadline);
   }
   report.commands.push({command:cmd,elapsedMs:Math.round(performance.now()-started),response:text});
@@ -51,7 +51,7 @@ const decoder=new TextDecoder();
 async function dump(){
  let offset=0,all=[],total=null;
  do{
-  const text=await exchange('DIAG DUMP '+offset);const count=/# COUNT (\d+)/.exec(text);
+  const text=await exchange('DIAG DUMP '+offset,12000,'DUMP');const count=/# COUNT (\d+)/.exec(text);
   if(!count||response(text)!=='DUMP')throw Error('Diagnose-Dump unvollständig');
   const n=+count[1];if(total!==null&&n!==total)throw Error('Diagnosespeicher verändert');
   total=n;const part=samples(text);
@@ -62,7 +62,47 @@ async function dump(){
  return all;
 }
 function addResult(name,result,list,raw){const entry={name,result,samples:list,summary:raw};report.phases.push(entry);const tr=document.createElement('tr');for(const x of [name,result,list.length,list.filter(s=>s.result!=='CRC_OK').length]){const td=document.createElement('td');td.textContent=String(x);tr.append(td);}$('results').append(tr);return entry;}
-async function phase(cmd,name,timeout){const duration=cmd==='DIAG RUN IDLE'?30000:/^DIAG RUN (ADC|LIVE)$/.test(cmd)?60000:cmd.startsWith('DIAG RUN ')?10000:0;status(name+' läuft …',duration,duration?'Autonomer Test: Rückmeldung folgt nach der Messphase.':'Warte auf Ergebnis');const raw=await exchange(cmd,timeout);status(name+' · Daten werden ausgelesen',0,'Messdaten werden übertragen');const list=await dump();const result=response(raw);addResult(name,result,list,raw);if(cmd==='DIAG FIND'||cmd.startsWith('DIAG COLD ')||cmd.startsWith('DIAG RUN '))progressStep();return result;}
+// An exact completed-phase summary may arrive without the final CDC prompt.
+function completedPhaseSummary(raw,cmd){
+ const code=/^DIAG RUN ([A-Z0-9]+)$/.exec(cmd)?.[1];if(!code)return null;
+ const matches=rows(raw).map(l=>/^# PHASE ([A-Z0-9]+) SAMPLES=(\d+) ELAPSED_MS=(\d+) GAP_US=(-?\d+) STATUS=(OK|FAILED|CANCELLED)$/.exec(l)).filter(Boolean);
+ if(matches.length!==1||matches[0][1]!==code)return null;
+ const m=matches[0],count=Number(m[2]),elapsed=Number(m[3]);
+ if(!Number.isSafeInteger(count)||count<1||count>1300)return null;
+ return {code,count,elapsed,gap:Number(m[4]),status:m[5]};
+}
+function verifyRecoveredPhase(summary,list,uid,duration){
+ if(list.length!==summary.count)throw Error('Nachgeforderte Messdaten stimmen nicht mit Phasenzusammenfassung überein.');
+ if(summary.status==='CANCELLED')return 'CANCELLED';
+ if(summary.status==='FAILED')return 'FAILED';
+ if(!uid||summary.elapsed<duration||list.length<12||list.some(s=>s.result!=='CRC_OK'))throw Error('Unvollständige oder fehlerhafte Messdaten nach USB-Timeout.');
+ const words=[0,4,8].map(i=>parseInt(uid.slice(i,i+4),16));
+ const validIdentity=items=>items.every((s,i)=>s.register===[0x38,0x52,0x50][i%3]&&s.word===words[i%3]);
+ if(!validIdentity(list.slice(0,6))||!validIdentity(list.slice(-6)))throw Error('Sensoridentität im nachgeforderten Phasendatensatz nicht bestätigt.');
+ return 'PASS';
+}
+async function phase(cmd,name,timeout){
+ const duration=cmd==='DIAG RUN IDLE'?30000:/^DIAG RUN (ADC|LIVE)$/.test(cmd)?60000:cmd.startsWith('DIAG RUN ')?10000:0;
+ status(name+' läuft …',duration,duration?'Autonomer Test: Rückmeldung folgt nach der Messphase.':'Warte auf Ergebnis');
+ let raw,recovered=null,list,result;
+ try{raw=await exchange(cmd,duration?duration+5000:timeout);}
+ catch(e){
+  const last=report.commands.at(-1);
+  if(last?.command!==cmd||last.error!=='Antwortzeit überschritten')throw e;
+  recovered=completedPhaseSummary(last.partialResponse||'',cmd);
+  if(!recovered)throw e;
+  raw=last.partialResponse;buffer='';
+  status(name+' · Abschlussmeldung fehlt',0,'Messdaten werden ohne erneuten Test nachgefordert');
+  log('WARN','USB-Abschluss fehlt; vollständige Phasenzusammenfassung vorhanden. Prüfe gespeicherte Daten.');
+ }
+ status(name+' · Daten werden ausgelesen',0,'Messdaten werden übertragen');
+ list=await dump();
+ result=recovered?verifyRecoveredPhase(recovered,list,report.identity?.uid,duration):response(raw);
+ const entry=addResult(name,result,list,raw);
+ if(recovered){$('results').lastElementChild.cells[1].textContent=result+' · USB-Abschluss fehlte';entry.transportWarning='missing_completion_verified_from_dump';entry.recoveredSummary=recovered;log('INFO','Phasenergebnis '+result+' aus vollständig nachgeforderten Daten geprüft.');}
+ if(cmd==='DIAG FIND'||cmd.startsWith('DIAG COLD ')||cmd.startsWith('DIAG RUN '))progressStep();
+ return result;
+}
 function renderFault(f){
  const m=/# FAULT RATE=(\d+) ADDR=([0-9A-F]+) GAP_US=(-?\d+) CPU_HZ=(\d+)/.exec(f.raw);
  const svg=$('wave');svg.replaceChildren();const a=f.edges;
