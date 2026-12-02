@@ -1,3 +1,9 @@
+## v0.7.338 – Individuelle PDF-Gestaltung
+
+- Unter Persönliche Einstellungen → PDF-Gestaltung: Standard, Kompakt, Ultra-kompakt und kompakte Informationsblöcke nebeneinander; Bilder oben/unten und normale/kompakte Bildgrösse. Lokale automatische Speicherung.
+- Scrollbare Live-Vorschau mit dem tatsächlichen Nachmessungs-PDF-Renderer, Beispieldaten, optionalen Beispielbildern und vorhandenem Firmenlogo. Keine Messdaten werden verändert.
+- Layout für Nachmessungs-, Kalibrier- und Logging-PDFs; Bildposition bei Berichten mit Fotos. Bestehende PDF-Dateien bleiben unverändert.
+
 ## v0.7.337 – Nachmessung mit AODO-Rekonstruktion und Nullpunktstatistik
 
 - Gültige AODO-Rekonstruktion (Standard/RAM-AODO) für den angegebenen kalibrierten Druckbereich zulassen. Sensoridentität, gültiger DSP-Endwert und widerspruchsfreie Bereichszuordnung erforderlich; Rekonstruktionsbasis bleibt im Protokoll sichtbar. Geprüfte passende Sensorprofile ebenfalls automatisch akzeptieren.
