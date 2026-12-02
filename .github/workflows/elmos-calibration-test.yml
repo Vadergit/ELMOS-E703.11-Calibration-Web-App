@@ -32,6 +32,10 @@ jobs:
           node --check app.js
           node --check guided.js
           node --check home-navigation.js
+      - name: Check programmer detection in both runtimes
+        run: |
+          node --check beta-runtime/app.js
+          node --test tests/programmer-auto-detection.test.cjs
       - name: Run feature flag registry tests
         run: node --test tests/feature-flags.test.cjs
       - name: Run sensor-ID input and format regression
