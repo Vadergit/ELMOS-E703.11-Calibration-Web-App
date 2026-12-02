@@ -189,7 +189,7 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
    (software.version?' v'+escape(software.version):'')+'</div>'+
    '<h1>'+escape(tr('Kalibrierung – Prüfprotokoll','Calibration report'))+'</h1>'+
    '<div class="muted">'+escape(date(record.startedAt))+' – '+escape(date(record.endedAt))+'</div></div>'+
-   '<strong>'+escape(status(state))+'</strong></header>'+
+   (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<strong>'+escape(status(state))+'</strong>'):'<strong>'+escape(status(state))+'</strong>')+'</header>'+
    '<div class="metrics">'+summaryCards+'</div>'+
    '<h2>'+escape(tr('Sensor, Werkzeug und Aufzeichnung','Sensor, tool and recording'))+'</h2><div class="grid">'+
    deviceFields.map(([a,b])=>field(a,b)).join('')+'</div>'+
