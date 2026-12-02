@@ -747,8 +747,7 @@ const ELMOS_BRIDGE_V2=(()=>{
  const SUITE_REF=11160,SUITE_TOL=10;
  // Comparison only, never used by a hardware decision or calibration.
  function experimentalComparison(report){
-  // Empirical field reference: 9.910 kOhm DMM / 10.338 kOhm at factor 2.83 (2026-12-02).
-  const out={factor:2.71284,experimental:true,absoluteVerified:false,usedForHardware:false,available:false};
+  const out={factor:2.83,experimental:true,absoluteVerified:false,usedForHardware:false,available:false};
   const final=report.finalCheck,stage=report.stages.find(x=>x.id==="bridge-comparison"),d=stage?.result?.diagnostic;
   if(!final?.sameSensor||!final.nvmIdentical||!final.ramIdentical||!final.originalConfigurationConfirmed||!Number.isInteger(final.finalStatus)||(final.finalStatus&0x80)||!d||stage.result.restored!==true||d.firstFault||!Number.isInteger(d.finalStatus)||(d.finalStatus&0x80))return {...out,reason:"Originalzustand oder Hardwarezustand nicht vollständig bestätigt."};
   const raw=d.matrixSummary?.measurement??d.partialMatrixSummary?.measurement,ok=d.evidence?.profileEvidence?.filter(x=>x.status==="OK")??[];
@@ -757,13 +756,16 @@ const ELMOS_BRIDGE_V2=(()=>{
   return {...out,available:true,rawOhm:raw.resistanceOhm,experimentalOhm,referenceOhm:hasRef?ref:null,rawDeviationPercent:hasRef?(raw.resistanceOhm/ref-1)*100:null,experimentalDeviationPercent:hasRef?(experimentalOhm/ref-1)*100:null,observedFactor:hasRef?ref/raw.resistanceOhm:null,profileCount:raw.profileCount,disagreementPercent:raw.disagreement,partial:stage.status!=="completed",originalRpgaCode:d.originalCode,svddCode:d.afe0&3,interpretation:"Empirische Vergleichshypothese; keine Kalibrierung oder Freigabe von Hardwareeinstellungen."};
  }
  // Stable raw estimates are not validated measurements or hardware permissions.
+ // Separate empirical fallback factor: DMM 9.910 kOhm / raw 10.332 kOhm (2026-12-02).
+ const RAW_FALLBACK_FACTOR=0.95916;
  function diagnosticResistance(report){
   const final=report.finalCheck,stage=report.stages.find(x=>x.id==="bridge-comparison"),d=stage?.result?.diagnostic;
   if(report.status!=="completed"||stage?.status!=="completed"||!final?.sameSensor||!final.nvmIdentical||!final.ramIdentical||!final.originalConfigurationConfirmed||!Number.isInteger(final.finalStatus)||(final.finalStatus&0x80)||!d||stage.result.restored!==true||d.firstFault||!Number.isInteger(d.finalStatus)||(d.finalStatus&0x80))return null;
   const raw=d.matrixSummary?.measurement??d.matrixSummary?.diagnosticEstimate;
   const ok=d.evidence?.profileEvidence?.filter(x=>x.status==="OK")??[];
   if(!raw||!Number.isFinite(raw.resistanceOhm)||raw.resistanceOhm<=0||!Number.isFinite(raw.disagreement)||raw.disagreement>2||!Number.isInteger(raw.profileCount)||raw.profileCount<1||ok.length<raw.profileCount||ok.some(x=>!x.matchRegisters||x.sourceStart!==2||x.sourceEnd!==2||x.sampleCount<6||x.freshProofCount!==x.sampleCount||x.freshProofTotal!==x.sampleCount))return null;
-  return {ohm:raw.resistanceOhm,bounds:raw.bounds,profileCount:raw.profileCount,absoluteVerified:false,withinRecommended:raw.plausible===true,issues:raw.issues??[]};
+  const outside=raw.plausible!==true;
+  return {ohm:raw.resistanceOhm,bounds:raw.bounds,profileCount:raw.profileCount,absoluteVerified:false,withinRecommended:!outside,issues:raw.issues??[],empiricalFallback:outside?{factor:RAW_FALLBACK_FACTOR,rawOhm:raw.resistanceOhm,correctedOhm:raw.resistanceOhm*RAW_FALLBACK_FACTOR,referenceOhm:9910,referenceRawOhm:10332,absoluteVerified:false,usedForHardware:false}:null};
  }
  // Use exactly the same inverse calibration engine as the regular bridge calculator.
  const DEFAULT_DIGITAL_RANGE=Object.freeze({min:-26214,max:26214});
@@ -798,7 +800,7 @@ const ELMOS_BRIDGE_V2=(()=>{
   const r=engine.calculate(words,opts);return {...r,source,referenceAssumed,dspRangePercent:digitalRangePercent(r.settings?.dspMin,r.settings?.dspMax),warnings:[...(r.warnings??[]),...(referenceAssumed?["DSP-Bereich ist eine Vorgabe, kein Nachweis des ursprünglichen Abgleichs. Nullpunkt und Hub sind auf diesen Bereich bezogene Modellwerte."]:[])]};
  }
  async function diagnosticSuite(run,A,{identity,progress=()=>{},now=()=>new Date().toISOString(),comparisonMode=false,comparisonReferenceOhm=null,declaredVdd=null,reconstruct=null,onReconstruction=()=>{}}={}){
-  const initial=identity(),manualRef=comparisonMode&&Number.isFinite(comparisonReferenceOhm)&&comparisonReferenceOhm>0?comparisonReferenceOhm:null,ref=manualRef??(initial?.uid==="002000FDF6F5"?SUITE_REF:null),report={schema:"bridge-v2-diagnostic-suite-45",version:"0.7.282",startedAt:now(),uid:initial?.uid??null,reference:{ohm:ref,tolerancePercent:ref===null?null:SUITE_TOL,source:manualRef!==null?"Anwenderwert für diesen Prüflauf; nicht als Messwert verwendet":ref===null?"Keine Referenz für diese UID bestätigt":"Anwenderwert für UID 002000FDF6F5, nicht als Messwert verwendet",completeConnectedLoadVerified:false},stages:[],events:[],absoluteVerified:false,priorFieldEvidence:{version:"0.7.263",uid:"002000FDF6F5",rpga:12,tpga:1,expectedAdc:-159,observedAdc:30364,statusBefore:0xc01e,statusDuring:0xc09e,interpretation:"STATUS.bs_fail; keine Wiederholung der RPGA2-Umschaltung"},limitations:["Keine physikalische SVDD-/VDD- oder unabhängige Strommessung.","Keine automatische Änderung RPGA2/SVDD, keine NVM-Programmierung.","Referenz 11.16 kΩ ist eine Vergleichsannahme; keine Absolutkalibrierung."]};
+  const initial=identity(),manualRef=comparisonMode&&Number.isFinite(comparisonReferenceOhm)&&comparisonReferenceOhm>0?comparisonReferenceOhm:null,ref=manualRef??(initial?.uid==="002000FDF6F5"?SUITE_REF:null),report={schema:"bridge-v2-diagnostic-suite-45",version:"0.7.305",startedAt:now(),uid:initial?.uid??null,reference:{ohm:ref,tolerancePercent:ref===null?null:SUITE_TOL,source:manualRef!==null?"Anwenderwert für diesen Prüflauf; nicht als Messwert verwendet":ref===null?"Keine Referenz für diese UID bestätigt":"Anwenderwert für UID 002000FDF6F5, nicht als Messwert verwendet",completeConnectedLoadVerified:false},stages:[],events:[],absoluteVerified:false,priorFieldEvidence:{version:"0.7.263",uid:"002000FDF6F5",rpga:12,tpga:1,expectedAdc:-159,observedAdc:30364,statusBefore:0xc01e,statusDuring:0xc09e,interpretation:"STATUS.bs_fail; keine Wiederholung der RPGA2-Umschaltung"},limitations:["Keine physikalische SVDD-/VDD- oder unabhängige Strommessung.","Keine automatische Änderung RPGA2/SVDD, keine NVM-Programmierung.","Referenz 11.16 kΩ ist eine Vergleichsannahme; keine Absolutkalibrierung."]};
   report.declaredVdd=Number.isFinite(declaredVdd)&&declaredVdd>0?{volts:declaredVdd,source:"Anwenderangabe; nicht vom Chip gemessen"}:null;
   const same=()=>{const q=identity();return !!initial?.uid&&q?.uid===initial.uid&&q?.port===initial.port&&q?.session===initial.session;};
   let blocked=null;
@@ -870,7 +872,7 @@ const ELMOS_BRIDGE_V2=(()=>{
  function resultOverview(report){
   const r=report?.bridgeReconstruction,a=r?.rows?.[0],k=r?.settings??{},e=report?.experimentalComparison,raw=report?.diagnosticResistance;
   return {bridge:[["Nullpunkt",a?.zero,"mV/V","Bei "+(k.ta??25)+" °C"],["Signalhub",a?.span,"mV/V","Druck min. bis max."],["TK0",r?.tk0PercentFsoPerK,"% FSO/K","Nullpunktdrift",4],["TKE",r?.tkePpmPerK,"ppm/K","Empfindlichkeitsdrift",1]],
-   resistance:["Brückenwiderstand",e?.available?e.experimentalOhm/1000:raw?raw.ohm/1000:null,"kΩ",e?.available||raw?.withinRecommended?"Schätzung · nicht unabhängig validiert":raw?"Rohschätzung · ausserhalb empfohlenem Bereich":"Nicht bestimmbar"],
+   resistance:["Brückenwiderstand",e?.available?e.experimentalOhm/1000:raw?(raw.empiricalFallback?.correctedOhm??raw.ohm)/1000:null,"kΩ",e?.available||raw?.withinRecommended?"Schätzung · nicht unabhängig validiert":raw?.empiricalFallback?"Empirisch korrigierte Rohschätzung · ausserhalb empfohlenem Bereich":raw?"Rohschätzung · ausserhalb empfohlenem Bereich":"Nicht bestimmbar"],
    resistanceWarning:!e?.available?(raw?"Messbereich eingeschränkt – keine unabhängige Widerstandsbestätigung.":e?.reason??"Keine gültige Widerstandsschätzung."):null};
  }
  function mount(run,identity,onReference=()=>{}){
@@ -907,6 +909,7 @@ const ELMOS_BRIDGE_V2=(()=>{
     detail.append(node("p","PGA1 "+fmt(k.pga1,2)+" · PGA2 "+fmt(k.pga2,2)+" · Offset-DAC "+fmt(k.offsetStage,0)+" mV/V · SVDD "+fmt(k.supply,1)+" V nominal","bv2-meta"));
    }
    for(const w of r?.warnings??[])detail.append(node("p",w,"bv2-meta"));
+   if(raw?.empiricalFallback){const c=raw.empiricalFallback;detail.append(node("p","Rohwert: "+fmt(c.rawOhm/1000)+" kΩ · empirischer Faktor: "+fmt(c.factor,5)+" · korrigierte Schätzung: "+fmt(c.correctedOhm/1000)+" kΩ","bv2-meta"));}
    if(raw){detail.append(node("p","Auswertbare Messprofile: "+raw.profileCount+" · keine unabhängige Widerstandsbestätigung.","bv2-meta"));for(const issue of raw.issues??[])detail.append(node("p",issue,"bv2-meta"));}
    for(const x of report.stages)detail.append(node("p",(x.status==="completed"?"✓ ":x.status==="skipped"?"– ":"! ")+(x.label||x.id)+" · "+(x.status==="completed"?"ausgeführt":x.reason||x.error||x.result?.notice||x.status),"bv2-meta"));
    detail.append(node("p","Das JSON-Messprotokoll enthält alle Rohdaten und Wiederherstellungsnachweise.","bv2-meta"));result.append(detail);
@@ -939,7 +942,7 @@ const ELMOS_BRIDGE_V2=(()=>{
     if(report.status!=="completed")end.append(node("p","Messung nicht vollständig abgeschlossen. "+(fin?.blockedReason??"Details im Messprotokoll."),"bv2-warning"));
     appendTechnicalDetails(report);
     status.textContent=report.status==="completed"?"Messung abgeschlossen.":"Messung teilweise abgeschlossen.";
-   }catch(e){report={schema:"bridge-v2-diagnostic-suite-45",version:"0.7.282",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Messung fehlgeschlagen – Messprotokoll prüfen.";result.append(node("p",report.error,"bv2-warning"));}
+   }catch(e){report={schema:"bridge-v2-diagnostic-suite-45",version:"0.7.305",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Messung fehlgeschlagen – Messprotokoll prüfen.";result.append(node("p",report.error,"bv2-warning"));}
    finally{busy=false;start.disabled=false;close.disabled=false;rangeBox.disabled=false;download.disabled=!report;start.textContent="Brücke ausmessen";setProgress(false);}
   };
   download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="ELMOS_Brueckendiagnose_Beta45_"+(report.uid||"unbekannt")+"_"+(report.startedAt||report.finishedAt||new Date().toISOString()).replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};

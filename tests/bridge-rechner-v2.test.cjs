@@ -370,8 +370,7 @@ async function test(V){
   const rows36=[row35,{...row35,g1:2,median:17416,profile:{...row35.profile,30:0x114a},samples:row35.samples.map(x=>({adc:x.adc*2}))}].map(x=>({...x,actualStart:x.profile,actualEnd:x.profile,samples:x.samples.map(y=>({...y,freshStatus:4}))}));
  const c36=[];const out36=await V.diagnosticSuite(async(measure,progress,options)=>{c36.push({measure,options});return {uid:"other",restored:true,words:[1],diagnostic:{factoryTrimMatches:true,originalRam:[2],status:0,diag:0,...(measure?{originalCode:8,afe0:0xc80,finalStatus:0,matrixRows:rows36,matrixSummary:V.matrixResult(AReal,rows36)}:{})}};},AReal,{identity:()=>({...ident,uid:"other"}),comparisonMode:true,comparisonReferenceOhm:11160,declaredVdd:3.3});
  const exp36=out36.experimentalComparison;
- check(Math.abs(10338/2.83*exp36.factor-9910)<0.1,"field reference correction 9.910 kOhm");
- check(c36.length===3&&c36[1].options.expectedOhm===null&&!c36[1].options.afeDiagnostic&&!c36[1].options.pressureIsolation&&exp36.available&&exp36.factor===2.71284&&Math.abs(exp36.experimentalOhm-exp36.rawOhm*2.71284)<1e-8&&!exp36.absoluteVerified&&!exp36.usedForHardware&&out36.declaredVdd.volts===3.3,"comparison is separate, optional reference never passed to hardware");
+ check(c36.length===3&&c36[1].options.expectedOhm===null&&!c36[1].options.afeDiagnostic&&!c36[1].options.pressureIsolation&&exp36.available&&exp36.factor===2.83&&Math.abs(exp36.experimentalOhm-exp36.rawOhm*2.83)<1e-8&&!exp36.absoluteVerified&&!exp36.usedForHardware&&out36.declaredVdd.volts===3.3,"comparison is separate, optional reference never passed to hardware");
  check(!V.experimentalComparison({...out36,finalCheck:{...out36.finalCheck,ramIdentical:false}}).available,"restore failure blocks experimental value");
  check(!V.experimentalComparison({...out36,finalCheck:{...out36.finalCheck,finalStatus:128}}).available,"supply fault blocks experimental value");
   const engine37=require("../nvm-reconstruction.js");
@@ -430,7 +429,10 @@ async function test(V){
  check(v43.ok&&n43.ok&&v43.settings.dspMin===shared43.min&&v43.settings.dspMax===shared43.max&&Math.abs(v43.rows[0].span-n43.rows[0].span)<1e-9,"V2 and normal calculation use same endpoints");
  const view44=V.resultOverview({...raw40,bridgeReconstruction:v43});
  check(view44.bridge.length===4&&view44.bridge.map(x=>x[0]).join(",")==="Nullpunkt,Signalhub,TK0,TKE","compact four bridge metrics");
- check(view44.resistance[0]==="Brückenwiderstand"&&Math.abs(view44.resistance[1]-11.89977)<.001&&view44.resistanceWarning.includes("eingeschränkt"),"raw resistance warning preserved");
+ check(view44.resistance[0]==="Brückenwiderstand"&&Math.abs(view44.resistance[1]-11.89977*0.95916)<.001&&view44.resistanceWarning.includes("eingeschränkt"),"raw resistance warning preserved");
+ check(raw40.diagnosticResistance.empiricalFallback.factor===0.95916&&Math.abs(raw40.diagnosticResistance.empiricalFallback.correctedOhm-raw40.diagnosticResistance.ohm*0.95916)<1e-8&&!raw40.diagnosticResistance.empiricalFallback.absoluteVerified&&!raw40.diagnosticResistance.empiricalFallback.usedForHardware,"separate fallback factor; raw estimate unchanged");
+ check(Math.abs(10332*raw40.diagnosticResistance.empiricalFallback.factor-9910)<0.1,"field raw reference 9.910 kOhm");
+ check(view44.resistance[3].includes("ausserhalb")&&view44.resistance[3].includes("korrigierte"),"corrected estimate retains range warning");
  const corrected44=V.resultOverview(out36);
  check(corrected44.resistance[1]===out36.experimentalComparison.experimentalOhm/1000&&!corrected44.resistanceWarning,"existing corrected comparison unchanged");
  check(V.resultOverview({}).resistance[1]===null,"missing estimate remains missing");

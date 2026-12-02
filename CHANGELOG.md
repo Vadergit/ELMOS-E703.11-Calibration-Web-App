@@ -1,3 +1,7 @@
+## v0.7.305 – Brückenrechner V2: separater Faktor für Rohschätzung
+
+Feldanzeige v0.7.304 zeigte eine Rohschätzung ausserhalb des empfohlenen Bereichs (10.332 kΩ), nicht den experimentellen Vergleich. Faktor 2.83 für den ursprünglichen Vergleich wiederhergestellt. Separate empirische Anzeige-Korrektur 0.95916 für stabile, ausserhalb des empfohlenen Bereichs liegende Rohschätzungen (DMM 9.910 kΩ). Unveränderter Rohwert, Faktor und korrigierter Wert im JSON und technischen Details; Messbereichswarnung bleibt. Keine absolute Verifikation, keine Änderung der Hardware-, RAM-/NVM-Schutz- oder Freigabelogik.
+
 ## v0.7.304 – Brückenrechner V2: empirischen Vergleichsfaktor angepasst
 
 Referenzmessung 9.910 kΩ (Multimeter) gegenüber 10.338 kΩ (bisheriger Vergleichswert bei Faktor 2.83). Neuer Faktor 2.71284. Rohmesswert, Freigabebedingungen, RAM-/NVM-Schutz und Hardwareeinstellungen unverändert. Einzelreferenz, keine absolute Verifikation. Regression ergänzt.
