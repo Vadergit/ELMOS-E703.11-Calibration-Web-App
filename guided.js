@@ -90,7 +90,7 @@ const ELMOS_GUIDED=(()=>{
  function UI(){
   const sides=steps.map((v,i)=>'<button type="button" class="gw-sideitem" data-gw-side="'+i+'"><span class="gw-no">'+(i+1)+'</span><span>'+v[0]+'</span></button>').join('');
   return '<div class="gw-shell"><aside class="gw-sidebar"><div class="gw-backlogo"><span>◆</span> E703.11 · Geführter Abgleich</div><nav class="gw-sideitems">'+sides+'</nav><div class="gw-sidebar-footer">Die Originalsoftware bleibt jederzeit über «Klassisch» erreichbar.<div style="margin-top:9px">Laborversion · keine Hardwarefreigabe für NVM</div></div></aside><main class="gw-main"><div class="gw-topline"><span id="gwKicker" class="gw-kicker">Schritt 1</span><div class="gw-connection-top-actions"><span id="gwChipStatus" class="gw-chipstatus"></span><button type="button" id="gwConnectionToggle" class="gw-connection-link">Verbindung &amp; Diagnose</button></div></div><div class="gw-progressbar"><span id="gwProgress"></span></div><div class="gw-heading-row"><div><h2 class="gw-title" id="gwTitle"></h2><p class="gw-desc" id="gwDesc"></p></div><div class="gw-heading-actions"><button class="gw-preset gw-preset-launch" id="gwPresetLaunch" type="button" aria-haspopup="dialog" aria-controls="gwPresetDialog" hidden><strong>Preset laden</strong></button><button type="button" class="guided-home-top workspace-home" id="gwWorkspaceHome" data-workspace-home hidden title="Zur Aufgabenauswahl">↩ Aufgabenauswahl</button></div></div>'+
-   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span>Adapter angeschlossen? Board und Schnittstelle wählen, dann den USB-Port öffnen.</span></div><div class="gw-quick-actions"><label>Board<select id="gwQuickBoard"><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-columns gw-six">'+
+   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span>Schnittstelle wählen, USB-Port öffnen. Der Programmer wird automatisch erkannt und bestätigt.</span></div><div class="gw-quick-actions"><label>Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-columns gw-six">'+
     '<button class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Von der Messung über die DSP-Prüfung bis zur sicheren NVM-Programmierung.</small></button>'+
     '<button class="gw-choice" data-gw-task="alarms"><span class="gw-choice-icon">⚑</span><strong>Alarme und Fehler ändern</strong><small>Bestehenden Sensor auslesen, Fehlerreaktionen einzeln anpassen und separat speichern.</small></button>'+
     '<button class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Bereits kalibrierten Sensor prüfen und AODO-Ausgang neu konfigurieren.</small></button>'+
@@ -173,7 +173,7 @@ const ELMOS_GUIDED=(()=>{
    '<section id="gwSwapPage" class="gw-swap-layout" hidden><div class="gw-tile gw-swap-instructions"><h3>Sensor wechseln</h3><ol><li>Stecke den fertig abgeglichenen Sensor ab.</li><li>Schliesse den nächsten Sensor am Programmieradapter an.</li><li>Klicke auf «Neuen Sensor verbinden».</li></ol><p>Der Assistent übernimmt die rechts ausgewählten Einstellungen. Danach prüfst du das Frontend und nimmst neue Messwerte auf.</p><p>Messwerte und DSP-Koeffizienten werden immer neu ermittelt.</p><div class="gw-panel-actions"><button id="gwSwapConnect" class="primary" type="button">Neuen Sensor verbinden</button><button id="gwSwapChoose" type="button" hidden>USB-Port auswählen</button><button id="gwSwapCancel" type="button">Serie abbrechen</button></div></div><div class="gw-tile gw-swap-settings"><fieldset class="gw-series-options"><legend>Vom vorherigen Sensor übernehmen</legend><p>Häkchen = übernehmen. Die Auswahl wird gespeichert.</p><div class="gw-series-grid">'+seriesOptionMarkup()+'</div></fieldset></div></section>'+
    '<section id="gwConnectionPage" class="gw-page gw-connection-page" hidden><div class="gw-panel-actions gw-connection-backbar"><button id="gwConnectionBackTop" type="button">← Zurück zum Assistenten</button></div><div class="gw-columns">'+
     '<section class="gw-tile"><h3>USB-Adapter und Chip-Protokoll</h3><p>Bei einem anderen Sensor kannst du 1-Wire, I²C oder SPI auswählen, ohne in die klassische Ansicht zu wechseln. Der bisherige USB-Port wird sicher geschlossen und mit dem neuen Protokoll neu initialisiert.</p>'+
-    '<div class="gw-fields"><label>Programmieradapter<select id="gwConnectionAdapter"><option value="ssp3">Original ELMOS SSP3</option><option value="bridge">ESP32-C3 / Pro Micro</option></select></label><label>Chip-Schnittstelle<select id="gwConnectionInterface"><option value="plc">1-Wire · AODO</option><option value="i2c">I²C · SCL/SDA</option><option value="spi">SPI · Testmodus (SSP3)</option></select></label></div>'+ 
+    '<div class="gw-fields"><label>Programmieradapter<select id="gwConnectionAdapter"><option value="auto">Automatisch erkennen</option><option value="ssp3">Original ELMOS SSP3</option><option value="bridge">ESP32-C3 / Pro Micro</option></select></label><label>Chip-Schnittstelle<select id="gwConnectionInterface"><option value="plc">1-Wire · AODO</option><option value="i2c">I²C · SCL/SDA</option><option value="spi">SPI · Testmodus (SSP3)</option></select></label></div>'+ 
     '<label id="gwConnectionPowerWrap" class="gw-connection-power" hidden><input id="gwConnectionPowerCycle" type="checkbox" checked disabled> Sensorversorgung automatisch gesteuert (ESP32 GPIO10 / Pro Micro D7)</label>'+
     '<p id="gwConnectionPowerHint" class="gw-connection-hint" hidden>Der integrierte Lastschalter ermöglicht den automatischen Sensorneustart. Kein zusätzliches NVM-Schreiben.</p>'+
     '<div class="gw-panel-actions"><button id="gwConnectionApply" class="primary" type="button">Protokoll übernehmen &amp; verbinden</button><button id="gwConnectionChoose" type="button">Anderen USB-Port auswählen</button></div><p class="gw-connection-hint">Ein neuer Sensor erhält eine neue Chip-UID-Prüfung. Ein bisheriger Abgleich wird vor dem Wechsel separat abgeschlossen oder als unvollständig archiviert. Keine NVM-Programmierung.</p>'+
@@ -271,7 +271,7 @@ const ELMOS_GUIDED=(()=>{
   root.querySelectorAll('[data-series-option]').forEach(el=>el.addEventListener('change',saveSeriesOptions));
   $('gwConnectionToggle').addEventListener('click',()=>{if(!fixedFitBusy&&!window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())(connectionOpen?closeConnectionPanel():openConnectionPanel())});
   const initial=state();
-  $('gwQuickBoard').value=initial.adapter==='bridge'?(/pro micro/i.test(initial.bridgeBoard||'')?'promicro':'esp32'):'ssp3';
+  $('gwQuickBoard').value=initial.adapterAuto!==false?'auto':initial.adapter==='bridge'?(/pro micro/i.test(initial.bridgeBoard||'')?'promicro':'esp32'):'ssp3';
   $('gwQuickInterface').value=initial.iface==='i2c'?'i2c':'plc';
   $('gwQuickConnectButton').addEventListener('click',quickConnect);
   $('gwConnectionClose').addEventListener('click',closeConnectionPanel);
@@ -871,9 +871,9 @@ const ELMOS_GUIDED=(()=>{
  async function quickConnect(){
   const s=state();if(!mode||!quickConnectVisible(s)||connectionBusy||taskOpening||s.connectionBusy)return;
   const board=$('gwQuickBoard').value,iface=$('gwQuickInterface').value;
-  if(!['ssp3','esp32','promicro'].includes(board)||!['plc','i2c'].includes(iface))return;
+  if(!['auto','ssp3','esp32','promicro'].includes(board)||!['plc','i2c'].includes(iface))return;
   openConnectionPanel();
-  $('gwConnectionAdapter').value=quickConnectAdapter(board);
+  $('gwConnectionAdapter').value=board==='auto'?'auto':quickConnectAdapter(board);
   $('gwConnectionInterface').value=iface;
   updateConnectionChoices();
   // The serial picker must run within the original click's user activation.
@@ -896,7 +896,7 @@ const ELMOS_GUIDED=(()=>{
   if(!mode)return;
   const s=state();
   connectionOpen=true;
-  $('gwConnectionAdapter').value=s.adapter||'ssp3';
+  $('gwConnectionAdapter').value=s.adapterAuto!==false?'auto':s.adapter||'ssp3';
   $('gwConnectionInterface').value=s.iface||'plc';
   updateConnectionChoices();
   $('gwConnectionMagicConfirm').checked=false;
@@ -925,7 +925,7 @@ const ELMOS_GUIDED=(()=>{
   const status=$('gwConnectionStatus');
   status.className='gw-alert '+(connected?'success':usb?'warn':'');
   status.textContent=(connected?'Sensor erkannt, UID '+(s.uid||'nicht bekannt')+'. ':s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':usb?'USB-Adapter verbunden, Sensor nicht erkannt. ':'Noch kein USB-Adapter verbunden. ')+
-   'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'');
+   (usb?(s.programmerConfirmed?'Programmer bestätigt: '+(s.bridgeBoard||'ELMOS SSP3')+'. ':'Programmer noch nicht bestätigt. '):'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'');
   for(const id of ['gwConnectionApply','gwConnectionChoose','gwConnectionReinit','gwConnectionDiagnose','gwConnectionStartup','gwConnectionMagic'])
    $(id).disabled=working;
   $('gwConnectionReinit').disabled=working||!usb;
