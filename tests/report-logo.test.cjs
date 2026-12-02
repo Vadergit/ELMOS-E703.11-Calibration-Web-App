@@ -6,12 +6,13 @@ const storage=()=>{const values=new Map();return {getItem:k=>values.get(k)||null
 const png='data:image/png;base64,iVBORw0KGgo=';
 test('saved logo survives a new read, preserves status and can be removed',()=>{
  const store=storage(),status='<b>OK</b>';
- assert.equal(logo.headerStatus(status,store),status);
+ assert.match(logo.read(store),/^data:image\/png;base64,/);
+ assert.ok(logo.headerStatus(status,store).includes(logo.read(store)));
  logo.save(png,store);
  assert.equal(logo.read(store),png);
  assert.ok(logo.headerStatus(status,store).includes(png));
  assert.ok(logo.headerStatus(status,store).includes(status));
- logo.remove(store);assert.equal(logo.headerStatus(status,store),status);
+ logo.remove(store);assert.equal(logo.headerStatus(status,store),status);assert.equal(logo.read(store),'');logo.restore(store);assert.match(logo.read(store),/^data:image\/png;base64,/);
 });
 test('non-PNG and unsafe logo data are not persisted',()=>{
  const store=storage();logo.save(png,store);
