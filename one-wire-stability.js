@@ -63,7 +63,7 @@ async function exchange(cmd,timeout=12000,expectEnd=false){
   let text;
   while(true){
    const m=/(?:^|\n):\r?\n/.exec(buffer);
-   if(m){const end=m.index+m[0].length;text=buffer.slice(0,end);buffer=buffer.slice(end);log('RX',text);if(!expectEnd||response(text)===(expectEnd===true?'END':expectEnd))break;if(performance.now()>=deadline)throw Error('Erwartete USB-Abschlussmeldung fehlt');continue;}
+   if(m){const end=m.index+m[0].length;text=buffer.slice(0,end);buffer=buffer.slice(end);log('RX',text);if(!expectEnd||(Array.isArray(expectEnd)?expectEnd.includes(response(text)):response(text)===(expectEnd===true?'END':expectEnd)))break;if(performance.now()>=deadline)throw Error('Erwartete USB-Abschlussmeldung fehlt');continue;}
    await nextChunk(deadline);
   }
   report.commands.push({command:cmd,elapsedMs:Math.round(performance.now()-started),response:text});
@@ -161,7 +161,7 @@ async function noResetProbe(){
  const entry=addResult('Fehlerdiagnose ohne Reset',result,list,raw);
  if(result!=='PROBE_DONE'){entry.transportWarning='probe_completion_missing';noteTransport('DIAG PROBE','USB-Abschluss fehlte','missing_completion');}
 }
-async function continueAfterFailure(){
+async function continueAfterFailure(verifySample=true){
  const expected=report.identity?.uid;
  if(!expected||stopRequested)return false;
  // Saved fault and phase data remain in report. No sensor power cycle or port reopen.
@@ -170,13 +170,14 @@ async function continueAfterFailure(){
  sessionOpen=false;
  sessionOpen=true;const begin=await exchange('DIAG BEGIN '+report.settings.io,12000);
  if(!response(begin).startsWith('BEGIN '))return false;
- const raw=await exchange('DIAG FIND',20000);
+ const raw=await exchange('DIAG FIND',20000,['FOUND','NOT_FOUND','UID_CHANGED','CANCELLED']);
  const list=await dump();
  const words=[0,4,8].map(i=>parseInt(expected.slice(i,i+4),16));
  const found=response(raw)==='FOUND'&&report.identity?.uid===expected&&list.length>=6&&list.slice(-6).every((x,i)=>x.result==='CRC_OK'&&x.register===[0x38,0x52,0x50][i%3]&&x.word===words[i%3]);
  addResult('Wiederprüfung ohne Reset',found?'FOUND':'NOT_VERIFIED',list,raw);
  if(!found){report.identity={...report.identity,expectedUid:expected};return false;}
- const sample=await exchange('DIAG SAMPLE',12000);const data=await dump();
+ if(!verifySample)return true;
+ const sample=await exchange('DIAG SAMPLE',12000,['PASS','FAILED','BLOCKED_FIRST_FAILURE','BLOCKED_NO_UID']);const data=await dump();
  const ok=response(sample)==='PASS'&&data.length===1&&data[0].result==='CRC_OK';
  addResult('Standardpause · ADC_S',ok?'PASS':'FAILED',data,sample);
  if(!ok)await fault();
@@ -244,27 +245,51 @@ async function run(){
   }
   if(stopRequested){report.outcome='cancelled';return;}
   planned('Browser ADC_S 60 s');
-  status('Browser-Einzelabfragen 60 s laufen …',60000,'Einzelabfragen über die bestehende USB-Verbindung');
-  const start=performance.now();let list=[],failed=false,transportError=null;
-  while(!stopRequested&&performance.now()-start<60000){
-   const t=performance.now();
-   try{
-    const raw=await exchange('DIAG SAMPLE',12000);const data=await dump();
-    list.push(...data.map(x=>({...x,browserElapsedMs:Math.round(t-start)})));
-    if(response(raw)==='FAILED'||data.some(x=>x.result!=='CRC_OK')){failed=true;break;}
-    if(response(raw)!=='PASS'||data.length!==1||data[0].register!==0x2A)throw Error('Browser-Abfrage nicht eindeutig bestätigt');
-   }catch(e){transportError=String(e.message||e);break;}
-   await sleep(Math.max(0,250-(performance.now()-t)));
-  }
-  if(transportError){
+  const attempts=[];report.browserAttempts=attempts;
+  let list=[],failed=false,transportError=null,full=false;
+  for(let attempt=1;attempt<=3&&!stopRequested;attempt++){
+   list=[];failed=false;transportError=null;
+   status('Browser-Einzelabfragen 60 s · Versuch '+attempt+'/3',60000,'Einzelabfragen über die bestehende USB-Verbindung');
+   const start=performance.now();
+   while(!stopRequested&&performance.now()-start<60000){
+    const t=performance.now();
+    try{
+     let raw,missing=false;
+     try{raw=await exchange('DIAG SAMPLE',12000,['PASS','FAILED','BLOCKED_FIRST_FAILURE','BLOCKED_NO_UID']);}
+     catch(e){
+      const last=report.commands.at(-1);
+      if(last?.command!=='DIAG SAMPLE'||last.error!=='Antwortzeit überschritten'||!['PASS','FAILED'].includes(response(last.partialResponse||'')))throw e;
+      raw=last.partialResponse;buffer='';missing=true;
+      noteTransport('DIAG SAMPLE','USB-Abschluss fehlte; Messwert wird separat geprüft','missing_completion');
+     }
+     const data=await dump();
+     list.push(...data.map(x=>({...x,browserElapsedMs:Math.round(t-start)})));
+     if(response(raw)==='FAILED'||data.some(x=>x.result!=='CRC_OK')){failed=true;break;}
+     if(response(raw)!=='PASS'||data.length!==1||data[0].register!==0x2A)throw Error('Browser-Abfrage nicht eindeutig bestätigt');
+     if(missing)log('INFO','ADC_S durch vollständigen Dump bestätigt.');
+    }catch(e){transportError=String(e.message||e);break;}
+    await sleep(Math.max(0,250-(performance.now()-t)));
+   }
+   full=!stopRequested&&!failed&&!transportError&&list.length>0&&performance.now()-start>=60000;
+   attempts.push({attempt,elapsedMs:Math.round(performance.now()-start),samples:list,result:full?'PASS':failed?'FAILED':stopRequested?'CANCELLED':'INCOMPLETE',error:transportError});
+   if(!transportError||stopRequested)break;
    noteTransport('Browser ADC_S',transportError,'transport_error');
-   addResult('Browser ADC_S 60 s','INCOMPLETE · USB',list,transportError);
-   activeTest=null;report.error=transportError;report.outcome='browser_transport_incomplete';return;
+   if(attempt===3)break;
+   status('USB-Timeout · Wiederverbindung '+attempt+'/2',0,'Diagnosemodus erneut bestätigen; kein Sensorneustart');
+   try{
+    if(!await continueAfterFailure(false)){log('WARN','Sensoridentität nicht sicher bestätigt; keine weiteren Messungen.');break;}
+    log('INFO','Gleiche UID bestätigt. Browser-Test wird vollständig wiederholt.');
+   }catch(e){noteTransport('Wiederprüfung',String(e.message||e),'recovery_error');break;}
   }
-  addResult('Browser ADC_S 60 s',failed?'FAILED':stopRequested?'CANCELLED':'PASS',list,'Browser-gesteuerte Einzelbefehle inklusive Debug-Dump');
-  if(failed){report.testFailures++;completePlanned();await fault();await noResetProbe();report.outcome='completed_with_failures';return;}
-  if(!stopRequested)completePlanned();
-  report.outcome=stopRequested?'cancelled':report.testFailures?'completed_with_failures':report.transportIssues.length?'completed_with_warnings':'pass';
+  if(stopRequested){addResult('Browser ADC_S 60 s','CANCELLED',list,'Abbruch durch Benutzer');activeTest=null;report.outcome='cancelled';return;}
+  if(transportError||(!full&&!failed)){
+   addResult('Browser ADC_S 60 s','INCOMPLETE · USB',list,transportError||'Messdauer nicht vollständig');
+   activeTest=null;report.error='Browser-Test nicht vollständig: '+(transportError||'Messdauer nicht vollständig');report.outcome='browser_transport_incomplete';return;
+  }
+  addResult('Browser ADC_S 60 s',failed?'FAILED':'PASS',list,'Browser-gesteuerte Einzelbefehle; Details aller Versuche im JSON');
+  completePlanned();
+  if(failed){report.testFailures++;await fault();await noResetProbe();report.outcome='completed_with_failures';return;}
+  report.outcome=report.testFailures?'completed_with_failures':report.transportIssues.length?'completed_with_warnings':'pass';
  }catch(e){report.error=String(e.message||e);report.outcome=stopRequested?'cancelled':'error';if(!stopRequested)noteTransport(report.commands.at(-1)?.command||'Diagnose',report.error,'diagnostic_error');log('ERR',report.error);}
  finally{await close();fillSkipped();report.endedAt=new Date().toISOString();finishActivity();busy=false;$('start').disabled=releasePending;$('cold').disabled=releasePending||!host?.settings().coldAllowed;$('stop').disabled=true;$('download').disabled=false;}
 }
