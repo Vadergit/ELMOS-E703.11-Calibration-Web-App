@@ -419,6 +419,12 @@ const ELMOS_EXPERT=(()=>{
    }
    return getActiveDSPRange()?.limit;
   }
+  function inferredOutputReference(){
+   if(outputProposalBusy()||st.calStaged||Number.isInteger(currentLimit())||
+      !['1','2','3','4','5'].includes($('expertOutputMode').value))return null;
+   const candidate=getSuggestedOutputRange()?.limit;
+   return Number.isInteger(candidate)&&candidate>=1000&&candidate<=32000?candidate:null;
+  }
   function renderOutputReference(){
    const field=$('outputManualDspLimit'),panel=$('outputDspReference'),hint=$('outputDspReferenceHint');
    const staged=!!(st.calStaged&&st.calfit),connected=!!(st.chip&&st.port&&st.uid?.hex);
@@ -430,7 +436,10 @@ const ELMOS_EXPERT=(()=>{
    panel.hidden=!['1','2','3','4','5'].includes(mode);
    field.disabled=!connected||staged||!!(st.writing||st.nvmWorking||st.calTask);
    field.placeholder=Number.isInteger(automatic)?String(automatic):'z. B. 30000';
-   const candidate=!staged&&!manual&&!Number.isInteger(automatic)?getSuggestedOutputRange()?.limit:null;
+   const candidate=inferredOutputReference();
+   const use=$('outputReferenceProposalApply');
+   use.hidden=candidate===null;
+   if(candidate!==null)use.textContent='±'+candidate.toLocaleString('de-CH')+' Digits übernehmen';
    hint.textContent=staged?'DSP-Endwert aus dem laufenden Abgleich (gesperrt).':
     manual?(Number.isInteger(limit)?'Manuelle Ausgangsreferenz ±'+limit.toLocaleString('de-CH')+' Digits. DSP-Kalibrierung bleibt unverändert. Endpunkte am Prüfstand kontrollieren.':'Bitte einen ganzzahligen Endwert von 1’000 bis 32’000 eingeben.'):
     Number.isInteger(automatic)?'Bestätigter DSP-Endwert ±'+automatic.toLocaleString('de-CH')+' Digits. Leer lassen für automatische Übernahme.':
@@ -625,7 +634,86 @@ const ELMOS_EXPERT=(()=>{
    $('expertScaleGain').value=String(result.gain);$('expertScaleOffset').value=String(result.offset);
    manualScaling=false;renderOutputPreview();return result;
   }
-  function preset(){
+  // Only open a modal on committed user actions, never during live refresh.
+  let outputPopupContext=null, dismissedOutputProposal=null;
+  function outputPopupChoice(){
+   if(outputProposalBusy())return null;
+   const candidate=inferredOutputReference(),limit=currentLimit(),mode=$('expertOutputMode').value;
+   if(candidate!==null)return {kind:'reference',limit:candidate};
+   if(!['1','2','3','4','5'].includes(mode))return null;
+   if(Number.isInteger(limit)&&limit>=31000){
+    if(st.calStaged&&st.calfit?.outputLimit===limit&&canRefitOutputDsp())
+     return {kind:'refit',limit:30000,current:limit};
+    const warning={kind:'dsp-warning',current:limit};
+    if(!sameDismissed(warning))return warning;
+   }
+   const p=currentAnalogProposal();
+   return p?{kind:'analog',s0:p.s0,s1:p.s1}:null;
+  }
+  function outputPopupKey(choice){
+   return JSON.stringify([choice,st.uid?.hex,st.sessionIndex,currentLimit(),
+    ...['expertOutputMode','psscVdd','psscS0','psscS1','outputClippingMode','outputClipLow','outputClipHigh','expertScaleEnable','expertScaleGain','expertScaleOffset'].map(id=>$(id).value),
+    $('expertScaleEnable').checked]);
+  }
+  function sameDismissed(choice){
+   return !!(dismissedOutputProposal&&dismissedOutputProposal.port===st.port&&dismissedOutputProposal.key===outputPopupKey(choice));
+  }
+  function requestOutputPopup(resume=null){
+   const dialog=$('outputRiskDialog');
+   if(outputProposalBusy()||dialog.open||$('operationProgressDialog')?.open)return false;
+   const choice=outputPopupChoice();
+   if(!choice||sameDismissed(choice))return false;
+   outputPopupContext={choice,key:outputPopupKey(choice),port:st.port,resume};
+   const fmt=v=>v.toLocaleString('de-CH'),volt=v=>Number(v.toFixed(6))+' V';
+   const title=$('outputRiskTitle'),desc=$('outputRiskDescription'),advice=$('outputRiskAdvice'),apply=$('outputRiskApply'),dismiss=$('outputRiskDismiss');
+   apply.hidden=false;dismiss.textContent=choice.kind==='reference'?'Abbrechen':'Bisherige Werte beibehalten';
+   if(choice.kind==='reference'){
+    title.textContent='DSP-Referenz fehlt';
+    desc.textContent='Aus der bisherigen 10–90-%-Ausgangsskalierung ergibt sich als Vorschlag ±'+fmt(choice.limit)+' Digits.';
+    advice.textContent='Nur übernehmen, wenn dieser Wert zum bestehenden Druckabgleich passt. Die DSP-Koeffizienten werden nicht verändert. Endpunkte am Prüfstand kontrollieren.';
+    apply.textContent='±'+fmt(choice.limit)+' Digits übernehmen und neu berechnen';
+   }else if(choice.kind==='refit'||choice.kind==='dsp-warning'){
+    title.textContent='Wenig Reserve zur DSP-Grenze';
+    desc.textContent='DSP-Endwert ±'+fmt(choice.current)+' Digits. Reserve: '+fmt(32767-choice.current)+' Digits.';
+    advice.textContent=choice.kind==='refit'?'Vorschlag: ±30’000 Digits. Koeffizienten neu berechnen und DSP erneut prüfen.':
+     'Für echte zusätzliche DSP-Reserve müssen die Druckkoeffizienten neu berechnet werden. Die manuelle Ausgangsreferenz allein darf nicht als kleinere DSP-Kalibrierung behandelt werden.';
+    apply.hidden=choice.kind!=='refit';
+    apply.textContent='±30’000 Digits übernehmen und DSP neu berechnen';
+   }else{
+    title.textContent='Ausgangsreserve knapp';
+    desc.textContent='Aktuelle Ziele: '+volt(Number($('psscS0').value))+' / '+volt(Number($('psscS1').value))+'.';
+    advice.textContent='Vorschlag: '+volt(choice.s0)+' / '+volt(choice.s1)+'. Die Ausgangsskalierung wird neu berechnet; die DSP-Kalibrierung bleibt unverändert.';
+    apply.textContent='Vorschlag '+volt(choice.s0)+' / '+volt(choice.s1)+' übernehmen';
+   }
+   dialog.showModal();return true;
+  }
+  function applyInferredOutputReference(){
+   const candidate=inferredOutputReference();
+   if(candidate===null)return;
+   const field=$('outputManualDspLimit');field.value=String(candidate);
+   field.dispatchEvent(new Event('input',{bubbles:true}));
+   if(isAnalog($('expertOutputMode').value)){
+    try{calculateAnalogScaling();show('expertOutputMsg','DSP-Referenz übernommen und Ausgangsskalierung neu berechnet. Bitte prüfen und vormerken. Noch nichts am Sensor geändert.','success');}
+    catch(error){show('expertOutputMsg',error.message,'error');}
+   }
+  }
+  function finishOutputPopup(accept){
+   const dialog=$('outputRiskDialog'),ctx=outputPopupContext;
+   outputPopupContext=null;if(dialog.open)dialog.close();
+   if(!ctx||outputProposalBusy()||ctx.port!==st.port||ctx.key!==outputPopupKey(ctx.choice))return;
+   if(accept){
+    const live=outputPopupChoice();
+    if(!live||JSON.stringify(live)!==JSON.stringify(ctx.choice))return;
+    if(live.kind==='reference')applyInferredOutputReference();
+    else if(live.kind==='analog')$('outputAnalogProposalApply').click();
+    else if(live.kind==='refit')$('outputDspHeadroomApply').click();
+   }else if(ctx.choice.kind!=='reference'){
+    dismissedOutputProposal={key:ctx.key,port:ctx.port};
+    if(ctx.resume)ctx.resume();
+   }
+  }
+  function preset(skipPopup=false){
+   if(skipPopup!==true&&requestOutputPopup(()=>preset(true)))return;
    try{
     const mode=Number($('expertOutputMode').value),lim=currentLimit(),period=Number($('expertPwmPeriod').value);
     if(isAnalog(mode)){
@@ -641,7 +729,8 @@ const ELMOS_EXPERT=(()=>{
     manualScaling=false;invalidateOutputPlan();show('expertOutputMsg','Scaling für '+(mode===4?'PWM':'FM')+' vorgeschlagen. Bitte prüfen und vormerken.','warn');
    }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}}
   }
-  function propose(event){
+  function propose(event,skipPopup=false){
+   if(!skipPopup&&requestOutputPopup(()=>propose(event,true)))return;
    try{
     // In the normal guided analogue workflow the single confirmation also
     // recalculates S0/S1. Expert/manual and standalone modes retain their options.
@@ -819,6 +908,10 @@ const ELMOS_EXPERT=(()=>{
    $('outputModeHint').textContent=(hints[mode]||'Unbekannter oder nicht freigegebener Modus')+' Nur verifizierte AODO-Werte werden für NVM vorgemerkt.';
    refreshOutputReadOnly();renderOutputPreview();
   }
+  $('outputReferenceProposalApply').addEventListener('click',applyInferredOutputReference);
+  $('outputRiskApply').addEventListener('click',()=>finishOutputPopup(true));
+  $('outputRiskDismiss').addEventListener('click',()=>finishOutputPopup(false));
+  $('outputRiskDialog').addEventListener('cancel',()=>{outputPopupContext=null;});
   $('outputAnalogProposalApply').addEventListener('click',()=>{
    const suggestion=currentAnalogProposal();
    if(!suggestion)return;
@@ -845,6 +938,8 @@ const ELMOS_EXPERT=(()=>{
    }
    renderOutputPreview();invalidateOutputPlan();
   });
+  // Prompt after a completed edit, not while the user is typing a number.
+  $('outputManualDspLimit').addEventListener('change',()=>requestOutputPopup());
   $('outputTimedOneWire')?.addEventListener('change',invalidateOutputPlan);
   $('expertOutputMode').addEventListener('change',()=>{
    modeChoiceEdited=true;
@@ -869,6 +964,7 @@ const ELMOS_EXPERT=(()=>{
     invalidateOutputPlan();
     show('expertOutputMsg','Standard 10–90 % VDD eingesetzt: S0 '+(vdd*0.1).toFixed(3)+' V, S1 '+(vdd*0.9).toFixed(3)+' V. Keine Änderung am Chip.','success');
    }catch(e){show('expertOutputMsg',e.message,'error');invalidateOutputPlan()}
+   requestOutputPopup();
   });
   for(const id of ['psscVdd','psscS0','psscS1']){
    $(id).addEventListener('input',()=>{
