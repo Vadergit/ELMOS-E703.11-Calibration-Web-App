@@ -2392,7 +2392,8 @@ if(typeof document!=='undefined') (function UI(){
    // not a power-cycle proof. The write gate below still requires both.
    const available=analogPinBlocked&&st.iface==='plc'&&hasCurrentNvmBackup()&&startup.ok;
    const owner=available?st.sessionIndex+':'+st.uid.hex:'';
-   if(timedOneWire.dataset.owner!==owner)timedOneWire.checked=!!owner&&st.adapterKind==='ssp3';
+   // Analog output requires the supported 4-ms conversion; not a user preference.
+   timedOneWire.checked=!!owner;
    timedOneWire.dataset.owner=owner;
    timedOneWire.disabled=!available;
    $('outputTimedOneWireOption').hidden=!analogPinBlocked;
@@ -2400,7 +2401,7 @@ if(typeof document!=='undefined') (function UI(){
   if(outputStatus&&analogPinBlocked){
    const ready=timedOneWireReady(st.nvmBackup);
    outputStatus.textContent=timedOneWire&&!timedOneWire.disabled?
-    'AODO ist im Original-NVM für One-Wire belegt. Die 4-ms-Umstellung kann jetzt vorgemerkt werden. Die RAM-Verbindung bleibt aktiv. '+
+    'AODO ist im Original-NVM für One-Wire belegt. Das 4-ms-Startfenster wird automatisch für das NVM vorgemerkt. Die RAM-Verbindung bleibt aktiv. '+
     (ready?'Aktive One-Wire-Verbindung und Original-NVM bestätigt. Nach dem Speichern Analogausgang und erneute Verbindung im 4-ms-Fenster am Prüfstand testen.':st.adapterKind==='ssp3'?'Schreibfreigabe fehlt: aktive One-Wire-Adresse, RAM-Schnittstellenregister und Original-NVM müssen übereinstimmen; Recovery-Schutz beachten.':'DIY-Programmer: '+timedBridgeBlockReason(st.nvmBackup)):
     'Original-NVM und aktuelle Chip-UID bestätigen, um die 4-ms-Umstellung vorzumerken.';
    outputStatus.className='callout warn';
@@ -5660,7 +5661,7 @@ if(typeof document!=='undefined') (function UI(){
      Number($('psscVdd').value),st.calfit.outputLimit);
     outputPlan={
      mode:selectedOutputMode,scaleEnabled:true,
-     timedOneWire:st.adapterKind==='ssp3'&&CAL.aodoPinBlocked(st.nvmBackup)&&$('outputTimedOneWire')?.checked===true,
+     timedOneWire:st.iface==='plc'&&CAL.aodoPinBlocked(st.nvmBackup),
      gain:scaling.gain,offset:scaling.offset,
      clipping:{mode:$('outputClippingMode').value,
       low:$('outputClipLow').valueAsNumber,high:$('outputClipHigh').valueAsNumber,
@@ -5731,6 +5732,8 @@ if(typeof document!=='undefined') (function UI(){
      calibrationBeforeAlarm:image.after.slice()};
    }
    const finalMode=(image.after[16]>>9)&7;
+   if(st.iface==='plc'&&selectedOutputMode!=='onewire'&&finalMode>=1&&finalMode<=3&&((image.after[17]&4)||(image.after[18]&0x3000)))
+    throw Error('Analogausgang benötigt das 4-ms-One-Wire-Startfenster. Original-NVM und geprüfte Umstellung kontrollieren; keine NVM-Freigabe.');
    if(finalMode>=1&&finalMode<=3&&(image.after[16]&0x40)){
     const gain=CAL.fromQ(image.after[58],12),offset=CAL.fromQ(image.after[57],12)*32768;
     if(Math.max(Math.abs(offset-gain*st.calfit.outputLimit),Math.abs(offset+gain*st.calfit.outputLimit))>32767)
@@ -5981,6 +5984,9 @@ if(typeof document!=='undefined') (function UI(){
    const id=st.uid?.hex;
    if(!id||st.uid.ser0!==st.nvmBackup[0]||st.uid.ser1!==st.nvmBackup[1])throw Error('48-Bit-Chip-UID muss vor dem Schreiben verifiziert werden');
    const initial=st.calImage.before,modified=st.calImage.after;
+   const finalAnalogMode=(modified[16]>>9)&7;
+   if(!restoring&&!alarmOnly&&st.iface==='plc'&&st.expertOutputPlan?.mode!=='onewire'&&finalAnalogMode>=1&&finalAnalogMode<=3&&((modified[17]&4)||(modified[18]&0x3000)))
+    throw Error('Analog-NVM: 4-ms-One-Wire-Startfenster fehlt. Ausgang erneut prüfen.');
    // Freeze the measured reference before other archive/UI callbacks can
    // change the active fit or clear the current calibration points.
    const temperatureFitOrder=st.calfit?.orderT;

@@ -99,3 +99,14 @@ test('v0.7.182 field trace: startup_com=1 yields 0x6C05 in RAM without copying i
  const after=C.prepareOutputConfig(w,{mode:'1',scaleEnabled:true,timedOneWire:true,gain:scaling.gain,offset:scaling.offset,clipping:{mode:'on',low:.25,high:4.75,vdd:5}},30000,{interfaceMode:'plc'});
  assert.equal(after[17],0x6c02);assert.equal(after[18],w[18]);assert.equal(after[19],w[19]);assert.equal(w[17],0x6c06);
  });
+
+ test('Analog PLC 4-ms conversion is mandatory, not an opt-in checkbox',()=>{
+ const expert=fs.readFileSync(path.join(__dirname,'..','expert.js'),'utf8');
+ const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+ assert.match(app,/timedOneWire\.checked=!!owner;/);
+ assert.doesNotMatch(app,/timedOneWire\.checked=!!owner&&st\.adapterKind/);
+ assert.match(expert,/timedOneWire:isAnalog\(\$\('expertOutputMode'\)\.value\)&&st\.iface==='plc'/);
+ assert.match(html,/id="outputTimedOneWire" type="checkbox" hidden disabled/);
+ assert.match(app,/Analog-NVM: 4-ms-One-Wire-Startfenster fehlt/);
+ assert.match(app,/selectedOutputMode!=='onewire'&&finalMode>=1/);
+ });

@@ -1,3 +1,7 @@
+## v0.7.302 – 4-ms-One-Wire-Startfenster für Analogbetrieb verbindlich
+
+Im geprüften PLC-Umstellungspfad wird das 4-ms-Startfenster automatisch vorgemerkt (SSP3 und unterstützte DIY-Bridge); keine abwählbare Checkbox mehr. Bereits vorhandene 4-ms-Konfiguration bleibt erhalten. Andere nicht permanent konfigurierte Startfenster werden nicht ungeprüft umgeschrieben; ein abweichendes analoges PLC-Ziel-NVM wird gesperrt. One Wire only, I²C, Recovery und bestehende Schreibschutz-/Kaltstartprüfungen bleiben unverändert. Die RAM-Kommunikation wird erst beim späteren Sensorneustart von der neuen NVM-Konfiguration abgelöst.
+
 ## v0.7.301 – Kalibrier-RAM und Ausgangsvorgaben trennen
 
 Bei neuen DSP-Koeffizienten wird der ursprüngliche RAM-Zustand UID-gebunden gesichert. Für aktive analoge AODO-Skalierung gilt während der DSP-Prüfung eine temporäre, begrenzte RAM-Skalierung (Faktor 0.75, Offset 0). Ausgangssollwerte, AFE, Temperaturpfad ohne neue Temperaturberechnung, Kommunikation und NVM bleiben unverändert. Frische DSP-Konversion statt Altstatus nach RAM-Übernahme. Neue Messpunkte/Referenzwerte invalidieren abgeleitete Ausgangspläne. Beim bestätigten Abbruch werden gesicherte DSP-/AODO-RAM-Werte rückgelesen und wiederhergestellt; andere RAM-Einstellungen bleiben unverändert. Das endgültige NVM darf keine übersteuernde analoge AODO-Skalierung enthalten. Keine Änderung an Firmware oder geschützten NVM-Bereichen. PWM/FM behalten ihre bisherige Behandlung.

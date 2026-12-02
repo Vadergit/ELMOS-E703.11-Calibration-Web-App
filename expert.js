@@ -373,7 +373,7 @@ const ELMOS_EXPERT=(()=>{
    }catch(e){$('expertRegisterDump').textContent=e.message}finally{if(live&&st.chip)startLive()}
   }
   const outputValues=()=>({mode:$('expertOutputMode').value,scaleEnabled:$('expertScaleEnable').checked,
-   timedOneWire:isAnalog($('expertOutputMode').value)&&!$('outputTimedOneWire')?.disabled&&$('outputTimedOneWire')?.checked===true,
+   timedOneWire:isAnalog($('expertOutputMode').value)&&st.iface==='plc'&&st.nvmBackupVerified&&st.nvmBackup?.length===64&&CAL.aodoPinBlocked(st.nvmBackup),
    gain:Number($('expertScaleGain').value),offset:Number($('expertScaleOffset').value),pwmPeriod:Number($('expertPwmPeriod').value),
    clipping:isAnalog($('expertOutputMode').value)?{mode:$('outputClippingMode').value,
     low:$('outputClipLow').valueAsNumber,high:$('outputClipHigh').valueAsNumber,
