@@ -15,7 +15,7 @@ const ELMOS_EXPERT=(()=>{
   const hysteresis=word(r.lo)&&word(r.hi)?[r.lo&3,r.hi&3]:null;
   return {mode,scaled,limited,gain,offset,endpoint,clipping,hysteresis,pwmPeriod:mode===4?r.ao:null};
  }
- function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange}){
+ function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -381,9 +381,38 @@ const ELMOS_EXPERT=(()=>{
 
   let manualScaling=false,modeChoiceEdited=false,outputEdited=false,outputReadback=null,lastOutputUid=null,targetHydrated=false,targetNote='';
   const isAnalog=mode=>['1','2','3'].includes(String(mode));
+  // A manual endpoint is an output calculation reference, not a calibration profile.
+  // Never carry it to another UID, port or connection session.
+  let manualOutputReference=null;
+  function manualReferenceCurrent(){
+   return !!(manualOutputReference&&st.chip&&st.port&&st.uid?.hex&&
+    manualOutputReference.uid===st.uid.hex&&manualOutputReference.port===st.port&&manualOutputReference.session===st.sessionIndex);
+  }
   function currentLimit(){
    if(st.calStaged&&st.calfit)return st.calfit.outputLimit;
+   if(manualReferenceCurrent()){
+    const value=manualOutputReference.limit;
+    return Number.isInteger(value)&&value>=1000&&value<=32000?value:undefined;
+   }
    return getActiveDSPRange()?.limit;
+  }
+  function renderOutputReference(){
+   const field=$('outputManualDspLimit'),panel=$('outputDspReference'),hint=$('outputDspReferenceHint');
+   const staged=!!(st.calStaged&&st.calfit),connected=!!(st.chip&&st.port&&st.uid?.hex);
+   if(manualOutputReference&&(!manualReferenceCurrent()||staged)){
+    manualOutputReference=null;field.value='';
+   }
+   const automatic=staged?st.calfit.outputLimit:getActiveDSPRange()?.limit;
+   const manual=manualReferenceCurrent(),limit=currentLimit(),mode=$('expertOutputMode').value;
+   panel.hidden=!['1','2','3','4','5'].includes(mode);
+   field.disabled=!connected||staged||!!(st.writing||st.nvmWorking||st.calTask);
+   field.placeholder=Number.isInteger(automatic)?String(automatic):'z. B. 30000';
+   const candidate=!staged&&!manual&&!Number.isInteger(automatic)?getSuggestedOutputRange()?.limit:null;
+   hint.textContent=staged?'DSP-Endwert aus dem laufenden Abgleich (gesperrt).':
+    manual?(Number.isInteger(limit)?'Manuelle Ausgangsreferenz ±'+limit.toLocaleString('de-CH')+' Digits. DSP-Kalibrierung bleibt unverändert. Endpunkte am Prüfstand kontrollieren.':'Bitte einen ganzzahligen Endwert von 1’000 bis 32’000 eingeben.'):
+    Number.isInteger(automatic)?'Bestätigter DSP-Endwert ±'+automatic.toLocaleString('de-CH')+' Digits. Leer lassen für automatische Übernahme.':
+    'Kein bestätigter DSP-Endwert. Tatsächlichen Endwert des bestehenden Abgleichs eingeben.'+
+    (Number.isInteger(candidate)&&candidate>=1000&&candidate<=32000?' Unverbindlicher Vorschlag aus bisheriger 10–90-%-Skalierung: ±'+candidate.toLocaleString('de-CH')+' Digits. Vor Übernahme prüfen.':'');
   }
   function refreshOutputReadback(){
    const status=$('psscCurrentOutputStatus'),actual=$('psscOutputActual');
@@ -395,7 +424,7 @@ const ELMOS_EXPERT=(()=>{
    const vdd=Number($('psscVdd').value),limit=currentLimit(),d=decodeOutputReadback(r,vdd,limit);
    const modeLabel=['High-Z','Analog Ratiometric · DAC 0','Analog Ratiometric · DAC 1','Analog Ratiometric · DAC 2','PWM','FM','Alarm','SDA'];
    const v=x=>Number.isFinite(x)?x.toFixed(4)+' V':'—';
-   const endpoints=d.endpoint?' · S0/S1 rechnerisch '+d.endpoint.map(v).join(' / ')+' bei VDD '+vdd+' V, DSP ±'+limit:' · S0/S1 ohne bestätigten DSP-Bereich nicht bestimmbar';
+   const endpoints=d.endpoint?' · S0/S1 rechnerisch '+d.endpoint.map(v).join(' / ')+' bei VDD '+vdd+' V, DSP ±'+limit+(manualReferenceCurrent()?' (manuelle Referenz)':''):' · S0/S1 ohne bekannte DSP-Referenz nicht bestimmbar';
    const clipping=d.limited?'aktiv':'inaktiv';
    if(actual)actual.textContent='Ist-Ausgang (RAM): '+modeLabel[d.mode]+' · Scaling '+(d.scaled?'ein':'aus')+' · Clipping '+clipping+(d.clipping&&d.limited?' ('+d.clipping.map(v).join(' / ')+')':'')+(d.mode>=1&&d.mode<=3?endpoints:'');
    if(status)status.textContent='RAM · '+modeLabel[d.mode]+' · scale_en '+(d.scaled?'ein':'aus')+' · AODO_F '+(d.gain===null?'—':d.gain.toFixed(6))+' · AODO_O '+(d.offset===null?'—':d.offset.toFixed(6))+' · CFG_EN=0x'+hx(r.en)+' · CFG_AODO=0x'+hx(r.ao)+' · LIMIT '+(d.clipping?d.clipping.map(v).join(' / '):'nicht gelesen')+' · Hysterese '+(d.hysteresis?.join(' / ')??'—')+'. Keine externe Spannungsmessung.';
@@ -448,14 +477,15 @@ const ELMOS_EXPERT=(()=>{
   }
 
   function renderOutputPreview(){
+   renderOutputReference();
    refreshOutputReadback();
    const mode=$('expertOutputMode').value,limit=currentLimit();
    $('psscOutputLimit').value=Number.isInteger(limit)?'±'+limit.toLocaleString('de-CH'):'Ungültig';
    const label=$('psscScalingSource');
    if(label){
     label.textContent=Number.isInteger(limit)?
-     'DSP-Endwert aus dem aktuellen Abgleich oder dem bestätigten Profil dieses Sensors. ADC_S ist davon unabhängig.':
-     'DSP-Endwert unbekannt. Ein passender gespeicherter Abgleich oder eine neue RAM-Kalibrierung ist erforderlich.';
+     (manualReferenceCurrent()?'Manuell definierte Ausgangsreferenz. DSP-Koeffizienten bleiben unverändert.':'DSP-Endwert aus dem aktuellen Abgleich oder dem bestätigten Profil dieses Sensors. ADC_S ist davon unabhängig.'):
+     'DSP-Endwert unbekannt. Bestätigtes Profil verwenden oder Endwert für den Ausgang manuell definieren.';
    }
    $('psscDspS0').textContent=Number.isInteger(limit)?'−'+limit.toLocaleString('de-CH'):'—';
    $('psscDspS1').textContent=Number.isInteger(limit)?'+'+limit.toLocaleString('de-CH'):'—';
@@ -470,7 +500,7 @@ const ELMOS_EXPERT=(()=>{
    if(!Number.isFinite(vdd)||vdd<2.7||vdd>5.5){
     message='Ungültige Versorgung: VDD muss zwischen 2.7 und 5.5 V liegen.';kind='error';
    }else if(!Number.isInteger(limit)||limit<1000||limit>32000){
-    message='Ungültiger DSP-Zielbereich: ±1’000 bis ±32’000 Digits einstellen.';kind='error';
+    message='DSP-Endwert fehlt oder ist ungültig. Unter DSP-Referenz ±1’000 bis ±32’000 Digits definieren.';kind='error';
    }else if(!Number.isFinite(s0)||!Number.isFinite(s1)||s0<vdd*.1-1e-9||s1>vdd*.9+1e-9||s0>=s1){
     message='Ungültige S0/S1-Ziele: beide müssen aufsteigend zwischen '+v(vdd*.1)+' und '+v(vdd*.9)+' liegen.';kind='error';
    }else if(!Number.isFinite(gain)||!Number.isFinite(offset)){
@@ -513,7 +543,7 @@ const ELMOS_EXPERT=(()=>{
    if(!isAnalog($('expertOutputMode').value))throw Error('S0/S1 in Volt nur für Analog Ratiometric verfügbar');
    for(const id of ['psscVdd','psscS0','psscS1'])if($(id).value.trim()==='')throw Error('Bitte S0, S1 und VDD vollständig eingeben');
    const limit=currentLimit();
-   if(!Number.isInteger(limit))throw Error('Kein bestätigter Abgleich mit bekanntem DSP-Endwert vorhanden.');
+   if(!Number.isInteger(limit))throw Error('DSP-Endwert fehlt. Bestätigtes Profil verwenden oder DSP-Referenz für den Ausgang manuell definieren.');
    const result=CAL.analogScaling(Number($('psscS0').value),Number($('psscS1').value),Number($('psscVdd').value),limit);
    $('expertScaleEnable').checked=true;
    $('expertScaleGain').value=String(result.gain);$('expertScaleOffset').value=String(result.offset);
@@ -526,7 +556,7 @@ const ELMOS_EXPERT=(()=>{
      const result=calculateAnalogScaling();invalidateOutputPlan();
      show('expertOutputMsg','Scaling: S0 = '+result.actualVolts[0].toFixed(5)+' V, S1 = '+result.actualVolts[1].toFixed(5)+' V. Bitte prüfen und vormerken.','success');return;
     }
-    if(!Number.isInteger(lim))throw Error('Kein bestätigter Abgleich mit bekanntem DSP-Endwert vorhanden.');
+    if(!Number.isInteger(lim))throw Error('DSP-Endwert fehlt. Bestätigtes Profil verwenden oder DSP-Referenz für den Ausgang manuell definieren.');
     let gain,offset;
     if(mode===4){if(!Number.isInteger(period)||period<2||period>32767)throw Error('PWM-Periode für Vorschlag zwischen 2 und 32’767 wählen');gain=0.32*period/lim;offset=period*0.5/32768;}
     else if(mode===5){gain=11000/lim;offset=14500/32768}
@@ -713,6 +743,17 @@ const ELMOS_EXPERT=(()=>{
    $('outputModeHint').textContent=(hints[mode]||'Unbekannter oder nicht freigegebener Modus')+' Nur verifizierte AODO-Werte werden für NVM vorgemerkt.';
    refreshOutputReadOnly();renderOutputPreview();
   }
+  $('outputManualDspLimit').addEventListener('input',()=>{
+   const field=$('outputManualDspLimit');
+   if(!st.chip||!st.port||!st.uid?.hex||(st.calStaged&&st.calfit)||st.writing||st.nvmWorking||st.calTask)return;
+   manualOutputReference=field.value.trim()===''&&!field.validity.badInput?null:
+    {uid:st.uid.hex,port:st.port,session:st.sessionIndex,limit:field.valueAsNumber};
+   outputEdited=true;manualScaling=false;
+   if(isAnalog($('expertOutputMode').value)){
+    try{calculateAnalogScaling()}catch(_){/* The preview shows missing/invalid endpoints. */}
+   }
+   renderOutputPreview();invalidateOutputPlan();
+  });
   $('outputTimedOneWire')?.addEventListener('change',invalidateOutputPlan);
   $('expertOutputMode').addEventListener('change',()=>{
    modeChoiceEdited=true;
@@ -777,7 +818,7 @@ const ELMOS_EXPERT=(()=>{
   $('expertRestorePreview').addEventListener('click',prepareRestore);
   $('expertBackupImport').addEventListener('change',()=>withProgress('Backup-Datei wird geladen',importFile));
   renderBackups();refreshEEPROMViewer();
-  return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
+  return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
  return {init,decodeOutputReadback}
 })();
