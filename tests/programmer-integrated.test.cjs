@@ -176,3 +176,18 @@ test('mandatory USB restart modal is shown after failed reconnect, not during fl
  assert.match(js,/USB wieder eingesteckt – weiter/);
  assert.match(js,/if\(dialog\.open\)dialog\.close\(\)/);
 });
+
+
+test('ESP32 v0.24 is the default and has all flash parts',()=>{
+ const js=read('programmer-integrated.js');
+ assert.match(js,/'0\.24':'v0\.24-combined-test'/);
+ assert.match(js,/<option value="0\.24" selected>v0\.24<\/option>/);
+ const dir='firmware/releases/esp32-c3/v0.24-combined-test/';
+ const manifest=JSON.parse(read(dir+'manifest.json'));
+ assert.equal(manifest.version,'0.24');
+ assert.equal(manifest.new_install_prompt_erase,false);
+ const build=manifest.builds.find(b=>b.chipFamily==='ESP32-C3');
+ assert.deepEqual(build.parts.map(p=>p.offset),[0,32768,57344,65536]);
+ for(const part of build.parts)assert.ok(fs.statSync(path.join(__dirname,'..',dir,part.path)).size>0);
+ assert.match(read('firmware-update.html'),/ESP32 v0\.24 installieren<\/button>/);
+});

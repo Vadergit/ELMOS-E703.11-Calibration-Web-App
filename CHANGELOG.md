@@ -1,3 +1,8 @@
+## v0.7.348 – Wiki v4.20 und ESP32 v0.24
+
+- Bereits kompilierte ESP32-C3-Kombi-Firmware v0.24 als normale Standardauswahl im integrierten Main-Programmer und separaten Installer. Ältere Versionen bleiben verfügbar; keine automatische Installation, keine Änderung der Firmware-Binärdateien oder Sensor-NVM-Logik. Hardwarevalidierung offen.
+- Wiki DE/EN: 16 Artikel zu Programmer, PLC, Recovery, AFE, DSP, Ausgang, NVM, Filter, Brückenrechner, Nachmessung, Archiv, PDF und Einstellungen aktualisiert. Bestehende Artikel-IDs erhalten.
+
 ## v0.7.347 – Aufgeräumte Einstellungen
 
 - Beta-Neuladen nur bei geänderten Beta-Einstellungen oder nach fehlgeschlagenem Beta-Start sichtbar. «Änderung übernehmen» lädt erst nach bewusster Bestätigung und bestehenden Sicherheitsprüfungen neu. Bei unveränderten, deaktivierten Beta-Funktionen bleiben Hinweise und Button ausgeblendet.
