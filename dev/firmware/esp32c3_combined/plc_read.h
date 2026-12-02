@@ -131,6 +131,8 @@ inline size_t transfer(const uint8_t *request, size_t length, unsigned baud,
   size_t count = 0;
   const uint32_t rxMask = singlePin ? TxMask : RxMask;
 
+  // Remove the power-off bias before normal PLC transmission/reception.
+  gpio_pulldown_dis(Tx);
   // Establish a stable low IFG, including the initial autobaud gap.
   txLevel(false);
   GPIO.enable_w1ts.val = TxMask;
@@ -202,6 +204,13 @@ constexpr uint8_t PsscRamAccess[] = {0x02, 0xFE, 0x06, 0x07, 0x6C, 0x04, 0x4E};
 static_assert(writeCrc(0x06, 0x07, 0x6C, 0x04) == 0x4E);
 
 inline void powerOffBeforeStart() {
+    // Isolate AODO before removing VDD. Never actively short the sensor's
+    // analog output in direct-GPIO4 mode; use a weak pull-down while released.
+    GPIO.out_w1tc.val = EnableMask;
+    GPIO.enable_w1tc.val = TxMask;
+    txLevel(false);
+    gpio_pullup_dis(Tx);
+    gpio_pulldown_en(Tx);
     gpio_set_level(Power, 0);
     gpio_config_t power{};
     power.pin_bit_mask = 1ULL << Power;
