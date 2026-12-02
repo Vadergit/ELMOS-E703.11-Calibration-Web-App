@@ -1,3 +1,9 @@
+## v0.7.337 – Nachmessung mit AODO-Rekonstruktion und Nullpunktstatistik
+
+- Gültige AODO-Rekonstruktion (Standard/RAM-AODO) für den angegebenen kalibrierten Druckbereich zulassen. Sensoridentität, gültiger DSP-Endwert und widerspruchsfreie Bereichszuordnung erforderlich; Rekonstruktionsbasis bleibt im Protokoll sichtbar. Geprüfte passende Sensorprofile ebenfalls automatisch akzeptieren.
+- Toleranzaktivierung und manuelle Bereichsbestätigung vor Prüfstart sichtbar. Toleranzbewertung bleibt optional. Ohne Toleranz «Erfasst», bei fehlender Skalierung «Bewertung offen» statt unspezifischer Meldung. Keine nachträgliche Umwertung historischer Messwerte.
+- Bei konstantem Druck Mittelwert, Schwankungsbreite, Stichproben-Standardabweichung und bei Nullpunktmessung mittlere Nullpunktabweichung berechnen. Ohne bestätigte Skalierung digitale Signalstatistik separat kennzeichnen. Prüfmittelfeld wieder sichtbar.
+
 ## v0.7.336 – Automatische Nachmessungskennwerte
 
 - Maximal- und RMS-Druckabweichung, Endpunkt-Linearität (mindestens drei Druckstufen und 80 % FS Abdeckung je vergleichbarer Rampe), maximale Druckhysterese bei passenden Hin-/Rückmessungen und Wiederholabweichung aus separaten Zyklen. Bestätigte Temperaturabweichung bei Temperaturprüfungen.
