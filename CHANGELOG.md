@@ -1,3 +1,10 @@
+## v0.7.334 – Nachmessung: Prüfmittel und geführter Prüfablauf
+
+- Prüfmittel und Zertifikatsreferenz als lokale persönliche Vorgabe; bei der Nachmessung editierbar und im PDF angezeigt.
+- Nachträgliche Bearbeitung von Name der Nachmessung, Prüfer, Prüfmittel und Zertifikatsreferenz in der Abschlussübersicht und im Archiv. Änderungen werden dokumentiert; Messwerte bleiben unverändert, bestehender Dateiname bleibt erhalten.
+- Automatisch zum nächsten Prüfpunkt nach erfolgreich gespeichertem Messwert. Bei Aufnahme-/Speicherfehlern bleibt der Punkt aktiv. Abschluss und Speicherung bleiben bewusst explizit.
+- Solldruck am Prüfstand deutlich grösser, mit Einheit; Referenzdruck weiterhin editierbar.
+
 ## v0.7.333 – Adapter-Version im Nachmessungs-PDF
 
 - «Verwendeter Adapter» ohne Zusatz «(automatisch)»; rechts daneben die gespeicherte Adapter-Firmware. Fehlende Versionen bleiben als «–» gekennzeichnet.
