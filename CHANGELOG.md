@@ -1,3 +1,8 @@
+## v0.7.339 – Toleranz vor der Nachmessung festlegen
+
+- Toleranzaktivierung und relevante Grenzwerte zusammen im Prüfplan vor dem Start. Druck- und Temperaturgrenzen je nach Prüfart sichtbar. Toleranzbewertung bleibt optional (0.2 % FS / 1 °C als bisherige Startwerte).
+- Beim Prüfstart werden die gewählten Grenzen im Prüfprotokoll fixiert; alle Messpunkte und Wiederholungen verwenden dieselben Grenzen. In der Messansicht erscheint nur eine Zusammenfassung; keine versehentliche Änderung zwischen Punkten.
+
 ## v0.7.338 – Individuelle PDF-Gestaltung
 
 - Unter Persönliche Einstellungen → PDF-Gestaltung: Standard, Kompakt, Ultra-kompakt und kompakte Informationsblöcke nebeneinander; Bilder oben/unten und normale/kompakte Bildgrösse. Lokale automatische Speicherung.
