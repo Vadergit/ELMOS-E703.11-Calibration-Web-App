@@ -1,3 +1,8 @@
+## v0.7.328 – Standardausgang ohne unnötige Warnung
+
+- 10–90 % VDD (bei 5 V: 0.5–4.5 V) und andere gültige Ausgangsziele werden ohne künstlichen Spannungs-/Gain-Reservevorschlag akzeptiert. Vorschläge nur bei tatsächlichen Linearitäts-, Clipping- oder Registergrenzen. DSP-Referenz- und DSP-Sättigungswarnungen bleiben unverändert.
+- Regressionstests aktualisiert; vollständige Browser-, CI- und Hardwareprüfung offen.
+
 ## v0.7.327 – Aktives Popup für Ausgangsvorschläge
 
 - Bei abgeschlossenen Benutzereingaben sowie Berechnen/Vormerken ein modales Fenster für fehlende DSP-Referenz, knappe DSP-Reserve oder vorgeschlagene S0/S1 anzeigen. Übernahme oder Beibehalten explizit wählen; kein Popup während Live-Abfragen. Aus bestehender 10–90-%-Skalierung abgeleitete Referenz bleibt eine zu prüfende Annahme.
