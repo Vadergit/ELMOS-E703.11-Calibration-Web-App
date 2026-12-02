@@ -183,7 +183,7 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
    field(tr('ADC-Hub [Digits]','ADC span [digits]'),n(climate.afe?.matrixHub,0))+field('NVM',String(climate.nvmWritten??false))+
    '</div><p class="muted">'+escape(tr('Referenzen: gemessener Kammer- und Druckregler-Istwert, keine externe Analogspannungsmessung.','References: measured chamber and pressure controller readings, no external analog voltage measurement.'))+'</p>'+
    '<table><thead><tr><th>Phase</th><th>Ref. °C</th><th>Ref. bar</th><th>DSP_T °C</th><th>Δ °C</th><th>DSP_S bar</th><th>Δ bar</th><th>'+escape(tr('Ergebnis','Result'))+'</th></tr></thead><tbody>'+climateRows+'</tbody></table>':'';
-  return '<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
+  const markup='<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
    escape(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Calibration_'+(record.chipUID||'Unknown')+'_'+(record.id||''))+
    '</title><style>'+css+'</style></head><body>'+
    '<div class="toolbar"><span>'+escape(tr('Im Druckdialog «Als PDF speichern» wählen.','Choose Save as PDF in the print dialog.'))+
@@ -194,10 +194,10 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
    '<div class="muted">'+escape(date(record.startedAt))+' – '+escape(date(record.endedAt))+'</div></div>'+
    (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<strong>'+escape(status(state))+'</strong>'):'<strong>'+escape(status(state))+'</strong>')+'</header>'+
    '<div class="metrics">'+summaryCards+'</div>'+
-   '<h2>'+escape(tr('Sensor, Werkzeug und Aufzeichnung','Sensor, tool and recording'))+'</h2><div class="grid">'+
-   deviceFields.map(([a,b])=>field(a,b)).join('')+'</div>'+
+   '<div class="report-front"><section class="report-front-section"><h2>'+escape(tr('Sensor, Werkzeug und Aufzeichnung','Sensor, tool and recording'))+'</h2><div class="grid">'+
+   deviceFields.map(([a,b])=>field(a,b)).join('')+'</div></section><section class="report-front-section">'+
    '<h2>'+escape(tr('Kalibrierung, DSP und NVM','Calibration, DSP and NVM'))+'</h2><div class="grid">'+
-   fitFields.map(([a,b])=>field(a,b)).join('')+'</div>'+
+   fitFields.map(([a,b])=>field(a,b)).join('')+'</div></section></div>'+
    '<h2>'+escape(tr('Aufgenommene Kalibrierpunkte','Recorded calibration points'))+'</h2>'+
    '<table><thead><tr><th>#</th><th>'+escape(tr('Zeit','Time'))+'</th><th>'+
    escape(tr('Punkt','Point'))+'</th><th>'+escape(tr('Referenz','Reference'))+'</th><th>'+
@@ -222,6 +222,7 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
     'This document reproduces recorded calibration and verification data. A completed archive status alone does not establish a fully passed independent DSP or NVM verification. Technical source data and complete events remain available in JSON.'))+'</p>'+
    '<div class="footer"><span>ELMOS E703.11 · '+escape(tr('Lokaler Kalibrierbericht','Local calibration report'))+
    '</span><span>'+escape(record.id||'')+' · '+escape(tr('Erstellt','Generated'))+' '+escape(date(new Date().toISOString()))+'</span></div></main></body></html>';
+  return typeof window!=='undefined'&&window.ELMOS_REPORT_LAYOUT?window.ELMOS_REPORT_LAYOUT.decorate(markup):markup;
  }
  function print(record){
   if(!record||record.type!=='calibration')return false;
