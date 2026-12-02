@@ -15,5 +15,7 @@ test('pressure card is the tooltip trigger without a question-mark button',()=>{
  assert.match(app,/tooltip\.hidden=!connected/);
  assert.match(app,/pressureCard\.setAttribute\('tabindex','0'\)/);
  assert.match(app,/pressureCard\.removeAttribute\('tabindex'\)/);
- assert.match(app,/AODO-Endwert: /);assert.match(app,/Verwendeter DSP-Endwert: /);
+ assert.match(app,/AODO-Endwert: /);assert.match(app,/Verwendeter DSP-Bereich: /);
+ assert.match(app,/ref\.range\?\.dspMin\)\?fmt\(ref\.range\.dspMin\)\+' bis '\+fmt\(ref\.range\.dspMax\)/);
+ assert.match(app,/Verwendet: rekonstruierter DSP-Endwert \(Annahme, nicht unabhängig verifiziert\)/);
 });
