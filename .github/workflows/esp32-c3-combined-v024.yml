@@ -3,8 +3,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'dev/firmware/esp32c3_combined/**'
-      - 'dev/firmware/libraries/**'
+      - 'firmware/esp32c3_combined_v024/**'
+      - 'firmware/libraries/**'
       - '.github/workflows/esp32-c3-combined-v024.yml'
   workflow_dispatch:
 permissions:
@@ -26,15 +26,20 @@ jobs:
       - name: Compile combined firmware
         run: |
           mkdir -p build/combined
-          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --libraries dev/firmware/libraries --output-dir build/combined dev/firmware/esp32c3_combined
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --libraries firmware/libraries --output-dir build/combined firmware/esp32c3_combined_v024
+      - name: Verify Codex startup profile and version
+        run: |
+          grep -Fq '{100000,100,400,100,true}' firmware/esp32c3_combined_v024/esp32c3_combined_v024.ino
+          grep -Fq 'bridge v0.24"' firmware/esp32c3_combined_v024/esp32c3_combined_v024.ino
+          strings build/combined/esp32c3_combined_v024.ino.bin | grep -F 'bridge v0.24'
       - name: Prepare flash files and checksums
         run: |
           set -euo pipefail
-          dest=firmware/releases/esp32-c3/v0.24-combined-test
+          dest=firmware/releases/esp32-c3/v0.24-combined
           mkdir -p "$dest"
-          cp build/combined/esp32c3_combined.ino.bin "$dest/application.bin"
-          cp build/combined/esp32c3_combined.ino.bootloader.bin "$dest/bootloader.bin"
-          cp build/combined/esp32c3_combined.ino.partitions.bin "$dest/partitions.bin"
+          cp build/combined/esp32c3_combined_v024.ino.bin "$dest/application.bin"
+          cp build/combined/esp32c3_combined_v024.ino.bootloader.bin "$dest/bootloader.bin"
+          cp build/combined/esp32c3_combined_v024.ino.partitions.bin "$dest/partitions.bin"
           cp firmware/releases/esp32-c3/v0.10/boot_app0.bin "$dest/boot_app0.bin"
           for file in application.bin bootloader.bin partitions.bin boot_app0.bin; do test -s "$dest/$file"; done
           cat > "$dest/manifest.json" <<'MANIFEST'
@@ -44,28 +49,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: esp32-c3-combined-v0.24
-          path: firmware/releases/esp32-c3/v0.24-combined-test/
+          path: firmware/releases/esp32-c3/v0.24-combined/
       - name: Publish compiled release
         if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("firmware-update.html")
-          s = p.read_text()
-          anchor = '<esp-web-install-button manifest="firmware/releases/esp32-c3/v0.23-combined-test/manifest.json">'
-          new = '<p class="note"><strong>v0.24 – Testfirmware:</strong> GPIO4 beim Abschalten auf Low vorbereitet und schwach heruntergezogen, GPIO5 deaktiviert. PLC-Telegramme, Wartezeiten und NVM unverändert. Hardwarevalidierung ausstehend.</p>\n    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.24-combined-test/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.24 installieren (Test)</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>\n    '
-          if 'manifest="firmware/releases/esp32-c3/v0.24-combined-test/manifest.json"' not in s:
-              assert anchor in s
-              s = s.replace(anchor, new + anchor, 1)
-              s = s.replace('v0.23 (Test) /', 'v0.24 / v0.23 (Test) /', 1)
-              p.write_text(s)
-          PY
-          git add firmware/releases/esp32-c3/v0.24-combined-test firmware-update.html
+          (cd firmware/releases/esp32-c3/v0.24-combined && sha256sum -c SHA256SUMS.txt)
+          node --test tests/programmer-integrated.test.cjs
+          git add firmware/releases/esp32-c3/v0.24-combined
           if ! git diff --cached --quiet; then
-            git commit -m "release: compiled ESP32-C3 combined v0.24"
+            git commit -m "release: compiled Codex ESP32-C3 v0.24"
             git pull --rebase origin main
             git push origin HEAD:main
           fi

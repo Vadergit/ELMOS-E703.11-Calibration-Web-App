@@ -1,3 +1,8 @@
+## v0.7.349 – ESP32 v0.24 aus Codex-Stand neu aufbauen
+
+- v0.24 bleibt Standardauswahl. Neuer, separater Release-Pfad verhindert das erneute Flashen der bisherigen DEV-v0.24. Exakter Codex-Quellstand cc91b172d550e91dedcba47e8fc90ccf89bf38f1 (v0.21+plc-100k), nur die .VERSION-Kennung geändert. Vorhandene v0.21-Binärdateien bleiben unverändert.
+- GitHub Actions kompiliert und veröffentlicht die neue v0.24; bis die neuen Dateien vorhanden sind, kann sie nicht installiert werden. Recovery enthalten; separate PLC-Stabilitätsdiagnose weiterhin mit v0.23. Wiki DE/EN v4.21 korrigiert. Hardwareprüfung offen.
+
 ## v0.7.348 – Wiki v4.20 und ESP32 v0.24
 
 - Bereits kompilierte ESP32-C3-Kombi-Firmware v0.24 als normale Standardauswahl im integrierten Main-Programmer und separaten Installer. Ältere Versionen bleiben verfügbar; keine automatische Installation, keine Änderung der Firmware-Binärdateien oder Sensor-NVM-Logik. Hardwarevalidierung offen.

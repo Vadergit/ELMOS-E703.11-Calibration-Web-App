@@ -2738,7 +2738,7 @@ if(typeof document!=='undefined') (function UI(){
  function stabilityEligibility(){
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed)return 'Zuerst den ESP32 im Kalibrator verbinden.';
   if(st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc')return 'Die Stabilitätsanalyse benötigt einen ESP32 im One-Wire-Modus.';
-  if(!debugTrace.bridgeInfo?.capabilities?.includes('PLC_STABILITY_DIAG_V1'))return 'Firmware v0.23 oder neuer installieren.';
+  if(!debugTrace.bridgeInfo?.capabilities?.includes('PLC_STABILITY_DIAG_V1'))return 'Firmware v0.23 mit PLC-Stabilitätsdiagnose installieren.';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
   return '';
  }

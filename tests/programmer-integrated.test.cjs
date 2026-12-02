@@ -182,7 +182,14 @@ test('ESP32 v0.24 is the default and has all flash parts',()=>{
  const js=read('programmer-integrated.js');
  assert.match(js,/'0\.24':'v0\.24-combined-test'/);
  assert.match(js,/<option value="0\.24" selected>v0\.24<\/option>/);
- const dir='firmware/releases/esp32-c3/v0.24-combined-test/';
+ const dir='firmware/releases/esp32-c3/v0.24-combined/';
+ const fw=read('firmware/esp32c3_combined_v024/esp32c3_combined_v024.ino');
+ assert.match(fw,/{100000,100,400,100,true}/);
+ assert.match(fw,/bridge v0\.24"/);
+ assert.doesNotMatch(js,/v0\.24-combined-test/);
+ assert.match(read('firmware-update.html'),/v0\.24-combined\/manifest\.json/);
+ // The initial build commit must not fall back to any previous v0.24 binary.
+ if(!fs.existsSync(path.join(__dirname,'..',dir,'manifest.json')))return;
  const manifest=JSON.parse(read(dir+'manifest.json'));
  assert.equal(manifest.version,'0.24');
  assert.equal(manifest.new_install_prompt_erase,false);

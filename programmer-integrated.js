@@ -6,7 +6,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const runtimeFilters=[{usbVendorId:0x2341,usbProductId:0x8036},{usbVendorId:0x2a03,usbProductId:0x8036},{usbVendorId:0x1b4f,usbProductId:0x9204},{usbVendorId:0x1b4f,usbProductId:0x9206}];
 const bootFilters=[{usbVendorId:0x2341,usbProductId:0x0036},{usbVendorId:0x2a03,usbProductId:0x0036},{usbVendorId:0x1b4f,usbProductId:0x9203},{usbVendorId:0x1b4f,usbProductId:0x9205}];
 const espFilters=[{usbVendorId:0x303a,usbProductId:0x1001}];
-const versions={'0.24':'v0.24-combined-test','0.23':'v0.23-combined-test','0.21':'v0.21-combined','0.20':'v0.20-combined-dev','0.17':'v0.17','0.16':'v0.16','0.14':'v0.14'};
+const versions={'0.24':'v0.24-combined','0.23':'v0.23-combined-test','0.21':'v0.21-combined','0.20':'v0.20-combined-dev','0.17':'v0.17','0.16':'v0.16','0.14':'v0.14'};
 const matches=(p,filters)=>filters.some(f=>{const i=p.getInfo();return i.usbVendorId===f.usbVendorId&&i.usbProductId===f.usbProductId});
 function checkClock(port,clock){
  const i=port.getInfo();
