@@ -1,3 +1,8 @@
+## DEV v0.7.315 – sichtbarer Diagnosefortschritt und Timeout-Behandlung
+
+- Fixierter Aktivitätsbereich mit Spinner, Gesamt-/Phasenlaufzeit, abgeschlossenen Schritten und Datenübertragungsstatus. Keine simulierte Messfortschrittsanzeige; autonome Phasen melden erst am Ende zurück.
+- Antwort-Timeouts einschliesslich Teilantwort im JSON. Bestätigtes Diagnoseende am vorhandenen USB-Port versuchen; bei fehlender Bestätigung sichere Sperre mit erneutem Prüfbutton und Export erhalten. Keine automatische Sensor-Neuinitialisierung. Firmware v0.23 unverändert.
+
 ## DEV v0.7.314 – integrierte PLC-Diagnose
 
 - Diagnose als Dialog mit exklusiver Übernahme der vorhandenen USB-Sitzung; kein erneutes Öffnen oder Auswählen. Verdrahtung und Versorgungssteuerung werden übernommen. Auto-Reconnect und Live-Abfragen pausieren. Nach Diagnoseende alte Sensor-Schreibfreigaben invalidiert; keine automatische Neuinitialisierung nach Fehler. Firmwareversion aus echter .VERSION-Antwort in Kopfzeile und Verbindungsübersicht. ESP32-Firmware v0.23 unverändert.
