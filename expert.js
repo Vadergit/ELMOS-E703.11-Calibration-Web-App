@@ -15,16 +15,25 @@ const ELMOS_EXPERT=(()=>{
   const hysteresis=word(r.lo)&&word(r.hi)?[r.lo&3,r.hi&3]:null;
   return {mode,scaled,limited,gain,offset,endpoint,clipping,hysteresis,pwmPeriod:mode===4?r.ao:null};
  }
- // Pure proposal: preserve the actual DSP range; never pretend to recalibrate DSP_S.
- // 1% VDD voltage reserve and 2% Q3.12 gain reserve are engineering recommendations.
+ // Only propose changes when the requested output cannot be represented correctly.
+ // 10–90% VDD is the normal valid target, not a reason for a reserve warning.
  function suggestAnalogTargets(CAL,{s0,s1,vdd,limit,clipping=null}){
   if(![s0,s1,vdd,limit].every(Number.isFinite)||s1<=s0||vdd<2.7||vdd>5.5||
      !Number.isInteger(limit)||limit<1000||limit>32000)return null;
-  const margin=vdd*.01;
-  const low=Math.max(vdd*.1,clipping?.[0]??-Infinity)+margin;
-  const high=Math.min(vdd*.9,clipping?.[1]??Infinity)-margin;
+  const low=Math.max(vdd*.1,clipping?.[0]??-Infinity);
+  const high=Math.min(vdd*.9,clipping?.[1]??Infinity);
   if(!(high>low))return null;
-  const maxGain=Math.floor(32767*.98)/4096;
+  const maxGain=32767/4096;
+  const tolerance=0.025; // same voltage tolerance as analogOutputStatus
+  const fits=(fit,lo,hi)=>fit.gain>0&&fit.gain<=maxGain&&
+   fit.offset>=-8&&fit.offset<=maxGain&&
+   fit.actualVolts.every((v,i)=>Math.abs(v-[lo,hi][i])<=tolerance)&&
+   fit.actualVolts[0]>=low-0.001&&fit.actualVolts[1]<=high+0.001;
+  // Accept valid targets including exact 10/90% and register quantisation.
+  try{
+   const fit=CAL.analogScaling(s0,s1,vdd,limit);
+   if(fits(fit,s0,s1))return null;
+  }catch(_){/* Try a representable alternative. */}
   const maxSpan=maxGain*limit*vdd/32768;
   const span=Math.min(s1-s0,high-low,maxSpan);
   if(!(span>0))return null;
@@ -34,8 +43,8 @@ const ELMOS_EXPERT=(()=>{
   if(!(hi>lo)||Math.abs(lo-s0)<1e-6&&Math.abs(hi-s1)<1e-6)return null;
   try{
    const fit=CAL.analogScaling(lo,hi,vdd,limit);
-   if(fit.gain>maxGain||fit.actualVolts[0]<low-0.001||fit.actualVolts[1]>high+0.001)return null;
-   return {s0:lo,s1:hi,margin,fit};
+   if(!fits(fit,lo,hi))return null;
+   return {s0:lo,s1:hi,fit};
   }catch(_){return null;}
  }
  function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,canRefitOutputDsp=()=>false,refitOutputDsp=()=>{}}){
@@ -555,8 +564,8 @@ const ELMOS_EXPERT=(()=>{
    panel.hidden=!suggestion;
    if(suggestion){
     const fmt=v=>Number(v.toFixed(6)).toString()+' V';
-    $('outputAnalogProposalText').textContent='Ausgangsreserve knapp oder Zielwerte nicht darstellbar. Vorschlag: S0 '+fmt(suggestion.s0)+
-     ' / S1 '+fmt(suggestion.s1)+'. Mehr Abstand zu Linearitäts-/Clippinggrenzen und Reserve für den Gain. DSP-Referenz und Druckkalibrierung bleiben unverändert.';
+    $('outputAnalogProposalText').textContent='Ausgangszielwerte nicht korrekt darstellbar. Vorschlag: S0 '+fmt(suggestion.s0)+
+     ' / S1 '+fmt(suggestion.s1)+'. Anpassung an die zulässigen Linearitäts-, Clipping- und Registergrenzen. DSP-Referenz und Druckkalibrierung bleiben unverändert.';
     $('outputAnalogProposalApply').textContent='S0/S1 '+fmt(suggestion.s0)+' / '+fmt(suggestion.s1)+' übernehmen und neu berechnen';
    }
   }
@@ -680,7 +689,7 @@ const ELMOS_EXPERT=(()=>{
     apply.hidden=choice.kind!=='refit';
     apply.textContent='±30’000 Digits übernehmen und DSP neu berechnen';
    }else{
-    title.textContent='Ausgangsreserve knapp';
+    title.textContent='Ausgangszielwerte nicht darstellbar';
     desc.textContent='Aktuelle Ziele: '+volt(Number($('psscS0').value))+' / '+volt(Number($('psscS1').value))+'.';
     advice.textContent='Vorschlag: '+volt(choice.s0)+' / '+volt(choice.s1)+'. Die Ausgangsskalierung wird neu berechnet; die DSP-Kalibrierung bleibt unverändert.';
     apply.textContent='Vorschlag '+volt(choice.s0)+' / '+volt(choice.s1)+' übernehmen';
