@@ -921,7 +921,7 @@ const ELMOS_ARCHIVE=(()=>{
  }
  function sensorRangeMatches(cfg){
   const live=bridge()?.digitalRange?.();
-  return live?.kind==='ram'&&physicalRangeMatches(cfg,live);
+  return ['ram','profile'].includes(live?.kind)&&physicalRangeMatches(cfg,live);
  }
  function addPressureUI(){
   const group=$('arPressurePathLabel').closest('.ar-grid');
@@ -949,11 +949,12 @@ const ELMOS_ARCHIVE=(()=>{
   $('arPressureSpan').readOnly=true;
   $('arPressureSpan').closest('label').firstChild.textContent='Druck-Messspanne (aus Kalibrierbereich)';
   $('arFixedPressure').closest('label').firstChild.textContent='Konstanter Prüfdruck (gewählte Einheit)';
-  $('arPressureScaleConfirmed').closest('label').lastChild.textContent=
-   ' Die Druckskalierung des digital angezeigten Sensorwerts ist für diesen Sensor unabhängig überprüft.';
+  const confirmation=$('arPressureScaleConfirmed').closest('label');
+  confirmation.lastChild.textContent=' Ich bestätige, dass 0–100 % des digitalen Sensorwerts dem angegebenen kalibrierten Druckbereich entsprechen.';
+  hint.after(confirmation);
   // Remove the now redundant free-text calibration description entirely.
   // Also remove duplicate instrument lists while keeping the remaining optional metadata permanently visible.
-  $('arVerificationInstruments')?.closest('label')?.remove();
+  // Keep the editable test-equipment field and its saved personal default.
   const optional=$('arVerificationDocumentation');
   const fixed=el('section',null,optional.className);
   fixed.id=optional.id;
@@ -966,10 +967,10 @@ const ELMOS_ARCHIVE=(()=>{
    const c=calRange();
    const ok=sensorRangeMatches({calibrationMin:c.min,calibrationMax:c.max,pressureUnit:c.unit,pressureSpan:c.span});
    text('arDigitalRangeHint',ok?
-    ui('Der digitale Sensorwert wird mit einer passenden aktuellen RAM-Kalibrierung angezeigt.',
-     'The digital sensor value is displayed using a matching active RAM calibration.'):
-    ui('Gemessen wird der angezeigte digitale Sensorwert. Falls dessen Druckskalierung nicht bestätigt ist, bleibt die Toleranzbewertung offen. Die Eingabe eines DSP-Endwerts ist nicht nötig.',
-     'The displayed digital sensor value is measured. If its pressure scaling is unconfirmed, the tolerance assessment remains pending. No DSP limit is required.'));
+    ui('Druckskalierung automatisch bestätigt (passende Kalibrierung oder geprüftes Sensorprofil).',
+     'Pressure scaling automatically confirmed (matching calibration or verified sensor profile).'):
+    ui('Druckbereich prüfen und bei bekannter Zuordnung bestätigen. Ohne Bestätigung sind die Prozentwerte auswertbar, aber ohne Gut-/Schlecht-Bewertung.',
+     'Check and confirm the pressure range if known. Without confirmation, percentage readings can be analysed but no pass/fail verdict is given.'));
   }catch(e){text('arDigitalRangeHint',e.message)}
  }
  function autoCalibrationRange(){
@@ -1153,7 +1154,7 @@ const ELMOS_ARCHIVE=(()=>{
    const button=el('button',String(item.index+1),'ar-step-chip '+item.status+(S.step===item.index?' current':''));
    button.type='button';
    const meaning=item.status==='pass'?ui('Bestanden','Passed'):item.status==='fail'?ui('Ausser Toleranz','Out of tolerance'):
-    item.status==='recorded'?ui('Erfasst','Recorded'):item.status==='unknown'?ui('Nicht bewertet','Not assessed'):ui('Noch offen','Pending');
+    item.status==='recorded'?ui('Erfasst','Recorded'):item.status==='unknown'?ui('Skalierung offen','Scaling unconfirmed'):ui('Noch offen','Pending');
    button.title=ui('Prüfpunkt ','Verification point ')+(item.index+1)+' · '+meaning;
    button.setAttribute('aria-current',S.step===item.index?'step':'false');
    button.addEventListener('click',()=>{if(S.measuring)return;S.step=item.index;renderStep()});
@@ -1533,7 +1534,7 @@ const ELMOS_ARCHIVE=(()=>{
     status==='fail'?
     ui('Ausserhalb der Toleranz: Bedingungen prüfen und bei Bedarf erneut messen.','Out of tolerance: check conditions and repeat if needed.'):
     status==='pass'?ui('Prüfpunkt bestanden. Du kannst mit dem nächsten Punkt fortfahren.','Point passed. You can continue to the next point.'):
-    status==='unknown'?ui('Die Auswertung ist offen. Kontrolliere die bestätigte Druck-/Temperaturumrechnung unter «Weitere Einstellungen».','Assessment pending. Check the verified pressure/temperature conversion under Additional settings.'):
+    status==='unknown'?ui('Messwert erfasst. Für die Toleranzbewertung fehlt eine bestätigte Druck- oder Temperaturskalierung.','Reading recorded. Confirmed pressure or temperature scaling is required for the tolerance verdict.'):
     ui('Messwerte und Abweichungen werden ohne Toleranzbewertung erfasst.','Readings and deviations are recorded without tolerance assessment.'));
    $('arPrevious').disabled=S.measuring||S.finishing||S.step===0;
    $('arNext').disabled=S.measuring||S.finishing;
@@ -1586,7 +1587,7 @@ const ELMOS_ARCHIVE=(()=>{
    const value=sample.sensorPercent,sourceKind=sample.dspReference?.source;
    const knownRange=sample.dspReference?.physicalRange;
    const compatible=knownRange?physicalRangeMatches(cfg,knownRange):true;
-   const matched=sourceKind==='ram'&&!!knownRange&&compatible;
+   const matched=['ram','profile'].includes(sourceKind)&&sample.dspReference?.uid===r.chipUID&&!!knownRange&&compatible;
    const confirmed=compatible&&(matched||$('arPressureScaleConfirmed').checked);
    let converted=null;
    if(Number.isFinite(value)&&compatible&&Number.isFinite(cfg.calibrationMin)&&Number.isFinite(cfg.pressureSpan)&&cfg.pressureSpan>0)
@@ -1599,12 +1600,12 @@ const ELMOS_ARCHIVE=(()=>{
    const matchingUnit=Number.isFinite(converted);
    const pressureConfirmed=confirmed&&matchingUnit;
    sample.pressureConversion=!compatible?'Prüfbereich widerspricht dem gespeicherten physikalischen Sensorbereich – keine Toleranzbewertung':
-    matched?'Digitaler Prozentwert mit bestätigtem RAM-Abgleich':
+    matched?(sourceKind==='profile'?'Digitaler Prozentwert mit geprüftem Sensorprofil':'Digitaler Prozentwert mit passendem RAM-Abgleich'):
     pressureConfirmed?'Digitaler Prozentwert; physikalische Druckskalierung manuell bestätigt':
     'Druckskalierung nicht unabhängig bestätigt – keine Toleranzbewertung';
    sample.sensorValueMapping={sourceUnit:'%',pressureUnit:cfg.pressureUnit,
     calibrationMin:cfg.calibrationMin,calibrationMax:cfg.calibrationMax,
-    confirmed:pressureConfirmed,source:matched?'current-ram':'operator-or-unknown'};
+    confirmed:pressureConfirmed,source:matched?(sourceKind==='profile'?'verified-profile':'current-ram'):'operator-or-unknown'};
    sample.pressureConfidence=pressureConfirmed?'confirmed':'unverified';
    sample.pressureReferenceMismatch=!matchingUnit;
    sample.expectedPressureUnit=pressureReference.pressureUnit;
