@@ -524,8 +524,10 @@ const ELMOS_EXPERT=(()=>{
   function currentAnalogProposal(){
    if(!isAnalog($('expertOutputMode').value)||outputProposalBusy())return null;
    const vdd=$('psscVdd').valueAsNumber;
+   const clipping=proposalClipping(vdd);
+   if($('outputClippingMode').value==='on'&&!clipping)return null;
    return suggestAnalogTargets(CAL,{s0:$('psscS0').valueAsNumber,s1:$('psscS1').valueAsNumber,
-    vdd,limit:currentLimit(),clipping:proposalClipping(vdd)});
+    vdd,limit:currentLimit(),clipping});
   }
   function renderOutputProposals(){
    const limit=currentLimit(),mode=$('expertOutputMode').value;
@@ -637,7 +639,7 @@ const ELMOS_EXPERT=(()=>{
     else throw Error('Scaling nur für Analog Ratiometric, PWM oder FM');
     $('expertScaleEnable').checked=true;$('expertScaleGain').value=String(Number(gain.toFixed(6)));$('expertScaleOffset').value=String(Number(offset.toFixed(6)));
     manualScaling=false;invalidateOutputPlan();show('expertOutputMsg','Scaling für '+(mode===4?'PWM':'FM')+' vorgeschlagen. Bitte prüfen und vormerken.','warn');
-   }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}}
+   }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}}
   }
   function propose(event){
    try{
@@ -849,7 +851,7 @@ const ELMOS_EXPERT=(()=>{
    manualScaling=false;
    outputEdited=true;
    if(isAnalog($('expertOutputMode').value)){
-    try{calculateAnalogScaling()}catch(e){$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
+    try{calculateAnalogScaling()}catch(e){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
    }
    renderOutputMode();invalidateOutputPlan();
   });
@@ -871,7 +873,7 @@ const ELMOS_EXPERT=(()=>{
   for(const id of ['psscVdd','psscS0','psscS1']){
    $(id).addEventListener('input',()=>{
     outputEdited=true;manualScaling=false;
-    try{calculateAnalogScaling()}catch(e){$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
+    try{calculateAnalogScaling()}catch(e){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
     invalidateOutputPlan();
    });
   }
