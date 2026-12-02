@@ -24,7 +24,7 @@ test('logo position and size are persisted and validated independently of the re
  assert.equal(layout.read(s).logoHeight,'24');
  assert.match(layout.css(layout.read(s)),/\.report-brand-logo\{max-height:24mm!important\}/);
  assert.match(layout.css(layout.read(s)),/grid-column:1;grid-row:1;justify-self:start/);
- assert.match(layout.css({logoPosition:'center'}),/grid-column:1\/-1;grid-row:1;justify-self:center/);
+ assert.match(layout.css({logoPosition:'center'}),/grid-column:2;grid-row:1;justify-self:center/);
  assert.equal(layout.normalize({logoPosition:'invalid',logoHeight:'999'}).logoPosition,'right');
  assert.equal(layout.normalize({logoHeight:'999'}).logoHeight,'auto');
 });
@@ -35,4 +35,15 @@ test('logo can sit to the left of the status with independent height',()=>{
  const p=layout.read(s);assert.equal(p.logoPosition,'beside-status');assert.equal(p.logoHeight,'12');
  const css=layout.css(p);assert.match(css,/flex-direction:row!important;align-items:center!important/);assert.match(css,/max-height:12mm!important/);
  assert.doesNotMatch(layout.css({logoPosition:'right'}),/flex-direction:row!important/);
+});
+
+test('centered company logo shares one header row and stays at the physical center',()=>{
+ for(const header of ['current','compact','ultra','side']){
+  const css=layout.css({header,logoPosition:'center',logoHeight:'12'});
+  assert.match(css,/grid-template-columns:minmax\(0,1fr\) minmax\(0,22%\) minmax\(0,1fr\);align-items:center/);
+  assert.match(css,/grid-column:2;grid-row:1;justify-self:center/);
+  assert.match(css,/div:first-child\{grid-column:1;grid-row:1\}/);
+  assert.match(css,/report-brand-status\{grid-column:3;grid-row:1;justify-self:end/);
+  assert.doesNotMatch(css,/grid-row:2/);
+ }
 });
