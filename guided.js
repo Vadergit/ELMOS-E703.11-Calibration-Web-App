@@ -26,7 +26,7 @@ const ELMOS_GUIDED=(()=>{
  const originalCaptureLabels=new Map();
  const subscriptions=[];
  const subscribe=(el,type,handler)=>{el.addEventListener(type,handler);subscriptions.push({el,type,handler})};
- const defaults={pCount:2,tCount:1,temps:[25],pmin:0,pmax:100,unit:'%',samples:12,outputLimit:32000,orderS:1,orderT:0};
+ const defaults={pCount:2,tCount:1,temps:[25],pmin:0,pmax:100,unit:'%',samples:12,outputLimit:30000,orderS:1,orderT:0};
  const state=()=>window.ELMOS_GUIDED_API?.state?.()||{chip:false,points:[],mode:'offline'};
  const VIEW_PREFERENCE_KEY='elmos-ui-last-view-v1';
  const SERIES_PREFERENCE_KEY='elmos-series-transfer-options-v1';
@@ -1186,7 +1186,7 @@ const ELMOS_GUIDED=(()=>{
  function fixedFitModel(){return !!(plan&&ELMOS_GUIDED_PLAN.fixedFitModel(plan)&&appliedPlanForConfig());}
  function automaticFitReady(){return !!(plan&&appliedPlanForConfig());}
  function canRetryDspLimit(){
-  return mode&&task==='calibration'&&(stage===5||stage===6||stage===7)&&!connectionOpen&&!nextSensorPending&&!!plan&&plan.points.every(p=>pointRecord(p));
+  return mode&&task==='calibration'&&(stage===5||stage===6)&&!connectionOpen&&!nextSensorPending&&!!plan&&plan.points.every(p=>pointRecord(p));
  }
  async function retryDspLimit(limit){
   if(fixedFitBusy||!canRetryDspLimit()||state().connectionBusy||!state().chip||!Number.isInteger(limit)||limit<1000||limit>=Number($('calDspLimit').value))return;
