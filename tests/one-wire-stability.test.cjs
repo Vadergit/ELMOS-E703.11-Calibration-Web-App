@@ -1,0 +1,10 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const header=fs.readFileSync('firmware/esp32c3_combined/stability_diag.h','utf8');
+const fw=fs.readFileSync('firmware/esp32c3_combined/esp32c3_combined.ino','utf8');
+const js=fs.readFileSync('one-wire-stability.js','utf8');
+test('browser diagnostic script parses',()=>{new vm.Script(js);});
+test('exclusive firmware diagnostic dispatch before normal protocol',()=>{assert.ok(fw.indexOf('if(stability::active)')<fw.indexOf('if (!strcmp(command, "VERSION"))'));assert.match(fw,/nvmArmed\|\|nvmHostMode\|\|nvmOutputMode/);});
+test('no NVM write or generic register access in diagnostics',()=>{assert.doesNotMatch(header,/0x4E|0x4A|allowedWrite|nvmArmed/);assert.match(header,/if\(faulted\)\{result\("BLOCKED_FIRST_FAILURE"\)/);});
+test('failure captured before probing and no automatic cold start after failed phase',()=>{assert.match(js,/await fault\(\);await noResetProbe\(\);report\.outcome='autonomous_failure';return/);assert.match(header,/if\(e&&capture&&!faultValid\)/);});
+test('cold start only with explicit confirmation',()=>{assert.match(js,/if\(report\.settings\.coldAllowed\)/);assert.match(js,/else if\(found&&report\.settings\.coldAllowed\)/);});
+test('all test phases available',()=>{for(const p of ['IDLE','ADC','I50','I100','I250','I500','I1000','G500','G1000','G3500','G7000','LIVE']){assert.ok(header.includes('"'+p+'"'));assert.ok(js.includes("'"+p+"'"));}});

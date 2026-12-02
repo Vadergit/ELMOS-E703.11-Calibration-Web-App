@@ -1,0 +1,68 @@
+name: Build ESP32-C3 combined v0.23
+on:
+  push:
+    branches: [ui-ux-redesign]
+    paths:
+      - 'firmware/esp32c3_combined/**'
+      - 'firmware/libraries/**'
+      - '.github/workflows/esp32-c3-combined-v023.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: esp32-combined-v023
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Check diagnostic UI syntax and invariants
+        run: node --test tests/one-wire-stability.test.cjs
+      - name: Install ESP32 board core
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Compile combined firmware
+        run: |
+          mkdir -p build/combined
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --libraries firmware/libraries --output-dir build/combined firmware/esp32c3_combined
+      - name: Prepare flash files and checksums
+        run: |
+          set -euo pipefail
+          dest=firmware/releases/esp32-c3/v0.23-combined-dev
+          mkdir -p "$dest"
+          cp build/combined/esp32c3_combined.ino.bin "$dest/application.bin"
+          cp build/combined/esp32c3_combined.ino.bootloader.bin "$dest/bootloader.bin"
+          cp build/combined/esp32c3_combined.ino.partitions.bin "$dest/partitions.bin"
+          cp firmware/releases/esp32-c3/v0.10/boot_app0.bin "$dest/boot_app0.bin"
+          for file in application.bin bootloader.bin partitions.bin boot_app0.bin; do test -s "$dest/$file"; done
+          cat > "$dest/manifest.json" <<'MANIFEST'
+          {"name":"ELMOS E703.11 ESP32-C3 Combined","version":"0.23","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}
+          MANIFEST
+          (cd "$dest" && sha256sum *.bin manifest.json > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-c3-combined-v0.23
+          path: firmware/releases/esp32-c3/v0.23-combined-dev/
+      - name: Publish compiled DEV release only
+        if: github.ref == 'refs/heads/ui-ux-redesign'
+        run: |
+          set -euo pipefail
+          dest=firmware/releases/esp32-c3/v0.23-combined-dev
+          cp -a "$dest" /tmp/elmos-v023
+          git fetch origin main
+          git worktree add --detach /tmp/elmos-main origin/main
+          cd /tmp/elmos-main
+          grep -q 'v0.23-combined-dev' dev/programmer-integrated.js
+          mkdir -p "dev/$dest"
+          cp -a /tmp/elmos-v023/. "dev/$dest/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "dev/$dest"
+          if ! git diff --cached --quiet; then
+            git commit -m "release: compiled ESP32-C3 v0.23 DEV only"
+            git push origin HEAD:main
+          fi

@@ -1,11 +1,5 @@
 name: Build ESP32-C3 combined v0.22
 on:
-  push:
-    branches: [ui-ux-redesign]
-    paths:
-      - 'firmware/esp32c3_combined/**'
-      - 'firmware/libraries/**'
-      - '.github/workflows/esp32-c3-combined-v022.yml'
   workflow_dispatch:
 permissions:
   contents: write
@@ -23,6 +17,8 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Verify source version before building legacy release
+        run: grep -q 'bridge v0.22' firmware/esp32c3_combined/esp32c3_combined.ino
       - name: Compile combined firmware
         run: |
           mkdir -p build/combined

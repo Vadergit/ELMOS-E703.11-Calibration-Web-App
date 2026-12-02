@@ -1,3 +1,7 @@
+## DEV v0.7.313 – One-Wire-Stabilitätsanalyse / ESP32 v0.23
+
+- Separater expliziter Firmware-Diagnosemodus: UID-Prüfung, autonome Lesematrix, Rohflanken des ersten Fehlers, keine automatische Wiederinitialisierung nach Fehler, JSON-Export und optional bestätigte Kaltstartserie. Keine NVM-Programmierung. Standardkommunikation und v0.21/0.22 bleiben verfügbar. Diagnose im DEV-Header. Hardwarevalidierung offen.
+
 ## DEV v0.7.312 – ESP32 v0.22 Feldtest
 
 - Bestehende v0.21-Profile unverändert. Nach fehlgeschlagenem PLC RECOVER START: begrenzte zusätzliche RAM-Startprofile, definierter GPIO-Ausgangszustand, variierte Entladezeit, Timing und RAM-Freigabe. Doppelte UID und bestehende CRC-/AFE-/Adressprüfung erforderlich. Keine NVM-Programmierung.
