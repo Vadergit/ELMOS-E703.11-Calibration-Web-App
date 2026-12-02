@@ -1,3 +1,7 @@
+## v0.7.340 – Bilder zwischen Protokollkopf und Messresultaten
+
+- Neue Bildposition «Mitte» in den persönlichen PDF-Einstellungen: Fotos nach den Protokollangaben und Prüfbedingungen, vor Kennwerten, Diagrammen und Messresultaten. Sofortige Live-Vorschau und automatische Speicherung. Bestehende Bildpositionen und Layoutvorgaben bleiben erhalten.
+
 ## v0.7.339 – Toleranz vor der Nachmessung festlegen
 
 - Toleranzaktivierung und relevante Grenzwerte zusammen im Prüfplan vor dem Start. Druck- und Temperaturgrenzen je nach Prüfart sichtbar. Toleranzbewertung bleibt optional (0.2 % FS / 1 °C als bisherige Startwerte).
