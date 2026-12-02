@@ -2563,7 +2563,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!['combined','split'].includes(mode))throw Error('Unbekannter SSP3-Starttransport');
   const commands=[pssc?'PWR_ON FFFF 0 0':'PWR_ON 0C80 00C8 0','PLC T'];
   if(cookieAddress!==null){
-   if(!owLabBusy||mode!=='combined'||pssc||![0x6C,0x7C].includes(cookieAddress))throw Error('Früher Magic Cookie nur im isolierten Labortest.');
+   if((!owLabBusy&&!devSsp3EarlyRetry)||mode!=='combined'||pssc||![0x6C,0x7C].includes(cookieAddress))throw Error('Früher Magic Cookie nur im isolierten Labortest.');
    commands.push(...[[0xAC,0x2B42],[0x0E,0x5CFD]].map(([a,w])=>P.plcHostCommand(P.plcWrite(a,w,cookieAddress),st.plcHostFormat)));
   }
   return serialize(async()=>{
@@ -3492,7 +3492,7 @@ if(typeof document!=='undefined') (function UI(){
  // if advertised by the running SSP3 firmware, because Power_OFF was rejected.
  // Only a separately approved bench test on DUT powered through switchable SSP3 VSUPPLY.
  async function testSsp3PowerStartup(burstMode='combined',speedProfile=null,earlyCookieAddress=null){
-  if(earlyCookieAddress!==null&&(!owLabBusy||burstMode!=='combined'||![0x6C,0x7C].includes(earlyCookieAddress)))throw Error('Ungültiges isoliertes Cookie-Startprofil.');
+  if(earlyCookieAddress!==null&&((!owLabBusy&&!devSsp3EarlyRetry)||burstMode!=='combined'||![0x6C,0x7C].includes(earlyCookieAddress)))throw Error('Ungültiges isoliertes Cookie-Startprofil.');
   if(!['combined','split'].includes(burstMode))throw Error('Ungültiger SSP3-Startmodus');
   if(speedProfile!==null&&(![100,50].includes(speedProfile.khz)||
        ![7,14].includes(speedProfile.delay)|| (speedProfile.khz===100)!==(speedProfile.delay===7)))
@@ -3567,7 +3567,7 @@ if(typeof document!=='undefined') (function UI(){
    $('plcPowerState').textContent='PWR_OFF in Firmwarehilfe gefunden. SSP3-VSUPPLY wird einmalig am Prüfplatz geschaltet.';
    powerOffAttempted=true;
    await send('PWR_OFF 03E8',5500);
-   await sleep(30); // off-state settling; no delay after the subsequent power-on
+   await sleep(devSsp3EarlyRetry?100:30); // off-state settling; no delay after the subsequent power-on
    await send('PLC P',2500);
    $('plcPowerState').textContent='PLC-Puffer vorbereitet; SSP3 startet VSUPPLY und sendet PLC T.';
    // E703.11 startup window can be only 4 ms. The default keeps both
@@ -3897,6 +3897,38 @@ if(typeof document!=='undefined') (function UI(){
   }
  }
 
+ // DEV only: two guarded additional attempts, only after a confirmed no-reply failure.
+ let devSsp3EarlyRetry=false;
+ function devSsp3RetryEligible(port,session){
+  return document.body?.dataset?.appChannel==='dev'&&!demoEnabled&&!owLabBusy&&
+   st.port===port&&st.sessionIndex===session&&!st.closing&&st.readerAlive&&
+   st.adapterKind==='ssp3'&&st.iface==='plc'&&st.programmerConfirmed&&
+   st.firmware==='02.08.02.04'&&$('plcPowerConfirm').checked&&
+   !st.chip&&!st.readOnlySensor&&!st.writing&&!st.nvmWorking&&!st.calTask&&!st.afeWriteActive&&
+   !st.powerCycleRunning&&!st.magicRunning&&!st.startupRunning&&!st.diagRunning;
+ }
+ function devSsp3NoReply(result){
+  return result?.powerRestored===true&&result.stage==='failed'&&
+   /PLC nothing received/i.test(result.error||'')&&
+   result.failureProbes?.length===5&&result.failureProbes.every(p=>p.value===undefined&&/PLC nothing received/i.test(p.error||''));
+ }
+ async function devSsp3EarlyCookieFallback(port,firstAddress){
+  const session=st.sessionIndex;
+  if(!devSsp3RetryEligible(port,session)||!devSsp3NoReply(st.powerCycleResult))return false;
+  const addresses=P.plcProbeOrder(firstAddress);
+  for(const address of addresses){
+   if(!devSsp3RetryEligible(port,session)||!devSsp3NoReply(st.powerCycleResult))break;
+   st.magicResult=null;st.psscRamRecovery=true;
+   logging('DEV SSP3: früher Cookie im gemeinsamen USB-Burst, 100 ms Entladepause, Adresse 0x'+h(address)+'. Nur RAM; kein NVM-Schreiben.');
+   devSsp3EarlyRetry=true;
+   try{await testSsp3PowerStartup('combined',{khz:100,delay:7},address);}
+   finally{devSsp3EarlyRetry=false;}
+   st.startupTrials.push({...st.powerCycleResult,devEarlyCookie:true,magicCookie:st.magicResult?{...st.magicResult}:null});
+   if(st.chip||st.readOnlySensor)return true;
+  }
+  return false;
+ }
+
  // One explicit connection/recovery action can exercise both documented
  // CR-separated USB transports without making Jürg perform two manual tests.
  // Exactly two full controlled DUT power cycles at most; stop after success
@@ -3945,6 +3977,7 @@ if(typeof document!=='undefined') (function UI(){
     $('plcPowerState').textContent='Erster Startversuch ohne Chipantwort. Zweiter, letzter Versuch läuft …';
    }else break;
   }
+   if(await devSsp3EarlyCookieFallback(port,firstAddress))return true;
    logging('SSP3-Start beendet: '+st.startupTrials.length+' Versuch(e), Chip erkannt='+!!st.chip+'.');
   return !!st.chip;
  }

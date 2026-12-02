@@ -36,6 +36,8 @@ jobs:
         run: |
           node --check beta-runtime/app.js
           node --test tests/programmer-auto-detection.test.cjs
+      - name: Run isolated DEV SSP3 fallback tests
+        run: node --test tests/dev-ssp3-fallback.test.cjs
       - name: Run independent NVM communication guard tests
         run: node --test tests/nvm-communication-guard.test.cjs
       - name: Run feature flag registry tests
