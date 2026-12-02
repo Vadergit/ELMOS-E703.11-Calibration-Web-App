@@ -1,3 +1,7 @@
+## v0.7.351 – DEV-Zugang in Einstellungen
+
+- DEV-Link aus dem Kopfbereich nach Einstellungen → Hilfen & Tools verschoben; ersetzt den separaten Automation-DEV-Link. Testversion bleibt über denselben relativen Pfad erreichbar. Keine Änderung an Firmware oder Automatisierungsfunktionen.
+
 ## v0.7.350 – Veröffentlichung der Codex-Firmware v0.24
 
 - Veraltete Regressionstest-Erwartungen an den Release-Pfad, die App-Version und die erweiterte Auto-Reconnect-Sperre korrigiert. Firmware-Build muss vor Veröffentlichung die vollständigen Dateien und Prüfsummen nachweisen. Installer lädt ohne Cache und meldet fehlende v0.24 ohne Flashversuch. Keine Änderung am Codex-Firmwarequellcode.
