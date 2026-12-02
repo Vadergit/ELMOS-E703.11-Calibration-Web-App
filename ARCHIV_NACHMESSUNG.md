@@ -14,9 +14,13 @@ Neu: Der Protokolltyp **Test / Logging** kann direkt über die vierte Kachel des
 
 Das Archiv arbeitet ausschliesslich lokal. Die Webseite lädt weder Kalibrierdateien noch Messwerte auf einen Server hoch. Die Anwendung nutzt die File System Access API in einem dafür freigegebenen Chromium-Browser (empfohlen: aktuelle Desktop-Version von Google Chrome über HTTPS oder `http://localhost`). Eine Browserberechtigung kann bei einem späteren Besuch erneut erforderlich sein.
 
+## Persönliche Einstellungen (ab v0.7.332)
+
+Unter **Einstellungen → Persönliche Einstellungen** öffnet sich eine eigene Ansicht ohne Neuladen der App. Vorname, Nachname, Kürzel, Firma, Abteilung und Prüfstand sind optional und werden mit «Persönliche Angaben speichern» lokal hinterlegt. Neue Nachmessungen und Logging-Aufzeichnungen übernehmen den Prüfer als editierbare Vorgabe. Die persönlichen Angaben werden beim Start neuer Archivvorgänge mitgespeichert; spätere Profiländerungen ändern keine historischen Prüfprotokolle. Das bestehende Firmenlogo bleibt gespeichert und befindet sich jetzt im Bereich PDF-Gestaltung.
+
 ## Firmenlogo in PDF-Berichten (ab v0.7.331)
 
-Unter **Einstellungen → PDF-Voreinstellungen → Firmenlogo** kann ein PNG-, JPG- oder SVG-Bild bis 10 MB gewählt werden. Die Anwendung verkleinert es proportional und speichert es als PNG lokal im Browser. Es erscheint oben rechts im Kopf neuer Kalibrier-, Nachmessungs- und Test/Logging-PDFs. Über «Ersetzen» oder «Entfernen» lässt sich die Voreinstellung ändern. Ohne Logo bleibt das ursprüngliche PDF-Layout erhalten. Bereits gespeicherte PDFs und Archivdaten bleiben unverändert. Beim Löschen der Website-Daten oder beim Wechsel des Browserprofils muss das Logo erneut hinterlegt werden.
+Unter **Einstellungen → Persönliche Einstellungen → PDF-Gestaltung → Firmenlogo** kann ein PNG-, JPG- oder SVG-Bild bis 10 MB gewählt werden. Die Anwendung verkleinert es proportional und speichert es als PNG lokal im Browser. Es erscheint oben rechts im Kopf neuer Kalibrier-, Nachmessungs- und Test/Logging-PDFs. Über «Ersetzen» oder «Entfernen» lässt sich die Voreinstellung ändern. Ohne Logo bleibt das ursprüngliche PDF-Layout erhalten. Bereits gespeicherte PDFs und Archivdaten bleiben unverändert. Beim Löschen der Website-Daten oder beim Wechsel des Browserprofils muss das Logo erneut hinterlegt werden.
 
 ## 1. Archivordner einrichten
 
