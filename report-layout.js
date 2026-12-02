@@ -1,0 +1,71 @@
+'use strict';
+/* Local report layout only; never writes measurement or sensor data. */
+const ELMOS_REPORT_LAYOUT=(()=>{
+ const key='elmos-report-layout-v1';
+ const defaults={header:'current',photos:'bottom',photoSize:'normal'};
+ const choices={header:['current','compact','ultra','side'],photos:['top','bottom'],photoSize:['normal','small']};
+ function normalize(input){return Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v.includes(input?.[k])?input[k]:defaults[k]]))}
+ function read(storage){try{return normalize(JSON.parse((storage||localStorage).getItem(key)||'{}'))}catch{return {...defaults}}}
+ function save(input,storage){const value=normalize(input);(storage||localStorage).setItem(key,JSON.stringify(value));return value}
+ const common='.report-front{display:contents}.report-front-section{display:contents}';
+ const compact='main header{padding-bottom:6px;gap:8px;border-bottom-width:2px}main header h1{font-size:20px;margin:2px 0}main h2{margin:10px 0 4px;font-size:13px}main .datum{padding:3px 2px}main .grid,main .meta{gap:2px 10px}main .metrics,main .kpis{margin:8px 0;gap:6px}main header img{max-height:13mm!important}';
+ const ultra=compact+'main header h1{font-size:17px;margin:1px 0}main header .muted{font-size:9px}main header{padding-bottom:4px}main header img{max-height:10mm!important}main h2{font-size:12px;margin:7px 0 3px}main .datum{padding:2px 1px;line-height:1.15}main .datum small{font-size:8px}main .datum strong{font-size:10px}main .grid,main .meta{gap:1px 8px;grid-template-columns:repeat(3,minmax(0,1fr))}main .metrics,main .kpis{margin:5px 0;gap:4px}main .metric,main .kpi{padding:4px 5px}main th,main td{padding:3px 4px}';
+ const side=compact+'main .report-front{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:start}main .report-front-section{display:block;min-width:0}main .report-front-section .grid,main .report-front-section .meta{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 7px}main .report-front-section .datum{padding:2px 1px}main .report-front-section .datum strong{font-size:10px}main .report-front-section h2{font-size:12px}';
+ function css(input){
+  const p=normalize(input);
+  return common+(p.header==='compact'?compact:p.header==='ultra'?ultra:p.header==='side'?side:'')+
+   (p.photoSize==='small'?'.elmos-report-photos{margin:8px 0}.elmos-report-photo-row{gap:8px}.elmos-report-photo img{max-height:120px;width:auto}.elmos-report-photo figcaption{margin-top:2px;font-size:9px}':'')+
+   '@media print{.report-front{break-inside:auto}.report-front-section{break-inside:auto}.report-front-section .grid,.report-front-section .meta{break-inside:auto;page-break-inside:auto}}';
+ }
+ function decorate(html,input){
+  const p=input?normalize(input):read();
+  let result=String(html).replace('</head>','<style id="report-layout-css">'+css(p)+'</style></head>');
+  if(p.photos==='top'){
+   const photo=result.match(/<section class="elmos-report-photos">[\s\S]*?<\/section>/);
+   if(photo){result=result.replace(photo[0],'').replace('</header>','</header>'+photo[0])}
+  }
+  return result;
+ }
+ function samplePhoto(label){
+  const c=document.createElement('canvas');c.width=360;c.height=170;
+  const ctx=c.getContext('2d');ctx.fillStyle='#e7eef3';ctx.fillRect(0,0,360,170);
+  ctx.strokeStyle='#8ca6b6';ctx.lineWidth=2;ctx.strokeRect(14,14,332,142);
+  ctx.fillStyle='#46677c';ctx.font='bold 17px Arial';ctx.textAlign='center';ctx.fillText(label,180,89);
+  return {dataUrl:c.toDataURL('image/jpeg',.8),caption:label,width:360,height:170};
+ }
+ function previewRecord(showPhotos){
+  const plan=window.ELMOS_ARCHIVE_CORE?.makePlan({mode:'pressure',pressure:[0,2.5,5,7.5,10],cycles:1,fixedTemperature:25});
+  if(!plan)throw Error('Berichtsmodul noch nicht geladen');
+  const personal=window.ELMOS_PERSONAL_PROFILE?.read()||{};
+  const now='2026-01-01T10:00:00.000Z';
+  return {type:'verification',id:'BEISPIEL-0001',status:'completed',label:'Beispielprüfung',chipUID:'000000123456',customUID:'0006',startedAt:now,endedAt:'2026-01-01T10:05:00.000Z',
+   software:{version:document.body.dataset.appVersion||'0.7.338'},equipment:{adapter:'ESP32-C3 SuperMini',adapterFirmware:'0.23',interface:'plc'},personalProfile:personal,
+   verificationMetadata:{operator:window.ELMOS_PERSONAL_PROFILE?.operator(personal)||'Max Muster',location:personal.location||'Labor',externalInstruments:personal.externalInstruments||'Druckkalibrator',instrumentCertificate:personal.instrumentCertificate||'Beispiel'},
+   verificationConfig:{pressureSpan:10,pressureUnit:'bar',calibrationMin:0,calibrationMax:10,toleranceEnabled:true,pressureTolerancePercent:.2,ambientTemperature:25,sensorType:'gauge',referenceKind:'gauge'},
+   plan,events:plan.steps.map((s,i)=>({kind:'measurement',data:{stepIndex:s.index,attempt:1,referencePressure:s.pressure,referencePressureInput:s.pressure,referenceTemperature:25,pressureError:[.003,.006,-.004,.008,.002][i],pressureFullScaleSpan:10,pressureUnit:'bar',toleranceApplied:true,pressureTolerancePercent:.2,pass:true,sample:{pressureConfidence:'confirmed',sensorPressure:s.pressure+[.003,.006,-.004,.008,.002][i],pressureUnit:'bar',sensorPercent:s.pressure*10}}})),
+   photos:showPhotos?[samplePhoto('Beispielbild 1'),samplePhoto('Beispielbild 2')]:[]};
+ }
+ function mount(){
+  const header=document.getElementById('reportLayoutHeader'),photos=document.getElementById('reportLayoutPhotos'),size=document.getElementById('reportLayoutPhotoSize'),preview=document.getElementById('reportLayoutPreview'),status=document.getElementById('reportLayoutStatus'),show=document.getElementById('reportLayoutShowPhotos'),dialog=document.getElementById('personalProfilePage');
+  if(!header||!photos||!size||!preview||!status||!show||!dialog)return;
+  const load=()=>{const p=read();header.value=p.header;photos.value=p.photos;size.value=p.photoSize};
+  function render(){
+   try{
+    const r=previewRecord(show.checked);
+    const html=window.ELMOS_VERIFICATION_REPORT.makeReport(r);
+    preview.srcdoc=html.replace('</head>','<style>body{background:#e8edf1!important}.toolbar{display:none!important}main{margin:8px auto!important;padding:16px!important;box-shadow:none!important}main svg{max-width:100%;height:auto}</style></head>');
+   }catch(e){preview.srcdoc='<p>Vorschau derzeit nicht verfügbar.</p>'}
+  }
+  function changed(){try{save({header:header.value,photos:photos.value,photoSize:size.value});status.textContent='Layout gespeichert';render()}catch(e){status.textContent='Speichern fehlgeschlagen';load();render()}}
+  for(const input of [header,photos,size])input.addEventListener('change',changed);
+  show.addEventListener('change',render);
+  document.getElementById('personalProfileOpen')?.addEventListener('click',()=>{load();render()});
+  document.getElementById('personalProfileForm')?.addEventListener('submit',()=>render());
+  window.addEventListener('elmos-report-logo-changed',()=>{if(dialog.open)render()});
+  window.addEventListener('storage',e=>{if(e.key===key||e.key===null){load();if(dialog.open)render()}});
+  load();
+ }
+ return {normalize,read,save,css,decorate,mount};
+})();
+if(typeof window!=='undefined'){window.ELMOS_REPORT_LAYOUT=ELMOS_REPORT_LAYOUT;if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ELMOS_REPORT_LAYOUT.mount,{once:true});else ELMOS_REPORT_LAYOUT.mount()}
+if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_REPORT_LAYOUT;
