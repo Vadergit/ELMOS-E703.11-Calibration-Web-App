@@ -1,3 +1,8 @@
+## DEV v0.7.312 – ESP32 v0.22 Feldtest
+
+- Bestehende v0.21-Profile unverändert. Nach fehlgeschlagenem PLC RECOVER START: begrenzte zusätzliche RAM-Startprofile, definierter GPIO-Ausgangszustand, variierte Entladezeit, Timing und RAM-Freigabe. Doppelte UID und bestehende CRC-/AFE-/Adressprüfung erforderlich. Keine NVM-Programmierung.
+- Detailprotokoll pro Profil, angepasster Timeout in beiden Runtimes. v0.21 bleibt Standard im Installer; v0.22 separat auswählbar. Hardwarevalidierung offen.
+
 ## DEV v0.7.310 – begrenzter SSP3-Startfallback
 
 Nach erfolglosen bisherigen SSP3-Profilen und ausschliesslich bei bestätigtem vollständigem Antwortausfall: maximal zwei zusätzliche, adressbezogene frühe Magic-Cookie-Bursts, 100 ms Entladepause. Bekannte SSP3-Firmware, bestätigter Programmer und Prüfplatzversorgung erforderlich. Kein neuer automatischer Power-Cycle im Hintergrund, kein NVM-Schreiben, keine Änderung an ESP32-Firmware, I²C oder erfolgreichem Standardpfad. Physisches Timing und Hardwareerfolg noch nicht verifiziert.
