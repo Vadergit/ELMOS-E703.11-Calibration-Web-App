@@ -221,6 +221,7 @@ const ELMOS_ARCHIVE=(()=>{
    status:'running',label,chipUID:meta.uid||null,customUID:meta.customUID||null,
    linkedCalibrationId:type==='verification'?(nearest?.id||null):null,
    equipment:safe(meta.equipment),software:safe(meta.software),initial:null,final:null,plan:plan?clone(plan):null,
+   personalProfile:window.ELMOS_PERSONAL_PROFILE?.read()||null,
    events:[{at:iso(),kind:'started',data:{type,plan:plan?{mode:plan.mode,cycles:plan.cycles,steps:plan.steps.length}:null}}]};
   S.filename=C.filename(S.record);
   if(type==='testlog'){
@@ -1697,6 +1698,7 @@ const ELMOS_ARCHIVE=(()=>{
  function init(){
   if(!$('archiveWorkspace'))return;
   $('archiveWorkspace').innerHTML=UI();
+  window.ELMOS_PERSONAL_PROFILE?.applyDefaults();
   addPressureUI();
   if(window.ELMOS_ARCHIVE_PHOTOS?.mount){
    const mount=window.ELMOS_ARCHIVE_PHOTOS.mount;
@@ -1802,7 +1804,7 @@ const ELMOS_ARCHIVE=(()=>{
   }
   S.view=view==='verification'?'verification':'archive';
   $('archiveWorkspace').classList.toggle('ar-guided-verification',S.view==='verification');
-  if(S.view==='verification'){refreshDetectedCalibrationTool();autoCalibrationRange();}
+  if(S.view==='verification'){if(!S.record)window.ELMOS_PERSONAL_PROFILE?.applyDefaults();refreshDetectedCalibrationTool();autoCalibrationRange();}
   text('arViewTitle',S.view==='verification'?'Nachmessung':'Kalibrierarchiv');
   text('arViewSubtitle',S.view==='verification'?
    'Druck- und Temperaturprüfpläne mit Hysterese und vollständigem lokalen Protokoll':
