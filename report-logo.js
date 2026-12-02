@@ -8,7 +8,7 @@ const ELMOS_REPORT_LOGO=(()=>{
  function remove(storage){(storage||localStorage).removeItem(key)}
  function headerStatus(statusHtml,storage){
   const src=read(storage);
-  return src?'<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto;max-width:35%;text-align:right"><img alt="Logo" src="'+src+'" style="display:block;max-width:100%;width:auto;height:auto;max-height:18mm;object-fit:contain">'+statusHtml+'</div>':statusHtml;
+  return src?'<div class="report-brand" style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto;max-width:35%;text-align:right"><img class="report-brand-logo" alt="Logo" src="'+src+'" style="display:block;max-width:100%;width:auto;height:auto;max-height:18mm;object-fit:contain"><span class="report-brand-status">'+statusHtml+'</span></div>':statusHtml;
  }
  async function convert(file){
   if(!file||file.size>10*1024*1024||!(/^(image\/(png|jpeg|svg\+xml))$/.test(file.type)||(!file.type&&/\.(png|jpe?g|svg)$/i.test(file.name))))throw Error('Bitte PNG, JPG oder SVG (max. 10 MB) wählen.');
