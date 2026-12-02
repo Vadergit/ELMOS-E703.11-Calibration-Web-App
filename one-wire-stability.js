@@ -6,7 +6,7 @@ const host=window.parent!==window?window.parent.ELMOS_PLC_STABILITY:null;
 let port,reader,writer,buffer='',report=null,busy=false,stopRequested=false,commandRunning=false,sessionOpen=false,currentCommand='';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function log(dir,value){const t=new Date().toISOString();if(report)report.transport.push({at:t,dir,value});const el=$('log');el.textContent=(el.textContent+t.slice(11,23)+' '+dir+' '+value+'\n').slice(-28000);el.scrollTop=el.scrollHeight;}
-let activityTimer=null,runStarted=0,phaseStarted=0,completedSteps=0,totalSteps=14,phaseDuration=0,activityHint='',lastRx=0,pendingRead=null,releasePending=false,commandDeadline=0;
+let activityTimer=null,runStarted=0,phaseStarted=0,completedSteps=0,totalSteps=14,phaseDuration=0,activityHint='',lastRx=0,pendingRead=null,releasePending=false,commandDeadline=0,activeTest=null,testPlan=[];
 function clock(ms){const s=Math.max(0,Math.floor(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
 function tickActivity(){
  if(!busy)return;
@@ -19,7 +19,33 @@ function tickActivity(){
 function status(t,duration=0,hint=''){phaseStarted=performance.now();phaseDuration=duration;activityHint=hint;$('status').textContent=t;tickActivity();}
 function progressStep(){completedSteps++;$('progress').value=completedSteps;$('stepCount').textContent=completedSteps+' / '+totalSteps;}
 function beginActivity(){runStarted=phaseStarted=performance.now();lastRx=0;completedSteps=0;totalSteps=14+($('cold').checked?10:0);$('progress').max=totalSteps;$('progress').value=0;$('stepCount').textContent='0 / '+totalSteps;$('activityPanel').dataset.state='running';$('activityState').textContent='Diagnose läuft';status('Bestehende Verbindung übernehmen',0,'Live-Abfragen werden pausiert');clearInterval(activityTimer);activityTimer=setInterval(tickActivity,250);}
-function finishActivity(){tickActivity();clearInterval(activityTimer);activityTimer=null;const outcome=report.outcome;const good=outcome==='pass'&&!releasePending;$('activityPanel').dataset.state=good?'success':outcome==='cancelled'&&!releasePending?'cancelled':'error';$('activityState').textContent=good?'Diagnose abgeschlossen':outcome==='cancelled'&&!releasePending?'Diagnose abgebrochen':'Diagnose mit Fehler beendet';$('status').textContent=report.error|| (releasePending?'Diagnoseende nicht bestätigt':good?'Alle Testphasen abgeschlossen':outcome==='cancelled'?'Abbruch bestätigt':outcome==='completed_with_failures'?'Alle Testphasen abgeschlossen · Fehler protokolliert':'Kommunikationsfehler festgestellt');$('activityDetail').textContent=releasePending?'USB bleibt sicher reserviert. JSON exportieren und Diagnoseende erneut prüfen.':'JSON-Bericht steht zum Export bereit.';}
+function noteTransport(command,error,kind='timeout'){
+ const item={command,error:String(error),kind,at:new Date().toISOString()};
+ (report.transportIssues||=[]).push(item);
+ $('usbIssues').textContent=report.transportIssues.length+' · '+command+' · '+item.error;
+}
+function planned(name){activeTest=name;}
+function completePlanned(){activeTest=null;progressStep();}
+function fillSkipped(){
+ if(activeTest&&!report.phases.some(p=>p.name===activeTest)){
+  addResult(activeTest,stopRequested?'CANCELLED':'INCOMPLETE',[],report.error||'Test nicht vollständig ausgeführt');
+ }
+ activeTest=null;
+ for(const name of testPlan)if(!report.phases.some(p=>p.name===name))addResult(name,'SKIPPED',[],'Nicht durchgeführt');
+ report.progress={finished:completedSteps,total:totalSteps,skipped:report.phases.filter(p=>p.result==='SKIPPED').length};
+ const confirmed=report.phases.some(p=>p.samples.some(x=>x.result==='NO_VALID_FRAME'||x.result==='BAD_CRC'))||report.faults.some(f=>f.sample&&f.sample.result!=='CRC_OK');
+ if(!report.faults.length)$('faultText').textContent=confirmed?'SSC-Antwortfehler in Messdaten erkannt; keine separaten Rohflanken gesichert.':completedSteps===totalSteps?'Keine SSC-Antwortfehler in den erfassten Daten.':'Keine SSC-Antwortfehler in den bisher erfassten Daten; Diagnose unvollständig.';
+ if(report.faults.length&&!report.faults.some(f=>f.sample&&f.sample.result!=='CRC_OK')&&!confirmed)$('faultText').textContent='Keine SSC-Antwortfehler in den erfassten Daten; keine separaten Rohflanken gesichert.';
+}
+function finishActivity(){
+ tickActivity();clearInterval(activityTimer);activityTimer=null;
+ const full=completedSteps===totalSteps, warnings=(report.transportIssues||[]).length>0, errors=!!report.testFailures;
+ const good=full&&report.outcome==='pass'&&!warnings&&!errors&&!releasePending;
+ $('activityPanel').dataset.state=good?'success':report.outcome==='cancelled'&&!releasePending?'cancelled':'error';
+ $('activityState').textContent=releasePending?'Diagnoseende nicht bestätigt':report.outcome==='cancelled'?'Diagnose abgebrochen':!full?'Diagnose unvollständig':good?'Diagnose abgeschlossen':errors||report.error?'Diagnose abgeschlossen mit Fehlern':'Diagnose abgeschlossen mit USB-Warnungen';
+ $('status').textContent=report.error|| (releasePending?'USB-Freigabe noch nicht bestätigt':!full?'Nicht alle Testphasen durchgeführt':good?'Alle Testphasen bestanden':'Ergebnisse und Warnungen im Protokoll prüfen');
+ $('activityDetail').textContent=(releasePending?'USB bleibt sicher reserviert. JSON exportieren und Diagnoseende erneut prüfen.':'JSON-Bericht steht zum Export bereit.')+' · '+completedSteps+' von '+totalSteps+' Testphasen beendet';
+}
 async function nextChunk(deadline){
  if(!pendingRead)pendingRead=reader.read();
  let timer;
@@ -99,8 +125,8 @@ async function phase(cmd,name,timeout){
  list=await dump();
  result=recovered?verifyRecoveredPhase(recovered,list,report.identity?.uid,duration):response(raw);
  const entry=addResult(name,result,list,raw);
- if(recovered){$('results').lastElementChild.cells[1].textContent=result+' · USB-Abschluss fehlte';entry.transportWarning='missing_completion_verified_from_dump';entry.recoveredSummary=recovered;log('INFO','Phasenergebnis '+result+' aus vollständig nachgeforderten Daten geprüft.');}
- if(cmd==='DIAG FIND'||cmd.startsWith('DIAG COLD ')||cmd.startsWith('DIAG RUN '))progressStep();
+ if(recovered){noteTransport(cmd,'USB-Abschluss fehlte; Phasendaten separat verifiziert','missing_completion');$('results').lastElementChild.cells[1].textContent=result+' · USB-Abschluss fehlte';entry.transportWarning='missing_completion_verified_from_dump';entry.recoveredSummary=recovered;log('INFO','Phasenergebnis '+result+' aus vollständig nachgeforderten Daten geprüft.');}
+ if(cmd==='DIAG FIND'||cmd.startsWith('DIAG COLD ')||cmd.startsWith('DIAG RUN '))completePlanned();
  return result;
 }
 function renderFault(f){
@@ -120,7 +146,7 @@ async function fault(){
  status('Ersten Fehler sichern – keine Neuinitialisierung');
  const raw=await exchange('DIAG FAULT',20000);
  const f={raw,sample:samples(raw)[0]||null,edges:rows(raw).map(l=>/^# EDGE (\d+) (\d+) ([01])$/.exec(l)).filter(Boolean).map(m=>({index:+m[1],cycles:+m[2],high:+m[3]}))};
- report.faults.push(f);renderFault(f);
+ report.faults.push(f);if(f.sample&&f.sample.result!=='CRC_OK'&&report.faults.filter(x=>x.sample&&x.sample.result!=='CRC_OK').length===1)renderFault(f);
 }
 async function noResetProbe(){
  status('Fehlerdiagnose ohne Reset',0,'Lesende Registerprüfung');
@@ -133,7 +159,7 @@ async function noResetProbe(){
  }
  const list=await dump();
  const entry=addResult('Fehlerdiagnose ohne Reset',result,list,raw);
- if(result!=='PROBE_DONE')entry.transportWarning='probe_completion_missing';
+ if(result!=='PROBE_DONE'){entry.transportWarning='probe_completion_missing';noteTransport('DIAG PROBE','USB-Abschluss fehlte','missing_completion');}
 }
 async function continueAfterFailure(){
  const expected=report.identity?.uid;
@@ -146,10 +172,11 @@ async function continueAfterFailure(){
  if(!response(begin).startsWith('BEGIN '))return false;
  const raw=await exchange('DIAG FIND',20000);
  const list=await dump();
- const found=response(raw)==='FOUND'&&report.identity?.uid===expected&&list.length>=6;
+ const words=[0,4,8].map(i=>parseInt(expected.slice(i,i+4),16));
+ const found=response(raw)==='FOUND'&&report.identity?.uid===expected&&list.length>=6&&list.slice(-6).every((x,i)=>x.result==='CRC_OK'&&x.register===[0x38,0x52,0x50][i%3]&&x.word===words[i%3]);
  addResult('Wiederprüfung ohne Reset',found?'FOUND':'NOT_VERIFIED',list,raw);
  if(!found){report.identity={...report.identity,expectedUid:expected};return false;}
- const sample=await exchange('DIAG SAMPLE');const data=await dump();
+ const sample=await exchange('DIAG SAMPLE',12000);const data=await dump();
  const ok=response(sample)==='PASS'&&data.length===1&&data[0].result==='CRC_OK';
  addResult('Standardpause · ADC_S',ok?'PASS':'FAILED',data,sample);
  if(!ok)await fault();
@@ -160,44 +187,51 @@ async function close(){
  try{
   if(sessionOpen&&!commandRunning){await exchange('DIAG END',6000,true);sessionOpen=false;}
   await port?.close();
- }catch(e){releasePending=true;report.releaseError=String(e.message||e);log('ERR',report.releaseError);$('retryEnd').hidden=false;return;}
+ }catch(e){releasePending=true;report.releaseError=String(e.message||e);noteTransport('DIAG END',report.releaseError,'release');log('ERR',report.releaseError);$('retryEnd').hidden=false;return;}
  releasePending=false;$('retryEnd').hidden=true;delete report.releaseError;
  try{await reader?.cancel();}catch{}try{reader?.releaseLock();}catch{}try{writer?.releaseLock();}catch{}
  port=reader=writer=null;buffer='';pendingRead=null;
 }
 async function run(){
  if(busy||releasePending)return;busy=true;stopRequested=false;sessionOpen=false;buffer='';$('start').disabled=true;$('stop').disabled=false;$('download').disabled=true;$('results').replaceChildren();$('log').textContent='';$('wave').replaceChildren();$('faultText').textContent='Noch kein Fehler erfasst.';$('uid').textContent='Chip-ID noch nicht bestätigt';$('progress').value=0;
- beginActivity();$('cold').disabled=true;
- report={schema:'ELMOS-PLC-STABILITY-v1',startedAt:new Date().toISOString(),settings:{connection:'existing',coldAllowed:$('cold').checked},identity:null,phases:[],faults:[],commands:[],transport:[],outcome:'running',vddMeasured:false,nvmWrites:0};
+ beginActivity();$('cold').disabled=true;$('usbIssues').textContent='Keine USB-Warnungen erfasst.';activeTest=null;testPlan=['Vorhandenen Zugriff suchen',...($('cold').checked?Array.from({length:10},(_,i)=>'Kaltstart '+(i+1)+'/10'):[]),...phaseList.map(x=>x[1]),'Browser ADC_S 60 s'];
+ report={schema:'ELMOS-PLC-STABILITY-v1',startedAt:new Date().toISOString(),settings:{connection:'existing',coldAllowed:$('cold').checked},identity:null,phases:[],faults:[],commands:[],transport:[],transportIssues:[],testFailures:0,outcome:'running',vddMeasured:false,nvmWrites:0};
  try{
   if(!host)throw Error('PLC-Diagnose im Kalibrator öffnen.');
   port=await host.acquire();report.usb=port.info;report.settings.io=port.io;
   report.settings.coldAllowed=report.settings.coldAllowed&&port.coldAllowed;
+  if(!report.settings.coldAllowed){testPlan=testPlan.filter(n=>!n.startsWith('Kaltstart '));totalSteps=testPlan.length;$('progress').max=totalSteps;$('stepCount').textContent='0 / '+totalSteps;}
   reader=port.readable.getReader();writer=port.writable.getWriter();
   const v=await exchange('.VERSION');report.firmware=v.trim();const caps=await exchange('BRIDGE_INFO');
   if(!caps.includes('PLC_STABILITY_DIAG_V1'))throw Error('ESP32-Firmware v0.23 mit Diagnosefunktion erforderlich.');
   sessionOpen=true;const begin=await exchange('DIAG BEGIN '+report.settings.io);if(!response(begin).startsWith('BEGIN '))throw Error('Diagnosemodus nicht freigegeben: '+begin);
   sessionOpen=true;
+  planned('Vorhandenen Zugriff suchen');
   let found=await phase('DIAG FIND','Vorhandenen Zugriff suchen',20000)==='FOUND';
-  if(!found&&!stopRequested){
-   await fault();
-   if(report.settings.coldAllowed){
-    for(let i=0;i<10&&!stopRequested;i++){
-     const mode=i%2===0?'NORMAL':'ADAPTIVE';const res=await phase('DIAG COLD '+mode,'Kaltstart '+(i+1)+'/10 · '+mode,20000);
-     if(res==='COLD_OK')found=true;
-     else{await fault();if(found){await noResetProbe();report.outcome='cold_start_failed_after_uid';return;}}
-    }
-   }
-  }else if(found&&report.settings.coldAllowed){
+  const initialFound=found;
+  if(!found&&!stopRequested){report.testFailures++;await fault();}
+  if(report.settings.coldAllowed){
    for(let i=0;i<10&&!stopRequested;i++){
-    const res=await phase('DIAG COLD ADAPTIVE','Kaltstart '+(i+1)+'/10 · identisches Profil',20000);
-    if(res!=='COLD_OK'){await fault();await noResetProbe();report.outcome='cold_start_failed_after_uid';return;}
+    const name='Kaltstart '+(i+1)+'/10',mode=initialFound?'ADAPTIVE':i%2===0?'NORMAL':'ADAPTIVE';
+    planned(name);
+    const res=await phase('DIAG COLD '+mode,name,20000);
+    report.phases.at(-1).coldMode=mode;
+    if(res==='COLD_OK'){found=true;continue;}
+    if(res==='CANCELLED'||stopRequested)break;
+    report.testFailures++;
+    await fault();
+    try{await noResetProbe();}catch(e){noteTransport('DIAG PROBE',e.message,'probe_error');report.outcome='cold_probe_incomplete';return;}
+    if(found){
+     if(!await continueAfterFailure()){report.outcome='cold_start_failed_after_uid';return;}
+     log('INFO','Gleiche UID erneut bestätigt; nächster freigegebener Kaltstart.');
+    }
    }
   }
   if(stopRequested){report.outcome='cancelled';return;}
   if(!found){await noResetProbe();report.outcome='no_verified_uid';return;}
   for(const [code,name] of phaseList){
    if(stopRequested)break;
+   planned(name);
    const result=await phase('DIAG RUN '+code,name,85000);
    if(result==='CANCELLED'||stopRequested)break;
    if(result!=='PASS'){
@@ -209,18 +243,30 @@ async function run(){
    }
   }
   if(stopRequested){report.outcome='cancelled';return;}
-  status('Browser-Einzelabfragen 60 s laufen …',60000,'Einzelabfragen über die bestehende USB-Verbindung');const start=performance.now();let list=[],failed=false;
+  planned('Browser ADC_S 60 s');
+  status('Browser-Einzelabfragen 60 s laufen …',60000,'Einzelabfragen über die bestehende USB-Verbindung');
+  const start=performance.now();let list=[],failed=false,transportError=null;
   while(!stopRequested&&performance.now()-start<60000){
-   const t=performance.now();const raw=await exchange('DIAG SAMPLE');const data=await dump();
-   list.push(...data.map(x=>({...x,browserElapsedMs:Math.round(t-start)})));
-   if(response(raw)!=='PASS'){failed=true;break;}
+   const t=performance.now();
+   try{
+    const raw=await exchange('DIAG SAMPLE',12000);const data=await dump();
+    list.push(...data.map(x=>({...x,browserElapsedMs:Math.round(t-start)})));
+    if(response(raw)==='FAILED'||data.some(x=>x.result!=='CRC_OK')){failed=true;break;}
+    if(response(raw)!=='PASS'||data.length!==1||data[0].register!==0x2A)throw Error('Browser-Abfrage nicht eindeutig bestätigt');
+   }catch(e){transportError=String(e.message||e);break;}
    await sleep(Math.max(0,250-(performance.now()-t)));
   }
+  if(transportError){
+   noteTransport('Browser ADC_S',transportError,'transport_error');
+   addResult('Browser ADC_S 60 s','INCOMPLETE · USB',list,transportError);
+   activeTest=null;report.error=transportError;report.outcome='browser_transport_incomplete';return;
+  }
   addResult('Browser ADC_S 60 s',failed?'FAILED':stopRequested?'CANCELLED':'PASS',list,'Browser-gesteuerte Einzelbefehle inklusive Debug-Dump');
-  if(failed){await fault();await noResetProbe();report.outcome='browser_failure';return;}
-  if(!stopRequested)progressStep();report.outcome=stopRequested?'cancelled':report.testFailures?'completed_with_failures':'pass';
- }catch(e){report.error=String(e.message||e);report.outcome=stopRequested?'cancelled':'error';log('ERR',report.error);}
- finally{await close();report.endedAt=new Date().toISOString();finishActivity();busy=false;$('start').disabled=releasePending;$('cold').disabled=releasePending||!host?.settings().coldAllowed;$('stop').disabled=true;$('download').disabled=false;}
+  if(failed){report.testFailures++;completePlanned();await fault();await noResetProbe();report.outcome='completed_with_failures';return;}
+  if(!stopRequested)completePlanned();
+  report.outcome=stopRequested?'cancelled':report.testFailures?'completed_with_failures':report.transportIssues.length?'completed_with_warnings':'pass';
+ }catch(e){report.error=String(e.message||e);report.outcome=stopRequested?'cancelled':'error';if(!stopRequested)noteTransport(report.commands.at(-1)?.command||'Diagnose',report.error,'diagnostic_error');log('ERR',report.error);}
+ finally{await close();fillSkipped();report.endedAt=new Date().toISOString();finishActivity();busy=false;$('start').disabled=releasePending;$('cold').disabled=releasePending||!host?.settings().coldAllowed;$('stop').disabled=true;$('download').disabled=false;}
 }
 if(host){const cfg=host.settings();$('cold').checked=false;$('cold').disabled=!cfg.coldAllowed;const fw=cfg.firmware.match(/\bv\d+(?:\.\d+)+\b/i)?.[0];$('connection').textContent='Bestehende USB-Verbindung'+(fw?' · Firmware '+fw:'')+' wird übernommen.';}else{$('start').disabled=true;$('cold').disabled=true;$('connection').textContent='Bitte PLC-Diagnose direkt im Kalibrator öffnen.';const a=document.createElement('a');a.href='./';a.textContent='Zum Kalibrator';$('connection').append(' ',a);}
 $('start').onclick=run;

@@ -14,6 +14,7 @@
 <div class="actions"><button class="primary" id="start">Diagnose starten</button><button id="stop" disabled>Abbrechen</button><button id="download" disabled>JSON exportieren</button><button id="retryEnd" hidden>Diagnoseende erneut prüfen</button></div></section>
 <section><h2>Testergebnisse</h2><p id="uid" class="muted">Chip-ID noch nicht bestätigt</p>
 <table><thead><tr><th>Test</th><th>Ergebnis</th><th>Abfragen</th><th>Fehler</th></tr></thead><tbody id="results"></tbody></table></section>
-<section><h2>Erster Kommunikationsfehler</h2><p id="faultText" class="muted">Noch kein Fehler erfasst.</p><svg id="wave" viewBox="0 0 1000 180" role="img" aria-label="Digitale Empfangsflanken"></svg><p class="muted">Zeitachse ab erster erfasster Flanke. Kein Rückschluss auf die tatsächliche Versorgungsspannung.</p></section>
+<section><h2>Erster SSC-Antwortfehler</h2><p id="faultText" class="muted">Noch keine SSC-Antwortfehler erfasst.</p><svg id="wave" viewBox="0 0 1000 180" role="img" aria-label="Digitale Empfangsflanken"></svg><p class="muted">Zeitachse ab erster erfasster Flanke. Kein Rückschluss auf die tatsächliche Versorgungsspannung.</p></section>
+<section><h2>USB- und Diagnosefehler</h2><p id="usbIssues" role="status">Keine USB-Warnungen erfasst.</p></section>
 <section><h2>Debug-Protokoll</h2><pre id="log" aria-label="Protokoll"></pre></section>
-<script src="one-wire-stability.js?v=0.7.319"></script></body></html>
+<script src="one-wire-stability.js?v=0.7.320"></script></body></html>
