@@ -435,25 +435,11 @@ const ELMOS_EXPERT=(()=>{
    return Number.isInteger(candidate)&&candidate>=1000&&candidate<=32000?candidate:null;
   }
   function renderOutputReference(){
-   const field=$('outputManualDspLimit'),panel=$('outputDspReference'),hint=$('outputDspReferenceHint');
-   const staged=!!(st.calStaged&&st.calfit),connected=!!(st.chip&&st.port&&st.uid?.hex);
-   if(manualOutputReference&&(!manualReferenceCurrent()||staged)){
-    manualOutputReference=null;field.value='';
-   }
-   const automatic=staged?st.calfit.outputLimit:getActiveDSPRange()?.limit;
-   const manual=manualReferenceCurrent(),limit=currentLimit(),mode=$('expertOutputMode').value;
-   panel.hidden=!['1','2','3','4','5'].includes(mode);
-   field.disabled=!connected||staged||!!(st.writing||st.nvmWorking||st.calTask);
-   field.placeholder=Number.isInteger(automatic)?String(automatic):'z. B. 30000';
-   const candidate=inferredOutputReference();
-   const use=$('outputReferenceProposalApply');
-   use.hidden=candidate===null;
-   if(candidate!==null)use.textContent='±'+candidate.toLocaleString('de-CH')+' Digits übernehmen';
-   hint.textContent=staged?'DSP-Endwert aus dem laufenden Abgleich (gesperrt).':
-    manual?(Number.isInteger(limit)?'Manuelle Ausgangsreferenz ±'+limit.toLocaleString('de-CH')+' Digits. DSP-Kalibrierung bleibt unverändert. Endpunkte am Prüfstand kontrollieren.':'Bitte einen ganzzahligen Endwert von 1’000 bis 32’000 eingeben.'):
-    Number.isInteger(automatic)?'Bestätigter DSP-Endwert ±'+automatic.toLocaleString('de-CH')+' Digits. Leer lassen für automatische Übernahme.':
-    'Kein bestätigter DSP-Endwert. Tatsächlichen Endwert des bestehenden Abgleichs eingeben.'+
-    (Number.isInteger(candidate)&&candidate>=1000&&candidate<=32000?' Unverbindlicher Vorschlag aus bisheriger 10–90-%-Skalierung: ±'+candidate.toLocaleString('de-CH')+' Digits. Vor Übernahme prüfen.':'');
+   const staged=!!(st.calStaged&&st.calfit);
+   if(manualOutputReference&&(!manualReferenceCurrent()||staged))manualOutputReference=null;
+   const button=$('outputReferenceEdit');
+   button.hidden=!$('expertMode').checked||staged||!['1','2','3','4','5'].includes($('expertOutputMode').value);
+   button.disabled=!!outputProposalBusy();
   }
   function refreshOutputReadback(){
    const status=$('psscCurrentOutputStatus'),actual=$('psscOutputActual');
@@ -582,7 +568,7 @@ const ELMOS_EXPERT=(()=>{
    if(!Number.isFinite(vdd)||vdd<2.7||vdd>5.5){
     message='Ungültige Versorgung: VDD muss zwischen 2.7 und 5.5 V liegen.';kind='error';
    }else if(!Number.isInteger(limit)||limit<1000||limit>32000){
-    message='DSP-Endwert fehlt oder ist ungültig. Unter DSP-Referenz ±1’000 bis ±32’000 Digits definieren.';kind='error';
+    message='DSP-Endwert fehlt oder ist ungültig. Bei der Berechnung den DSP-Endwert bestätigen.';kind='error';
    }else if(!Number.isFinite(s0)||!Number.isFinite(s1)||s0<vdd*.1-1e-9||s1>vdd*.9+1e-9||s0>=s1){
     message='Ungültige S0/S1-Ziele: beide müssen aufsteigend zwischen '+v(vdd*.1)+' und '+v(vdd*.9)+' liegen.';kind='error';
    }else if(!Number.isFinite(gain)||!Number.isFinite(offset)){
@@ -636,7 +622,7 @@ const ELMOS_EXPERT=(()=>{
   function outputPopupChoice(){
    if(outputProposalBusy())return null;
    const candidate=inferredOutputReference(),mode=$('expertOutputMode').value;
-   if(candidate!==null)return {kind:'reference',limit:candidate};
+   if(!st.calStaged&&!Number.isInteger(currentLimit())&&['1','2','3','4','5'].includes(mode))return {kind:'reference',limit:candidate};
    if(!['1','2','3','4','5'].includes(mode))return null;
    const p=currentAnalogProposal();
    return p?{kind:'analog',s0:p.s0,s1:p.s1}:null;
@@ -649,20 +635,23 @@ const ELMOS_EXPERT=(()=>{
   function sameDismissed(choice){
    return !!(dismissedOutputProposal&&dismissedOutputProposal.port===st.port&&dismissedOutputProposal.key===outputPopupKey(choice));
   }
-  function requestOutputPopup(resume=null){
+  function requestOutputPopup(resume=null,editReference=false){
    const dialog=$('outputRiskDialog');
    if(outputProposalBusy()||dialog.open||$('operationProgressDialog')?.open)return false;
-   const choice=outputPopupChoice();
+   const choice=editReference&&!st.calStaged&&['1','2','3','4','5'].includes($('expertOutputMode').value)?{kind:'reference',limit:currentLimit()??inferredOutputReference()}:outputPopupChoice();
    if(!choice||sameDismissed(choice))return false;
-   outputPopupContext={choice,key:outputPopupKey(choice),port:st.port,resume};
+   outputPopupContext={choice,key:outputPopupKey(choice),port:st.port,resume,editReference};
    const fmt=v=>v.toLocaleString('de-CH'),volt=v=>Number(v.toFixed(6))+' V';
    const title=$('outputRiskTitle'),desc=$('outputRiskDescription'),advice=$('outputRiskAdvice'),apply=$('outputRiskApply'),dismiss=$('outputRiskDismiss');
    apply.hidden=false;dismiss.textContent=choice.kind==='reference'?'Abbrechen':'Bisherige Werte beibehalten';
+   $('outputRiskReferenceField').hidden=choice.kind!=='reference';
+   const field=$('outputManualDspLimit');field.value=choice.kind==='reference'&&Number.isInteger(choice.limit)?String(choice.limit):'';
+   field.setCustomValidity('');
    if(choice.kind==='reference'){
-    title.textContent='DSP-Referenz fehlt';
-    desc.textContent='Aus der bisherigen 10–90-%-Ausgangsskalierung ergibt sich als Vorschlag ±'+fmt(choice.limit)+' Digits.';
-    advice.textContent='Nur übernehmen, wenn dieser Wert zum bestehenden Druckabgleich passt. Die DSP-Koeffizienten werden nicht verändert. Endpunkte am Prüfstand kontrollieren.';
-    apply.textContent='±'+fmt(choice.limit)+' Digits übernehmen und neu berechnen';
+    title.textContent=editReference?'DSP-Referenz ändern':'DSP-Referenz bestätigen';
+    desc.textContent=Number.isInteger(choice.limit)?(editReference?'Aktuelle bzw. vorgeschlagene Referenz: ±':'Vorschlag aus bisheriger 10–90-%-Skalierung: ±')+fmt(choice.limit)+' Digits.':'DSP-Endwert des bestehenden Abgleichs eingeben.';
+    advice.textContent='Nur den tatsächlichen DSP-Endwert übernehmen. Die Druckkalibrierung bleibt unverändert.';
+    apply.textContent='Übernehmen und neu berechnen';
    }else{
     title.textContent='Ausgangszielwerte nicht darstellbar';
     desc.textContent='Aktuelle Ziele: '+volt(Number($('psscS0').value))+' / '+volt(Number($('psscS1').value))+'.';
@@ -671,25 +660,34 @@ const ELMOS_EXPERT=(()=>{
    }
    dialog.showModal();return true;
   }
-  function applyInferredOutputReference(){
-   const candidate=inferredOutputReference();
-   if(candidate===null)return;
-   const field=$('outputManualDspLimit');field.value=String(candidate);
-   field.dispatchEvent(new Event('input',{bubbles:true}));
+  function applyOutputReference(candidate){
+   if(outputProposalBusy()||st.calStaged||!Number.isInteger(candidate)||candidate<1000||candidate>32000)return false;
+   manualOutputReference={uid:st.uid.hex,port:st.port,session:st.sessionIndex,limit:candidate};
+   outputEdited=true;manualScaling=false;
+   invalidateOutputPlan();
    if(isAnalog($('expertOutputMode').value)){
-    try{calculateAnalogScaling();show('expertOutputMsg','DSP-Referenz übernommen und Ausgangsskalierung neu berechnet. Bitte prüfen und vormerken. Noch nichts am Sensor geändert.','success');}
-    catch(error){show('expertOutputMsg',error.message,'error');}
-   }
+    try{calculateAnalogScaling();show('expertOutputMsg','Ausgangsskalierung neu berechnet. Bitte prüfen und vormerken.','success');}
+    catch(error){renderOutputPreview();show('expertOutputMsg',error.message,'error');}
+   }else renderOutputPreview();
+   return true;
   }
   function finishOutputPopup(accept){
    const dialog=$('outputRiskDialog'),ctx=outputPopupContext;
+   const current=!!(ctx&&!outputProposalBusy()&&ctx.port===st.port&&ctx.key===outputPopupKey(ctx.choice));
+   if(accept&&current&&ctx.choice.kind==='reference'){
+    const field=$('outputManualDspLimit'),value=field.valueAsNumber;
+    if(!Number.isInteger(value)||value<1000||value>32000){
+     field.setCustomValidity('Ganze Zahl zwischen 1’000 und 32’000 eingeben.');field.reportValidity();return;
+    }
+    if(!ctx.editReference&&JSON.stringify(outputPopupChoice())!==JSON.stringify(ctx.choice)){outputPopupContext=null;dialog.close();return;}
+    outputPopupContext=null;dialog.close();applyOutputReference(value);return;
+   }
    outputPopupContext=null;if(dialog.open)dialog.close();
-   if(!ctx||outputProposalBusy()||ctx.port!==st.port||ctx.key!==outputPopupKey(ctx.choice))return;
+   if(!current)return;
    if(accept){
     const live=outputPopupChoice();
     if(!live||JSON.stringify(live)!==JSON.stringify(ctx.choice))return;
-    if(live.kind==='reference')applyInferredOutputReference();
-    else if(live.kind==='analog')$('outputAnalogProposalApply').click();
+    if(live.kind==='analog')$('outputAnalogProposalApply').click();
    }else if(ctx.choice.kind!=='reference'){
     dismissedOutputProposal={key:ctx.key,port:ctx.port};
     if(ctx.resume)ctx.resume();
@@ -891,7 +889,9 @@ const ELMOS_EXPERT=(()=>{
    $('outputModeHint').textContent=(hints[mode]||'Unbekannter oder nicht freigegebener Modus')+' Nur verifizierte AODO-Werte werden für NVM vorgemerkt.';
    refreshOutputReadOnly();renderOutputPreview();
   }
-  $('outputReferenceProposalApply').addEventListener('click',applyInferredOutputReference);
+  $('outputReferenceEdit').addEventListener('click',()=>requestOutputPopup(null,true));
+  $('outputManualDspLimit').addEventListener('input',()=>$('outputManualDspLimit').setCustomValidity(''));
+  $('expertMode').addEventListener('change',renderOutputReference);
   $('outputRiskApply').addEventListener('click',()=>finishOutputPopup(true));
   $('outputRiskDismiss').addEventListener('click',()=>finishOutputPopup(false));
   $('outputRiskDialog').addEventListener('cancel',()=>{outputPopupContext=null;});
@@ -905,19 +905,8 @@ const ELMOS_EXPERT=(()=>{
     show('expertOutputMsg','Vorgeschlagene S0/S1 übernommen und Ausgangsskalierung neu berechnet. Bitte prüfen und vormerken. Noch nichts am Sensor geändert.','success');
    }catch(e){invalidateOutputPlan();show('expertOutputMsg',e.message,'error');}
   });
-  $('outputManualDspLimit').addEventListener('input',()=>{
-   const field=$('outputManualDspLimit');
-   if(!st.chip||!st.port||!st.uid?.hex||(st.calStaged&&st.calfit)||st.writing||st.nvmWorking||st.calTask)return;
-   manualOutputReference=field.value.trim()===''&&!field.validity.badInput?null:
-    {uid:st.uid.hex,port:st.port,session:st.sessionIndex,limit:field.valueAsNumber};
-   outputEdited=true;manualScaling=false;
-   if(isAnalog($('expertOutputMode').value)){
-    try{calculateAnalogScaling()}catch(_){/* The preview shows missing/invalid endpoints. */}
-   }
-   renderOutputPreview();invalidateOutputPlan();
-  });
   // Prompt after a completed edit, not while the user is typing a number.
-  for(const id of ['outputManualDspLimit','psscVdd','psscS0','psscS1','outputClippingMode','outputClipLow','outputClipHigh']){
+  for(const id of ['psscVdd','psscS0','psscS1','outputClippingMode','outputClipLow','outputClipHigh']){
    $(id).addEventListener('change',event=>{if(event.isTrusted)requestOutputPopup();});
   }
   $('outputTimedOneWire')?.addEventListener('change',invalidateOutputPlan);
