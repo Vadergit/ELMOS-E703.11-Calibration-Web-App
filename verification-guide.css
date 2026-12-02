@@ -248,3 +248,11 @@ html[data-theme="dark"] #archiveWorkspace .ar-archive-verification-graph{border-
 #archiveWorkspace .ar-metadata-editor label{display:grid;gap:4px;min-width:0}
 #archiveWorkspace .ar-metadata-editor input,#archiveWorkspace .ar-metadata-editor textarea{box-sizing:border-box;width:100%}
 #archiveWorkspace .ar-metadata-editor .ar-grid{align-items:start}
+
+/* Derived metrology, compact responsive cards */
+#archiveWorkspace .vg-derived-metrics{margin:8px 0 12px}
+#archiveWorkspace .vg-derived-metrics h3{font-size:14px;margin:0 0 6px}
+#archiveWorkspace .vg-derived-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px}
+#archiveWorkspace .vg-derived-grid>div{display:grid;gap:3px;padding:8px;border:1px solid var(--line,#d5e2eb);border-radius:7px;background:var(--paper,Canvas);color:var(--ink,CanvasText)}
+#archiveWorkspace .vg-derived-grid strong{font-size:18px;font-variant-numeric:tabular-nums}
+#archiveWorkspace .vg-derived-grid small{font-size:11px;overflow-wrap:anywhere}
