@@ -80,7 +80,11 @@ const ELMOS_LOGGING_REPORT=(()=>{
   if(!record||record.type!=='testlog')throw Error('Test/Logging-Protokoll erforderlich');
   if(!Array.isArray(rows))throw Error('Telemetrie-Daten fehlen');
   const meta=record.testConfiguration||{},telemetry=record.telemetry||{};
+  const personal=record.personalProfile||{};
   const info={
+   ...(personal.company?{'Firma':personal.company}:{}),
+   ...(personal.department?{'Abteilung':personal.department}:{}),
+   ...(personal.location?{'Prüfort / Prüfstand':personal.location}:{}),
    'Testname':meta.name||null,'Produkt / DUT':meta.dutName||null,
    'Beschreibung':meta.description||null,'Prüfer':meta.operator||null,'Kategorie':meta.category||null,
    'Chip-UID':record.chipUID||null,'USER-ID':record.customUID||null,
