@@ -1,3 +1,7 @@
+## v0.7.341 – Automatische Druckbereichszuordnung
+
+- Manuelle Bestätigung der Druckskalierung in der Nachmessung entfernt. Gültige digitale Prozentwerte werden automatisch dem angegebenen kalibrierten Druckbereich zugeordnet. Widersprüchliche Sensorprofile und ungültige Messwerte bleiben von der Toleranzbewertung ausgeschlossen. Die verwendete Zuordnung wird im Protokoll dokumentiert. Temperaturbestätigung bleibt unverändert.
+
 ## v0.7.340 – Bilder zwischen Protokollkopf und Messresultaten
 
 - Neue Bildposition «Mitte» in den persönlichen PDF-Einstellungen: Fotos nach den Protokollangaben und Prüfbedingungen, vor Kennwerten, Diagrammen und Messresultaten. Sofortige Live-Vorschau und automatische Speicherung. Bestehende Bildpositionen und Layoutvorgaben bleiben erhalten.
