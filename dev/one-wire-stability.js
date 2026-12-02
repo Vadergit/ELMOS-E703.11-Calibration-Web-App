@@ -6,28 +6,46 @@ const host=window.parent!==window?window.parent.ELMOS_PLC_STABILITY:null;
 let port,reader,writer,buffer='',report=null,busy=false,stopRequested=false,commandRunning=false,sessionOpen=false,currentCommand='';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function log(dir,value){const t=new Date().toISOString();if(report)report.transport.push({at:t,dir,value});const el=$('log');el.textContent=(el.textContent+t.slice(11,23)+' '+dir+' '+value+'\n').slice(-28000);el.scrollTop=el.scrollHeight;}
-function status(t){$('status').textContent=t;}
+let activityTimer=null,runStarted=0,phaseStarted=0,completedSteps=0,totalSteps=14,phaseDuration=0,activityHint='',lastRx=0,pendingRead=null,releasePending=false,commandDeadline=0;
+function clock(ms){const s=Math.max(0,Math.floor(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
+function tickActivity(){
+ if(!busy)return;
+ const now=performance.now();$('elapsed').textContent=clock(now-runStarted);$('phaseElapsed').textContent=clock(now-phaseStarted);
+ const parts=[activityHint];
+ if(phaseDuration)parts.push('Vorgesehene Messzeit: '+clock(phaseDuration));
+ if(commandRunning){parts.push(lastRx?'Letzte empfangene Daten vor '+clock(now-lastRx):'Warte auf Rückmeldung des Programmers');if(commandDeadline)parts.push('Antwortfrist: '+clock(commandDeadline-now));}
+ $('activityDetail').textContent=parts.filter(Boolean).join(' · ');
+}
+function status(t,duration=0,hint=''){phaseStarted=performance.now();phaseDuration=duration;activityHint=hint;$('status').textContent=t;tickActivity();}
+function progressStep(){completedSteps++;$('progress').value=completedSteps;$('stepCount').textContent=completedSteps+' / '+totalSteps;}
+function beginActivity(){runStarted=phaseStarted=performance.now();lastRx=0;completedSteps=0;totalSteps=14+($('cold').checked?10:0);$('progress').max=totalSteps;$('progress').value=0;$('stepCount').textContent='0 / '+totalSteps;$('activityPanel').dataset.state='running';$('activityState').textContent='Diagnose läuft';status('Bestehende Verbindung übernehmen',0,'Live-Abfragen werden pausiert');clearInterval(activityTimer);activityTimer=setInterval(tickActivity,250);}
+function finishActivity(){tickActivity();clearInterval(activityTimer);activityTimer=null;const outcome=report.outcome;const good=outcome==='pass'&&!releasePending;$('activityPanel').dataset.state=good?'success':outcome==='cancelled'&&!releasePending?'cancelled':'error';$('activityState').textContent=good?'Diagnose abgeschlossen':outcome==='cancelled'&&!releasePending?'Diagnose abgebrochen':'Diagnose mit Fehler beendet';$('status').textContent=report.error|| (releasePending?'Diagnoseende nicht bestätigt':good?'Alle Testphasen abgeschlossen':outcome==='cancelled'?'Abbruch bestätigt':'Kommunikationsfehler festgestellt');$('activityDetail').textContent=releasePending?'USB bleibt sicher reserviert. JSON exportieren und Diagnoseende erneut prüfen.':'JSON-Bericht steht zum Export bereit.';}
+async function nextChunk(deadline){
+ if(!pendingRead)pendingRead=reader.read();
+ let timer;
+ try{const part=await Promise.race([pendingRead,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Antwortzeit überschritten')),Math.max(0,deadline-performance.now()));})]);pendingRead=null;if(part.done)throw Error('USB-Lesekanal beendet');lastRx=performance.now();const chunk=decoder.decode(part.value,{stream:true});buffer+=chunk;report.transport.push({at:new Date().toISOString(),dir:'RX_CHUNK',value:chunk});if(buffer.length>300000)throw Error('Antwort zu gross');tickActivity();}
+ finally{clearTimeout(timer);}
+}
 function rows(text){return text.split(/\r?\n/).filter(Boolean);}
 function response(text){return rows(text).filter(x=>x.startsWith('# DIAG ')).at(-1)?.slice(7)||'';}
 function samples(text){return rows(text).map(l=>/^# S (\d+) (\d+) (\d+) ([0-9A-F]{2}) ([0-9A-F]{4}) (\d+) (\d+) (\d+) (\d+)$/.exec(l)).filter(Boolean).map(m=>({index:+m[1],atMs:+m[2],durationUs:+m[3],register:parseInt(m[4],16),word:parseInt(m[5],16),edges:+m[6],initial:+m[7],echo:+m[8],result:['CRC_OK','NO_VALID_FRAME','BAD_CRC'][+m[9]]||'UNKNOWN'}));}
-async function exchange(cmd,timeout=12000){
+async function exchange(cmd,timeout=12000,expectEnd=false){
  if(!writer||!reader||commandRunning)throw Error('Serieller Kanal nicht bereit');
- commandRunning=true;currentCommand=cmd;const started=performance.now();log('TX',cmd);
- let timer;
+ commandRunning=true;currentCommand=cmd;const started=performance.now(),deadline=started+timeout;commandDeadline=deadline;log('TX',cmd);tickActivity();
  try{
   await writer.write(new TextEncoder().encode(cmd+'\r'));
-  const receive=async()=>{while(true){
+  let text;
+  while(true){
    const m=/(?:^|\n):\r?\n/.exec(buffer);
-   if(m){const end=m.index+m[0].length,text=buffer.slice(0,end);buffer=buffer.slice(end);log('RX',text);return text;}
-   const part=await reader.read();if(part.done)throw Error('USB-Lesekanal beendet');
-   buffer+=decoder.decode(part.value,{stream:true});if(buffer.length>300000)throw Error('Antwort zu gross');
-  }};
-  const text=await Promise.race([receive(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timeout '+cmd)),timeout)})]);
+   if(m){const end=m.index+m[0].length;text=buffer.slice(0,end);buffer=buffer.slice(end);log('RX',text);if(!expectEnd||response(text)==='END')break;if(performance.now()>=deadline)throw Error('Diagnoseende nicht bestätigt');continue;}
+   await nextChunk(deadline);
+  }
   report.commands.push({command:cmd,elapsedMs:Math.round(performance.now()-started),response:text});
   const uid=/# UID ([0-9A-F]{12}) RATE=(\d+) ADDR=([0-9A-F]+) CPU_HZ=(\d+) GPIO=(\d+)/.exec(text);
   if(uid){report.identity={uid:uid[1],rate:+uid[2],address:uid[3],cpuHz:+uid[4],gpio:+uid[5]};$('uid').textContent='Chip-ID '+uid[1]+' · Taktparameter '+uid[2]+' · Adresse 0x'+uid[3];}
   return text;
- }catch(e){sessionOpen=false;throw e;}finally{clearTimeout(timer);commandRunning=false;currentCommand='';}
+ }catch(e){const detail={command:cmd,elapsedMs:Math.round(performance.now()-started),error:String(e.message||e),partialResponse:buffer};report.commands.push(detail);throw Error(cmd+' · '+detail.error);}
+ finally{commandRunning=false;currentCommand='';commandDeadline=0;tickActivity();}
 }
 const decoder=new TextDecoder();
 async function dump(){
@@ -38,13 +56,13 @@ async function dump(){
   const n=+count[1];if(total!==null&&n!==total)throw Error('Diagnosespeicher verändert');
   total=n;const part=samples(text);
   if(part.some((s,i)=>s.index!==offset+i)||(!part.length&&offset<total))throw Error('Fehlende Diagnosedaten');
-  all.push(...part);offset+=part.length;
+  all.push(...part);offset+=part.length;activityHint='Messdaten übertragen: '+offset+' / '+total;tickActivity();
  }while(offset<total);
  if(all.length!==total)throw Error('Diagnose-Dump unvollständig');
  return all;
 }
 function addResult(name,result,list,raw){const entry={name,result,samples:list,summary:raw};report.phases.push(entry);const tr=document.createElement('tr');for(const x of [name,result,list.length,list.filter(s=>s.result!=='CRC_OK').length]){const td=document.createElement('td');td.textContent=String(x);tr.append(td);}$('results').append(tr);return entry;}
-async function phase(cmd,name,timeout){status(name+' läuft …');const raw=await exchange(cmd,timeout);const list=await dump();const result=response(raw);addResult(name,result,list,raw);return result;}
+async function phase(cmd,name,timeout){const duration=cmd==='DIAG RUN IDLE'?30000:/^DIAG RUN (ADC|LIVE)$/.test(cmd)?60000:cmd.startsWith('DIAG RUN ')?10000:0;status(name+' läuft …',duration,duration?'Autonomer Test: Rückmeldung folgt nach der Messphase.':'Warte auf Ergebnis');const raw=await exchange(cmd,timeout);status(name+' · Daten werden ausgelesen',0,'Messdaten werden übertragen');const list=await dump();const result=response(raw);addResult(name,result,list,raw);if(cmd==='DIAG FIND'||cmd.startsWith('DIAG COLD ')||cmd.startsWith('DIAG RUN '))progressStep();return result;}
 function renderFault(f){
  const m=/# FAULT RATE=(\d+) ADDR=([0-9A-F]+) GAP_US=(-?\d+) CPU_HZ=(\d+)/.exec(f.raw);
  const svg=$('wave');svg.replaceChildren();const a=f.edges;
@@ -66,12 +84,18 @@ async function fault(){
 }
 async function noResetProbe(){await phase('DIAG PROBE','Fehlerdiagnose ohne Reset',30000);}
 async function close(){
- try{if(sessionOpen&&!commandRunning){await exchange('DIAG END');sessionOpen=false;}}catch(e){log('ERR',String(e));}
- try{await reader?.cancel();}catch{}try{reader?.releaseLock();}catch{}try{writer?.releaseLock();}catch{}try{await port?.close();}catch(e){report.releaseError=String(e.message||e);log('ERR',report.releaseError);}
- port=reader=writer=null;buffer='';
+ status('Diagnosemodus wird beendet',0,'Warte auf bestätigte Freigabe');
+ try{
+  if(sessionOpen&&!commandRunning){await exchange('DIAG END',6000,true);sessionOpen=false;}
+  await port?.close();
+ }catch(e){releasePending=true;report.releaseError=String(e.message||e);log('ERR',report.releaseError);$('retryEnd').hidden=false;return;}
+ releasePending=false;$('retryEnd').hidden=true;delete report.releaseError;
+ try{await reader?.cancel();}catch{}try{reader?.releaseLock();}catch{}try{writer?.releaseLock();}catch{}
+ port=reader=writer=null;buffer='';pendingRead=null;
 }
 async function run(){
- if(busy)return;busy=true;stopRequested=false;sessionOpen=false;buffer='';$('start').disabled=true;$('stop').disabled=false;$('download').disabled=true;$('results').replaceChildren();$('log').textContent='';$('wave').replaceChildren();$('faultText').textContent='Noch kein Fehler erfasst.';$('uid').textContent='Chip-ID noch nicht bestätigt';$('progress').value=0;
+ if(busy||releasePending)return;busy=true;stopRequested=false;sessionOpen=false;buffer='';$('start').disabled=true;$('stop').disabled=false;$('download').disabled=true;$('results').replaceChildren();$('log').textContent='';$('wave').replaceChildren();$('faultText').textContent='Noch kein Fehler erfasst.';$('uid').textContent='Chip-ID noch nicht bestätigt';$('progress').value=0;
+ beginActivity();$('cold').disabled=true;
  report={schema:'ELMOS-PLC-STABILITY-v1',startedAt:new Date().toISOString(),settings:{connection:'existing',coldAllowed:$('cold').checked},identity:null,phases:[],faults:[],commands:[],transport:[],outcome:'running',vddMeasured:false,nvmWrites:0};
  try{
   if(!host)throw Error('PLC-Diagnose im Kalibrator öffnen.');
@@ -80,7 +104,7 @@ async function run(){
   reader=port.readable.getReader();writer=port.writable.getWriter();
   const v=await exchange('.VERSION');report.firmware=v.trim();const caps=await exchange('BRIDGE_INFO');
   if(!caps.includes('PLC_STABILITY_DIAG_V1'))throw Error('ESP32-Firmware v0.23 mit Diagnosefunktion erforderlich.');
-  const begin=await exchange('DIAG BEGIN '+report.settings.io);if(!response(begin).startsWith('BEGIN '))throw Error('Diagnosemodus nicht freigegeben: '+begin);
+  sessionOpen=true;const begin=await exchange('DIAG BEGIN '+report.settings.io);if(!response(begin).startsWith('BEGIN '))throw Error('Diagnosemodus nicht freigegeben: '+begin);
   sessionOpen=true;
   let found=await phase('DIAG FIND','Vorhandenen Zugriff suchen',20000)==='FOUND';
   if(!found&&!stopRequested){
@@ -98,7 +122,6 @@ async function run(){
     if(res!=='COLD_OK'){await fault();await noResetProbe();report.outcome='cold_start_failed_after_uid';return;}
    }
   }
-  $('progress').value=1;
   if(stopRequested){report.outcome='cancelled';return;}
   if(!found){await noResetProbe();report.outcome='no_verified_uid';return;}
   for(const [code,name] of phaseList){
@@ -106,10 +129,9 @@ async function run(){
    const result=await phase('DIAG RUN '+code,name,85000);
    if(result==='CANCELLED'||stopRequested)break;
    if(result!=='PASS'){await fault();await noResetProbe();report.outcome='autonomous_failure';return;}
-   $('progress').value++;
   }
   if(stopRequested){report.outcome='cancelled';return;}
-  status('Browser-Einzelabfragen 60 s laufen …');const start=performance.now();let list=[],failed=false;
+  status('Browser-Einzelabfragen 60 s laufen …',60000,'Einzelabfragen über die bestehende USB-Verbindung');const start=performance.now();let list=[],failed=false;
   while(!stopRequested&&performance.now()-start<60000){
    const t=performance.now();const raw=await exchange('DIAG SAMPLE');const data=await dump();
    list.push(...data.map(x=>({...x,browserElapsedMs:Math.round(t-start)})));
@@ -118,12 +140,13 @@ async function run(){
   }
   addResult('Browser ADC_S 60 s',failed?'FAILED':stopRequested?'CANCELLED':'PASS',list,'Browser-gesteuerte Einzelbefehle inklusive Debug-Dump');
   if(failed){await fault();await noResetProbe();report.outcome='browser_failure';return;}
-  report.outcome=stopRequested?'cancelled':'pass';$('progress').value=15;
+  if(!stopRequested)progressStep();report.outcome=stopRequested?'cancelled':'pass';
  }catch(e){report.error=String(e.message||e);report.outcome=stopRequested?'cancelled':'error';log('ERR',report.error);}
- finally{await close();report.endedAt=new Date().toISOString();status('Diagnose beendet · '+report.outcome+' · JSON exportieren');busy=false;$('start').disabled=false;$('stop').disabled=true;$('download').disabled=false;}
+ finally{await close();report.endedAt=new Date().toISOString();finishActivity();busy=false;$('start').disabled=releasePending;$('cold').disabled=releasePending||!host?.settings().coldAllowed;$('stop').disabled=true;$('download').disabled=false;}
 }
 if(host){const cfg=host.settings();$('cold').checked=cfg.coldAllowed;$('cold').disabled=!cfg.coldAllowed;const fw=cfg.firmware.match(/\bv\d+(?:\.\d+)+\b/i)?.[0];$('connection').textContent='Bestehende USB-Verbindung'+(fw?' · Firmware '+fw:'')+' wird übernommen.';}else{$('start').disabled=true;$('cold').disabled=true;$('connection').textContent='Bitte PLC-Diagnose direkt im Kalibrator öffnen.';const a=document.createElement('a');a.href='./';a.textContent='Zum Kalibrator';$('connection').append(' ',a);}
 $('start').onclick=run;
+$('retryEnd').onclick=async()=>{if(busy||!releasePending)return;busy=true;$('retryEnd').disabled=true;$('activityPanel').dataset.state='running';$('activityState').textContent='Diagnoseende wird geprüft';clearInterval(activityTimer);activityTimer=setInterval(tickActivity,250);await close();finishActivity();busy=false;$('retryEnd').disabled=false;$('start').disabled=releasePending;$('cold').disabled=releasePending||!host?.settings().coldAllowed;};
 $('stop').onclick=async()=>{stopRequested=true;status('Abbruch angefordert …');if(commandRunning&&writer&&/^DIAG (RUN |FIND$|PROBE$)/.test(currentCommand)){try{await writer.write(new TextEncoder().encode('!'));}catch(e){log('ERR',String(e));}}};
 $('download').onclick=()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ELMOS_PLC_Stability_'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 })();
