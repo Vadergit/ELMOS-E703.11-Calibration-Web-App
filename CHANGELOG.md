@@ -1,3 +1,7 @@
+## v0.7.304 – Brückenrechner V2: empirischen Vergleichsfaktor angepasst
+
+Referenzmessung 9.910 kΩ (Multimeter) gegenüber 10.338 kΩ (bisheriger Vergleichswert bei Faktor 2.83). Neuer Faktor 2.71284. Rohmesswert, Freigabebedingungen, RAM-/NVM-Schutz und Hardwareeinstellungen unverändert. Einzelreferenz, keine absolute Verifikation. Regression ergänzt.
+
 ## v0.7.303 – ESP32 v0.21: adaptiver One-Wire-Kaltstart
 
 Bei fehlender Verbindung und bestätigter Versorgungssteuerung folgen begrenzte Recovery-abgeleitete Startprofile mit 125 kBd/1’500 µs/50 µs und weiteren Varianten. Doppelter UID-Nachweis, normaler Registerzugriff und bestehende NVM-Schutzprüfung bleiben Pflicht. Fallback ändert nur flüchtige Register; kein NVM-Repair, keine automatische Änderung des 4-ms-Fensters. Erfolgreiches Timing und effektive Baudrate im USB-Protokoll. Expliziter SSC Recovery weiterhin separat. v0.21 im integrierten Programmer nach erfolgreichem Firmware-Build verfügbar; v0.20 bleibt Rückfallversion. Hardwarevalidierung ausstehend.

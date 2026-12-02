@@ -747,7 +747,8 @@ const ELMOS_BRIDGE_V2=(()=>{
  const SUITE_REF=11160,SUITE_TOL=10;
  // Comparison only, never used by a hardware decision or calibration.
  function experimentalComparison(report){
-  const out={factor:2.83,experimental:true,absoluteVerified:false,usedForHardware:false,available:false};
+  // Empirical field reference: 9.910 kOhm DMM / 10.338 kOhm at factor 2.83 (2026-12-02).
+  const out={factor:2.71284,experimental:true,absoluteVerified:false,usedForHardware:false,available:false};
   const final=report.finalCheck,stage=report.stages.find(x=>x.id==="bridge-comparison"),d=stage?.result?.diagnostic;
   if(!final?.sameSensor||!final.nvmIdentical||!final.ramIdentical||!final.originalConfigurationConfirmed||!Number.isInteger(final.finalStatus)||(final.finalStatus&0x80)||!d||stage.result.restored!==true||d.firstFault||!Number.isInteger(d.finalStatus)||(d.finalStatus&0x80))return {...out,reason:"Originalzustand oder Hardwarezustand nicht vollständig bestätigt."};
   const raw=d.matrixSummary?.measurement??d.partialMatrixSummary?.measurement,ok=d.evidence?.profileEvidence?.filter(x=>x.status==="OK")??[];
