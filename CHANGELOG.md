@@ -1,3 +1,8 @@
+## v0.7.335 – Kompakter Nachmessungsbericht
+
+- ESP32-Firmware separat aus der tatsächlichen .VERSION-Antwort archivieren. Im Nachmessungs-PDF nur die Versionsnummer (z. B. V0.23), ohne Board- oder Capability-Liste. Alte Protokolle ohne auswertbare Firmware-Version zeigen «–»; SSP3-Version bleibt erhalten.
+- PDF mit kompakteren Kopf-, Metadaten-, Tabellen- und Abschnittsabständen, kleineren Seitenrändern und flexibleren Seitenumbrüchen. Messdaten und Diagramme bleiben erhalten.
+
 ## v0.7.334 – Nachmessung: Prüfmittel und geführter Prüfablauf
 
 - Prüfmittel und Zertifikatsreferenz als lokale persönliche Vorgabe; bei der Nachmessung editierbar und im PDF angezeigt.
