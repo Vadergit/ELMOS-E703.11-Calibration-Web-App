@@ -10,7 +10,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
  const val=x=>x==null||String(x).trim()===''?'–':String(x);
  const fld=(label,value)=>'<div class="datum"><small>'+esc(label)+'</small><strong>'+esc(val(value))+'</strong></div>';
  const status=v=>({completed:tr('Abgeschlossen','Completed'),failed:tr('Fehlerhaft','Failed'),incomplete:tr('Unvollständig','Incomplete'),interrupted:tr('Unterbrochen','Interrupted'),aborted:tr('Abgebrochen','Aborted')})[v]||val(v);
- const badge=k=>'<span class="tag '+esc(k||'pending')+'">'+esc(({pass:tr('Bestanden','Passed'),fail:tr('Ausser Toleranz','Out of tolerance'),unknown:tr('Nicht bewertet','Not assessed'),recorded:tr('Erfasst','Recorded'),pending:tr('Offen','Pending')})[k]||tr('Offen','Pending'))+'</span>';
+ const badge=k=>'<span class="tag '+esc(k||'pending')+'">'+esc(({pass:tr('Bestanden','Passed'),fail:tr('Ausser Toleranz','Out of tolerance'),unknown:tr('Bewertung offen','Assessment pending'),recorded:tr('Erfasst (ohne Toleranz)','Recorded (no tolerance)'),pending:tr('Offen','Pending')})[k]||tr('Offen','Pending'))+'</span>';
  const communicationLabel=value=>{
   const k=String(value||'').trim().toLowerCase();
   return ['plc','onewire','one-wire','one_wire'].includes(k)?'One-Wire (AODO)':
@@ -129,7 +129,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
   ].join('');
 
   const metricRows=window.ELMOS_VERIFICATION_METRICS?.rows(record,en())||[];
-  const metricsHtml=metricRows.length?'<h2>'+esc(tr('Berechnete Kennwerte','Calculated metrics'))+'</h2><div class="grid">'+metricRows.map(m=>'<div class="datum"><small>'+esc(m.label)+'</small><strong>'+esc(m.value)+'</strong><small>'+esc(m.detail)+'</small></div>').join('')+'</div><p class="muted">'+esc(tr('Nur bestätigte Messwerte unter vergleichbaren Prüfbedingungen; keine zusätzliche Toleranzbewertung.','Confirmed readings under comparable test conditions only; no additional tolerance verdict.'))+'</p>':'';
+  const metricsHtml=metricRows.length?'<h2>'+esc(tr('Berechnete Kennwerte','Calculated metrics'))+'</h2><div class="grid">'+metricRows.map(m=>'<div class="datum"><small>'+esc(m.label)+'</small><strong>'+esc(m.value)+'</strong><small>'+esc(m.detail)+'</small></div>').join('')+'</div><p class="muted">'+esc(tr('Kennwerte für vergleichbare Prüfbedingungen. Unbestätigte digitale Signalwerte sind separat gekennzeichnet.','Metrics for comparable test conditions. Unconfirmed digital signal values are labelled separately.'))+'</p>':'';
   const graphics=[];
   for(let i=0;i<series.length;i+=20){
    const slice=series.slice(i,i+20);
@@ -161,15 +161,13 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
     esc(x.item?.attempt??'–')+'</td></tr>';
   }).join('');
   const progress=tr('Messpunkte erfasst: ','Measurement points recorded: ')+summ.measured+' / '+summ.total;
-  const hasUnconfirmedScaling=series.some(x=>x.valueSource==='unverified-percent');
-  const reportNotice=(config.toleranceEnabled===false?
-   tr('Es wurde keine Toleranzbewertung durchgeführt. Die Abweichungen dienen der Dokumentation.',
-      'No tolerance assessment was performed. Deviations are displayed for documentation.'):
-   tr('Eine Toleranzbewertung gilt nur für Messpunkte mit bestätigter Skalierung.',
-      'A tolerance assessment is valid only for points with confirmed scaling.'))+
-   (hasUnconfirmedScaling?' '+tr(
-     'Bei einzelnen Punkten ist die Zuordnung des digitalen Sensorwerts zum Druckbereich nicht bestätigt. Deren angezeigte Abweichung ist ein rechnerischer Vergleich.',
-     'For some points, the digital sensor-to-pressure scaling is unconfirmed. Their displayed deviation is a calculated comparison.'):'');
+  const hasUnconfirmedScaling=series.some(x=>x.valueSource==='unverified-percent'||x.status==='unknown');
+  const hasReconstruction=series.some(x=>x.item?.sample?.sensorValueMapping?.source==='aodo-reconstructed-range');
+  const reportNotice=[
+   series.some(x=>x.status==='recorded')?tr('Erfasst ohne Toleranzbewertung.','Recorded without tolerance assessment.'):'',
+   hasUnconfirmedScaling?tr('Bewertung offen: Druck- oder Temperaturskalierung nicht bestätigt. Digitale Signalwerte bleiben dokumentiert.','Assessment pending: pressure or temperature scaling not confirmed. Digital readings are retained.'):'',
+   hasReconstruction?tr('Druckauswertung: AODO-Rekonstruktion mit angegebenem kalibriertem Druckbereich.','Pressure evaluation: AODO reconstruction using the entered calibrated pressure range.'):''
+  ].filter(Boolean).join(' ');
   const photosHtml=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?
    ELMOS_ARCHIVE_PHOTOS.reportPhotos(record.photos):'';
   const photosCss=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?ELMOS_ARCHIVE_PHOTOS.pdfCss:'';
@@ -228,7 +226,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    '<table><thead><tr><th>#</th><th>'+esc(tr('Referenz (tatsächlich)','Reference (actual)'))+'</th><th>'+esc(tr('Ist','Measured'))+'</th><th>'+
    esc(tr('Abweichung','Deviation'))+'</th><th>'+esc(tr('Ergebnis','Result'))+'</th><th>'+
    esc(tr('Versuch','Attempt'))+'</th></tr></thead><tbody>'+tableRows+'</tbody></table>'+
-   autoHtml+climateHtml+photosHtml+'<div class="warning">'+esc(reportNotice)+'</div>'+ 
+   autoHtml+climateHtml+photosHtml+(reportNotice?'<div class="'+(hasUnconfirmedScaling?'warning':'muted')+'">'+esc(reportNotice)+'</div>':'')+ 
    '<div class="footer"><span>ELMOS E703.11 · '+esc(tr('Lokales Prüfprotokoll','Local verification report'))+'</span>'+
    '<span>'+esc(record.id)+' · '+esc(tr('Erstellt','Generated'))+' '+esc(dt(new Date().toISOString()))+'</span></div></main></body></html>';
  }
