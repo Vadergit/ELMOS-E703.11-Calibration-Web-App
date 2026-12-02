@@ -1,3 +1,8 @@
+## v0.7.332 – Persönliche Einstellungen
+
+- Eigene Einstellungsseite innerhalb der App (ohne Seitenreload) für Vorname, Nachname, Kürzel, Firma, Abteilung, Prüfstand und bestehendes Firmenlogo. Lokale Speicherung im Browser.
+- Prüfer und Prüfstand als editierbare Vorgaben für neue Prüfungen; persönliche Angaben werden bei neuen Archivvorgängen gespeichert und in den jeweiligen PDF-Berichten angezeigt. Alte Archivdateien bleiben unverändert.
+
 ## v0.7.331 – Firmenlogo in PDF-Berichten
 
 - Optionales Firmenlogo unter Einstellungen → PDF-Voreinstellungen. PNG, JPG und SVG werden proportional auf ein lokales PNG reduziert; Vorschau, Ersetzen und Entfernen sind verfügbar.
