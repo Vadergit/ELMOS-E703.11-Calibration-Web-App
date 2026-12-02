@@ -1,3 +1,8 @@
+## v0.7.331 – Firmenlogo in PDF-Berichten
+
+- Optionales Firmenlogo unter Einstellungen → PDF-Voreinstellungen. PNG, JPG und SVG werden proportional auf ein lokales PNG reduziert; Vorschau, Ersetzen und Entfernen sind verfügbar.
+- Logo bleibt nach Neuladen im lokalen Browser gespeichert und erscheint oben rechts in Kalibrier-, Nachmessungs- und Test/Logging-PDFs (auch bei aktivierten Automations-Beta-Funktionen). Ohne Logo bleibt der bisherige Berichtskopf unverändert. Keine Übertragung, keine Änderung an Archivdaten oder Sensorparametern.
+
 ## v0.7.330 – Kompakter Ausgangsschritt
 
 - DSP-Referenzblock aus der normalen Ausgangsansicht entfernt. Bekannte Referenz intern übernehmen; fehlenden Endwert nur im Popup bestätigen/eingeben. Manuelle Änderung weiterhin im Expertenmodus möglich. Keine pauschale Änderung bestehender DSP-Koeffizienten; NVM-Schutz unverändert.
