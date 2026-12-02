@@ -1,3 +1,8 @@
+## v0.7.327 – Aktives Popup für Ausgangsvorschläge
+
+- Bei abgeschlossenen Benutzereingaben sowie Berechnen/Vormerken ein modales Fenster für fehlende DSP-Referenz, knappe DSP-Reserve oder vorgeschlagene S0/S1 anzeigen. Übernahme oder Beibehalten explizit wählen; kein Popup während Live-Abfragen. Aus bestehender 10–90-%-Skalierung abgeleitete Referenz bleibt eine zu prüfende Annahme.
+- Sensor-/Sitzungswechsel und geänderte Eingaben machen alte Vorschläge ungültig. Keine direkte NVM-Schreibung durch Vorschlagsübernahme. Gezielte simulierte Dialogtests bestanden; vollständige Browser-, CI- und Hardwareprüfung offen.
+
 ## v0.7.326 – Vorschläge für Ausgangs- und DSP-Reserve
 
 - Bei knappen oder nicht darstellbaren ratiometrischen Zielwerten einen optionalen S0/S1-Vorschlag mit 1 % VDD Abstand zu Linearitäts-/Clippinggrenzen und 2 % Gain-Registerreserve anzeigen. Übernahme berechnet ausschliesslich AODO-Scaling neu, keine direkte Chip-Schreibung.
