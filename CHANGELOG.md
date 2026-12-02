@@ -1,3 +1,8 @@
+## v0.7.347 – Aufgeräumte Einstellungen
+
+- Beta-Neuladen nur bei geänderten Beta-Einstellungen oder nach fehlgeschlagenem Beta-Start sichtbar. «Änderung übernehmen» lädt erst nach bewusster Bestätigung und bestehenden Sicherheitsprüfungen neu. Bei unveränderten, deaktivierten Beta-Funktionen bleiben Hinweise und Button ausgeblendet.
+- Verbindung: nur Checkbox «Sensor automatisch wiederverbinden»; Sicherheitsinformation als kurzer Tooltip und zugänglicher Beschreibungstext. Keine Änderung der Wiederverbindungslogik.
+
 ## v0.7.346 – DynoForce-Standard und kompakter PDF-Kopf
 
 - Redundante Softwarebezeichnung im Kopf aller Prüfprotokolle entfernt; Versionsangaben bleiben im Dokument erhalten.
