@@ -1,3 +1,7 @@
+## DEV v0.7.317 – Kaltstarttest optional
+
+- Kaltstarttest beim Laden der PLC-Diagnose standardmässig deaktiviert. Nur ausdrücklich gesetztes Häkchen erlaubt Kaltstartversuche; vorhandene Hardwarefreigabe bleibt Voraussetzung. Keine Firmwareänderung.
+
 ## DEV v0.7.316 – Diagnose: fehlende USB-Abschlussmeldung
 
 - Beim vorhandenen vollständigen, passenden PHASE-Status und fehlendem Abschluss werden die Messdaten ohne erneuten Sensorzugriff über DIAG DUMP nachgefordert. PASS nur bei passender Anzahl, Messdauer, CRC-gültigen Daten und beidseitig doppelt bestätigter UID. USB-Fehler bleibt im Bericht. Ohne vollständige Zusammenfassung bleibt der Test gesperrt bzw. fehlerhaft. Phasen-Timeout an Messdauer angepasst. Keine Firmware- oder NVM-Änderung.

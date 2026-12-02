@@ -23,3 +23,5 @@ test('lost phase terminator: validate complete summary and full dump',()=>{
  assert.throws(()=>ctx.verifyRecoveredPhase({...summary,elapsed:9900},list,uid,10000));
  assert.throws(()=>ctx.verifyRecoveredPhase(summary,list.map((s,i)=>i===10?{...s,result:'NO_VALID_FRAME'}:s),uid,10000));
 });
+
+test('cold-start diagnostics are opt-in by default',()=>{assert.match(ui,/\$\('cold'\)\.checked=false;/);assert.doesNotMatch(ui,/\$\('cold'\)\.checked=cfg\.coldAllowed/);assert.doesNotMatch(page,/<input[^>]*id="cold"[^>]*\bchecked\b/);});
