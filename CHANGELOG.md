@@ -1,3 +1,9 @@
+## v0.7.336 – Automatische Nachmessungskennwerte
+
+- Maximal- und RMS-Druckabweichung, Endpunkt-Linearität (mindestens drei Druckstufen und 80 % FS Abdeckung je vergleichbarer Rampe), maximale Druckhysterese bei passenden Hin-/Rückmessungen und Wiederholabweichung aus separaten Zyklen. Bestätigte Temperaturabweichung bei Temperaturprüfungen.
+- Hysterese und Wiederholbarkeit nur bei tatsächlichen Referenzdrücken innerhalb 0.01 % FS und vergleichbaren Temperaturen (0.2 °C; bei reiner Druckprüfung ohne Temperaturangabe gilt dieselbe Prüfbedingung als Annahme). Je Prüfpunkt zählt der letzte Versuch. Keine erfundenen Werte oder zusätzliche Toleranzbewertung.
+- Kennwerte in Messansicht, Archiv, Abschlussübersicht und PDF, nur bei ausreichenden bestätigten Daten. Keine Änderungen an Messdaten oder Sensorparametern.
+
 ## v0.7.335 – Kompakter Nachmessungsbericht
 
 - ESP32-Firmware separat aus der tatsächlichen .VERSION-Antwort archivieren. Im Nachmessungs-PDF nur die Versionsnummer (z. B. V0.23), ohne Board- oder Capability-Liste. Alte Protokolle ohne auswertbare Firmware-Version zeigen «–»; SSP3-Version bleibt erhalten.
