@@ -1,3 +1,7 @@
+## DEV v0.7.310 – begrenzter SSP3-Startfallback
+
+Nach erfolglosen bisherigen SSP3-Profilen und ausschliesslich bei bestätigtem vollständigem Antwortausfall: maximal zwei zusätzliche, adressbezogene frühe Magic-Cookie-Bursts, 100 ms Entladepause. Bekannte SSP3-Firmware, bestätigter Programmer und Prüfplatzversorgung erforderlich. Kein neuer automatischer Power-Cycle im Hintergrund, kein NVM-Schreiben, keine Änderung an ESP32-Firmware, I²C oder erfolgreichem Standardpfad. Physisches Timing und Hardwareerfolg noch nicht verifiziert.
+
 ## DEV v0.7.309 – Hardware-Testversion
 
 - Stabile Main-Oberfläche als Basis; automatische Programmer-Erkennung und NVM-Kommunikationsschutz aus DEV beibehalten.
