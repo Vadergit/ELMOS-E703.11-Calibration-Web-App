@@ -1732,6 +1732,7 @@ if(typeof document!=='undefined') (function UI(){
    await guard();
    const boot=await bootSnapshot(),ram={4:boot[4],14:await readReg(0x0E),28:await readReg(R_AFE),30:await readReg(0x1E)};
    decodeSafeAFE(ram[28]);
+   if(st.boot&&!sameBoot(st.boot,boot))throw Error('Messbereitschaft: Bootregister seit letzter Prüfung verändert.');
    const plan=CAL.measurementActivationPlan(words,ram,{temperature,allowChanges,allowSingleMeasurement:i2c});
    if(plan.changes.length){
     await ramGrant();attempted=true;
@@ -1747,7 +1748,7 @@ if(typeof document!=='undefined') (function UI(){
    }
    await readReg(0x2A);
    if(temperature)await readReg(0x28);
-   if(plan.changes.length||plan.period===2){await send(0x22,0x8B93);st.measurementStarts=(st.measurementStarts||0)+1;}
+   if(plan.changes.length||plan.period===2||((await readReg(0x36))&1)){if(!plc&&!i2c)throw Error('Messstart mit diesem Programmer nicht unterstützt.');await send(0x22,0x8B93);st.measurementStarts=(st.measurementStarts||0)+1;}
    const flags=await waitFlag(2,'ADC_S');
    await readReg(0x2A);
    if(temperature){await waitFlag(4,'ADC_T');await readReg(0x28);}
@@ -1757,7 +1758,7 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){
    if(attempted){st.calibrationPreflight=null;st.measurementPeriod=null;st.manualLivePause=true;throw Error(e.message+' RAM-Initialisierung nicht bestätigt. Sensor kontrolliert neu starten. NVM unverändert.');}
    throw e;
-  }finally{st.ramWriteScope=null;st.writing=false;st.calTask=false;renderStatus();if(resume&&!st.manualLivePause&&current())startLive();}
+  }finally{if(attempted)await ramLock();st.ramWriteScope=null;st.writing=false;st.calTask=false;renderStatus();if(resume&&!st.manualLivePause&&current())startLive();}
  }
  async function calibrationPreflight({restoringDraft=false}={}){
   if(demoEnabled)return null;
@@ -1888,10 +1889,11 @@ if(typeof document!=='undefined') (function UI(){
     const value={at:new Date().toISOString(),s:null,t:null,tc:null};
     try{
      if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement({capture:true});
+     if(!demoEnabled){let fresh=false;for(let k=0;k<24;k++){if((await readReg(0x36))&2){fresh=true;break;}await sleep(50);}if(!fresh)throw Error('Keine neue ADC_S-Konversion bei Messpunktaufnahme.');}
      value.s=P.sign16(await readReg(0x2A));
      if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'){
       const fresh=await readFreshDevTemperature(0x28,0x0004);value.t=fresh.value;value.tc=P.sign16(await readReg(0x26));
-     }else{value.t=P.sign16(await readReg(0x28));value.tc=P.sign16(await readReg(0x26));}
+     }else{if(!demoEnabled&&!pressureOnlyCalibration()){const fresh=await readFreshDevTemperature(0x28,0x0004);value.t=fresh.value;}else value.t=P.sign16(await readReg(0x28));value.tc=P.sign16(await readReg(0x26));}
     }catch(e){values.push(value);e.rawSamples=values.slice();throw e}
     values.push(value);
     if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'&&[value.s,value.t,...(sourceInfo.temperatureSource==='bridge'?[value.tc]:[])].some(v=>v===-32768||v===32767))throw Error('ADC-Sättigung bei DEV-Messpunkt. AFE bzw. Temperaturbereich prüfen.');
@@ -4929,6 +4931,9 @@ if(typeof document!=='undefined') (function UI(){
   if(!P.goodG(target)){
    show('writeMsg','Ungültiger AFE-Stufencode.','error');
    return false
+  }
+  if(!demoEnabled&&(st.measurementPeriod===0||(Number.isInteger(st.regs[4])&&(st.regs[4]&3)!==2))){
+   try{await ensureCalibrationMeasurementReady();}catch(e){show('writeMsg',e.message,'error');return false;}
   }
   const resumeLive=st.live&&!st.manualLivePause;
   let writeAttempted=false;
@@ -8452,7 +8457,7 @@ if(typeof document!=='undefined') (function UI(){
      if(!sameSession())throw Error('Sensor geändert.');
      await sleep(i===0?350:120);
      await triggerSingleMeasurement({capture:true});
-     if(!((await readReg(4))&2)||!((await readReg(0x36))&2))throw Error('Auto-AFE: keine frische Druck-ADC-Konversion.');
+     if(((await readReg(4))&3)!==2||!((await readReg(0x36))&2))throw Error('Auto-AFE: keine frische Druck-ADC-Konversion.');
      values.push(P.sign16(await readReg(0x2A)));
     }
     await checkProfile();
