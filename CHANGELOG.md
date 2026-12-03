@@ -1,3 +1,8 @@
+## v0.7.357 – Sensorvergleich: PDF-Logo und Dateifehler
+
+- PDF: Firmenlogo aus persönlichen Einstellungen oben rechts, konfigurierte Logo-Grösse übernommen. Überflüssige Abweichungsspalte entfernt, farbliche Hervorhebung bleibt erhalten. CSV und Excel unverändert.
+- Dateifehler direkt im betreffenden Sensorplatz mit Dateiname, verständlichem Hinweis und konkreter Ursache. Bestehende Vergleichsdaten bleiben bei einem fehlgeschlagenen Import erhalten; erneute Dateiauswahl möglich. Keine Änderung an NVM-/RAM-Schreiblogik.
+
 ## v0.7.356 – Sensorvergleich mit Export
 
 - Eigener Arbeitsbereich statt Popup, direkter Einstieg über die Aufgabenauswahl oder den EEPROM Viewer. Vergleichsplätze bleiben beim Sensorwechsel und beim Verlassen erhalten.
