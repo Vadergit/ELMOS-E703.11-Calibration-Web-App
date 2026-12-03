@@ -1,5 +1,8 @@
-name: Build ELMOS Desktop (manual)
+name: ELMOS Desktop BETA macOS signing test
 on:
+  push:
+    branches: [desktop-beta-macos-signing-test]
+    paths: ['.github/workflows/desktop-build.yml']
   workflow_dispatch:
     inputs:
       publish:
@@ -14,19 +17,17 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: elmos-desktop-build
+  group: elmos-desktop-macos-signing-test
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/desktop-beta-macos-signing-test'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, arch: x64, platform: win}
           - {os: macos-15-intel, arch: x64, platform: mac}
           - {os: macos-15, arch: arm64, platform: mac}
-          - {os: ubuntu-24.04, arch: x64, platform: linux}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     defaults:
@@ -35,10 +36,11 @@ jobs:
         shell: bash
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      DESKTOP_SOURCE_SHA: 'd7c761ade469ebf097c0a3601aa2c1b4f0ccc097'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: d7c761ade469ebf097c0a3601aa2c1b4f0ccc097
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -91,7 +93,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   release:
-    if: github.ref == 'refs/heads/main' && inputs.publish
+    if: ${{ false }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
