@@ -1720,7 +1720,7 @@ if(typeof document!=='undefined') (function UI(){
   const recovery=!!(st.coldStartAfeRestored||st.psscRamRecovery||(st.regs[0x06]===0x6C04&&words[17]!==0x6C04));
   const blankRamOnly=verifiedBlankRamStart();
   if(blankRamOnly&&!confirmBlankRamTest())throw Error(blankRamOnlyReason());
-  const allowOperatingChanges=(st.adapterKind==='ssp3'&&st.iface==='plc')||blankRamOnly;
+  const allowOperatingChanges=(st.adapterKind==='ssp3'&&st.iface==='plc')||blankRamOnly||(st.bridgeColdStart?.first===true&&bridgeColdStartVerified());
   const mode=(words[16]>>9)&7;
   // The final NVM gate also demands a verified cold start when a cookie is
   // required but no eligible recovery/live-calibration path is active.
@@ -1733,7 +1733,7 @@ if(typeof document!=='undefined') (function UI(){
   if(recovery&&st.adapterKind==='bridge'&&mode>=1&&mode<=3&&!bridgeCombinedRecoveryReady()&&!blankRamOnly)throw Error('DIY-Recovery mit Analogausgang benötigt generische RAM-/NVM-Firmware und Kaltstart.');
   const selected=String($('expertOutputMode').value);
   if(recovery&&selected!=='onewire'&&Number(selected)!==mode)throw Error('Ausgangsart an den vorhandenen NVM-Modus anpassen (Recovery).');
-  if(recovery&&selected==='onewire'&&(st.coldStartAfeRestored||!CAL.oneWireOnlyStatus(words).ok))throw Error('One Wire only benötigt permanenten One-Wire-Startmodus und keinen AFE-Wiederanlauf.');
+  if(recovery&&selected==='onewire'&&((st.coldStartAfeRestored&&!(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()))||!CAL.oneWireOnlyStatus(words).ok))throw Error('One Wire only benötigt permanenten One-Wire-Startmodus und keinen AFE-Wiederanlauf.');
   const resume=st.live&&!st.manualLivePause;stopLive();st.calTask=true;
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
@@ -1762,6 +1762,7 @@ if(typeof document!=='undefined') (function UI(){
     (ram[4]&3)===2&&ram[0x0e]===1&&!plan.replaceTemperature&&!plan.temperatureRamChange&&!plan.temperatureEnable&&
     plan.changed.every(x=>
      (x.index===21&&x.from===0&&x.to===1)||
+     (st.bridgeColdStart?.first===true&&bridgeColdStartVerified()&&[24,25,26].includes(x.index)&&filterProfiles.some(f=>f[1].every((v,k)=>v===plan.values[k+1])))||
      (x.index===16&&(x.from&3)===0&&x.to===((x.from&~3)|2))||
      (x.index===28&&plan.afeMandatoryRepair&&x.from===0&&x.to===ram[0x1c]));
    if(!same&&!routineFirstCalibration&&(plan.changed.length||plan.replaceTemperature||plan.temperatureRamChange)){
@@ -2131,7 +2132,7 @@ if(typeof document!=='undefined') (function UI(){
   if(st.adapterKind==='bridge')
    // A normal PLC START can leave the documented temporary RAM-only
    // configuration. The verified original NVM remains the source of the plan.
-   return !st.psscRamRecovery&&!st.coldStartAfeRestored&&
+   return !st.psscRamRecovery&&(!st.coldStartAfeRestored||(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()))&&
     CAL.timedPlcRamMatches(words,ram)&&
     st.sensorPowerEnabled&&bridgeCombinedRecoveryReady();
   return st.adapterKind==='ssp3'&&st.mode==='usb'&&st.chip&&!st.closing&&!st.sensorLost&&
@@ -2146,7 +2147,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!bridgeColdStartVerified())missing.push('Kaltstartnachweis der aktuellen USB-Sitzung/UID fehlt');
   if(!st.sensorPowerEnabled)missing.push('Sensor-Versorgungssteuerung inaktiv');
   if(st.psscRamRecovery)missing.push('explizite PLC-RECOVER-Sitzung');
-  if(st.coldStartAfeRestored)missing.push('AFE-Wiederanlauf aktiv');
+  if(st.coldStartAfeRestored&&!(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()))missing.push('AFE-Wiederanlauf aktiv');
   if(!hasCurrentNvmBackup()||words!==st.nvmBackup)missing.push('aktuelles NVM-Backup fehlt');
   if(words?.length===64){
    const ram=st.regs[0x06],saved=words[17];
@@ -2215,6 +2216,8 @@ if(typeof document!=='undefined') (function UI(){
  }
  function psscNvmBlock(initial,modified,restoring=false,outputOnly=false,alarmOnly=false,allowCombinedRecovery=false){
   if(blankRamOnlyReason())return blankRamOnlyReason();
+  if((st.bridgeColdStart?.first===true&&bridgeColdStartVerified())&&(restoring||outputOnly||alarmOnly||!hasCurrentNvmBackup()||!CAL.uncalibratedPressureBlank(st.nvmBackup)))
+   return 'Erstabgleich-Freigabe gilt ausschliesslich für den geprüften vollständigen Sensorabgleich.';
   // Unified low-level bridge: no firmware feature-specific NVM address list.
   // Same sensor/boot/UID/CRC checks as SSP3 are performed later in the UI.
   if(st.adapterKind==='bridge'&&st.bridgeUserNvm){
@@ -2240,7 +2243,7 @@ if(typeof document!=='undefined') (function UI(){
      const timed=!restoring&&!alarmOnly&&!outputOnly&&st.expertOutputPlan?.timedOneWire===true;
      if(timed&&!timedOneWireReady(st.nvmBackup))
       return 'ESP32-C3: 4-ms-Umstellung nicht freigegeben. '+timedBridgeBlockReason(st.nvmBackup);
-     try{validateDevRecoveryDiff(initial,modified,{allowAnalogScaling:true,allowTimedOneWire:timed,operatingProfile:confirmedOperatingProfile()})}
+     try{validateDevRecoveryDiff(initial,modified,{allowAnalogScaling:true,allowPressureCorrection:(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()),allowFirstAodoConfig:(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()),allowTimedOneWire:timed,operatingProfile:confirmedOperatingProfile()})}
      catch(error){return 'ESP32-C3 Kombi-NVM-Schutz: '+error.message}
     }
    }
@@ -2755,7 +2758,7 @@ if(typeof document!=='undefined') (function UI(){
  function stabilityEligibility(){
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed)return 'Zuerst den ESP32 im Kalibrator verbinden.';
   if(st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc')return 'Die Stabilitätsanalyse benötigt einen ESP32 im One-Wire-Modus.';
-  if(!debugTrace.bridgeInfo?.capabilities?.includes('PLC_STABILITY_DIAG_V1'))return 'Firmware v0.23 mit PLC-Stabilitätsdiagnose installieren.';
+  if(!debugTrace.bridgeInfo?.capabilities?.includes('PLC_STABILITY_DIAG_V1'))return 'Diese Firmware verwendet PLC Diagnostic Lab V3. Über Einstellungen → PLC-Prüfung → PLC Diagnostic Lab V3 öffnen; kein Downgrade erforderlich.';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
   return '';
  }
@@ -3122,7 +3125,21 @@ if(typeof document!=='undefined') (function UI(){
      backup?.port===port&&backup.session===session&&backup.uid===uid&&backup.source==='ram-initialization'&&
      CAL.uncalibratedPressureBlank(backup.words)&&ELMOS_BRIDGE_V2.blankPowerStartAcknowledged(attempt,{timingRequired:st.bridgeStartupTiming===true})){
    st.bridgeV2BlankStart={port,session,uid,attempt};
-   logging('V2: ESP32-Lastschalterstart und CRC-geprüfter Druck-Blank-RAM-Start bestätigt; nur Prüfplatz-RAM-Test, keine NVM-Freigabe.');
+   logging('V2: ESP32-Lastschalterstart und CRC-geprüfter Druck-Blank-RAM-Start bestätigt.');
+   if(debugTrace.bridgeInfo?.capabilities?.includes('FIRST_CALIBRATION_V1')){
+    const resume=st.live&&!st.manualLivePause;stopLive();
+    try{
+     if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+     const reply=await exchange('NVM VERIFY FIRST',60000);
+     if(!reply.includes('# FIRST CALIBRATION VERIFIED UID='+uid+' CRC8=OK CRC16=OK NVM_WRITES=0')||
+        st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!hasCurrentNvmBackup())
+      throw Error('Erstabgleich-Nachweis nicht bestätigt');
+     st.bridgeColdStart={port,session,uid,iface:'plc',first:true};
+     logging('Erstabgleich: unabhängiger Firmware-Nachweis bestätigt. NVM bleibt bis DSP-Prüfung und Schreibbestätigung gesperrt.');
+     show('connMsg','Erstabgleich bereit: Firmware, UID, RAM und Original-NVM geprüft.','success');
+    }catch(error){logging('Erstabgleich-Nachweis fehlgeschlagen: '+error.message);}
+    finally{if(resume&&st.chip&&!st.closing)startLive();}
+   }else logging('Nur Prüfplatz-RAM-Test, keine NVM-Freigabe: Erstabgleich-Firmware fehlt.');
   }
   return true;
  }
@@ -5831,7 +5848,7 @@ if(typeof document!=='undefined') (function UI(){
      throw Error('Magic Cookie: Das alte NVM liefert nicht die gewünschten S0/S1-Spannungen. Ohne neue AODO-Koeffizienten darf die Kalibrierung nicht gespeichert werden. In «Ausgang konfigurieren» die Skalierung berechnen, «Ausgangskonfiguration prüfen und vormerken» anklicken und hier erneut «Änderungen prüfen». Die laufende Sitzung nicht neu starten.');
    }
    let activatePressureCorrection=false;
-    if(st.adapterKind==='ssp3'&&st.iface==='plc'&&(st.nvmBackup[16]&3)!==2){
+    if((st.adapterKind==='ssp3'||(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()))&&st.iface==='plc'&&(st.nvmBackup[16]&3)!==2){
      if((st.nvmBackup[16]&3)!==0)throw Error('Original-NVM: reservierter CFG_EN.s_cor_en Wert. Sensorprofil prüfen.');
      const active=await readReg(0x04);
      if((active&3)!==2)throw Error('DSP-Druckkorrektur im RAM nicht aktiv. Koeffizienten erneut ins RAM schreiben und DSP unabhängig prüfen.');
@@ -5908,7 +5925,7 @@ if(typeof document!=='undefined') (function UI(){
     const port=st.port,session=st.sessionIndex,uid=st.uid.hex;
     await verifyRecoveredCalibrationProfile(image.after,!recovery&&!!outputPlan);
     if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||
-       (st.coldStartAfeRestored&&!ssp3CalibrationWithoutRestart(image.before,image.after,recoveryCombined)))
+       (st.coldStartAfeRestored&&!(st.bridgeColdStart?.first===true&&bridgeColdStartVerified())&&!ssp3CalibrationWithoutRestart(image.before,image.after,recoveryCombined)))
      throw Error('SSP3-Sitzung oder Kalibrierung hat sich während der AFE-Prüfung verändert.');
    }
    st.calImage=image;
@@ -6122,6 +6139,7 @@ if(typeof document!=='undefined') (function UI(){
  // addresses 0x20..0x7E are writable. Normal calibration/restore guards remain.
  // ESP32 HOST mode is restricted in firmware to CM word indices 16..63.
  function factoryResetBridgeReady(requireCold=true){
+  if(st.bridgeColdStart?.first===true)return false;
   return st.adapterKind==='bridge'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&
    st.bridgeGenericRam===true&&st.bridgeUserNvm===true&&st.bridgeCalibrationNvm===true&&
    (!requireCold||(st.sensorPowerEnabled===true&&bridgeColdStartVerified()));
@@ -6319,7 +6337,7 @@ if(typeof document!=='undefined') (function UI(){
     const operatingProfile=allowSvdd&&!demoEnabled?confirmedOperatingProfile():null;
     if(allowSvdd&&!demoEnabled){assertPreflightForFit();if(JSON.stringify(st.calImage.operatingProfile)!==JSON.stringify(operatingProfile))throw Error('Messprofil-Freigabe veraltet. Änderungsliste erneut erstellen.');}
     if(!$('nvmAutoBackup').checked)throw Error('Original-NVM-Backup vor Programmierung ist Pflicht.');
-    const allowPressureCorrection=allowSvdd&&st.adapterKind==='ssp3'&&st.iface==='plc'&&
+    const allowPressureCorrection=allowSvdd&&(st.adapterKind==='ssp3'||(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()))&&st.iface==='plc'&&
      st.calStaged&&verificationComplete()&&st.calImage.activatePressureCorrection===true;
     if(allowPressureCorrection&&((initial[16]&3)!==0||(modified[16]&3)!==2))
      throw Error('DSP-Druckkorrektur: unzulässiger NVM-Übergang');
@@ -6482,9 +6500,9 @@ if(typeof document!=='undefined') (function UI(){
    // Only USER region access is authorized; NEVER unlock factory calibration area.
    nvmWriteFeedback('Chip bestätigt, NVM-Schreibfreigabe wird angefordert …');
    if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
-    const armCommand=i2cNvmSupported()?'I2C ARM HOST':st.bridgeUserNvm?'NVM ARM HOST':
+    const armCommand=i2cNvmSupported()?'I2C ARM HOST':(st.bridgeColdStart?.first===true&&bridgeColdStartVerified())?'NVM ARM FIRST':st.bridgeUserNvm?'NVM ARM HOST':
      (outputOnly?'NVM ARM OUTPUT':'NVM ARM CALIBRATION');
-    const armReply=await exchange(armCommand);
+    const armReply=await exchange(armCommand,armCommand==='NVM ARM FIRST'?60000:2500);
     if(!armReply.includes('# NVM ')||!armReply.includes('ARMED'))
      throw Error('NVM-Freigabe durch die USB-Bridge nicht bestätigt: '+armReply.slice(0,140));
    }

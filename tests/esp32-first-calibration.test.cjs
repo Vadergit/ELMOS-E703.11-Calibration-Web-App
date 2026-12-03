@@ -1,0 +1,36 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),C=require('../calibration.js');
+const read=p=>fs.readFileSync(require('node:path').join(__dirname,'..',p),'utf8');
+test('blank pressure sensor profile preserves factory NVM, activates measurement and applies documented filter',()=>{
+ const w=Array(64).fill(0);w[16]=0x1214;w[17]=0x6C06;w[18]=0x4000;w[19]=0x0980;w[24]=0x48A0;w[25]=0x2E56;w[26]=0x04B4;w[32]=0x1000;w[51]=0x0F4D;w[52]=0xBC8E;w[53]=0xFC54;w[15]=C.crc8(w)<<8;w[63]=C.crc16(w);
+ assert.equal(C.uncalibratedPressureBlank(w),true);
+ const r=Object.fromEntries(C.PROFILE_REGS.map(([a,i])=>[a,w[i]]));r[4]=0x1216;r[14]=1;r[0x1c]=0x1C13;r[20]=0x59A3;r[22]=0x319A;r[24]=0x01F4;
+ const p=C.planCalibrationProfile(w,r,{recovery:true,allowOperatingChanges:true,filterCatalog:[[0x59A3,0x319A,0x01F4]]});
+ assert.equal(p.afeMandatoryRepair,true);assert.equal(p.changed.length,6);
+ assert.throws(()=>C.planCalibrationProfile(w,r,{recovery:true,allowOperatingChanges:false}));
+ const fit={orderT:0,outputLimit:30000,registers:{so:1,sf:2,coeffs:Array(16).fill(0),to:0,tf:4096,tcoeffs:null}};
+ const output={mode:'1',...C.analogScaling(0.5,4.5,5,30000),timedOneWire:true};
+ const image=C.configFrom(w,fit,r[0x1c],{activatePressureCorrection:true,operatingProfile:p,output,interfaceMode:'plc'});
+ assert.deepEqual(image.after.slice(0,16),w.slice(0,16));
+ assert.equal(image.after[17],w[17]&~4);
+ assert.equal(image.after[18],w[18]&~0x3000);
+ assert.equal(image.after[19],w[19]);
+ assert.equal(image.after[16]&3,2);
+ assert.equal(image.after[28],0x1C13);
+ assert.equal(C.crc16(image.after),image.after[63]);
+ assert.equal(C.analogOutputStatus(image.after,0.5,4.5,5,30000).ok,true);
+ assert.throws(()=>C.validateRecoveryCalibrationDiff(w,image.after,{allowAnalogScaling:true,allowPressureCorrection:true,allowTimedOneWire:true,operatingProfile:p}));
+ const opts={allowAnalogScaling:true,allowPressureCorrection:true,allowTimedOneWire:true,allowFirstAodoConfig:true,operatingProfile:p};
+ assert.doesNotThrow(()=>C.validateRecoveryCalibrationDiff(w,image.after,opts));
+ const bad=image.after.slice();bad[17]=0;assert.throws(()=>C.validateRecoveryCalibrationDiff(w,bad,opts));
+ const badOutput=image.after.slice();badOutput[22]=0xFFFF;assert.throws(()=>C.validateRecoveryCalibrationDiff(w,badOutput,opts));
+ const badFactory=image.after.slice();badFactory[1]^=1;assert.throws(()=>C.validateRecoveryCalibrationDiff(w,badFactory,opts));
+ assert.throws(()=>C.configFrom(w,fit,r[0x1c],{operatingProfile:p,output,interfaceMode:'plc'}));
+});
+test('new firmware uses an independent blank-only proof, reread and narrow user-NVM arm',()=>{
+ const fw=read('firmware/esp32c3_combined_v030/esp32c3_combined_v030.ino'),app=read('app.js');
+ assert.match(fw,/FIRST_CALIBRATION_V1/);assert.match(fw,/firstReadImage\(words\)/);assert.match(fw,/memcmp\(words,firstOriginal/);
+ assert.match(fw,/NVM ARM FIRST/);assert.match(fw,/case 17: return \(firstOriginal\[17\]&4\)/);
+ assert.match(fw,/case 28: return \(firstData&0x0800\)/);assert.match(fw,/default: return index>=33&&index<=50/);
+ assert.match(app,/NVM VERIFY FIRST/);assert.match(app,/NVM ARM FIRST/);assert.match(app,/st\.bridgeColdStart=\{port,session,uid,iface:'plc',first:true\}/);
+});
