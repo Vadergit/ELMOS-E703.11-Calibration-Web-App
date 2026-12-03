@@ -1308,7 +1308,7 @@ const ELMOS_EXPERT=(()=>{
      const load=button('Datei laden',()=>input.click()),read=button('Aktuellen Sensor lesen (NVM)',()=>void live(i),'primary');
      const del=button('Entfernen',()=>{slots[i]=null;fileErrors[i]=null;render()});del.disabled=busy||!v;load.disabled=read.disabled=busy;
      input.addEventListener('change',()=>{const f=input.files?.[0];input.value='';if(f)void loadComparisonFile(i,f)});
-     const find=button('Datei suchen',()=>showSearch(i));find.disabled=busy;
+     const find=button('Datei suchen',()=>showSearch(i));find.disabled=busy;find.hidden=typeof ELMOS_ARCHIVE_CORE?.comparisonFileMeta!=='function';
      actions.append(read,load,find,del,input);card.append(actions);
      if(fileErrors[i]){const err=el('div',undefined,'sc-error sc-file-error');err.setAttribute('role','alert');err.append(el('strong','Datei nicht geladen: '+fileErrors[i].name),el('span','Die Datei enthält keine verwendbaren NVM-/EEPROM-Daten, RAM-Werte oder unterstützte Config-Vorlage. Bitte wähle eine andere Datei.'),el('p',fileErrors[i].detail,'small'),el('small',v?'Die bisherigen Vergleichsdaten bleiben erhalten.':'Geeignet sind z. B. EEPROM-Backups oder Kalibrierdateien.'));card.append(err);}
      if(v?.variants.length>1){const select=el('select');select.setAttribute('aria-label','Datenstand Sensor '+(i+1));v.variants.forEach((a,j)=>{const opt=el('option',a.kind);opt.value=String(j);select.append(opt)});select.value=String(v.selected);select.disabled=busy;select.addEventListener('change',()=>{v.selected=Number(select.value);render()});card.append(select);}
