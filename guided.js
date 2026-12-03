@@ -562,7 +562,7 @@ const ELMOS_GUIDED=(()=>{
   const page=$('gwPage7'),calibration=task==='calibration';
   page.classList.toggle('gw-output-calibration',calibration);
   page.classList.toggle('gw-output-no-reread',(calibration||task==='output')&&s.currentNvmBackup);
-  const simpleAnalog=calibration&&!$('expertMode').checked&&['1','2','3'].includes($('expertOutputMode').value);
+  const simpleAnalog=(calibration||task==='output')&&!$('expertMode').checked&&['1','2','3'].includes($('expertOutputMode').value);
   page.classList.toggle('gw-output-auto-analog',simpleAnalog);
   $('gwOutputSkipAlarm').hidden=stage!==7||!(calibration||task==='output')||connectionOpen||!!nextSensorPending;
   $('gwOutputSkipAlarm').disabled=!outputNavigationReady(s);
@@ -1061,7 +1061,7 @@ const ELMOS_GUIDED=(()=>{
   if(stage===4&&plan)renderCapture();
   if(stage===5||stage===6||stage===7||stage===9){
    // Reflect the same guarded source-of-truth as the classic buttons.
-   const text=stage===5?s.calStaged?'Koeffizienten im RAM bestätigt':'Noch keine bestätigte RAM-Übernahme':stage===6?s.calVerified?'DSP-Prüfung abgeschlossen':'DSP-Prüfung ausstehend':stage===7?(outputNavigationReady(s)?'Ausgangskonfiguration geprüft und vorgemerkt':s.outputScalingRequired?'Ausgangsskalierung für den aktuellen DSP-Bereich bestätigen':'Ausgangskonfiguration prüfen und vormerken'):s.nvmDone?'NVM-Schreiben bestätigt':'NVM-Schreiben noch nicht bestätigt';
+   const text=stage===5?s.calStaged?'Koeffizienten im RAM bestätigt':'Noch keine bestätigte RAM-Übernahme':stage===6?s.calVerified?'DSP-Prüfung abgeschlossen':'DSP-Prüfung ausstehend':stage===7?(outputNavigationReady(s)?'Ausgangskonfiguration geprüft und vorgemerkt':s.outputScalingRequired?'Ausgangsskalierung für den aktuellen DSP-Bereich bestätigen':'Ausgang berechnen, prüfen und vormerken'):s.nvmDone?'NVM-Schreiben bestätigt':'NVM-Schreiben noch nicht bestätigt';
    setText('gwFooterHint',text);
   }
   const autoAfe=window.ELMOS_GUIDED_AUTO_AFE;
@@ -1242,11 +1242,11 @@ const ELMOS_GUIDED=(()=>{
   if(task==='calibration'){
    if(!s.calVerified){msg('Zuerst die unabhängige DSP-Prüfung abschliessen.','warn');return false;}
    if(s.outputScalingRequired||!s.calibrationOutputConfirmed){
-    msg('Bitte zuerst «Ausgangskonfiguration prüfen und vormerken» erfolgreich abschliessen. Die Messpunkte bleiben erhalten.','warn');return false;
+    msg('Bitte zuerst «Ausgang berechnen, prüfen und vormerken» erfolgreich abschliessen. Die Messpunkte bleiben erhalten.','warn');return false;
    }
   }
   if(task==='output'&&(!s.outputReady||s.nvmBusy)){
-   msg('Bitte zuerst «Ausgangskonfiguration prüfen und vormerken» erfolgreich abschliessen.','warn');return false;
+   msg('Bitte zuerst «Ausgang berechnen, prüfen und vormerken» erfolgreich abschliessen.','warn');return false;
   }
   if(skip){
    if(task!=='calibration'&&task!=='output')return false;

@@ -9,14 +9,14 @@ test('output proposal modal supports missing reference, accept, keep and stale-s
  $('expertOutputMode').value='1';$('psscS0').value='.5';$('psscS1').value='4.5';
  const st={uid:{hex:'A'},port:{},sessionIndex:1,calStaged:false};
  let limit,candidate=30000,analog=null,refit=false,resumed=0,applied=0;let manualOutputReference=null,outputEdited=false,manualScaling=false;
- const f=new Function('$','st','outputProposalBusy','inferredOutputReference','currentLimit','canRefitOutputDsp','currentAnalogProposal','reuseExistingAnalogReference','Event','show','isAnalog','calculateAnalogScaling','let manualOutputReference=null,outputEdited=false,manualScaling=false;const invalidateOutputPlan=()=>{};const renderOutputPreview=()=>{};'+block+'return {requestOutputPopup,finishOutputPopup}')($,st,()=>false,()=>candidate,()=>limit,()=>refit,()=>analog,()=>false,class{},()=>{},()=>true,()=>{applied++;limit=Number($('outputManualDspLimit').value);candidate=null;});
+ const f=new Function('$','st','outputProposalBusy','inferredOutputReference','currentLimit','canRefitOutputDsp','currentAnalogProposal','reuseExistingAnalogReference','applyAnalogProposal','Event','show','isAnalog','calculateAnalogScaling','let manualOutputReference=null,outputEdited=false,manualScaling=false;const invalidateOutputPlan=()=>{};const renderOutputPreview=()=>{};'+block+'return {requestOutputPopup,finishOutputPopup}')($,st,()=>false,()=>candidate,()=>limit,()=>refit,()=>analog,()=>false,()=>{analog=null;return true},class{},()=>{},()=>true,()=>{applied++;limit=Number($('outputManualDspLimit').value);candidate=null;});
  assert.ok(f.requestOutputPopup());assert.ok($('outputRiskDialog').open);
  assert.equal($('outputRiskTitle').textContent,'DSP-Referenz prüfen');
  assert.equal($('outputRiskApply').textContent,'Übernehmen und neu berechnen');
  assert.match($('outputRiskDescription').textContent,/Bestehende/);
  f.finishOutputPopup(true);assert.equal(limit,30000);assert.equal(applied,1);
  analog={s0:.55,s1:4.45};assert.ok(f.requestOutputPopup(()=>resumed++));
- f.finishOutputPopup(false);assert.equal(resumed,1);assert.equal(f.requestOutputPopup(),false);
+ f.finishOutputPopup(false);assert.equal(resumed,0);assert.equal(f.requestOutputPopup(()=>resumed++),true);f.finishOutputPopup(true);assert.equal(resumed,1);analog={s0:.55,s1:4.45};
  $('psscS0').value='.49';assert.ok(f.requestOutputPopup());st.sessionIndex=2;f.finishOutputPopup(true);assert.equal($('outputAnalogProposalApply').clicked,undefined);
  limit=32000;analog=null;assert.equal(f.requestOutputPopup(),false);
  st.calStaged=true;st.calfit={outputLimit:32000};refit=true;assert.equal(f.requestOutputPopup(),false);
@@ -25,7 +25,7 @@ test('output proposal has actual modal markup and both explicit triggers',()=>{
  const html=read('index.html'),src=read('expert.js');
  assert.match(html,/<dialog id="outputRiskDialog"/);
  assert.ok(src.includes('requestOutputPopup(()=>preset(true))'));
- assert.ok(src.includes('requestOutputPopup(()=>propose(event,true))'));
+ assert.ok(src.includes('requestOutputPopup(()=>propose(event))'));
  assert.ok(!src.includes('if(event.isTrusted)requestOutputPopup()'));
  assert.doesNotMatch(src,/\n\s+requestOutputPopup\(\);/);
 });

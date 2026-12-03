@@ -688,7 +688,7 @@ const ELMOS_EXPERT=(()=>{
    return true;
   }
   // Only open a modal on committed user actions, never during live refresh.
-  let outputPopupContext=null, dismissedOutputProposal=null;
+  let outputPopupContext=null;
   function outputPopupChoice(){
    if(outputProposalBusy())return null;
    const candidate=inferredOutputReference(),mode=$('expertOutputMode').value;
@@ -702,15 +702,12 @@ const ELMOS_EXPERT=(()=>{
     ...['expertOutputMode','psscVdd','psscS0','psscS1','outputClippingMode','outputClipLow','outputClipHigh','expertScaleEnable','expertScaleGain','expertScaleOffset'].map(id=>$(id).value),
     $('expertScaleEnable').checked]);
   }
-  function sameDismissed(choice){
-   return !!(dismissedOutputProposal&&dismissedOutputProposal.port===st.port&&dismissedOutputProposal.key===outputPopupKey(choice));
-  }
-  function requestOutputPopup(resume=null,editReference=false){
+   function requestOutputPopup(resume=null,editReference=false){
    const dialog=$('outputRiskDialog');
    if(outputProposalBusy()||dialog.open||$('operationProgressDialog')?.open)return false;
    if(!editReference&&resume)reuseExistingAnalogReference();
    const choice=editReference&&!st.calStaged&&['1','2','3','4','5'].includes($('expertOutputMode').value)?{kind:'reference',limit:currentLimit()??inferredOutputReference()}:outputPopupChoice();
-   if(!choice||sameDismissed(choice))return false;
+   if(!choice)return false;
    outputPopupContext={choice,key:outputPopupKey(choice),port:st.port,resume,editReference};
    const fmt=v=>v.toLocaleString('de-CH'),volt=v=>Number(v.toFixed(6))+' V';
    const title=$('outputRiskTitle'),desc=$('outputRiskDescription'),advice=$('outputRiskAdvice'),apply=$('outputRiskApply'),dismiss=$('outputRiskDismiss');
@@ -752,47 +749,53 @@ const ELMOS_EXPERT=(()=>{
      field.setCustomValidity('Ganze Zahl zwischen 1’000 und 32’000 eingeben.');field.reportValidity();return;
     }
     if(!ctx.editReference&&JSON.stringify(outputPopupChoice())!==JSON.stringify(ctx.choice)){outputPopupContext=null;dialog.close();return;}
-    outputPopupContext=null;dialog.close();applyOutputReference(value);return;
+    outputPopupContext=null;dialog.close();
+    if(applyOutputReference(value)&&ctx.resume)ctx.resume();
+    return;
    }
    outputPopupContext=null;if(dialog.open)dialog.close();
    if(!current)return;
    if(accept){
     const live=outputPopupChoice();
     if(!live||JSON.stringify(live)!==JSON.stringify(ctx.choice))return;
-    if(live.kind==='analog')$('outputAnalogProposalApply').click();
-   }else if(ctx.choice.kind!=='reference'){
-    dismissedOutputProposal={key:ctx.key,port:ctx.port};
-    if(ctx.resume)ctx.resume();
+    if(live.kind==='analog'&&applyAnalogProposal()&&ctx.resume)ctx.resume();
    }
+   // Rejecting a conflict leaves the editable values unchanged and never
+   // stages an invalid plan. The next deliberate attempt checks again.
+  }
+  function calculateDigitalScaling(){
+   const mode=Number($('expertOutputMode').value),lim=currentLimit(),period=Number($('expertPwmPeriod').value);
+   if(!Number.isInteger(lim))throw Error('DSP-Endwert fehlt. Bestätigtes Profil verwenden oder DSP-Referenz für den Ausgang manuell definieren.');
+   let gain,offset;
+   if(mode===4){if(!Number.isInteger(period)||period<2||period>32767)throw Error('PWM-Periode für Vorschlag zwischen 2 und 32’767 wählen');gain=0.32*period/lim;offset=period*0.5/32768;}
+   else if(mode===5){gain=11000/lim;offset=14500/32768}
+   else throw Error('Scaling nur für Analog Ratiometric, PWM oder FM');
+   $('expertScaleEnable').checked=true;$('expertScaleGain').value=String(Number(gain.toFixed(6)));$('expertScaleOffset').value=String(Number(offset.toFixed(6)));
+   manualScaling=false;
   }
   function preset(skipPopup=false){
    const clippingError=syncClippingValidity();
    if(clippingError)return;
    if(skipPopup!==true&&requestOutputPopup(()=>preset(true)))return;
    try{
-    const mode=Number($('expertOutputMode').value),lim=currentLimit(),period=Number($('expertPwmPeriod').value);
+    const mode=Number($('expertOutputMode').value);
     if(isAnalog(mode)){
      const result=calculateAnalogScaling();invalidateOutputPlan();
      show('expertOutputMsg','Scaling: S0 = '+result.actualVolts[0].toFixed(5)+' V, S1 = '+result.actualVolts[1].toFixed(5)+' V. Bitte prüfen und vormerken.','success');return;
     }
-    if(!Number.isInteger(lim))throw Error('DSP-Endwert fehlt. Bestätigtes Profil verwenden oder DSP-Referenz für den Ausgang manuell definieren.');
-    let gain,offset;
-    if(mode===4){if(!Number.isInteger(period)||period<2||period>32767)throw Error('PWM-Periode für Vorschlag zwischen 2 und 32’767 wählen');gain=0.32*period/lim;offset=period*0.5/32768;}
-    else if(mode===5){gain=11000/lim;offset=14500/32768}
-    else throw Error('Scaling nur für Analog Ratiometric, PWM oder FM');
-    $('expertScaleEnable').checked=true;$('expertScaleGain').value=String(Number(gain.toFixed(6)));$('expertScaleOffset').value=String(Number(offset.toFixed(6)));
-    manualScaling=false;invalidateOutputPlan();show('expertOutputMsg','Scaling für '+(mode===4?'PWM':'FM')+' vorgeschlagen. Bitte prüfen und vormerken.','warn');
+    calculateDigitalScaling();invalidateOutputPlan();show('expertOutputMsg','Scaling für '+(mode===4?'PWM':'FM')+' vorgeschlagen. Bitte prüfen und vormerken.','warn');
    }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}}
   }
   function propose(event,skipPopup=false){
    const clippingError=syncClippingValidity();
    if(clippingError)return;
-   if(!skipPopup&&requestOutputPopup(()=>propose(event,true)))return;
+   if(!skipPopup&&requestOutputPopup(()=>propose(event)))return;
    try{
-    // In the normal guided analogue workflow the single confirmation also
-    // recalculates S0/S1. Expert/manual and standalone modes retain their options.
-    const guidedAnalog=event?.currentTarget?.closest?.('#gwPage7.gw-output-auto-analog')&&!$('expertMode').checked;
-    if(isAnalog($('expertOutputMode').value)&&(!manualScaling||guidedAnalog))calculateAnalogScaling();
+    // One normal action always calculates the requested output. Only the
+    // expert mode may deliberately preserve manually configured Gain/Offset.
+    const mode=$('expertOutputMode').value,automatic=!$('expertMode').checked||!manualScaling;
+    if(automatic&&isAnalog(mode))calculateAnalogScaling();
+    else if(automatic&&['4','5'].includes(mode))calculateDigitalScaling();
    const values=outputValues();
    if(isAnalog(values.mode)){
     const diagnostic=renderOutputPreview();
@@ -953,27 +956,29 @@ const ELMOS_EXPERT=(()=>{
    $('expertPwmPeriodField').hidden=mode!=='4';
    $('psscAnalogFields').hidden=!isAnalog(mode);
    $('psscScalingSection').hidden=mode==='onewire';
-   $('expertOutputPreset').disabled=mode==='onewire';
+   $('expertOutputPreset').disabled=!['1','2','3','4','5'].includes(mode);
+   $('expertOutputPreset').hidden=!$('expertMode').checked;
    const hints={keep:'Bisherigen AODO-Modus und Scaling unverändert lassen.',0:'Disabled (HighZ): AODO ausgeschaltet. Kein nachgewiesener One-Wire-only-Startmodus.',1:'Analog Ratiometric 0..5 V · linear 10–90 % VDD.',2:'Analog Ratiometric 0..5 V · DAC Correction 1.',3:'Analog Ratiometric 0..5 V · DAC Correction 2.',4:'PWM · Periode und positive DSP_AODO-Werte beachten.',5:'FM · positive DSP_AODO-Werte beachten.',6:'ALARM / End of Conversion · Fehler- und Grenzwerte bleiben unverändert.',onewire:'One Wire only: Permanenter PLC-Betrieb übernimmt den AODO-Pin. Diese Wahl ist nur zulässig, wenn plc_en bereits im Original-NVM aktiv ist; Bootregister bleiben geschützt.'};
    $('outputModeHint').textContent=(hints[mode]||'Unbekannter oder nicht freigegebener Modus')+' Nur verifizierte AODO-Werte werden für NVM vorgemerkt.';
    refreshOutputReadOnly();renderOutputPreview();
   }
   $('outputReferenceEdit').addEventListener('click',()=>requestOutputPopup(null,true));
   $('outputManualDspLimit').addEventListener('input',()=>$('outputManualDspLimit').setCustomValidity(''));
-  $('expertMode').addEventListener('change',renderOutputReference);
+  $('expertMode').addEventListener('change',()=>{$('expertOutputPreset').hidden=!$('expertMode').checked;renderOutputReference()});
   $('outputRiskApply').addEventListener('click',()=>finishOutputPopup(true));
   $('outputRiskDismiss').addEventListener('click',()=>finishOutputPopup(false));
   $('outputRiskDialog').addEventListener('cancel',()=>{outputPopupContext=null;});
-  $('outputAnalogProposalApply').addEventListener('click',()=>{
+  function applyAnalogProposal(){
    const suggestion=currentAnalogProposal();
-   if(!suggestion)return;
+   if(!suggestion)return false;
    $('psscS0').value=String(suggestion.s0);$('psscS1').value=String(suggestion.s1);
    outputEdited=true;manualScaling=false;
    try{
     calculateAnalogScaling();invalidateOutputPlan();
-    show('expertOutputMsg','Vorgeschlagene S0/S1 übernommen und Ausgangsskalierung neu berechnet. Bitte prüfen und vormerken. Noch nichts am Sensor geändert.','success');
-   }catch(e){invalidateOutputPlan();show('expertOutputMsg',e.message,'error');}
-  });
+    show('expertOutputMsg','Vorgeschlagene S0/S1 übernommen und Ausgangsskalierung neu berechnet. Bitte prüfen und vormerken. Noch nichts am Sensor geändert.','success');return true;
+   }catch(e){invalidateOutputPlan();show('expertOutputMsg',e.message,'error');return false;}
+  }
+  $('outputAnalogProposalApply').addEventListener('click',applyAnalogProposal);
   // Editing targets and clipping only invalidates the plan; the modal is
   // reserved for explicit calculation, staging or manual reference editing.
   $('outputTimedOneWire')?.addEventListener('change',invalidateOutputPlan);

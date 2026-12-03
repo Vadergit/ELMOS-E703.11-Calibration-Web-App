@@ -1,3 +1,8 @@
+## v0.7.366 – Ausgang mit einer Aktion berechnen, prüfen und vormerken
+
+- Der normale geführte Ablauf (Abgleich und reine Ausgangsänderung) sowie die klassische Normalansicht benötigen nur noch den Hauptbutton. Analoge und PWM/FM-Skalierung werden dort automatisch berechnet. Der separate Scaling-Button bleibt ausschliesslich im Expertenmodus verfügbar.
+- Bestätigte Korrekturvorschläge setzen die ursprüngliche Aktion fort; abgelehnte Vorschläge erstellen keinen NVM-Plan. Die bestehende NVM-Schreibfreigabe bleibt unverändert.
+
 ## v0.7.365 – Ausgang ändern: ohne unnötigen DSP-Dialog und mit automatischer NVM-Lesung
 
 - Bei unveränderter, anhand der aktuellen RAM- und verifizierten NVM-Register nachgewiesener AODO-Skalierung wird die bestehende rekonstruierte DSP-Referenz ohne Dialog ausschliesslich zum Erhalt dieser Skalierung verwendet. Fehlende Referenz oder geänderte Ausgangszuordnung erfordern weiterhin eine Bestätigung; keine DSP-Koeffizientenänderung.
