@@ -105,20 +105,21 @@
   <div class="boards">
 
   <section class="board" aria-labelledby="esp32">
-    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.25</span></h2>
+    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.26</span></h2>
     <p>One-Wire und I²C. Wähle im USB-Dialog den ESP32-C3 SuperMini.</p>
     <div class="latest-firmware">
-      <strong>v0.25 · PLC Diagnostic Lab V2 (Test)</strong>
-      <p class="note">GPIO-3-Trace und Startprofil-Diagnose für den 3,3-V-Programmer. Noch nicht hardwarevalidiert. Vorher Sensor abstecken und Abgleichdaten sichern.</p>
-    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.25-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.25 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+      <strong>v0.26 · PLC Diagnostic Lab V3 (Kaltstart-Test)</strong>
+      <p class="note">Gezielte Kaltstartdiagnose, Vergleich mit Standardinitialisierung, zusätzliche adaptive Startprofile und Zeitmessung. Noch nicht hardwarevalidiert. Vorher Sensor abstecken und Abgleichdaten sichern.</p>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.26-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.26 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
       <p id="installerStatus" role="status">Installer wird geladen … Chrome oder Edge erforderlich.</p>
       <noscript>Für den Browser-Installer muss JavaScript aktiv sein.</noscript>
-      <p><a href="plc-diagnostic-lab.html">PLC Diagnostic Lab V2 öffnen</a> · <a href="firmware/releases/esp32-c3/v0.25-combined/manifest.json">Firmware-Manifest</a></p>
+      <p><a href="plc-diagnostic-lab.html">PLC Diagnostic Lab V3 öffnen</a> · <a href="firmware/releases/esp32-c3/v0.26-combined/manifest.json">Firmware-Manifest</a></p>
     </div>
     <p class="note"><strong>Neu in v0.14:</strong> I²C-Erkennung auch für Sensoradressen 0x79–0x7F, einschliesslich 0x7D. Beide Adresspaare 0x6C/0x6D und 0x7C/0x7D am Sensor getestet. USB-Antworten werden vollständig gesendet, bevor der nächste Befehl verarbeitet wird. Die installierbare Firmware ist kompiliert. <strong>Der tatsächliche NVM-Schreibvorgang am Sensor ist noch nicht hardwarevalidiert.</strong> Nur mit einem entbehrlichen Testchip testen. Vor dem Firmwareupdate alle noch nicht gespeicherten Kalibrierdaten und das Original-NVM sichern. <a href="docs/ESP32_C3_PLC_TEST.md">Technische Details</a>.</p>
     <details class="older-firmware"><summary>Ältere Firmwareversionen und Rückfallversionen anzeigen</summary><div class="actions">
     <p class="note"><strong>v0.23 – Testfirmware:</strong> Erweiterte One-Wire-Startdiagnose. Noch nicht vollständig hardwarevalidiert. PLC-Prüfung unter Einstellungen bei aktivierten Expertenparametern; Kaltstarttests sind optional.</p>
 
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.25-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.25 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.24-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.24 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.23-combined-test/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.23 installieren (Test)</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.21-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.21 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>

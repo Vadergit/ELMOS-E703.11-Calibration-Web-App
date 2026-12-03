@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 let port,reader,writer,pending,buffer='',busy=false,stop=false,broken=false,identity=null;
 const decoder=new TextDecoder(),encoder=new TextEncoder();
-const report={schema:'ELMOS-PLC-LAB-v2',createdAt:new Date().toISOString(),nominalSupplyV:3.3,vddFlankMeasured:false,analogMeasuredByFirmware:false,nvmWrites:0,runs:[],transport:[]};
+const report={schema:'ELMOS-PLC-LAB-v3',profileFields:['baud','startUs','gapUs','offMs','form','ram','holdMs','tap','strategy'],strategyNames:['V2 reference','immediate follow-up','renew CFG after first reply','continuous init / short gap','continuous init / normal gap','actual standard cold start'],createdAt:new Date().toISOString(),nominalSupplyV:3.3,vddFlankMeasured:false,analogMeasuredByFirmware:false,nvmWrites:0,runs:[],transport:[]};
 const timestamp=()=>new Date().toISOString();
 function note(dir,value){report.transport.push({at:timestamp(),dir,value});const el=$('log');el.textContent=(el.textContent+dir+' '+value+'\n').slice(-18000);}
 function setStatus(s){$('status').textContent=s;}
@@ -25,8 +25,15 @@ const key=p=>p.join(' ');
 function matrix(mode,ram,pressure,fixture){
  const add=(arr,i,values)=>{for(const v of values){const p=reference.slice();p[i]=v;arr.push(p);}};
  let a=[reference.slice()];add(a,0,[100000,187500]);add(a,1,[100,350,500,750,1250,2000]);add(a,2,[25,100,250,400]);add(a,3,[500,1000,3000,8000]);add(a,4,[1,2]);add(a,6,[0,20,100,1000]);add(a,7,[0]);
+ if(mode==='cold'){
+  a=[[100000,500,50,100,0,0,0,0,5],[100000,500,50,100,0,0,0,1,5]];
+  for(const [rate,start,gap] of [[125000,350,50],[125000,750,50],[187500,350,50],[187500,1500,50]])for(const strategy of [0,1,3,4])a.push([rate,start,gap,100,0,0,strategy===0?4:0,1,strategy]);
+  if(ram)for(const [rate,start,gap] of [[125000,100,50],[125000,350,50],[125000,750,50],[187500,350,50],[187500,500,100]])for(const strategy of [1,2,3,4])a.push([rate,start,gap,100,0,1,0,1,strategy]);
+  a.push([125000,350,50,100,0,0,0,0,3],[187500,350,50,100,0,0,0,0,3]);
+  if(ram)a.push([125000,350,50,100,0,1,0,0,3],[187500,350,50,100,0,1,0,0,3]);
+ }
  if(mode==='deep')for(const rate of [100000,125000,187500])for(const delay of [100,350,500,750,1500])for(const gap of [50,100,250])for(const form of [0,1,2])a.push([rate,delay,gap,100,form,0,4,1]);
- if(ram)a.push(...a.filter(p=>p[4]!==2).map(p=>p.map((v,i)=>i===5?1:v)));
+ if(ram&&mode!=='cold')a.push(...a.filter(p=>p[4]!==2).map(p=>p.map((v,i)=>i===5?1:v)));
  if(mode==='best'){
   const groups=new Map();
   for(const run of report.runs.filter(x=>x.pressure===pressure&&x.fixture===fixture))for(const t of run.attempts.filter(x=>x.complete&&(!x.profile[5]||ram))){const k=key(t.profile),g=groups.get(k)||{p:t.profile,n:0,ok:0};g.n++;g.ok+=Number(t.pass);groups.set(k,g);}
@@ -37,13 +44,14 @@ function matrix(mode,ram,pressure,fixture){
 async function attempt(p,run){
  const t={at:timestamp(),profile:p.slice(),complete:false,pass:false,edges:[],blocks:[],raw:null,meta:null};run.attempts.push(t);
  try{
-  t.raw=await exchange('PLC LAB RUN '+key(p));required(t.raw,'# LAB RUN END');
+  t.raw=await exchange('PLC LAB RUN '+key(p),p[8]===5?60000:25000);required(t.raw,'# LAB RUN END');
   const line=t.raw.split(/\r?\n/).find(x=>x.startsWith('# LAB RUN ID='));if(!line)throw Error('Startkopf fehlt');
   const f=fields(line);t.result=f;const id=Number(f.ID),total=Number(f.EDGES);
   if(!Number.isInteger(id)||id<1||!Number.isInteger(total)||total<0||total>8192||f.NVM_WRITES!=='0'||f.NOMINAL_MV!=='3300')throw Error('Ungültiger Trace-Kopf');
   t.meta=required(await exchange('PLC LAB META '+id),'# LAB META END');
+  const wall=t.raw.split(/\r?\n/).find(x=>x.startsWith('# LAB WALL_US '));if(!wall)throw Error('Monotone Zeitmessung fehlt');t.wall=fields(wall);const walls=t.meta.split(/\r?\n/).filter(x=>x.startsWith('# W '));
   const frames=t.meta.split(/\r?\n/).filter(x=>x.startsWith('# F ')),reads=t.meta.split(/\r?\n/).filter(x=>x.startsWith('# R '));
-  if(frames.length!==Number(f.FRAMES)||reads.length!==Number(f.READS)||frames.some((x,i)=>Number(x.split(' ')[2])!==i)||reads.some((x,i)=>Number(x.split(' ')[2])!==i))throw Error('Metadaten fehlen');
+  if(walls.length!==Number(f.FRAMES)||walls.some((x,i)=>Number(x.split(' ')[2])!==i)||frames.length!==Number(f.FRAMES)||reads.length!==Number(f.READS)||frames.some((x,i)=>Number(x.split(' ')[2])!==i)||reads.some((x,i)=>Number(x.split(' ')[2])!==i))throw Error('Metadaten fehlen');
   for(let offset=0;offset<total;){
    let valid=null;
    for(let retry=0;retry<3&&!valid;retry++){
@@ -58,9 +66,9 @@ async function attempt(p,run){
   t.pass=t.complete&&f.PASS==='1';
   if(f.IDENTITY==='1'){if(identity&&identity!==f.UID){stop=true;t.pass=false;t.error='Sensoridentität geändert; weitere Tests gestoppt';}else identity=f.UID;}
  }catch(e){t.error=String(e.message||e);if(broken)stop=true;}
- const tr=document.createElement('tr');for(const v of [run.pressure+' %',key(p),t.error||(!t.complete?'Trace unvollständig':t.pass?'Bestanden':'Fehlgeschlagen'),(t.result?.UID||'–')+' / '+(t.result?.LIVE||'0')+'/5']){const td=document.createElement('td');td.textContent=v;tr.append(td);}$('results').append(tr);
+ const tr=document.createElement('tr');for(const v of [run.pressure+' %',key(p)+(p[8]===5?' · Standardstart':p[8]?' · Strategie '+p[8]:''),t.error||(!t.complete?'Trace unvollständig':t.pass?'Bestanden':'Fehlgeschlagen'),(t.result?.UID||'–')+' / '+(t.result?.LIVE||'0')+'/5']){const td=document.createElement('td');td.textContent=v;tr.append(td);}$('results').append(tr);
 }
-$('connect').onclick=async()=>{try{if(!navigator.serial)throw Error('Chrome/Edge mit Web Serial erforderlich');port=await navigator.serial.requestPort();await port.open({baudRate:115200});reader=port.readable.getReader();writer=port.writable.getWriter();buffer='';pending=null;broken=false;const version=await exchange('.VERSION');const info=await exchange('BRIDGE_INFO');if(!info.includes('PLC_LAB_V2'))throw Error('Firmware v0.25 mit PLC_LAB_V2 erforderlich');required(await exchange('PLC IO GPIO4'),'# PLC IO GPIO4');report.firmware=version;report.capabilities=info;report.usb=port.getInfo();$('connection').textContent=version.trim();}catch(e){$('connection').textContent=String(e.message||e);await disconnect();}controls();};
+$('connect').onclick=async()=>{try{if(!navigator.serial)throw Error('Chrome/Edge mit Web Serial erforderlich');port=await navigator.serial.requestPort();await port.open({baudRate:115200});reader=port.readable.getReader();writer=port.writable.getWriter();buffer='';pending=null;broken=false;const version=await exchange('.VERSION');const info=await exchange('BRIDGE_INFO');if(!info.includes('PLC_LAB_V3'))throw Error('Firmware v0.26 mit PLC_LAB_V3 erforderlich');required(await exchange('PLC IO GPIO4'),'# PLC IO GPIO4');report.firmware=version;report.capabilities=info;report.usb=port.getInfo();$('connection').textContent=version.trim();}catch(e){$('connection').textContent=String(e.message||e);await disconnect();}controls();};
 async function disconnect(){try{await reader?.cancel();}catch{}try{reader?.releaseLock();}catch{}try{writer?.releaseLock();}catch{}try{await port?.close();}catch{}port=reader=writer=pending=null;buffer='';controls();}
 $('disconnect').onclick=async()=>{await disconnect();$('connection').textContent='Getrennt';};
 $('start').onclick=async()=>{
