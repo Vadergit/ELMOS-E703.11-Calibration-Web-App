@@ -59,7 +59,24 @@ const ELMOS_EXPERT=(()=>{
  if(!after.every(word)||before.slice(0,16).some((v,i)=>after[i]!==v)||CAL.crc8(after)!==(before[15]>>>8)||!CAL.oneWireStartupStatus(after).ok)throw Error('Factory-Schutz oder Schnittstellenprüfung fehlgeschlagen');
  return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
 }
- function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null}){
+ // Full user-area restoration is an explicit operation, separate from calibration.
+ function fullRestorePreview(CAL,before,backup,uid){
+  const validWords=w=>Array.isArray(w)&&w.length===64&&w.every(x=>Number.isInteger(x)&&x>=0&&x<=65535)&&CAL.crc8(w)===(w[15]>>>8)&&CAL.crc16(w)===w[63];
+  const identity=w=>w.slice(0,2).reverse().map(x=>x.toString(16).toUpperCase().padStart(4,'0')).join('');
+  if(!validWords(before)||!validWords(backup?.words))throw Error('Original-NVM oder Backup: 64 Wörter / CRC8 / CRC16 ungültig.');
+  if(!/^002[0-7][0-9A-F]{8}$/.test(uid)||backup.uid!==uid||identity(before)!==uid.slice(4)||identity(backup.words)!==uid.slice(4))throw Error('Backup gehört nicht zu dieser Chip-UID.');
+  if(before.slice(0,16).some((v,i)=>v!==backup.words[i]))throw Error('Factory-Wörter 0–15 weichen ab. Wiederherstellung gesperrt.');
+  const after=before.slice(0,16).concat(backup.words.slice(16));
+  const startup=CAL.oneWireStartupStatus(after);
+  if(!startup.ok)throw Error('Backup würde den One-Wire-Start gefährden: '+startup.errors.join('; '));
+  if(!startup.permanent&&startup.startupWindow!==0)throw Error('Backup benötigt permanentes One-Wire oder das 4-ms-Startfenster. Abweichendes Startprofil nicht freigegeben.');
+  if(!CAL.oneWireStartupStatus(before).ok)throw Error('Aktueller One-Wire-Start nicht sicher. Zuerst Kommunikation diagnostizieren.');
+  if(!((after[28]&0x0800))||(after[27]&3)===3||![0,2].includes(after[16]&3))throw Error('Backup enthält keine sichere AFE-/ADC-Konfiguration.');
+  const address=(((after[17]>>8)&0x7E)|((after[19]&0x1000)?0x80:0));
+  if(![0x6C,0x7C].includes(address))throw Error('Backup enthält eine nicht unterstützte PLC-Adresse.');
+  return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
+ }
+ function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -75,12 +92,14 @@ const ELMOS_EXPERT=(()=>{
    try{const list=JSON.parse(lsGet('elmos-backups-v2')||'[]');return Array.isArray(list)?list.filter(valid).slice(0,50):[]}catch(_){return []}
   }
   const forChip=()=>st.uid?all().filter(b=>b.uid===st.uid.hex):[];
+  let refreshFullRestoreBackups=()=>{};
   function renderBackups(){
    const s=$('expertBackupSelect'),backups=forChip(),was=s.value;s.replaceChildren();
    const o=document.createElement('option');o.value='';o.textContent=backups.length?'Letztes abweichendes Backup automatisch wählen':'Kein Backup zu diesem Chip';s.appendChild(o);
    backups.forEach((b,i)=>{const x=document.createElement('option');x.value=String(i);x.textContent=new Date(b.created).toLocaleString('de-CH')+' · '+b.uid+' · '+(b.source||'NVM');s.appendChild(x)});
    if(backups.some((_,i)=>String(i)===was))s.value=was;
    $('expertUidStatus').textContent=st.uid?'Chip-UID: '+st.uid.hex+' · VERSION 0x'+hx(st.uid.version)+' · '+backups.length+' Backup(s) lokal vorhanden':'48-Bit-Chipkennung noch nicht gelesen.';
+   refreshFullRestoreBackups();
   }
   async function identify(){
    if(!st.chip||!st.port)throw Error('Kein echter Chip verbunden');
@@ -1452,6 +1471,95 @@ const ELMOS_EXPERT=(()=>{
    controls.append(label,preview,saveBackup,write,verify);panel.append(heading,description,controls,status,diff);host.after(panel);
   }
   initFactoryResetPreview();
+  // Visible even with experts disabled; no calibration points or DSP fit needed.
+  function initFullRestore(){
+   const host=$('eepromStatus');if(!host)return;
+   const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
+   const panel=make('section');panel.id='fullEepromRestore';panel.className='eeprom-overview';
+   const heading=make('h3','EEPROM aus Backup wiederherstellen');
+   const desc=make('p','Stellt alle abweichenden Benutzer-NVM-Wörter 16–63 desselben Chips wieder her, auch nach Factory Reset und ohne laufende Druckmessung. UID, Factory-Wörter 0–15, CRC und sichere One-Wire-Startkonfiguration werden geprüft. Kein automatischer Schreibvorgang.');desc.className='muted small';
+   const controls=make('div');controls.className='fieldrow';
+   const localLabel=make('label','Gespeichertes Backup');const select=make('select');select.id='fullRestoreSelect';localLabel.append(select);
+   const fileLabel=make('label','Oder Backup-JSON importieren');const file=make('input');file.type='file';file.accept='.json,application/json';file.id='fullRestoreImport';fileLabel.append(file);
+   controls.append(localLabel,fileLabel);
+   const actions=make('div');actions.className='flex';
+   const button=(id,txt)=>{const b=make('button',txt);b.id=id;b.type='button';return b;};
+   const preview=button('fullRestorePreview','Backup vergleichen'),write=button('fullRestoreWrite','EEPROM wiederherstellen'),verify=button('fullRestoreVerify','Nach Neustart prüfen');
+   write.className='danger';write.disabled=true;
+   const status=make('div','Sensor verbinden und Backup auswählen.');status.className='callout';status.setAttribute('role','status');
+   const diff=make('pre');diff.className='monoarea';diff.hidden=true;
+   let proof=null,imported=null,busy=false,candidates=[];
+   const msg=(txt,kind='')=>{status.textContent=txt;status.className='callout '+kind;};
+   const invalidate=()=>{proof=null;write.disabled=true;diff.hidden=true;diff.textContent='';};
+   const trusted=()=>st.mode==='usb'&&st.port&&st.chip&&st.uid&&st.nvmBackupVerified&&st.nvmBackupProof?.port===st.port&&st.nvmBackupProof?.session===st.sessionIndex&&st.nvmBackupProof?.uid===st.uid.hex&&st.nvmBackupProof?.words===st.nvmBackup;
+   const current=()=>trusted()&&proof&&proof.uid===st.uid.hex&&proof.session===st.sessionIndex&&proof.port===st.port&&proof.words===st.nvmBackup;
+   const lock=on=>{busy=on;preview.disabled=select.disabled=file.disabled=verify.disabled=on;write.disabled=on||!current()||!proof?.plan.changes.length||!factoryResetEligible()||!fullRestoreWrite;};
+   refreshFullRestoreBackups=()=>{
+    const chosen=select.value,previous=candidates.find(x=>x.key===chosen);
+    candidates=forChip().map((entry,i)=>({entry,key:'local:'+entry.created+':'+entry.words[63]+':'+i,label:new Date(entry.created).toLocaleString('de-CH')+' · '+(entry.source||'NVM')}));
+    try{
+     const uid=st.uid?.hex,record=uid&&JSON.parse(lsGet('elmos-factory-reset-v1:'+uid)||'null');
+     if(record?.uid===uid&&Array.isArray(record.before)){
+      const entry={uid,words:record.before,created:record.startedAt,source:'Original vor Factory Reset'};
+      if(valid(entry))candidates.unshift({entry,key:'pre-reset',label:'Original vor Factory Reset · '+new Date(entry.created).toLocaleString('de-CH')});
+     }
+    }catch(_){}
+    select.replaceChildren();const empty=make('option','Backup bewusst auswählen');empty.value='';select.append(empty);
+    for(const c of candidates){const opt=make('option',c.label);opt.value=c.key;select.append(opt);}
+    if(previous){const match=candidates.find(x=>x.entry.uid===previous.entry.uid&&x.entry.created===previous.entry.created&&CAL.sameNvmImage(x.entry.words,previous.entry.words));if(match)select.value=match.key;}
+    if(imported){const opt=make('option','Import · '+imported.name+' · '+imported.entry.uid);opt.value='import';select.append(opt);if(chosen==='import')select.value='import';}
+   };
+   select.addEventListener('change',()=>{invalidate();msg('Backup ausgewählt. Vor dem Schreiben vergleichen.');});
+   file.addEventListener('change',async()=>{
+    invalidate();imported=null;select.value='';const chosen=file.files?.[0];if(!chosen){refreshFullRestoreBackups();return;}
+    lock(true);
+    try{
+     const json=JSON.parse(await chosen.text());
+     const entry=json.schema==='elmos-factory-reset-v1'?{uid:json.uid,words:json.before,created:json.startedAt}:json;
+     if(!valid(entry))throw Error('Keine gültige EEPROM-Backup-Datei mit UID, 64 Wörtern und beiden CRCs.');
+     imported={name:chosen.name,entry};refreshFullRestoreBackups();select.value='import';
+     msg('Backup geladen: '+entry.uid+'. Noch nichts am Chip geändert.','success');
+    }catch(e){refreshFullRestoreBackups();msg('Import fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   preview.addEventListener('click',async()=>{
+    if(busy)return;invalidate();const chosen=select.value==='import'?imported?.entry:candidates.find(x=>x.key===select.value)?.entry;
+    lock(true);
+    try{
+     if(!chosen)throw Error('Zuerst ein Backup auswählen oder importieren.');
+     if(!factoryResetEligible(false))throw Error('Original-SSP3 oder ESP32-C3 über PLC verbinden; Sensorregister müssen lesbar sein. Laufende Abgleiche und Protokolle zuerst beenden.');
+     if(chosen.uid!==st.uid?.hex)throw Error('Backup-UID entspricht nicht dem verbundenen Sensor.');
+     if(!await readNvm()||!trusted()||!factoryResetEligible(false))throw Error('Aktuelles NVM konnte nicht vollständig geprüft werden.');
+     const before=st.nvmBackup.slice(),plan=fullRestorePreview(CAL,before,chosen,st.uid.hex);
+     proof={uid:st.uid.hex,port:st.port,session:st.sessionIndex,words:st.nvmBackup,before,backup:{uid:chosen.uid,words:chosen.words.slice()},plan};
+     diff.textContent=['Chip-UID: '+proof.uid,'Factory 0–15: identisch · CRC8/16: OK','CM-Adresse · Ist → Backup',...plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after))].join('\n');
+     diff.hidden=false;
+     msg(plan.changes.length?plan.changes.length+' abweichende Benutzerwörter. '+(factoryResetEligible()?'Wiederherstellung nach Bestätigung möglich.':'Schreibfreigabe fehlt: ESP32-Kaltstart über GPIO10 bestätigen und erneut vergleichen.'):'EEPROM entspricht bereits dem Backup.',plan.changes.length?'warn':'success');
+    }catch(e){msg('Vergleich fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   write.addEventListener('click',async()=>{
+    if(busy)return;
+    if(!current()||!factoryResetEligible()||!fullRestoreWrite){invalidate();msg('Sensor oder Schreibfreigabe geändert. Erneut vergleichen.','error');return;}
+    if(!window.confirm('EEPROM aus Backup dauerhaft wiederherstellen?\nChip-UID: '+proof.uid+'\n'+proof.plan.changes.length+' Benutzerwörter. Factory-Daten bleiben unverändert. Versorgung stabil halten.'))return;
+    const p=proof;lock(true);invalidate();
+    try{
+     const result=await fullRestoreWrite({uid:p.uid,port:p.port,session:p.session,before:p.before,backup:p.backup,after:p.plan.after});
+     msg(result.unchanged?'EEPROM ist bereits identisch.':result.written+' Wörter wiederhergestellt und 64/64 rückgelesen. CRC8/16 bestätigt. Sensor kontrolliert neu starten, erneut verbinden und «Nach Neustart prüfen» wählen.','success');
+    }catch(e){msg('Wiederherstellung fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   verify.addEventListener('click',async()=>{
+    if(busy||!fullRestoreVerify)return;
+    if(!window.confirm('Sensor vollständig aus- und wieder eingeschaltet und erneut verbunden?'))return;
+    invalidate();lock(true);
+    try{await fullRestoreVerify();msg('Wiederhergestelltes EEPROM nach Neustart: UID, alle 64 Wörter und CRC8/16 bestätigt. Live-Messwerte und Ausgang separat prüfen.','success');}
+    catch(e){msg('Neustartprüfung fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   actions.append(preview,write,verify);panel.append(heading,desc,controls,actions,status,diff);host.after(panel);refreshFullRestoreBackups();
+  }
+  initFullRestore();
 
   $('eepromRead').addEventListener('click',readNvm);
   $('eepromExport').addEventListener('click',exportCurrent);
@@ -1468,6 +1576,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview}
+ return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;

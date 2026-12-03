@@ -1,0 +1,25 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),CAL=require('../calibration.js'),E=require('../expert.js'),fs=require('node:fs');
+const uid='002000FDF6F5';
+function backup(){const w=Array(64).fill(0);w[0]=0xF6F5;w[1]=0x00FD;w[16]=0x1256;w[17]=0x6C02;w[18]=0x4000;w[19]=0x099F;w[21]=1;w[22]=0x0880;w[24]=0x59A3;w[25]=0x319A;w[26]=0x01F4;w[27]=0x0C80;w[28]=0x1C13;w[29]=0x1154;w[30]=6;w[32]=0x1000;w[33]=42;w[34]=123;w[58]=3579;w[15]=CAL.crc8(w)<<8;w[63]=CAL.crc16(w);return w;}
+test('full restore reverses factory reset including user boot and ADC settings, never factory',()=>{
+ const w=backup(),reset=E.factoryResetPreview(CAL,w,'dual').after;
+ const p=E.fullRestorePreview(CAL,reset,{uid,words:w},uid);
+ assert.deepEqual(p.after,w);assert.ok(p.changes.some(c=>c.index===16));assert.ok(p.changes.some(c=>c.index===17));assert.ok(p.changes.some(c=>c.index===21));assert.ok(p.changes.every(c=>c.index>=16&&c.index<=63));
+ assert.equal(E.fullRestorePreview(CAL,w,{uid,words:w},uid).changes.length,0);
+});
+test('restore refuses another UID, CRC corruption, factory changes, unsafe PLC and AFE',()=>{
+ const w=backup(),reset=E.factoryResetPreview(CAL,w,'dual').after;
+ assert.throws(()=>E.fullRestorePreview(CAL,reset,{uid:'002000FDF6F6',words:w},uid),/UID/);
+ const broken=w.slice();broken[33]^=1;assert.throws(()=>E.fullRestorePreview(CAL,reset,{uid,words:broken},uid),/CRC/);
+ const factory=w.slice();factory[2]=1;factory[15]=CAL.crc8(factory)<<8;factory[63]=CAL.crc16(factory);assert.throws(()=>E.fullRestorePreview(CAL,reset,{uid,words:factory},uid),/Factory/);
+ const plc=w.slice();plc[18]|=0x3000;plc[63]=CAL.crc16(plc);assert.throws(()=>E.fullRestorePreview(CAL,reset,{uid,words:plc},uid),/One-Wire/);
+ const afe=w.slice();afe[28]=0;afe[63]=CAL.crc16(afe);assert.throws(()=>E.fullRestorePreview(CAL,reset,{uid,words:afe},uid),/AFE/);
+});
+test('viewer uses independent guarded transaction with full readback and no calibration gating',()=>{
+ const app=fs.readFileSync('app.js','utf8'),expert=fs.readFileSync('expert.js','utf8');
+ assert.match(expert,/panel.id='fullEepromRestore'/);assert.match(expert,/fullRestoreWrite\(\{uid:p.uid/);
+ const body=app.slice(app.indexOf('async function userNvmImageWrite('),app.indexOf('async function fullRestoreVerify('));
+ assert.match(body,/fullRestorePreview\(CAL,original,request.backup,uid\)/);assert.match(body,/factoryResetEligible\(\)/);
+ assert.match(body,/i<16\|\|i>63/);assert.match(body,/for\(let i=0;i<64;i\+\+\)/);assert.match(body,/NVM DISARM/);assert.doesNotMatch(body,/verificationComplete\(/);
+});

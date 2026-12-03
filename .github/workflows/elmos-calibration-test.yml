@@ -25,7 +25,7 @@ jobs:
           node --check archive-analysis.js
           node --check test-logger.js
           node --check expert.js
-          node --test tests/sensor-comparison-search.test.cjs
+          node --test tests/sensor-comparison-search.test.cjs tests/full-eeprom-restore.test.cjs
           node --check verification-report.js
           node --check calibration-report.js
           node --check logging-report.js
