@@ -7396,6 +7396,13 @@ if(typeof document!=='undefined') (function UI(){
   $('settingsMsg').textContent='';
  });
  // The classic sidebar and guided tile are the sole entry points.
+ function restoreSharedTheme(){
+  let saved;try{saved=localStorage.getItem('elmos-ui-theme-v1')}catch(_){return}
+  const selected=themePresets.includes(saved)?saved:'light';
+  if(themeRoot.themePreset!==selected){themeControl.value=selected;themeControl.dispatchEvent(new Event('change'));}
+ }
+ window.addEventListener('storage',e=>{if(e.key==='elmos-ui-theme-v1'||e.key===null)restoreSharedTheme()});
+ window.addEventListener('pageshow',e=>{if(e.persisted)restoreSharedTheme()});
  // Keep the legacy element hidden for modules that still register its click handler.
  if($('verificationOpen')){
   $('verificationOpen').hidden=true;
