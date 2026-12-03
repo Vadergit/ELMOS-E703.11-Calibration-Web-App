@@ -1,0 +1,67 @@
+name: Build ESP32-C3 combined v0.28
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/esp32c3_combined_v028/**'
+      - 'firmware/libraries/**'
+      - '.github/workflows/esp32-c3-combined-v028.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: esp32-combined-v028
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 board core
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Compile combined firmware
+        run: |
+          mkdir -p build/combined
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --libraries firmware/libraries --output-dir build/combined firmware/esp32c3_combined_v028
+      - name: Verify Codex startup profile and version
+        run: |
+          grep -Fq '{100000,100,400,100,true}' firmware/esp32c3_combined_v028/esp32c3_combined_v028.ino
+          grep -Fq 'bridge v0.28"' firmware/esp32c3_combined_v028/esp32c3_combined_v028.ino
+          strings build/combined/esp32c3_combined_v028.ino.bin | grep -F 'bridge v0.28'
+      - name: Prepare flash files and checksums
+        run: |
+          set -euo pipefail
+          dest=firmware/releases/esp32-c3/v0.28-combined
+          mkdir -p "$dest"
+          cp build/combined/esp32c3_combined_v028.ino.bin "$dest/application.bin"
+          cp build/combined/esp32c3_combined_v028.ino.bootloader.bin "$dest/bootloader.bin"
+          cp build/combined/esp32c3_combined_v028.ino.partitions.bin "$dest/partitions.bin"
+          cp firmware/releases/esp32-c3/v0.10/boot_app0.bin "$dest/boot_app0.bin"
+          for file in application.bin bootloader.bin partitions.bin boot_app0.bin; do test -s "$dest/$file"; done
+          cat > "$dest/manifest.json" <<'MANIFEST'
+          {"name":"ELMOS E703.11 ESP32-C3 Combined","version":"0.28","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}
+          MANIFEST
+          (cd "$dest" && sha256sum *.bin manifest.json > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-c3-combined-v0.28
+          path: firmware/releases/esp32-c3/v0.28-combined/
+      - name: Publish compiled release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          (cd firmware/releases/esp32-c3/v0.28-combined && sha256sum -c SHA256SUMS.txt)
+          node --test tests/programmer-integrated.test.cjs
+          grep -q PLC_LAB_PROMOTE_V1 firmware/esp32c3_combined_v028/esp32c3_combined_v028.ino
+          git add firmware/releases/esp32-c3/v0.28-combined
+          if ! git diff --cached --quiet; then
+            git commit -m "release: compiled Codex ESP32-C3 v0.28"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
