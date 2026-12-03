@@ -100,6 +100,29 @@ const ELMOS_EXPERT=(()=>{
   if(result.changes.some(x=>![17,18,63].includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
   return result;
  }
+ // Backup provenance is the actual connected adapter at capture, not the selected UI preference.
+ function backupProgrammer(st){
+  if(st.mode!=='usb')return 'Programmer unbekannt';
+  if(st.adapterKind==='ssp3')return 'SSP3';
+  if(st.adapterKind==='bridge'){
+   if(/ESP32/i.test(st.bridgeBoard||''))return 'ESP32-C3';
+   if(/Pro Micro|ATmega32U4/i.test(st.bridgeBoard||''))return 'Pro Micro';
+   return 'DIY-Bridge (Typ nicht bestätigt)';
+  }
+  return 'Programmer unbekannt';
+ }
+ function backupSourceLabel(entry){
+  if(entry.source==='SSP3-EEPROM-Lesung'&&!entry.programmer)return 'EEPROM-Lesung (ältere Programmer-Angabe nicht verifiziert)';
+  return entry.source||'NVM';
+ }
+ function sameBackupImage(a,b){
+  return !!a&&!!b&&a.uid===b.uid&&Array.isArray(a.words)&&Array.isArray(b.words)&&a.words.length===64&&b.words.length===64&&a.words.every((v,i)=>v===b.words[i]);
+ }
+ function retainBackupSelection(previous,candidates){
+  if(!previous)return null;
+  return candidates.find(x=>sameBackupImage(x.entry,previous.entry)&&x.entry.created===previous.entry.created)
+   ||candidates.find(x=>sameBackupImage(x.entry,previous.entry))||null;
+ }
  function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
@@ -120,7 +143,7 @@ const ELMOS_EXPERT=(()=>{
   function renderBackups(){
    const s=$('expertBackupSelect'),backups=forChip(),was=s.value;s.replaceChildren();
    const o=document.createElement('option');o.value='';o.textContent=backups.length?'Letztes abweichendes Backup automatisch wählen':'Kein Backup zu diesem Chip';s.appendChild(o);
-   backups.forEach((b,i)=>{const x=document.createElement('option');x.value=String(i);x.textContent=new Date(b.created).toLocaleString('de-CH')+' · '+b.uid+' · '+(b.source||'NVM');s.appendChild(x)});
+   backups.forEach((b,i)=>{const x=document.createElement('option');x.value=String(i);x.textContent=new Date(b.created).toLocaleString('de-CH')+' · '+b.uid+' · '+backupSourceLabel(b);s.appendChild(x)});
    if(backups.some((_,i)=>String(i)===was))s.value=was;
    $('expertUidStatus').textContent=st.uid?'Chip-UID: '+st.uid.hex+' · VERSION 0x'+hx(st.uid.version)+' · '+backups.length+' Backup(s) lokal vorhanden':'48-Bit-Chipkennung noch nicht gelesen.';
    refreshFullRestoreBackups();
@@ -166,7 +189,7 @@ const ELMOS_EXPERT=(()=>{
   async function onDetect(){try{await identify()}catch(e){st.uid=null;renderBackups();show('expertUidStatus','Chipkennung konnte nicht gelesen werden: '+e.message,'warn')}}
   function save(words,source='NVM gelesen'){
    if(!st.uid||st.uid.ser0!==words[0]||st.uid.ser1!==words[1]||!valid({uid:st.uid.hex,words}))return false;
-   const entry={format:'E70311-CM64-v2',uid:st.uid.hex,created:new Date().toISOString(),source,words:words.slice()};
+   const entry={format:'E70311-CM64-v2',uid:st.uid.hex,created:new Date().toISOString(),source,programmer:backupProgrammer(st),interface:st.iface||null,words:words.slice()};
    const old=all(),identical=old.find(b=>b.uid===entry.uid&&b.words.every((w,i)=>w===words[i]));
    lsSet('elmos-backups-v2',JSON.stringify([entry,...old.filter(x=>x!==identical)].slice(0,50)));
    renderBackups();
@@ -430,7 +453,7 @@ const ELMOS_EXPERT=(()=>{
    overviewRam=null;overviewRamAt=null;
    const ok=!!st.nvmBackupVerified&&!!st.nvmBackup;
    if(ok){
-    const saved=save(st.nvmBackup,'SSP3-EEPROM-Lesung');
+    const saved=save(st.nvmBackup,backupProgrammer(st)+'-EEPROM-Lesung');
     dump();refreshOutputReadOnly();
     if(!saved)show('expertUidStatus','NVM gelesen, aber 48-Bit-UID nicht bestätigt. Backup nur manuell exportieren, nicht automatisch einem Chip zuordnen.','warn')
    }else dump()
@@ -973,7 +996,7 @@ const ELMOS_EXPERT=(()=>{
     show('expertRestoreMsg','Vor dem Export komplettes NVM und die UID lesen.','error');return
    }
    const created=new Date().toISOString();
-   const entry={format:'E70311-CM64-v2',uid:st.uid.hex,created,source:'Manueller Export',words:st.nvmBackup.slice(),version:st.uid.version};
+   const entry={format:'E70311-CM64-v2',uid:st.uid.hex,created,source:'Manueller Export · '+backupProgrammer(st),programmer:backupProgrammer(st),interface:st.iface||null,words:st.nvmBackup.slice(),version:st.uid.version};
    const stamp=created.replace(/[-:.Z]/g,'').replace('T','_');
    download('ELMOS_NVM_'+stamp+'_'+st.uid.hex+'_'+st.nvmBackup[63].toString(16).toUpperCase().padStart(4,'0')+'.json',JSON.stringify(entry,null,2));
   }
@@ -1526,7 +1549,7 @@ const ELMOS_EXPERT=(()=>{
    const lock=on=>{busy=on;preview.disabled=select.disabled=file.disabled=verify.disabled=restoreMode.disabled=on;write.disabled=on||!current()||!proof?.plan.changes.length||!factoryResetEligible()||!fullRestoreWrite;};
    refreshFullRestoreBackups=()=>{
     const chosen=select.value,previous=candidates.find(x=>x.key===chosen);
-    candidates=forChip().map((entry,i)=>({entry,key:'local:'+entry.created+':'+entry.words[63]+':'+i,label:new Date(entry.created).toLocaleString('de-CH')+' · '+(entry.source||'NVM')}));
+    candidates=forChip().map((entry,i)=>({entry,key:'local:'+entry.created+':'+entry.words[63]+':'+i,label:new Date(entry.created).toLocaleString('de-CH')+' · '+backupSourceLabel(entry)}));
     try{
      const uid=st.uid?.hex,record=uid&&JSON.parse(lsGet('elmos-factory-reset-v1:'+uid)||'null');
      if(record?.uid===uid&&Array.isArray(record.before)){
@@ -1536,8 +1559,8 @@ const ELMOS_EXPERT=(()=>{
     }catch(_){}
     select.replaceChildren();const empty=make('option','Backup bewusst auswählen');empty.value='';select.append(empty);
     for(const c of candidates){const opt=make('option',c.label);opt.value=c.key;select.append(opt);}
-    if(previous){const match=candidates.find(x=>x.entry.uid===previous.entry.uid&&x.entry.created===previous.entry.created&&CAL.sameNvmImage(x.entry.words,previous.entry.words));if(match)select.value=match.key;}
-    if(imported){const opt=make('option','Import · '+imported.name+' · '+imported.entry.uid);opt.value='import';select.append(opt);if(chosen==='import')select.value='import';}
+    if(previous){const match=retainBackupSelection(previous,candidates);if(match)select.value=match.key;}
+    if(imported){const opt=make('option','Import · '+imported.name+' · '+imported.entry.uid);opt.value='import';select.append(opt);if(chosen==='import'&&imported.entry.uid===st.uid?.hex)select.value='import';}
    };
    select.addEventListener('change',()=>{invalidate();msg('Backup ausgewählt. Vor dem Schreiben vergleichen.');});
    restoreMode.addEventListener('change',()=>{invalidate();msg(restoreMode.value==='communication'?'Nur NVM 17/18 und CRC16 können sich ändern. Aktuelle Kalibrierung bleibt erhalten.':'Gesamter Benutzerbereich wird verglichen.');});
@@ -1563,9 +1586,13 @@ const ELMOS_EXPERT=(()=>{
      if(!await readNvm()||!trusted()||!factoryResetEligible(false))throw Error('Aktuelles NVM konnte nicht vollständig geprüft werden.');
      const before=st.nvmBackup.slice(),communicationOnly=restoreMode.value==='communication',plan=communicationOnly?communicationRestorePreview(CAL,before,chosen,st.uid.hex):fullRestorePreview(CAL,before,chosen,st.uid.hex);
      proof={uid:st.uid.hex,port:st.port,session:st.sessionIndex,words:st.nvmBackup,before,backup:{uid:chosen.uid,words:chosen.words.slice()},communicationOnly,plan};
-     diff.textContent=['Chip-UID: '+proof.uid,'Factory 0–15: identisch · CRC8/16: OK',(communicationOnly?'Nur Kommunikation · Ist → Ziel (Kalibrierdaten bleiben erhalten)':'CM-Adresse · Ist → Backup'),...plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after))].join('\n');
+     diff.textContent=['Chip-UID: '+proof.uid,'Factory 0–15: identisch · CRC8/16: OK',
+      'Referenz: '+new Date(chosen.created).toLocaleString('de-CH')+' · '+backupSourceLabel(chosen),
+      (communicationOnly?'Nur Kommunikation · Ist → Ziel (Kalibrierdaten bleiben erhalten)':'CM-Adresse · Ist → Backup'),
+      ...(communicationOnly?[17,18,63].map(i=>'NVM '+i+' · '+nvmName(i)+' · 0x'+hx(before[i])+' → 0x'+hx(plan.after[i])+(before[i]===plan.after[i]?' · unverändert':'')):
+       plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after)))].join('\n');
      diff.hidden=false;
-     msg(plan.changes.length?plan.changes.length+' abweichende Benutzerwörter. '+(factoryResetEligible()?'Wiederherstellung nach Bestätigung möglich.':'Schreibfreigabe fehlt: ESP32-Kaltstart über GPIO10 bestätigen und erneut vergleichen.'):'EEPROM entspricht bereits dem Backup.',plan.changes.length?'warn':'success');
+     msg(plan.changes.length?plan.changes.length+' abweichende Benutzerwörter. '+(factoryResetEligible()?'Wiederherstellung nach Bestätigung möglich.':'Schreibfreigabe fehlt: ESP32-Kaltstart über GPIO10 bestätigen und erneut vergleichen.'):(communicationOnly?'Kommunikationskonfiguration entspricht bereits dem Ziel: Analog + 4 ms. Kein Schreiben erforderlich.':'EEPROM entspricht bereits dem Backup.'),plan.changes.length?'warn':'success');
     }catch(e){msg('Vergleich fehlgeschlagen: '+e.message,'error');}
     finally{lock(false);}
    });
@@ -1607,6 +1634,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview}
+ return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;

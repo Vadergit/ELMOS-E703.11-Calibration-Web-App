@@ -1,3 +1,9 @@
+## v0.7.384 – EEPROM-Backup-Auswahl und Programmer-Herkunft korrigiert
+
+- Neue EEPROM-Lesungen und manuelle Exporte enthalten den tatsächlich erkannten Programmer und die Schnittstelle. Alte pauschale SSP3-Angaben ohne Programmer-Metadaten werden als nicht verifiziert gekennzeichnet.
+- Backup-Auswahl bleibt bei erneuter Lesung eines identischen Abbilds auch mit geändertem Zeitstempel erhalten (UID und alle 64 Wörter müssen übereinstimmen). Keine automatische Auswahl eines abweichenden Abbilds.
+- Kommunikationsvorschau zeigt NVM 17, 18 und 63 auch bei null Änderungen; klarer Hinweis, dass kein Schreiben notwendig ist. Schreibfreigaben, 4-ms-Standard und Firmware unverändert.
+
 ## v0.7.383 – SPI-/I²C-Startkonfiguration erhalten
 
 - Factory Reset erhält standardmässig den vorhandenen SPI-/I²C-Modus, Adresse und startup_com; permanentes PLC wird für den Reset aktiviert und startup_plc bleibt 4 ms. Explizite Herstellerprofile bleiben verfügbar.
