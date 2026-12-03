@@ -11,4 +11,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check dev/app.js && node --check dev/beta-runtime/app.js && node --check dev/guided.js && node --check dev/modular-calibration.js && node --test dev/modular-calibration.test.cjs
+      - run: node --check dev/app.js && node --check dev/beta-runtime/app.js && node --check dev/guided.js && node --check dev/home-navigation.js && node --check dev/modular-calibration.js && node --test dev/modular-calibration.test.cjs
