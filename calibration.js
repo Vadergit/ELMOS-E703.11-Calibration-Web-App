@@ -371,6 +371,29 @@ const ELMOS_CAL = (() => {
   return k>=0&&Array.isArray(profile?.values)&&profile.values.length===4&&profile.values.every(word16)&&after[i]===profile.values[k]&&(i!==21||after[i]===1);
  }
  function temperatureActivationMask(before,after,profile){return profile?.temperatureEnable===true&&(before&12)===0&&(after&12)===4?12:0;}
+ function measurementActivationPlan(original,ram,{temperature=false,allowChanges=false,allowSingleMeasurement=false}={}){
+  if(!sameNvmImage(original,original)||crc16(original)!==original[63]||crc8(original)!==(original[15]>>>8))throw Error('Messbereitschaft: Original-NVM oder CRC ungültig.');
+  const en=ram[4],period=ram[14],afe=ram[28],afe2=ram[30];
+  if(![en,period,afe,afe2].every(word16)||!(afe&0x0800)||![0,2].includes(en&3))throw Error('Messbereitschaft: AFE oder Druck-ADC-Konfiguration ungültig.');
+  let next=en,p=period;
+  if((en&3)===0){
+   if(!allowChanges||!uncalibratedPressureBlank(original))throw Error('Druck-ADC deaktiviert; kein bestätigtes Erstabgleichprofil.');
+   next=(next&~3)|2;
+  }
+  if(period===0){
+   if(!allowChanges||!uncalibratedPressureBlank(original))throw Error('Messzyklus deaktiviert; kein bestätigtes Erstabgleichprofil.');
+   p=1;
+  }
+  if(p!==1&&!(p===2&&allowSingleMeasurement&&original[21]===2))throw Error('Nicht unterstützter Messzyklus: '+p);
+  if(temperature){
+   if((afe2&3)!==0)throw Error('Interne Temperaturquelle nicht bestätigt; Temperatur-AFE zuerst einstellen.');
+   if((en&12)===0){
+    if(!allowChanges||(original[16]&12)!==0)throw Error('Temperatur-ADC deaktiviert; keine bestätigte Aktivierungsfreigabe.');
+    next=(next&~12)|4;
+   }else if((en&12)!==4)throw Error('Interner Temperatur-ADC nicht aktiv.');
+  }
+  return {en:next,period:p,changes:[[4,en,next],[14,period,p]].filter(([,from,to])=>from!==to)};
+ }
  function sameMeasurementProfile(a,b,enableMask=0){
   return !!a&&!!b&&PROFILE_REGS.every(([addr])=>word16(a[addr])&&word16(b[addr])&&((a[addr]^b[addr])&(addr===4?0xffff&~enableMask:0xffff))===0);
  }
@@ -691,6 +714,6 @@ const ELMOS_CAL = (() => {
   Number.isInteger(required)&&required>=1&&required<=10&&Array.isArray(records)&&
   Array.from({length:required},(_,slot)=>records.some(point=>
    point?.slot===slot&&Number.isFinite(point.errorBar))).every(Boolean);
- return {internalTemperatureConversion,conversionMatches,validatePressureOnlyTemperatureProfile,assertPressureOnlyTemperatureUnchanged,planOneWireReconnectTest,PROFILE_REGS,PROFILE_WORDS,uncalibratedPressureBlank,uncalibratedAfeBlank,planCalibrationProfile,sameMeasurementProfile,sameNvmImage,checkpointMatches,hasPressureTemperatureCompensation,SVDD_INDEX,SVDD_MASK,fit,suggestDspLimit,solveFit,crc16,crc8,configFrom,clippingThresholds,prepareOutputConfig,validateRecoveryCalibrationDiff,protectStartupCommunication,aodoPinBlocked,AODO_PLC_CONFLICT,i2cBootRegisterMatches,timedPlcRamMatches,oneWireBootRegisterMatches,oneWireStartupStatus,oneWireOnlyStatus,analogScaling,analogOutputStatus,elmosDspTarget,elmosTemperatureTarget,fromQ,q,signed,independentVerificationPoint,verificationPointsSufficient,temperatureSourceFromAfe2,dspTemperatureCelsius,isFactoryTemperatureProfile,factoryInternalTemperatureCelsius,factoryTemperatureAddresses,programmedTemperatureAddresses,programmedTemperatureProfileMatches};
+ return {measurementActivationPlan,internalTemperatureConversion,conversionMatches,validatePressureOnlyTemperatureProfile,assertPressureOnlyTemperatureUnchanged,planOneWireReconnectTest,PROFILE_REGS,PROFILE_WORDS,uncalibratedPressureBlank,uncalibratedAfeBlank,planCalibrationProfile,sameMeasurementProfile,sameNvmImage,checkpointMatches,hasPressureTemperatureCompensation,SVDD_INDEX,SVDD_MASK,fit,suggestDspLimit,solveFit,crc16,crc8,configFrom,clippingThresholds,prepareOutputConfig,validateRecoveryCalibrationDiff,protectStartupCommunication,aodoPinBlocked,AODO_PLC_CONFLICT,i2cBootRegisterMatches,timedPlcRamMatches,oneWireBootRegisterMatches,oneWireStartupStatus,oneWireOnlyStatus,analogScaling,analogOutputStatus,elmosDspTarget,elmosTemperatureTarget,fromQ,q,signed,independentVerificationPoint,verificationPointsSufficient,temperatureSourceFromAfe2,dspTemperatureCelsius,isFactoryTemperatureProfile,factoryInternalTemperatureCelsius,factoryTemperatureAddresses,programmedTemperatureAddresses,programmedTemperatureProfileMatches};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_CAL;
