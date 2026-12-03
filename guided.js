@@ -1225,6 +1225,54 @@ const ELMOS_GUIDED=(()=>{
   }catch(e){if(fixedFitPage())msg(e.message,'error')}
   finally{fixedFitBusy=false;if(mode){window.ELMOS_GUIDED_API?.refresh?.();updateUI();}}
  }
+ function recoveryState(){
+  if(task!=='calibration')return null;
+  return {stage,plan:plan?JSON.parse(JSON.stringify(plan)):null,
+   pointFields:plan?readPointSettings(plan).fields:[],source:$('calTempSource')?.value,
+   selectedPoint,captureHighFirst};
+ }
+ async function offerCalibrationRecovery(){
+  const api=window.ELMOS_GUIDED_API;
+  if(!api?.findRecoverySnapshots)return false;
+  const s=state();
+  // Never replace an active set of measurements or an active protocol.
+  if(s.demo||s.activeArchive||s.points.length)return false;
+  const {found,invalid}=await api.findRecoverySnapshots();
+  if(!found.length){if(invalid.length)throw Error('Eine Recovery-Datei dieser UID ist beschädigt. Sie wurde nicht gelöscht.');return false;}
+  const latest=found[0],snapshot=latest.body.snapshot,draft=snapshot.draft,p=snapshot.guided?.plan;
+  const dialog=$('guidedRecoveryOffer');
+  if(!dialog)return false;
+  $('guidedRecoveryUid').textContent=latest.body.hardwareUid;
+  $('guidedRecoveryDate').textContent=new Date(latest.body.savedAt).toLocaleString('de-CH');
+  $('guidedRecoveryProgress').textContent=(draft?.points?.length||0)+' / '+(p?.total??'–');
+  $('guidedRecoveryResume').disabled=!p||!Array.isArray(draft?.points);
+  const decision=await new Promise(resolve=>{
+   const close=()=>resolve(dialog.returnValue);
+   dialog.addEventListener('close',close,{once:true});dialog.returnValue='cancel';dialog.showModal();
+  });
+  if(decision==='new')return false;
+  if(decision!=='resume')return true;
+  if(!p||!draft?.reference)throw Error('Sicherung enthält keinen wiederherstellbaren Messplan.');
+  if(snapshot.guided.source!==$('calTempSource').value)throw Error('Temperaturquelle zuerst auf '+snapshot.guided.source+' einstellen. Sicherung bleibt erhalten.');
+  // Restore UI-only fields; existing hardware preflight is still authoritative.
+  const checked=ELMOS_GUIDED_PLAN.create(p);
+  if(JSON.stringify(checked.points)!==JSON.stringify(p.points))throw Error('Messplan benötigt eine separate Wiederherstellung.');
+  for(const [id,value] of Object.entries({gwPressureCount:p.pCount,gwTemperatureCount:p.tCount,gwComplexity:'advanced',gwSOrder:p.orderS,gwTOrder:p.orderT,gwThermalFit:p.fitMode,pmin:p.pmin,pmax:p.pmax,calUnit:p.unit,calUnitOther:draft.reference.calUnitOther,calSampleCount:p.samples,calDspLimit:p.outputLimit})){
+   if($(id))$(id).value=String(value??'');
+  }
+  setTemperatureInputs(p.tCount,p.temperatures);signature=null;seriesPointFields=null;plan=applyPlan();
+  for(const [id,value] of Object.entries(draft.reference)){
+   if(/^cal(?:LoTemp|HiTemp|Extra[1-8](?:Pressure|Temp))$/.test(id)&&$(id))fieldValue(id,value);
+  }
+  const restored=await api.restoreRecoveryPoints(latest.raw);
+  if(restored==='plan-only'){
+   visited=new Set([0,1,2,3]);selectedPoint=0;captureHighFirst=false;
+   goto(3);msg('Messplan wiederhergestellt. AFE und Temperaturquelle erneut prüfen, bevor du Messpunkte aufnimmst.','success');return true;
+  }
+  visited=new Set([0,1,2,3,4]);selectedPoint=Math.max(0,plan.points.findIndex(point=>!pointRecord(point)));
+  goto(4);msg('Messpunkte wiederhergestellt. Druck und Temperatur kontrollieren; DSP und NVM-Freigabe werden neu geprüft.','success');
+  return true;
+ }
  function goto(n){
   if(window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
   if(n===0)window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
@@ -1284,6 +1332,7 @@ const ELMOS_GUIDED=(()=>{
    if(task==='inspect'){close({preservePreference:true});if(mode)return;window.ELMOS_GUIDED_API?.navigate?.(7);return}
    if(task==='testlog'){goto(11);return}
    if(task==='calibration'){
+    if(!seriesSettings){try{if(await offerCalibrationRecovery())return;}catch(e){msg('Recovery: '+e.message,'error');return;}}
     window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
     msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn');
     try{await window.ELMOS_GUIDED_API.prepareNewCalibration({seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
@@ -1603,7 +1652,7 @@ const ELMOS_GUIDED=(()=>{
      $('calUnit').value!==plan.unit)return null;
   return {pCount:plan.pCount,tCount:plan.tCount,fitMode:plan.fitMode};
  }
- return {init,open,close,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
+ return {init,open,close,recoveryState,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
 })();
 if(typeof window!=='undefined')window.ELMOS_GUIDED=ELMOS_GUIDED;
 if(typeof document!=='undefined'){

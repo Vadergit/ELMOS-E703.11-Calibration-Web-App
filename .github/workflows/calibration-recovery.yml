@@ -1,0 +1,32 @@
+name: Calibration recovery draft checks
+on:
+  push:
+    branches: ['feature/calibration-recovery-snapshot']
+  pull_request:
+    branches: [main]
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check app.js
+          node --check beta-runtime/app.js
+          node --check guided.js
+          node --check home-navigation.js
+          node --test tests/calibration-recovery.test.cjs tests/calibration-recovery-ui.test.cjs tests/home-navigation.test.cjs
+      - run: npm install --no-save playwright
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/elmos-recovery-server.log 2>&1 &
+          node tests/calibration-recovery-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-dialog-layouts
+          path: recovery-*.png
+          if-no-files-found: ignore

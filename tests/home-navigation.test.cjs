@@ -12,7 +12,7 @@ const app=read('app.js');
 function harness({critical=false,measuring=false,archiveActive=false,logging=false,unfinished=false}={}){
  const events=[],elements={};
  for(const id of ['guidedHomeConfirm','guidedHomeConfirmMessage','guidedHomeConfirmStatus',
-  'guidedHomeAbort','guidedHomeStay','guidedHomeTop']){
+  'guidedHomeAbort','guidedHomeStay','guidedHomeTop','guidedHomeSave','guidedHomeConfirmTitle']){
   elements[id]={hidden:false,disabled:false,textContent:'',open:false,
    addEventListener(){},showModal(){this.open=true;events.push('dialog-open')},
    close(){this.open=false;events.push('dialog-close')}};
@@ -157,3 +157,24 @@ test('modal Home uses the existing close guard and never closes an active automa
 });
 
 test('each classic panel and guided workspaces have a local top-right Home button',()=>{const panels=[...html.matchAll(/<section class="card panel(?: nvm-compact)?" data-panel="(\d+)"(?: hidden)?><div class="workspace-heading">([^]*?)<\/h2><\/div>([^]*?)<\/div>/g)];assert.equal(panels.length,11);for(const p of panels)assert.match(p[3],/data-workspace-home[^>]*>↩ Aufgabenauswahl/);assert.match(html,/<div class="guided-tool-toolbar">[^]*?data-workspace-home[^>]*>↩ Aufgabenauswahl/);assert.match(read('guided.js'),/id="gwWorkspaceHome" data-workspace-home hidden/);assert.match(read('guided.js'),/\$\('gwWorkspaceHome'\)\.hidden=stage===0&&!connectionOpen&&!swapping/);assert.match(script,/event\.target\.closest\?\.\('\[data-workspace-home\]'\)\)\{event\.preventDefault\(\);requestHome\(\);\}/);});
+
+test('Recovery save first, then finalise and clear; failed save stays in dialog',async()=>{
+ const m=harness({archiveActive:true,unfinished:true});
+ m.api.recoveryAvailable=()=>true;
+ m.api.saveRecoverySnapshot=async()=>{m.events.push('recovery-save');throw Error('storage unavailable')};
+ assert.equal(m.code.requestHome(),false);
+ assert.equal(m.elements.guidedHomeSave.hidden,false);
+ assert.equal(await m.code.abortAndGoHome(true),false);
+ assert.equal(m.elements.guidedHomeConfirm.open,true);
+ assert.ok(!m.events.includes('finalise-aborted')&&!m.events.includes('clear-draft'));
+ m.api.saveRecoverySnapshot=async()=>{m.events.push('recovery-saved')};
+ assert.equal(await m.code.abortAndGoHome(true),true);
+ assert.ok(m.events.indexOf('recovery-saved')<m.events.indexOf('finalise-aborted'));
+ assert.ok(m.events.indexOf('recovery-saved')<m.events.indexOf('clear-draft'));
+});
+test('Recovery save hidden during critical operation',()=>{
+ const m=harness({archiveActive:true,critical:true,unfinished:true});
+ m.api.recoveryAvailable=()=>true;m.code.requestHome();
+ assert.equal(m.elements.guidedHomeSave.hidden,true);
+ assert.equal(m.elements.guidedHomeSave.disabled,true);
+});
