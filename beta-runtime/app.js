@@ -7987,8 +7987,8 @@ if(typeof document!=='undefined') (function UI(){
  function restoreRecoveryUiSettings(saved){
   if(!saved)return;
   // Browser-side proposals only. Existing output/alarm verification and NVM confirmation remain mandatory.
-  if(saved.output){const p=ELMOS_CONFIG.validate({version:2,label:'Recovery',include:['output'],output:saved.output},CAL);expert.applyOutputProfile(p.output,{deferAnalogScaling:true});}
-  if(saved.alarm){const p=ELMOS_CONFIG.validate({version:2,label:'Recovery',include:['alarm'],alarm:saved.alarm},CAL);ELMOS_ALARM_EDITOR.applyProfile(p.alarm);}
+  if(saved.output){const p=ELMOS_CONFIG.validate({format:'ELMOS-E70311-CONFIG',version:2,label:'Recovery',createdAt:new Date().toISOString(),include:['output'],output:saved.output},CAL);expert.applyOutputProfile(p.output,{deferAnalogScaling:true});}
+  if(saved.alarm){const p=ELMOS_CONFIG.validate({format:'ELMOS-E70311-CONFIG',version:2,label:'Recovery',createdAt:new Date().toISOString(),include:['alarm'],alarm:saved.alarm},CAL);ELMOS_ALARM_EDITOR.applyProfile(p.alarm);}
   if(saved.userId&&['decimal','hex'].includes(saved.userId.format)&&(saved.userId.value===null||Number.isInteger(saved.userId.value)&&saved.userId.value>=0&&saved.userId.value<=65535)){
    setNvmUserIdFormat(saved.userId.format,saved.userId.value??undefined);$('nvmUserId').dataset.userEdited='1';
   }
