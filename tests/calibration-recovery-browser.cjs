@@ -48,7 +48,7 @@ const {chromium}=require('playwright');
      const reference={calUnitOther:'',calLoTemp:'25',calHiTemp:'25'};
      const body={hardwareUid:'AABBCCDDEEFF',savedAt:new Date().toISOString(),snapshot:{guided:{plan:JSON.parse(JSON.stringify(plan,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v)),source:document.getElementById('calTempSource').value},draft:{points:[],reference}}};
      window.__recoveryTest={attempts:0};
-     window.ELMOS_GUIDED_API={...actual,state:()=>({...actual.state(),chip:true,uid:'AABBCCDDEEFF',demo:false,activeArchive:false,points:[]}),findRecoverySnapshots:async()=>({found:[{body,raw:'fixture'}],invalid:[]}),restoreRecoveryPoints:async()=>{window.__recoveryTest.attempts++;if(window.__recoveryTest.attempts===1)throw Error('Test: NVM-Prüfung fehlgeschlagen');return 'plan-only'}};
+     window.ELMOS_GUIDED_API={...actual,state:()=>({...actual.state(),chip:true,uid:'AABBCCDDEEFF',demo:false,activeArchive:false,points:[]}),findRecoverySnapshots:async()=>({found:[{body,raw:'fixture'}],invalid:[]}),restoreRecoveryPoints:async()=>{window.__recoveryTest.attempts++;if(window.__recoveryTest.attempts===1)throw Error('Test: NVM-Prüfung fehlgeschlagen');return 'afe-restored'}};
      if(!window.ELMOS_GUIDED.isOpen())window.ELMOS_GUIDED.open();window.ELMOS_GUIDED.resetForHome();
     });
     await page.locator('[data-gw-task="calibration"]').click();
@@ -56,7 +56,7 @@ const {chromium}=require('playwright');
     await page.waitForFunction(()=>document.getElementById('guidedRecoveryStatus').textContent.includes('Test: NVM-Prüfung fehlgeschlagen'));
     assert.equal(await page.locator('#guidedRecoveryOffer').isVisible(),true);
     await page.locator('#guidedRecoveryResume').click();
-    await page.waitForFunction(()=>!document.getElementById('guidedRecoveryOffer').open&&!document.getElementById('gwPage3').hidden);
+    await page.waitForFunction(()=>!document.getElementById('guidedRecoveryOffer').open&&!document.getElementById('gwPage4').hidden);
     assert.equal(await page.evaluate(()=>window.__recoveryTest.attempts),2);
    }
    assert.deepEqual(errors,[]);

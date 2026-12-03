@@ -1227,9 +1227,10 @@ const ELMOS_GUIDED=(()=>{
  }
  function recoveryState(){
   if(task!=='calibration')return null;
-  return {stage,plan:plan?JSON.parse(JSON.stringify(plan)):null,
+  let savedPlan=plan;try{if(!savedPlan||stage<=2)savedPlan=makePlan()}catch(_){}
+  return {stage,plan:savedPlan?JSON.parse(JSON.stringify(savedPlan)):null,
    pointFields:plan?readPointSettings(plan).fields:[],source:$('calTempSource')?.value,
-   selectedPoint,captureHighFirst};
+   selectedPoint,captureHighFirst,useAlarms:!!$('gwUseAlarms')?.checked};
  }
  async function offerCalibrationRecovery(){
   const api=window.ELMOS_GUIDED_API;
@@ -1298,12 +1299,21 @@ const ELMOS_GUIDED=(()=>{
   }
   report('Sensor-UID, Original-NVM und Messprofil werden geprüft …');
   const restored=await api.restoreRecoveryPoints(latest.raw,report);
+  if(typeof snapshot.guided.useAlarms==='boolean')$('gwUseAlarms').checked=snapshot.guided.useAlarms;
   if(restored==='plan-only'){
-   visited=new Set([0,1,2,3]);selectedPoint=0;captureHighFirst=false;
-   goto(3);msg('Messplan wiederhergestellt. AFE und Temperaturquelle erneut prüfen, bevor du Messpunkte aufnimmst.','success');return true;
+   const target=Math.min(3,Math.max(1,Number(snapshot.guided.stage)||3));
+   visited=new Set(Array.from({length:target+1},(_,i)=>i));selectedPoint=0;captureHighFirst=false;
+   if(target===3)window.ELMOS_GUIDED_AUTO_AFE?.useRestoredManual?.();
+   goto(target);msg(target===3?'Gespeicherte AFE-Werte im RAM bestätigt. Messbereitschaft und Temperaturquelle prüfen, dann weiter.':'Gespeicherten Messplan geladen.','success');return true;
+  }
+  if(restored==='afe-restored'){
+   window.ELMOS_GUIDED_AUTO_AFE?.useRestoredManual?.();
+   visited=new Set([0,1,2,3,4]);selectedPoint=0;captureHighFirst=false;
+   goto(4);msg('AFE und Messprofil wiederhergestellt und rückgelesen. Mit dem ersten Messpunkt fortfahren.','success');return true;
   }
   visited=new Set([0,1,2,3,4]);selectedPoint=Math.max(0,plan.points.findIndex(point=>!pointRecord(point)));
-  goto(4);msg('Messpunkte wiederhergestellt. Druck und Temperatur kontrollieren; DSP und NVM-Freigabe werden neu geprüft.','success');
+  if(Number(snapshot.guided.stage)>=5&&plan.points.every(point=>pointRecord(point))&&state().calibrationReady){visited.add(5);goto(5);msg('Messpunkte und Einstellungen wiederhergestellt. DSP neu berechnen und anschliessend verifizieren.','success');}
+  else {goto(4);msg('Messpunkte und AFE wiederhergestellt. DSP und NVM-Freigabe werden neu geprüft.','success');}
   return true;
   }
  }
