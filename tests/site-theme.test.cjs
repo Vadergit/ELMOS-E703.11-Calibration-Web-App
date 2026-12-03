@@ -20,3 +20,12 @@ test('all eight extra palettes exactly mirror the main CSS declarations',()=>{
   assert.ok(site.includes('html[data-theme-preset="'+id+'"] { '+rule+' }'),id);
  }
 });
+
+test('all standalone application pages link shared appearance and expose one selector',()=>{
+ for(const page of ["wiki.html","wiki-en.html","validation-center.html","feedback.html","firmware-update.html","nvm-formeln.html","offline-anleitung.html","one-wire-stability.html","plc-diagnostic-lab-advanced.html","plc-diagnostic-lab.html","recovery.html","temperature-afe.html","temperature-beta/temperature-afe.html","usb-diagnose.html","docs/DSP_SKALIERUNG.html"]){
+  const h=read(page),prefix=page.includes('/')?'../':'';
+  assert.ok(h.includes('src="'+prefix+'site-theme.js?v=1"'),page);
+  assert.ok(h.includes('href="'+prefix+'site-theme.css?v=1"'),page);
+  assert.equal((h.match(/id="siteThemeSelect"/g)||[]).length,1,page);
+ }
+});
