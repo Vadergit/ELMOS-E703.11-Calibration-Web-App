@@ -237,3 +237,27 @@ html[data-theme="dark"] #archiveWorkspace .ar-archive-verification-graph{border-
  font-weight:700;
 }
 #archiveWorkspace .ar-start-validation-status[hidden]{display:none}
+
+/* v0.7.334 – prominent setpoints and editable report metadata */
+#archiveWorkspace .ar-target-pressure{display:grid;gap:4px;border:2px solid var(--line,#b5d4e6);background:var(--paper,#f3f9fd);color:var(--ink,#174a6d);border-radius:12px;padding:15px 18px;margin:12px 0}
+#archiveWorkspace .ar-target-pressure[hidden]{display:none!important}
+#archiveWorkspace .ar-target-pressure strong{font-size:clamp(32px,5vw,48px);line-height:1.12;font-weight:800;font-variant-numeric:tabular-nums}
+#archiveWorkspace .ar-target-pressure small{font-size:13px;font-weight:650}
+#archiveWorkspace #arRefPressure{font-size:22px;font-weight:750;font-variant-numeric:tabular-nums}
+#archiveWorkspace .ar-metadata-editor{grid-column:1/-1;display:grid;gap:10px;border:1px solid var(--line,#d8e5ef);border-radius:10px;padding:12px;margin-top:8px}
+#archiveWorkspace .ar-metadata-editor label{display:grid;gap:4px;min-width:0}
+#archiveWorkspace .ar-metadata-editor input,#archiveWorkspace .ar-metadata-editor textarea{box-sizing:border-box;width:100%}
+#archiveWorkspace .ar-metadata-editor .ar-grid{align-items:start}
+
+/* Derived metrology, compact responsive cards */
+#archiveWorkspace .vg-derived-metrics{margin:8px 0 12px}
+#archiveWorkspace .vg-derived-metrics h3{font-size:14px;margin:0 0 6px}
+#archiveWorkspace .vg-derived-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px}
+#archiveWorkspace .vg-derived-grid>div{display:grid;gap:3px;padding:8px;border:1px solid var(--line,#d5e2eb);border-radius:7px;background:var(--paper,Canvas);color:var(--ink,CanvasText)}
+#archiveWorkspace .vg-derived-grid strong{font-size:18px;font-variant-numeric:tabular-nums}
+#archiveWorkspace .vg-derived-grid small{font-size:11px;overflow-wrap:anywhere}
+
+#archiveWorkspace .ar-tolerance-setup{border:1px solid var(--line,#d5e2eb);border-radius:10px;padding:12px;margin:12px 0}
+#archiveWorkspace .ar-tolerance-setup h3{margin:0 0 8px;font-size:14px}
+#archiveWorkspace .ar-tolerance-setup .ar-grid{margin-top:10px}
+#archiveWorkspace #arActiveToleranceSummary{font-weight:600;margin:8px 0}

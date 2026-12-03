@@ -469,6 +469,7 @@ const ELMOS_TEST_LOGGER=(()=>{
   }
   S.root=target;
   S.root.innerHTML=UI();
+  window.ELMOS_PERSONAL_PROFILE?.applyDefaults();
   $('tlManual').addEventListener('change',render);
   $('tlStart').addEventListener('click',()=>{void start()});
   $('tlStop').addEventListener('click',()=>{void stop()});

@@ -10,7 +10,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
  const val=x=>x==null||String(x).trim()===''?'–':String(x);
  const fld=(label,value)=>'<div class="datum"><small>'+esc(label)+'</small><strong>'+esc(val(value))+'</strong></div>';
  const status=v=>({completed:tr('Abgeschlossen','Completed'),failed:tr('Fehlerhaft','Failed'),incomplete:tr('Unvollständig','Incomplete'),interrupted:tr('Unterbrochen','Interrupted'),aborted:tr('Abgebrochen','Aborted')})[v]||val(v);
- const badge=k=>'<span class="tag '+esc(k||'pending')+'">'+esc(({pass:tr('Bestanden','Passed'),fail:tr('Ausser Toleranz','Out of tolerance'),unknown:tr('Nicht bewertet','Not assessed'),recorded:tr('Erfasst','Recorded'),pending:tr('Offen','Pending')})[k]||tr('Offen','Pending'))+'</span>';
+ const badge=k=>'<span class="tag '+esc(k||'pending')+'">'+esc(({pass:tr('Bestanden','Passed'),fail:tr('Ausser Toleranz','Out of tolerance'),unknown:tr('Bewertung offen','Assessment pending'),recorded:tr('Erfasst (ohne Toleranz)','Recorded (no tolerance)'),pending:tr('Offen','Pending')})[k]||tr('Offen','Pending'))+'</span>';
  const communicationLabel=value=>{
   const k=String(value||'').trim().toLowerCase();
   return ['plc','onewire','one-wire','one_wire'].includes(k)?'One-Wire (AODO)':
@@ -68,10 +68,29 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
  function makeReport(record){
   if(!record||record.type!=='verification')throw Error('Verification report required');
   const mode=record.plan?.mode||'pressure',config=record.verificationConfig||{},meta=record.verificationMetadata||{};
+  const layout=window.ELMOS_REPORT_LAYOUT,content=layout?.readContent?.();
+  const visible=(key,value)=>layout?.visible?.(key,value,content)??true;
+  const datum=(key,value)=>visible(key,value)?fld(key,value):'';
+  const dateLine=layout?.dateRange?.(dt(record.startedAt),dt(record.endedAt),content)??(dt(record.startedAt)+' – '+dt(record.endedAt));
+  const title=String(record.label||'').trim()||modeName(mode)+' · '+tr('Nachmessung','verification');
+  const dutName=Object.hasOwn(meta,'dutName')?meta.dutName:meta.dut;
+  const identification=[
+   [tr('Auftrag / Projekt','Order / Project'),meta.project],
+   [tr('Produkt / Prüfling','Product / DUT'),dutName],
+   [tr('DUT-Nr.','DUT No.'),meta.dutNumber]
+  ].filter(([,value])=>value!=null&&String(value).trim()!=='').map(([key,value])=>datum(key,value)).join('');
   const tool=record.calibrationTool||{};
   const application=tool.application||'ELMOS E703.11 Calibration Assistant';
   const version=tool.applicationVersion||record.software?.version||null;
   const adapter=tool.communicationAdapter||record.equipment?.adapter||null;
+  const firmwareValues=[tool.adapterFirmware,record.equipment?.adapterFirmware,record.equipment?.firmware];
+  const isEsp=/esp32/i.test([adapter,record.equipment?.board,...firmwareValues].filter(Boolean).join(' '));
+  const shortFirmware=value=>{
+   const s=String(value||'').trim();
+   const m=s.match(/^[vV]?(\d+(?:\.\d+)+)$/)||s.match(/\b[vV](\d+(?:\.\d+)+)\b/);
+   return m?'V'+m[1]:null;
+  };
+  const adapterVersion=isEsp?firmwareValues.map(shortFirmware).find(Boolean)||null:firmwareValues.find(Boolean)||null;
   const archiveStatus=window.ELMOS_ARCHIVE_CORE?.displayStatus?.(record)||record.status;
   const correctedLegacyStatus=archiveStatus!==record.status;
   const summ=window.ELMOS_VERIFICATION_GRAPH?.summary?.(record)||{total:0,passed:0,failed:0,unknown:0,pending:0,data:[]};
@@ -81,40 +100,45 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
     status:item.pass===true?'pass':item.pass===false?'fail':'unknown',pressurePct:null,tempError:item.temperatureError,previewPercent:null,plotValue:null,tolerance:0};
   });
   const info=[
-   fld(tr('Chip-UID','Chip UID'),record.chipUID),
-   fld(tr('USER-ID','User ID'),record.customUID),
-   fld(tr('Kalibrierwerkzeug (automatisch)','Calibration tool (automatic)'),application+(version?' v'+version:'')),
-   fld(tr('Verwendeter Adapter (automatisch)','Adapter used (automatic)'),adapter),
-      fld(tr('Kommunikation','Interface'),communicationLabel(tool.interface||record.equipment?.interface)),
-   fld(tr('Protokoll-ID','Report ID'),record.id),
-   fld(tr('Beginn','Started'),dt(record.startedAt)),
-   fld(tr('Ende','Ended'),dt(record.endedAt))
+   datum(tr('Chip-UID','Chip UID'),record.chipUID),
+   datum(tr('USER-ID','User ID'),record.customUID),
+   datum(tr('Kalibrierwerkzeug','Calibration tool'),application+(version?' v'+version:'')),
+   datum(tr('Kommunikation','Interface'),communicationLabel(tool.interface||record.equipment?.interface)),
+   datum(tr('Verwendeter Adapter','Adapter used'),adapter),
+   datum(tr('Adapter-Version','Adapter version'),adapterVersion),
+   datum(tr('Protokoll-ID','Report ID'),record.id),
+   datum(tr('Beginn','Started'),dt(record.startedAt)),
+   datum(tr('Ende','Ended'),dt(record.endedAt))
   ].join('');
+  const personal=record.personalProfile||{};
   const extras=[
+   ...[[tr('Firma','Company'),personal.company],[tr('Abteilung','Department'),personal.department]].filter(([,v])=>v),
    [tr('Prüfer','Examiner'),meta.operator],
-   [tr('Auftrag / Projekt','Order / Project'),meta.project],
    [tr('Prüfort / Prüfstand','Test location / bench'),meta.location],
+   [tr('Prüfmittel','Test equipment'),meta.externalInstruments],
       [tr('Kalibrierzertifikat / Referenz','Calibration certificate / reference'),meta.instrumentCertificate],
    [tr('Zusätzliche Informationen','Additional information'),meta.notes]
-  ].filter(x=>x[1]).map(x=>fld(x[0],x[1])).join('');
+  ].filter(x=>x[1]).map(x=>datum(x[0],x[1])).join('');
   const settings=[
-   fld(tr('Name der Nachmessung','Verification name'),record.label||null),
-   fld(tr('Prüfart','Test type'),modeName(mode)),
-   fld(tr('Kalibrierter Druckbereich','Calibrated pressure range'),
+   datum(tr('Prüfart','Test type'),modeName(mode)),
+   datum(tr('Kalibrierter Druckbereich','Calibrated pressure range'),
     Number.isFinite(config.calibrationMin)&&Number.isFinite(config.calibrationMax)?
      n(config.calibrationMin)+' bis '+n(config.calibrationMax)+' '+(config.pressureUnit||''):null),
-   fld(tr('Messspanne','Full scale'),Number.isFinite(config.pressureSpan)?n(config.pressureSpan)+' '+(config.pressureUnit||''):null),
-   fld(tr('Prüfpunkte eingegeben als','Verification points entered as'),
+   datum(tr('Messspanne','Full scale'),Number.isFinite(config.pressureSpan)?n(config.pressureSpan)+' '+(config.pressureUnit||''):null),
+   datum(tr('Prüfpunkte eingegeben als','Verification points entered as'),
     config.pressureEntryMode==='percent'?'% der Messspanne':config.pressureEntryMode==='pressure'?config.pressureUnit:null),
-   fld(tr('Ursprüngliche Prüfreihe','Original setpoint series'),config.inputPressurePath),
-   fld(tr('Digitale Messwertquelle','Digital measurement source'),config.digitalReadout||null),
-               fld(tr('Max. Druckabweichung','Max. pressure deviation'),Number.isFinite(config.pressureTolerancePercent)?n(config.pressureTolerancePercent)+' % FS':null),
-   fld(tr('Temperaturtoleranz','Temperature tolerance'),Number.isFinite(config.temperatureTolerance)?n(config.temperatureTolerance)+' °C':null),
-   fld(tr('Drucksensortyp','Pressure sensor type'),config.sensorType==='absolute'?tr('Absolut','Absolute'):config.sensorType==='gauge'?tr('Relativ','Gauge'):null),
-   fld(tr('Referenzdruckart','Pressure reference type'),config.referenceKind==='absolute'?tr('Absolut','Absolute'):config.referenceKind==='gauge'?tr('Relativ','Gauge'):null),
-   fld(tr('Umgebungsdruck','Ambient pressure'),Number.isFinite(config.ambientPressure)?n(config.ambientPressure,5)+' '+(config.pressureUnit||''):null),
-   fld(tr('Umgebungstemperatur','Ambient temperature'),Number.isFinite(config.ambientTemperature)?n(config.ambientTemperature,2)+' °C':null)
+   datum(tr('Ursprüngliche Prüfreihe','Original setpoint series'),config.inputPressurePath),
+   datum(tr('Digitale Messwertquelle','Digital measurement source'),config.digitalReadout||null),
+               datum(tr('Max. Druckabweichung','Max. pressure deviation'),Number.isFinite(config.pressureTolerancePercent)?n(config.pressureTolerancePercent)+' % FS':null),
+   datum(tr('Temperaturtoleranz','Temperature tolerance'),Number.isFinite(config.temperatureTolerance)?n(config.temperatureTolerance)+' °C':null),
+   datum(tr('Drucksensortyp','Pressure sensor type'),config.sensorType==='absolute'?tr('Absolut','Absolute'):config.sensorType==='gauge'?tr('Relativ','Gauge'):null),
+   datum(tr('Referenzdruckart','Pressure reference type'),config.referenceKind==='absolute'?tr('Absolut','Absolute'):config.referenceKind==='gauge'?tr('Relativ','Gauge'):null),
+   datum(tr('Umgebungsdruck','Ambient pressure'),Number.isFinite(config.ambientPressure)?n(config.ambientPressure,5)+' '+(config.pressureUnit||''):null),
+   datum(tr('Umgebungstemperatur','Ambient temperature'),Number.isFinite(config.ambientTemperature)?n(config.ambientTemperature,2)+' °C':null)
   ].join('');
+
+  const metricRows=window.ELMOS_VERIFICATION_METRICS?.rows(record,en())||[];
+  const metricsHtml=metricRows.length?'<h2>'+esc(tr('Berechnete Kennwerte','Calculated metrics'))+'</h2><div class="grid">'+metricRows.map(m=>'<div class="datum"><small>'+esc(m.label)+'</small><strong>'+esc(m.value)+'</strong><small>'+esc(m.detail)+'</small></div>').join('')+'</div><p class="muted">'+esc(tr('Kennwerte für vergleichbare Prüfbedingungen. Unbestätigte digitale Signalwerte sind separat gekennzeichnet.','Metrics for comparable test conditions. Unconfirmed digital signal values are labelled separately.'))+'</p>':'';
   const graphics=[];
   for(let i=0;i<series.length;i+=20){
    const slice=series.slice(i,i+20);
@@ -146,19 +170,19 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
     esc(x.item?.attempt??'–')+'</td></tr>';
   }).join('');
   const progress=tr('Messpunkte erfasst: ','Measurement points recorded: ')+summ.measured+' / '+summ.total;
-  const hasUnconfirmedScaling=series.some(x=>x.valueSource==='unverified-percent');
-  const reportNotice=(config.toleranceEnabled===false?
-   tr('Es wurde keine Toleranzbewertung durchgeführt. Die Abweichungen dienen der Dokumentation.',
-      'No tolerance assessment was performed. Deviations are displayed for documentation.'):
-   tr('Eine Toleranzbewertung gilt nur für Messpunkte mit bestätigter Skalierung.',
-      'A tolerance assessment is valid only for points with confirmed scaling.'))+
-   (hasUnconfirmedScaling?' '+tr(
-     'Bei einzelnen Punkten ist die Zuordnung des digitalen Sensorwerts zum Druckbereich nicht bestätigt. Deren angezeigte Abweichung ist ein rechnerischer Vergleich.',
-     'For some points, the digital sensor-to-pressure scaling is unconfirmed. Their displayed deviation is a calculated comparison.'):'');
+  const hasUnconfirmedScaling=series.some(x=>x.valueSource==='unverified-percent'||x.status==='unknown');
+  const hasReconstruction=series.some(x=>x.item?.sample?.sensorValueMapping?.source==='aodo-reconstructed-range');
+  const hasConfiguredRange=series.some(x=>x.item?.sample?.sensorValueMapping?.source==='configured-range');
+  const reportNotice=[
+   series.some(x=>x.status==='recorded')?tr('Erfasst ohne Toleranzbewertung.','Recorded without tolerance assessment.'):'',
+   hasUnconfirmedScaling?tr('Bewertung offen: Druck- oder Temperaturskalierung nicht bestätigt. Digitale Signalwerte bleiben dokumentiert.','Assessment pending: pressure or temperature scaling not confirmed. Digital readings are retained.'):'',
+   hasReconstruction?tr('Druckauswertung: AODO-Rekonstruktion mit angegebenem kalibriertem Druckbereich.','Pressure evaluation: AODO reconstruction using the entered calibrated pressure range.'):'',
+   hasConfiguredRange?tr('Druckauswertung mit angegebenem kalibriertem Druckbereich.','Pressure evaluation using the entered calibrated pressure range.'):''
+  ].filter(Boolean).join(' ');
   const photosHtml=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?
    ELMOS_ARCHIVE_PHOTOS.reportPhotos(record.photos):'';
   const photosCss=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?ELMOS_ARCHIVE_PHOTOS.pdfCss:'';
-  const css='*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#15344b;font-family:Arial,sans-serif;font-size:11px;line-height:1.48}.toolbar{background:#124260;color:#fff;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:20px}.toolbar button{background:white;color:#124260;border:0;border-radius:7px;padding:10px 16px;font-weight:bold;cursor:pointer}.sheet{background:white;max-width:990px;margin:18px auto;padding:34px 42px;box-shadow:0 8px 28px #314e642a}header{display:flex;justify-content:space-between;gap:14px;border-bottom:3px solid #176487;padding-bottom:18px}h1{font-size:26px;margin:4px 0}h2{color:#1a4d6d;font-size:15px;margin:23px 0 10px}.muted{color:#6a8292;font-size:10px}.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:18px 0}.kpi{border:1px solid #d8e6ef;background:#f6f9fb;border-radius:8px;padding:9px}.kpi b{display:block;font-size:20px;color:#174c6d}.kpi span{font-size:9px;color:#587286}.kpi.green b{color:#177953}.kpi.red b{color:#ab373c}.kpi.yellow b{color:#936923}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 13px}.datum{min-width:0;border-bottom:1px solid #e4ebf1;padding:6px 3px;overflow-wrap:anywhere;white-space:pre-wrap}.datum small{color:#6d8191;font-size:9px;display:block}.datum strong{font-size:11px;color:#2b4c62}.plot{border:1px solid #dae6ef;border-radius:8px;padding:8px;margin:12px 0;break-inside:avoid;page-break-inside:avoid}.plot-label{font-size:10px;font-weight:bold;color:#2d5d7d}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#edf4f9;text-align:left;color:#365d77;padding:8px 6px}td{border-top:1px solid #e3ebf1;padding:7px 6px;vertical-align:top}.tag{font-size:9px;padding:3px 5px;border-radius:4px;white-space:nowrap}.tag.pass{background:#e7f7ed;color:#167450}.tag.fail{background:#ffe9eb;color:#a6323e}.tag.unknown{background:#fff2d7;color:#8d661b}.tag.pending{background:#e9f0f5;color:#63798a}.warning{background:#fff8e6;border-left:3px solid #cfa341;padding:10px;margin:17px 0;color:#725c2b}.footer{border-top:1px solid #dce7ef;margin-top:25px;padding-top:12px;color:#6a8292;font-size:9px;display:flex;justify-content:space-between;gap:10px}@page{size:A4;margin:15mm 13mm}@media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar{display:none}.sheet{max-width:none;padding:0;margin:0;box-shadow:none}h2{page-break-after:avoid;break-after:avoid}.grid,.kpis{break-inside:avoid;page-break-inside:avoid}tr{break-inside:avoid}}';
+  const css='*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#15344b;font-family:Arial,sans-serif;font-size:11px;line-height:1.3}.toolbar{background:#124260;color:#fff;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:20px}.toolbar button{background:white;color:#124260;border:0;border-radius:7px;padding:10px 16px;font-weight:bold;cursor:pointer}.sheet{background:white;max-width:990px;margin:12px auto;padding:22px 30px;box-shadow:0 8px 28px #314e642a}header{display:flex;justify-content:space-between;gap:10px;border-bottom:2px solid #176487;padding-bottom:8px}h1{font-size:22px;margin:2px 0;line-height:1.18;overflow-wrap:anywhere}header>div:first-child{min-width:0;flex:1 1 auto}.report-type{font-size:10px;color:#587286;font-weight:700;letter-spacing:.035em;margin:2px 0 4px}.report-identity{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 12px;background:#f3f7fa;border:1px solid #dce7ef;border-radius:6px;padding:5px 8px;margin:8px 0;break-inside:avoid}.report-identity .datum{border:0}.report-identity .datum strong{font-size:12px}h2{color:#1a4d6d;font-size:13px;margin:12px 0 5px}.muted{color:#6a8292;font-size:10px}.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}.kpi{border:1px solid #d8e6ef;background:#f6f9fb;border-radius:6px;padding:5px 7px}.kpi b{display:block;font-size:17px;color:#174c6d}.kpi span{font-size:9px;color:#587286}.kpi.green b{color:#177953}.kpi.red b{color:#ab373c}.kpi.yellow b{color:#936923}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px 12px}.datum{min-width:0;border-bottom:1px solid #e4ebf1;padding:3px 2px;overflow-wrap:anywhere;white-space:pre-wrap}.datum small{color:#6d8191;font-size:9px;display:block}.datum strong{font-size:11px;color:#2b4c62}.plot{border:1px solid #dae6ef;border-radius:6px;padding:5px;margin:7px 0;break-inside:avoid;page-break-inside:avoid}.plot-label{font-size:10px;font-weight:bold;color:#2d5d7d}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#edf4f9;text-align:left;color:#365d77;padding:4px 5px}td{border-top:1px solid #e3ebf1;padding:3px 5px;vertical-align:top}.tag{font-size:9px;padding:3px 5px;border-radius:4px;white-space:nowrap}.tag.pass{background:#e7f7ed;color:#167450}.tag.fail{background:#ffe9eb;color:#a6323e}.tag.unknown{background:#fff2d7;color:#8d661b}.tag.pending{background:#e9f0f5;color:#63798a}.warning{background:#fff8e6;border-left:3px solid #cfa341;padding:6px;margin:8px 0;color:#725c2b}.footer{border-top:1px solid #dce7ef;margin-top:12px;padding-top:6px;color:#6a8292;font-size:9px;display:flex;justify-content:space-between;gap:10px}@page{size:A4;margin:11mm 12mm}@media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar{display:none}.sheet{max-width:none;padding:0;margin:0;box-shadow:none}h2{page-break-after:avoid;break-after:avoid}.kpis,.datum{break-inside:avoid;page-break-inside:avoid}.grid{break-inside:auto}tr{break-inside:avoid}}';
   const auto=record.verificationConfig?.automatic===true&&!record.verificationConfig?.climate;
   const autoSummary=(record.events||[]).filter(e=>e.kind==='automatic_pressure_summary').at(-1)?.data;
   const autoRepeats=(record.events||[]).filter(e=>e.kind==='automatic_pressure_repeat').map(e=>e.data).filter(Boolean);
@@ -191,30 +215,35 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
     '<table><thead><tr><th>Z / P / M</th><th>'+esc(tr('Soll / Ist °C','Target / actual °C'))+'</th><th>'+esc(tr('Soll / Ist bar','Target / actual bar'))+'</th><th>ADC_T / ADC_TC</th><th>DSP_T</th><th>Δ °C</th><th>Δ bar</th><th>'+esc(tr('Ergebnis','Result'))+'</th></tr></thead><tbody>'+
     climateGroups.map(x=>'<tr><td>'+esc(x.cycle+' / '+(x.step+1)+' / '+x.repeat)+'</td><td>'+esc(n(x.targetC,1)+' / '+n(x.c,1))+'</td><td>'+esc(n(x.targetBar,5)+' / '+n(x.bar,5))+'</td><td>'+esc(n(x.adcT,0)+' / '+n(x.adcTC,0))+'</td><td>'+esc(n(x.dspT,0))+'</td><td>'+esc(n(x.tempError,4))+'</td><td>'+esc(n(x.pressureError,6))+'</td><td>'+badge(x.pass===true?'pass':x.pass===false?'fail':'unknown')+'</td></tr>').join('')+
     '</tbody></table>':'';
-  return '<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
-   esc(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Verification_'+(record.chipUID||'Unknown'))+'</title><style>'+css+photosCss+'</style></head><body>'+ 
+  const markup='<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
+   esc(layout?.reportTitle?.((typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Verification_'+(record.chipUID||'Unknown')),title,content)??(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Verification_'+(record.chipUID||'Unknown')))+'</title><style>'+css+photosCss+'</style></head><body>'+ 
    '<div class="toolbar"><span>'+esc(tr('PDF-Bericht: «Als PDF speichern» im Druckdialog auswählen.','PDF report: Choose Save as PDF in the print dialog.'))+
    '</span><button onclick="window.print()">'+esc(tr('Als PDF speichern / Drucken','Save as PDF / Print'))+'</button></div>'+
-   '<main class="sheet"><header><div><div class="muted">ELMOS E703.11 · '+esc(application+(version?' v'+version:''))+'</div>'+
-   '<h1>'+esc(tr('Nachmessung – Prüfprotokoll','Verification test report'))+'</h1>'+
-   '<div class="muted">'+esc(dt(record.startedAt))+' – '+esc(dt(record.endedAt))+'</div></div>'+
-   '<b>'+esc(status(archiveStatus))+'</b></header>'+
+   '<main class="sheet"><header><div>'+
+   '<h1>'+esc(title)+'</h1>'+
+   '<div class="report-type">'+esc(tr('Nachmessung · Prüfprotokoll','Verification · test report'))+'</div>'+
+   (dateLine?'<div class="muted">'+esc(dateLine)+'</div>':'')+'</div>'+
+   (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<b>'+esc(status(archiveStatus))+'</b>'):'<b>'+esc(status(archiveStatus))+'</b>')+'</header>'+
+   (identification?'<section class="report-identity" aria-label="'+esc(tr('Prüfidentifikation','Test identification'))+'">'+identification+'</section>':'')+
    '<p class="muted">'+esc(progress)+'</p>'+
    (correctedLegacyStatus?'<p class="muted">'+esc(tr(
     'Statushinweis: In diesem älteren Archiv wurde «Unvollständig» gespeichert, obwohl alle Prüfpunkte erfasst wurden. Die Anzeige wurde korrigiert; die ursprüngliche Archivdatei bleibt unverändert.',
     'Status note: This older archive stored Incomplete even though every point was recorded. The display was corrected; the original archive file was not changed.'))+'</p>':'')+
-   '<h2>'+esc(tr('Kalibrierwerkzeug, Adapter und Sensor','Calibration tool, adapter and sensor'))+'</h2><div class="grid">'+info+'</div>'+
+   '<div class="report-front"><section class="report-front-section">'+
+   (info?'<h2>'+esc(tr('Sensor und Technik','Sensor and technical information'))+'</h2><div class="grid">'+info+'</div>':'')+'</section><section class="report-front-section">'+
    (extras?'<h2>'+esc(tr('Weitere Protokollangaben','Additional report details'))+'</h2><div class="grid">'+extras+'</div>':'')+
-   '<h2>'+esc(tr('Prüfbedingungen','Test conditions'))+'</h2><div class="grid">'+settings+'</div>'+
+   (settings?'<h2>'+esc(tr('Prüfbedingungen','Test conditions'))+'</h2><div class="grid">'+settings+'</div>':'')+'</section></div>'+
+   metricsHtml+
    '<h2>'+esc(tr('Grafische Auswertung','Graphical evaluation'))+'</h2>'+
    (graphics.join('')||'<p>'+esc(tr('Keine auswertbaren Daten gespeichert.','No evaluable data stored.'))+'</p>')+
    '<h2>'+esc(tr('Alle Prüfpunkte und Ergebnisse','All verification points and results'))+'</h2>'+
    '<table><thead><tr><th>#</th><th>'+esc(tr('Referenz (tatsächlich)','Reference (actual)'))+'</th><th>'+esc(tr('Ist','Measured'))+'</th><th>'+
    esc(tr('Abweichung','Deviation'))+'</th><th>'+esc(tr('Ergebnis','Result'))+'</th><th>'+
    esc(tr('Versuch','Attempt'))+'</th></tr></thead><tbody>'+tableRows+'</tbody></table>'+
-   autoHtml+climateHtml+photosHtml+'<div class="warning">'+esc(reportNotice)+'</div>'+ 
+   autoHtml+climateHtml+photosHtml+(reportNotice?'<div class="'+(hasUnconfirmedScaling?'warning':'muted')+'">'+esc(reportNotice)+'</div>':'')+ 
    '<div class="footer"><span>ELMOS E703.11 · '+esc(tr('Lokales Prüfprotokoll','Local verification report'))+'</span>'+
-   '<span>'+esc(record.id)+' · '+esc(tr('Erstellt','Generated'))+' '+esc(dt(new Date().toISOString()))+'</span></div></main></body></html>';
+   '<span>'+(visible('reportId',record.id)?esc(record.id)+' · ':'')+esc(tr('Erstellt','Generated'))+' '+esc(dt(new Date().toISOString()))+'</span></div></main></body></html>';
+  return typeof window!=='undefined'&&window.ELMOS_REPORT_LAYOUT?window.ELMOS_REPORT_LAYOUT.decorate(markup):markup;
  }
  function print(record){
   if(!record||record.type!=='verification')return false;

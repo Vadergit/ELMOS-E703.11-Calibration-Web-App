@@ -437,47 +437,6 @@ const ELMOS_CAL = (() => {
    throw Error('1-Wire-Startschutz: Geschützte PLC-Startkonfiguration NVM '+index+' verändert');
   return true;
  }
- /** Final independent communication and write-list guard. No I/O, no mutation.
-  * Use the original verified NVM, not temporary RAM interface words.
-  */
- function nvmCommunicationGuard(before,after,declared,{interfaceMode,allowTimedOneWire=false,allowAlarmMask=false,outputMode,requireAnalogWindow=false}={}){
-  const valid=w=>Array.isArray(w)&&w.length===64&&w.every(v=>Number.isInteger(v)&&v>=0&&v<=65535);
-  const fail=reason=>{throw Error('NVM Communication Guard: '+reason);};
-  if(!valid(before)||!valid(after))fail('Ungültiges 64-Wort-NVM-Abbild');
-  if(crc16(before)!==before[63]||crc16(after)!==after[63])fail('CRC16 ungültig');
-  if(!['plc','i2c'].includes(interfaceMode))fail('Unbekannte Schnittstelle');
-  const analog=((after[16]>>>9)&7)>=1&&((after[16]>>>9)&7)<=3;
-  if(allowTimedOneWire){
-   if(interfaceMode!=='plc'||!analog||outputMode==='onewire'||!(before[17]&4)||
-      after[17] !== (before[17]&~4)||after[18] !== (before[18]&~0x3000))
-    fail('Nicht erlaubte PLC-Umstellung; nur geprüfter Analogbetrieb mit 4 ms zulässig');
-  }else{
-   if(after[17]!==before[17])fail('CFG_SPI_I2C (0x22) verändert');
-   if(((after[18]^before[18])&(allowAlarmMask?0xF000:0xFFFF))!==0)
-    fail('CFG_PADS0 (0x24) / Startkonfiguration verändert');
-  }
-  if(after[19]!==before[19]||after[20]!==before[20])fail('Geschützte CFG_PADS1/2 verändert');
-  if(interfaceMode==='plc'){
-   const start=oneWireStartupStatus(after);
-   if(!start.ok)fail(start.errors.join('; '));
-   if(outputMode==='onewire'&&!start.permanent)fail('One Wire only benötigt permanentes PLC');
-   if(requireAnalogWindow&&analog&&outputMode!=='onewire'&&(start.permanent||start.startupWindow!==0))
-    fail('Analogausgang benötigt 4-ms-Startfenster und PLC_EN=0');
-  }
-  const changes=after.flatMap((to,index)=>to===before[index]?[]:[{index,address:index*2,from:before[index],to}]);
-  if(!Array.isArray(declared)||declared.length!==changes.length)fail('Änderungsliste passt nicht zum NVM-Abbild');
-  const byIndex=new Map();
-  for(const c of declared){
-   if(!c||!Number.isInteger(c.index)||byIndex.has(c.index))fail('Ungültiger oder doppelter Schreibindex');
-   byIndex.set(c.index,c);
-  }
-  for(const c of changes){
-   const d=byIndex.get(c.index);
-   if(!d||d.address!==c.address||d.from!==c.from||d.to!==c.to)
-    fail('Schreibadresse/Sollwert stimmt nicht mit geprüftem NVM überein: Wort '+c.index);
-  }
-  return Object.freeze(changes.map(c=>Object.freeze(c)));
- }
  /** Convert PSSC-style analog endpoints to validated E703.11 Q3.12 AODO scaling.
   * This calculates a proposal only; it does not write RAM or NVM.
   * A small inward trim avoids the DAC's 10..90% linearity boundary after quantization.
@@ -731,6 +690,6 @@ const ELMOS_CAL = (() => {
   Number.isInteger(required)&&required>=1&&required<=10&&Array.isArray(records)&&
   Array.from({length:required},(_,slot)=>records.some(point=>
    point?.slot===slot&&Number.isFinite(point.errorBar))).every(Boolean);
- return {nvmCommunicationGuard,internalTemperatureConversion,conversionMatches,validatePressureOnlyTemperatureProfile,assertPressureOnlyTemperatureUnchanged,planOneWireReconnectTest,PROFILE_REGS,PROFILE_WORDS,uncalibratedPressureBlank,uncalibratedAfeBlank,planCalibrationProfile,sameMeasurementProfile,sameNvmImage,checkpointMatches,hasPressureTemperatureCompensation,SVDD_INDEX,SVDD_MASK,fit,suggestDspLimit,solveFit,crc16,crc8,configFrom,clippingThresholds,prepareOutputConfig,validateRecoveryCalibrationDiff,protectStartupCommunication,aodoPinBlocked,AODO_PLC_CONFLICT,i2cBootRegisterMatches,timedPlcRamMatches,oneWireBootRegisterMatches,oneWireStartupStatus,oneWireOnlyStatus,analogScaling,analogOutputStatus,elmosDspTarget,elmosTemperatureTarget,fromQ,q,signed,independentVerificationPoint,verificationPointsSufficient,temperatureSourceFromAfe2,dspTemperatureCelsius,isFactoryTemperatureProfile,factoryInternalTemperatureCelsius,factoryTemperatureAddresses,programmedTemperatureAddresses,programmedTemperatureProfileMatches};
+ return {internalTemperatureConversion,conversionMatches,validatePressureOnlyTemperatureProfile,assertPressureOnlyTemperatureUnchanged,planOneWireReconnectTest,PROFILE_REGS,PROFILE_WORDS,uncalibratedPressureBlank,uncalibratedAfeBlank,planCalibrationProfile,sameMeasurementProfile,sameNvmImage,checkpointMatches,hasPressureTemperatureCompensation,SVDD_INDEX,SVDD_MASK,fit,suggestDspLimit,solveFit,crc16,crc8,configFrom,clippingThresholds,prepareOutputConfig,validateRecoveryCalibrationDiff,protectStartupCommunication,aodoPinBlocked,AODO_PLC_CONFLICT,i2cBootRegisterMatches,timedPlcRamMatches,oneWireBootRegisterMatches,oneWireStartupStatus,oneWireOnlyStatus,analogScaling,analogOutputStatus,elmosDspTarget,elmosTemperatureTarget,fromQ,q,signed,independentVerificationPoint,verificationPointsSufficient,temperatureSourceFromAfe2,dspTemperatureCelsius,isFactoryTemperatureProfile,factoryInternalTemperatureCelsius,factoryTemperatureAddresses,programmedTemperatureAddresses,programmedTemperatureProfileMatches};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_CAL;

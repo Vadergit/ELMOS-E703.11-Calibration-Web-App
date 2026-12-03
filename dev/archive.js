@@ -195,14 +195,17 @@ const ELMOS_ARCHIVE=(()=>{
   if(!S.dir)throw Error('Bitte zuerst den lokalen Archivordner verbinden.');
   if(!await permitted(true))throw Error('Schreibberechtigung für das Archiv fehlt.');
   const filename=record._archiveName||C.filename(record);
-  const file=await S.dir.getFileHandle(filename);
-  const disk=JSON.parse(await (await file.getFile()).text());
-  if(disk.id!==record.id||disk.type!==record.type)
-   throw Error('Archivdatei stimmt nicht mit dem ausgewählten Protokoll überein.');
-  disk.photos=clone(photos);
-  const writer=await file.createWritable();
-  try{await writer.write(JSON.stringify(disk,null,2));await writer.close()}
-  catch(error){try{await writer.abort()}catch(_){}throw error}
+  S.writeQueue=S.writeQueue.catch(()=>{}).then(async()=>{
+   const file=await S.dir.getFileHandle(filename);
+   const disk=JSON.parse(await (await file.getFile()).text());
+   if(disk.id!==record.id||disk.type!==record.type)
+    throw Error('Archivdatei stimmt nicht mit dem ausgewählten Protokoll überein.');
+   disk.photos=clone(photos);
+   const writer=await file.createWritable();
+   try{await writer.write(JSON.stringify(disk,null,2));await writer.close()}
+   catch(error){try{await writer.abort()}catch(_){}throw error}
+  });
+  await S.writeQueue;
   record.photos=clone(photos);
   for(const existing of S.records)if(existing.id===record.id)existing.photos=clone(photos);
   return clone(photos);
@@ -221,6 +224,7 @@ const ELMOS_ARCHIVE=(()=>{
    status:'running',label,chipUID:meta.uid||null,customUID:meta.customUID||null,
    linkedCalibrationId:type==='verification'?(nearest?.id||null):null,
    equipment:safe(meta.equipment),software:safe(meta.software),initial:null,final:null,plan:plan?clone(plan):null,
+   personalProfile:window.ELMOS_PERSONAL_PROFILE?.read()||null,
    events:[{at:iso(),kind:'started',data:{type,plan:plan?{mode:plan.mode,cycles:plan.cycles,steps:plan.steps.length}:null}}]};
   S.filename=C.filename(S.record);
   if(type==='testlog'){
@@ -421,7 +425,7 @@ const ELMOS_ARCHIVE=(()=>{
   // Rewrite the SAME portable file at completion, now including the final
   // status, all later events and final NVM/RAM snapshot.
   if(S.record.type==='calibration')await saveCalibrationComplete(S.record);
-  const finished=clone(S.record);
+  const finished=clone(S.record);finished._archiveName=S.filename;
   S.record=null;S.filename=null;S.step=0;
   renderActive();await refresh();return finished;
  }
@@ -526,7 +530,7 @@ const ELMOS_ARCHIVE=(()=>{
   }catch(e){note('Archiv nicht lesbar: '+e.message,true)}
  }
  function readable(r){
-  return [r.label,r._archiveName,r.verificationMetadata?.operator,r.verificationMetadata?.project,
+  return [r.label,r._archiveName,r.verificationMetadata?.operator,r.verificationMetadata?.project,r.verificationMetadata?.dutName,r.verificationMetadata?.dutNumber,r.verificationMetadata?.dut,
    r.verificationMetadata?.location,r.verificationMetadata?.externalInstruments,
    r.calibrationTool?.communicationAdapter,r.chipUID,r.customUID,r.initial?.configuredUserId,r.final?.configuredUserId,
    r.type,C.displayStatus(r),r.startedAt,r.equipment?.adapter,r.equipment?.adapterFirmware,
@@ -576,12 +580,23 @@ const ELMOS_ARCHIVE=(()=>{
    kpi('Dauer',time(summary.durationMs),summary.statusLabel));
   return box;
  }
+ function syncArchiveSearchField(){
+  const field=$('archiveSearchField').value,input=$('archiveSearch');
+  const hints={all:'Name, UID, Datum, Board oder Softwareversion',userId:'z. B. 6 oder 0x0006 (exakt)',chipUid:'Chip-UID (48 Bit)',protocolId:'Protokoll-ID (UUID)',name:'Name, Produkt, DUT oder Dateiname',date:'z. B. 2026-12-03 oder 03.12.2026',board:'Adapter, Board oder Firmware',version:'z. B. 0.7.367',operator:'Prüfer / Kürzel'};
+  input.placeholder=hints[field]||hints.all;
+  const invalid=field==='userId'&&!!input.value.trim()&&C.parseUserId(input.value)===null;
+  input.setAttribute('aria-invalid',String(invalid));
+  const hint=$('archiveSearchHint');
+  hint.hidden=field!=='userId';
+  hint.textContent=invalid?'User-ID: ganze Zahl 0–65535 oder Hex mit 0x.':'Exakte NVM-User-ID, dezimal oder hex. Bei ID-Wechsel werden beide gespeicherten IDs gefunden.';
+ }
  function filtered(){
-  const term=($('archiveSearch')?.value||'').toLowerCase().trim();
+  const term=$('archiveSearch')?.value||'';
+  const field=$('archiveSearchField')?.value||'all';
   const type=$('archiveFilterType')?.value||'all';
   const status=$('archiveFilterStatus')?.value||'all';
   return S.records.filter(r=>(type==='all'||r.type===type)&&
-   (status==='all'||C.displayStatus(r)===status)&&readable(r).includes(term));
+   (status==='all'||C.displayStatus(r)===status)&&C.matchesArchiveSearch(r,field,term,field==='all'?readable(r):''));
  }
  function renderList(){
   const root=$('archiveRows');if(!root)return;
@@ -620,7 +635,9 @@ const ELMOS_ARCHIVE=(()=>{
     (info.status==='completed'?' ar-good':info.status==='failed'?' ar-bad':''));
    title.append(checkbox,main,status);
    const detail=el('div',null,'ar-file-meta');
+   const userIds=C.archiveUserIds(record);
    detail.append(el('span',info.chipUID||'UID nicht verfügbar'),
+    ...(userIds.length?[el('span','User-ID: '+userIds.join(' / '))]:[]),
     ...(info.dutName?[el('span','DUT: '+info.dutName)]:[]),
     el('span',info.board||'Board unbekannt'),el('span','Web '+(info.appVersion||'?')));
    const quick=el('div',null,'ar-file-quick');
@@ -767,6 +784,8 @@ const ELMOS_ARCHIVE=(()=>{
     [ui('Kalibrierwerkzeug (automatisch erkannt)','Calibration tool (automatically detected)'),formatCalibrationTool(tool)],
     [ui('Prüfer','Examiner'),meta.operator],
     [ui('Auftrag / Projekt','Order / Project'),meta.project],
+    [ui('Produkt / Prüfling','Product / DUT'),Object.hasOwn(meta,'dutName')?meta.dutName:meta.dut],
+    [ui('DUT-Nr.','DUT No.'),meta.dutNumber],
     [ui('Prüfort / Prüfstand','Test location / Bench'),meta.location],
     [ui('Externe Messmittel','External instruments'),meta.externalInstruments],
     [ui('Zertifikat / Referenz','Certificate / Reference'),meta.instrumentCertificate],
@@ -779,6 +798,7 @@ const ELMOS_ARCHIVE=(()=>{
     sectionBox.append(item);
    }
    root.append(section(ui('Prüfdokumentation','Verification documentation')),sectionBox);
+   mountVerificationMetadataEditor(sectionBox,r,()=>{renderList();void renderDetails(r)});
   }
   if(['verification','testlog'].includes(r.type)&&window.ELMOS_ARCHIVE_PHOTOS?.mount){
    const photos=el('div');
@@ -916,7 +936,7 @@ const ELMOS_ARCHIVE=(()=>{
  }
  function sensorRangeMatches(cfg){
   const live=bridge()?.digitalRange?.();
-  return live?.kind==='ram'&&physicalRangeMatches(cfg,live);
+  return ['ram','profile'].includes(live?.kind)&&physicalRangeMatches(cfg,live);
  }
  function addPressureUI(){
   const group=$('arPressurePathLabel').closest('.ar-grid');
@@ -944,11 +964,29 @@ const ELMOS_ARCHIVE=(()=>{
   $('arPressureSpan').readOnly=true;
   $('arPressureSpan').closest('label').firstChild.textContent='Druck-Messspanne (aus Kalibrierbereich)';
   $('arFixedPressure').closest('label').firstChild.textContent='Konstanter Prüfdruck (gewählte Einheit)';
-  $('arPressureScaleConfirmed').closest('label').lastChild.textContent=
-   ' Die Druckskalierung des digital angezeigten Sensorwerts ist für diesen Sensor unabhängig überprüft.';
+  const assessment=el('section',null,'ar-tolerance-setup');
+  assessment.append(el('h3',ui('Toleranzbewertung','Tolerance assessment')),toleranceToggle);
+  const limits=el('div',null,'ar-grid');
+  limits.append($('arToleranceP').closest('label'),$('arToleranceT').closest('label'));
+  assessment.append(limits,toleranceHint);
+  hint.after(assessment);
+  const summary=el('p',null,'ar-inline-tip');summary.id='arActiveToleranceSummary';
+  $('arEvaluationSettings').before(summary);
+  $('arPressureSpan').closest('label').hidden=true;
+  const toggleLimits=()=>{
+   const enabled=$('arEnableTolerance').checked,mode=$('arMode').value;
+   limits.hidden=!enabled;
+   $('arToleranceP').closest('label').hidden=mode==='temperature';
+   $('arToleranceT').closest('label').hidden=mode==='pressure';
+   $('arToleranceP').disabled=!enabled||mode==='temperature';
+   $('arToleranceT').disabled=!enabled||mode==='pressure';
+  };
+  $('arEnableTolerance').addEventListener('change',toggleLimits);
+  $('arMode').addEventListener('change',toggleLimits);
+  toggleLimits();
   // Remove the now redundant free-text calibration description entirely.
   // Also remove duplicate instrument lists while keeping the remaining optional metadata permanently visible.
-  $('arVerificationInstruments')?.closest('label')?.remove();
+  // Keep the editable test-equipment field and its saved personal default.
   const optional=$('arVerificationDocumentation');
   const fixed=el('section',null,optional.className);
   fixed.id=optional.id;
@@ -960,11 +998,15 @@ const ELMOS_ARCHIVE=(()=>{
   try{
    const c=calRange();
    const ok=sensorRangeMatches({calibrationMin:c.min,calibrationMax:c.max,pressureUnit:c.unit,pressureSpan:c.span});
-   text('arDigitalRangeHint',ok?
-    ui('Der digitale Sensorwert wird mit einer passenden aktuellen RAM-Kalibrierung angezeigt.',
-     'The digital sensor value is displayed using a matching active RAM calibration.'):
-    ui('Gemessen wird der angezeigte digitale Sensorwert. Falls dessen Druckskalierung nicht bestätigt ist, bleibt die Toleranzbewertung offen. Die Eingabe eines DSP-Endwerts ist nicht nötig.',
-     'The displayed digital sensor value is measured. If its pressure scaling is unconfirmed, the tolerance assessment remains pending. No DSP limit is required.'));
+   const ref=bridge()?.measurementReference?.();
+   const reconstructed=['standard','ram-aodo'].includes(ref?.source)&&Number.isFinite(ref?.limit)&&ref.limit>0;
+   const conflict=ref?.physicalRange&&!physicalRangeMatches({calibrationMin:c.min,calibrationMax:c.max,pressureUnit:c.unit,pressureSpan:c.span},ref.physicalRange);
+   text('arDigitalRangeHint',conflict?ui('Der angegebene Druckbereich widerspricht dem Sensorprofil. Bitte den Bereich korrigieren.','The entered pressure range conflicts with the sensor profile. Correct the range.'):ok?
+    ui('Druckskalierung automatisch bestätigt (passende Kalibrierung oder geprüftes Sensorprofil).',
+     'Pressure scaling automatically confirmed (matching calibration or verified sensor profile).'):
+    reconstructed?ui('AODO-Rekonstruktion aktiv. Der angegebene Druckbereich wird für die Auswertung verwendet.','AODO reconstruction active. The entered pressure range is used for evaluation.'):
+    ui('Der angegebene kalibrierte Druckbereich wird automatisch für die Auswertung verwendet.',
+     'The entered calibrated pressure range is used automatically for evaluation.'));
   }catch(e){text('arDigitalRangeHint',e.message)}
  }
  function autoCalibrationRange(){
@@ -976,7 +1018,6 @@ const ELMOS_ARCHIVE=(()=>{
    $('arCalMin').value=pFmt(range.min);$('arCalMax').value=pFmt(range.max);
    $('arPressureUnit').value=range.unit;S.pressureUnitBefore=range.unit;
   }
-  $('arPressureScaleConfirmed').checked=false;
   modeUI();preview();
  }
  function onUnitChange(){
@@ -1070,7 +1111,7 @@ const ELMOS_ARCHIVE=(()=>{
     (!validNumber('arAmbientPressure')||Number($('arAmbientPressure').value)<=0))
    add('arAmbientPressure',ui('Gemessener Umgebungsdruck grösser als 0 erforderlich.','Measured ambient pressure greater than zero required.'));
   if($('arEnableTolerance').checked)
-   for(const id of ['arToleranceP','arToleranceT'])
+   for(const id of (mode==='pressure'?['arToleranceP']:mode==='temperature'?['arToleranceT']:['arToleranceP','arToleranceT']))
     if(!validNumber(id)||Number($(id).value)<0)
      add(id,ui('Gültige Toleranz ab 0 eingeben.','Enter a valid tolerance of 0 or more.'));
   if(!errors.length){
@@ -1148,7 +1189,7 @@ const ELMOS_ARCHIVE=(()=>{
    const button=el('button',String(item.index+1),'ar-step-chip '+item.status+(S.step===item.index?' current':''));
    button.type='button';
    const meaning=item.status==='pass'?ui('Bestanden','Passed'):item.status==='fail'?ui('Ausser Toleranz','Out of tolerance'):
-    item.status==='recorded'?ui('Erfasst','Recorded'):item.status==='unknown'?ui('Nicht bewertet','Not assessed'):ui('Noch offen','Pending');
+    item.status==='recorded'?ui('Erfasst','Recorded'):item.status==='unknown'?ui('Skalierung offen','Scaling unconfirmed'):ui('Noch offen','Pending');
    button.title=ui('Prüfpunkt ','Verification point ')+(item.index+1)+' · '+meaning;
    button.setAttribute('aria-current',S.step===item.index?'step':'false');
    button.addEventListener('click',()=>{if(S.measuring)return;S.step=item.index;renderStep()});
@@ -1160,7 +1201,7 @@ const ELMOS_ARCHIVE=(()=>{
   value.toLocaleString(document.documentElement.lang==='en'?'en-US':'de-CH',{maximumFractionDigits:places}):'–';
  const testStatus=(state)=>state==='pass'?ui('Bestanden','Passed'):state==='fail'?
   ui('Ausser Toleranz','Out of tolerance'):state==='recorded'?ui('Erfasst','Recorded'):state==='unknown'?
-  ui('Nicht bewertet','Not assessed'):ui('Offen','Pending');
+  ui('Skalierung offen','Scaling unconfirmed'):ui('Offen','Pending');
  function capturedValue(item,mode){
   const sample=item?.sample;
   if(!sample)return ui('Noch keine Messung','No measurement yet');
@@ -1247,7 +1288,10 @@ const ELMOS_ARCHIVE=(()=>{
   return {
    operator:trimInput('arVerificationOperator',120),
    project:trimInput('arVerificationProject',150),
+   dutName:trimInput('arVerificationDutName',160),
+   dutNumber:trimInput('arVerificationDutNumber',100),
    location:trimInput('arVerificationLocation',160),
+   externalInstruments:trimInput('arVerificationInstruments',3000),
    instrumentCertificate:trimInput('arVerificationCertificate',200),
    notes:trimInput('arVerificationNotes',4000)
   };
@@ -1314,6 +1358,56 @@ const ELMOS_ARCHIVE=(()=>{
    note(ui('PDF-Export fehlgeschlagen: ','PDF export failed: ')+e.message,true);
   }
  }
+
+ async function updateStoredVerificationMetadata(record,values){
+  if(!record?.id||record.type!=='verification'||S.record?.id===record.id)throw Error('Nur abgeschlossene Nachmessungen können hier bearbeitet werden.');
+  if(!S.dir||!await permitted(true))throw Error('Bitte Schreibzugriff auf den Archivordner freigeben.');
+  const filename=record._archiveName||C.filename(record);
+  const label=String(values.label||'').trim().slice(0,120)||null;
+  const patch={project:String(values.project||'').trim().slice(0,150)||null,dutName:String(values.dutName||'').trim().slice(0,160)||null,dutNumber:String(values.dutNumber||'').trim().slice(0,100)||null,operator:String(values.operator||'').trim().slice(0,120)||null,externalInstruments:String(values.externalInstruments||'').trim().slice(0,3000)||null,instrumentCertificate:String(values.instrumentCertificate||'').trim().slice(0,200)||null};
+  let updated;
+  S.writeQueue=S.writeQueue.catch(()=>{}).then(async()=>{
+   const file=await S.dir.getFileHandle(filename);
+   const disk=JSON.parse(await (await file.getFile()).text());
+   if(disk.id!==record.id||disk.type!=='verification')throw Error('Archivdatei stimmt nicht mit dem ausgewählten Protokoll überein.');
+   const previous={label:disk.label||null,...Object.fromEntries(Object.keys(patch).map(k=>[k,disk.verificationMetadata?.[k]||null]))};
+   disk.label=label;disk.verificationMetadata={...disk.verificationMetadata,...patch};
+   const next={label,...patch};
+   if(JSON.stringify(previous)!==JSON.stringify(next))disk.events.push({at:iso(),kind:'verification_metadata_updated',data:{previous,next}});
+   const writer=await file.createWritable();
+   try{await writer.write(JSON.stringify(disk,null,2));await writer.close()}
+   catch(error){try{await writer.abort()}catch(_){}throw error}
+   updated=disk;
+  });
+  await S.writeQueue;
+  for(const target of [record,S.finishedReview,...S.records].filter(x=>x?.id===record.id)){
+   target._archiveName=filename;target.label=updated.label;target.verificationMetadata=clone(updated.verificationMetadata);target.events=clone(updated.events);
+  }
+ }
+ function mountVerificationMetadataEditor(host,record,onSaved){
+  const panel=el('details',null,'ar-metadata-editor');
+  panel.append(el('summary',ui('Protokollangaben bearbeiten','Edit report details')));
+  const form=el('form');const grid=el('div',null,'ar-grid');const fields={};
+  const meta=record.verificationMetadata||{};
+  for(const [key,label,value,max] of [
+   ['label',ui('Name der Nachmessung','Verification name'),record.label,120],
+   ['project',ui('Auftrag / Projekt','Order / Project'),meta.project,150],
+   ['dutName',ui('Produkt / Prüfling','Product / DUT'),Object.hasOwn(meta,'dutName')?meta.dutName:meta.dut,160],
+   ['dutNumber',ui('DUT-Nr.','DUT No.'),meta.dutNumber,100],
+   ['operator',ui('Prüfer','Examiner'),meta.operator,120],
+   ['externalInstruments',ui('Prüfmittel / externe Messmittel','Test equipment / external instruments'),meta.externalInstruments,3000],
+   ['instrumentCertificate',ui('Zertifikatsreferenz','Certificate reference'),meta.instrumentCertificate,200]
+  ]){
+   const wrap=el('label',label);const input=el(key==='externalInstruments'?'textarea':'input');input.maxLength=max;input.value=value||'';if(key==='externalInstruments')input.rows=3;wrap.append(input);grid.append(wrap);fields[key]=input;
+  }
+  const save=el('button',ui('Änderungen speichern','Save changes'),'primary');save.type='submit';const status=el('p');status.setAttribute('role','status');
+  form.append(grid,save,status);panel.append(form);host.append(panel);
+  form.addEventListener('submit',async e=>{e.preventDefault();save.disabled=true;try{
+   await updateStoredVerificationMetadata(record,Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])));
+   note(ui('Protokollangaben gespeichert. Messwerte unverändert.','Report details saved. Measurements unchanged.'));
+   onSaved();
+  }catch(error){status.textContent=error.message||String(error)}finally{save.disabled=false}});
+ }
  function renderFinishedReview(record){
   if(!record?.plan)return;
   const summary=chartSummary(record);
@@ -1345,7 +1439,10 @@ const ELMOS_ARCHIVE=(()=>{
    [ui('Prüfpunkt-Eingabe','Point input unit'),record.verificationConfig?.pressureEntryMode==='percent'?'%':unit],
    [ui('Prüfer','Examiner'),operator.operator],
    [ui('Auftrag / Projekt','Order / Project'),operator.project],
+   [ui('Produkt / Prüfling','Product / DUT'),Object.hasOwn(operator,'dutName')?operator.dutName:operator.dut],
+   [ui('DUT-Nr.','DUT No.'),operator.dutNumber],
    [ui('Prüfort','Test location'),operator.location],
+   [ui('Prüfmittel','Test equipment'),operator.externalInstruments],
    [ui('Zertifikat / Referenz','Certificate / Reference'),operator.instrumentCertificate],
    [ui('Bemerkungen','Notes'),operator.notes]
   ].filter(([key,val])=>val);
@@ -1354,6 +1451,7 @@ const ELMOS_ARCHIVE=(()=>{
    item.append(el('small',name),el('strong',value));
    metaHost.append(item);
   }
+  mountVerificationMetadataEditor(metaHost,record,()=>{renderFinishedReview(record);renderList()});
   const chartHost=$('arFinishedChart');
   const rows=$('arFinishedRows');rows.replaceChildren();
   const selectPoint=index=>{
@@ -1398,8 +1496,8 @@ const ELMOS_ARCHIVE=(()=>{
   }
   selectPoint(0);
   text('arFinishedFootnote',ui(
-   'Das Prüfprotokoll wurde im ausgewählten lokalen Archiv gespeichert. Alle aufgenommenen Messwerte und Abweichungen bleiben sichtbar. Die Grafik kann hier nur angesehen werden.',
-   'The verification report was saved to the selected local archive. All recorded sensor values and deviations remain visible. This overview is read-only.'));
+   'Das Prüfprotokoll wurde im lokalen Archiv gespeichert. Protokollangaben können oben bearbeitet werden. Die Messwerte und Abweichungen bleiben unverändert.',
+   'The verification report was saved to the selected local archive. Measurements remain unchanged; report details can be edited above.'));
  }
  function renderActive(){
   const r=S.record;
@@ -1429,6 +1527,8 @@ const ELMOS_ARCHIVE=(()=>{
   const r=S.record;
   if(!r?.plan||r.type!=='verification')return;
   const total=r.plan.steps.length;
+  const tolerance=r.verificationConfig||{};
+  text('arActiveToleranceSummary',tolerance.toleranceEnabled?[ui('Festgelegte Toleranz:','Specified tolerance:'),r.plan.mode!=='temperature'?'± '+tolerance.pressureTolerancePercent+' % FS':null,r.plan.mode!=='pressure'?'± '+tolerance.temperatureTolerance+' °C':null].filter(Boolean).join(' · '):ui('Toleranzbewertung deaktiviert.','Tolerance assessment disabled.'));
   S.step=Math.max(0,Math.min(S.step,total));
   const done=S.step>=total;
   const point=done?null:r.plan.steps[S.step];
@@ -1448,8 +1548,10 @@ const ELMOS_ARCHIVE=(()=>{
    const temperatureShown=mode!=='pressure'&&point.temperature!==null;
    $('arRefTempLabel').hidden=!temperatureShown;
    $('arRefPressureLabel').hidden=mode==='temperature';
+   $('arTargetPressure').hidden=false;
    const unit=r.verificationConfig?.pressureUnit||$('arPressureUnit').value||'bar';
    $('arRefPressureLabel').firstChild.textContent=ui('Referenzdruck (','Reference pressure (')+unit+')';
+   text('arTargetPressureValue',shownNumber(point.pressure,5)+' '+unit);
    const targetPressure=(r.verificationConfig?.correctionApplied?
     point.pressure+(r.verificationConfig?.sensorType==='absolute'?1:-1)*(r.verificationConfig?.ambientPressure||0):
     point.pressure);
@@ -1476,7 +1578,7 @@ const ELMOS_ARCHIVE=(()=>{
     status==='fail'?
     ui('Ausserhalb der Toleranz: Bedingungen prüfen und bei Bedarf erneut messen.','Out of tolerance: check conditions and repeat if needed.'):
     status==='pass'?ui('Prüfpunkt bestanden. Du kannst mit dem nächsten Punkt fortfahren.','Point passed. You can continue to the next point.'):
-    status==='unknown'?ui('Die Auswertung ist offen. Kontrolliere die bestätigte Druck-/Temperaturumrechnung unter «Weitere Einstellungen».','Assessment pending. Check the verified pressure/temperature conversion under Additional settings.'):
+    status==='unknown'?ui('Messwert erfasst. Für die Toleranzbewertung fehlt eine bestätigte Druck- oder Temperaturskalierung.','Reading recorded. Confirmed pressure or temperature scaling is required for the tolerance verdict.'):
     ui('Messwerte und Abweichungen werden ohne Toleranzbewertung erfasst.','Readings and deviations are recorded without tolerance assessment.'));
    $('arPrevious').disabled=S.measuring||S.finishing||S.step===0;
    $('arNext').disabled=S.measuring||S.finishing;
@@ -1502,9 +1604,9 @@ const ELMOS_ARCHIVE=(()=>{
   const p=Number($('arRefPressure').value);
   const tValue=$('arRefTemp').value.trim();
   const t=tValue===''?null:Number(tValue);
-  const toleranceEnabled=$('arEnableTolerance').checked;
-  const tolerancePercent=toleranceEnabled?Number($('arToleranceP').value):null;
-  const toleranceT=toleranceEnabled?Number($('arToleranceT').value):null;
+  const toleranceEnabled=r.verificationConfig?.toleranceEnabled===true;
+  const tolerancePercent=toleranceEnabled&&r.plan.mode!=='temperature'?r.verificationConfig.pressureTolerancePercent:null;
+  const toleranceT=toleranceEnabled&&r.plan.mode!=='pressure'?r.verificationConfig.temperatureTolerance:null;
   const pressureSpan=Number(r.verificationConfig?.pressureSpan),count=Number($('arSamples').value);
   const mode=r.plan.mode;
   // Pressure tolerance is expressed in % FS; a zero-pressure reference is valid.
@@ -1513,8 +1615,8 @@ const ELMOS_ARCHIVE=(()=>{
   try{pressureReference=effectivePressure(p,mode)}
   catch(error){return note(error.message,true)}
   if(!Number.isFinite(p)||(mode!=='pressure'&&!Number.isFinite(t))||
-   (toleranceEnabled&&(!Number.isFinite(tolerancePercent)||tolerancePercent<0||
-    !Number.isFinite(toleranceT)||toleranceT<0))||
+   (toleranceEnabled&&((mode!=='temperature'&&(!Number.isFinite(tolerancePercent)||tolerancePercent<0))||
+    (mode!=='pressure'&&(!Number.isFinite(toleranceT)||toleranceT<0))))||
    (mode!=='temperature'&&(!Number.isFinite(pressureSpan)||pressureSpan<=0))||
    !Number.isInteger(count)||count<1||count>100)
    return note(ui('Referenzen, Toleranz oder Messspanne ungültig. Bitte «Weitere Einstellungen» prüfen.','Invalid reference, tolerance or pressure span. Check Additional settings.'),true);
@@ -1529,8 +1631,9 @@ const ELMOS_ARCHIVE=(()=>{
    const value=sample.sensorPercent,sourceKind=sample.dspReference?.source;
    const knownRange=sample.dspReference?.physicalRange;
    const compatible=knownRange?physicalRangeMatches(cfg,knownRange):true;
-   const matched=sourceKind==='ram'&&!!knownRange&&compatible;
-   const confirmed=compatible&&(matched||$('arPressureScaleConfirmed').checked);
+   const matched=['ram','profile'].includes(sourceKind)&&sample.dspReference?.uid===r.chipUID&&!!knownRange&&compatible;
+   const reconstructed=['standard','ram-aodo'].includes(sourceKind)&&sample.dspReference?.uid===r.chipUID&&Number.isFinite(sample.dspReference?.limit)&&sample.dspReference.limit>0&&Number.isFinite(value);
+   const confirmed=compatible&&Number.isFinite(value)&&(!sample.dspReference?.uid||sample.dspReference.uid===r.chipUID);
    let converted=null;
    if(Number.isFinite(value)&&compatible&&Number.isFinite(cfg.calibrationMin)&&Number.isFinite(cfg.pressureSpan)&&cfg.pressureSpan>0)
     converted=cfg.calibrationMin+cfg.pressureSpan*value/100;
@@ -1542,12 +1645,13 @@ const ELMOS_ARCHIVE=(()=>{
    const matchingUnit=Number.isFinite(converted);
    const pressureConfirmed=confirmed&&matchingUnit;
    sample.pressureConversion=!compatible?'Prüfbereich widerspricht dem gespeicherten physikalischen Sensorbereich – keine Toleranzbewertung':
-    matched?'Digitaler Prozentwert mit bestätigtem RAM-Abgleich':
-    pressureConfirmed?'Digitaler Prozentwert; physikalische Druckskalierung manuell bestätigt':
-    'Druckskalierung nicht unabhängig bestätigt – keine Toleranzbewertung';
+    matched?(sourceKind==='profile'?'Digitaler Prozentwert mit geprüftem Sensorprofil':'Digitaler Prozentwert mit passendem RAM-Abgleich'):
+    reconstructed&&pressureConfirmed?'AODO-Rekonstruktion mit angegebenem kalibriertem Druckbereich':
+    pressureConfirmed?'Digitaler Prozentwert mit angegebenem kalibriertem Druckbereich':
+    'Kein gültiger digitaler Sensorwert oder Druckbereich – keine Toleranzbewertung';
    sample.sensorValueMapping={sourceUnit:'%',pressureUnit:cfg.pressureUnit,
     calibrationMin:cfg.calibrationMin,calibrationMax:cfg.calibrationMax,
-    confirmed:pressureConfirmed,source:matched?'current-ram':'operator-or-unknown'};
+    confirmed:pressureConfirmed,source:matched?(sourceKind==='profile'?'verified-profile':'current-ram'):reconstructed&&pressureConfirmed?'aodo-reconstructed-range':pressureConfirmed?'configured-range':'unknown'};
    sample.pressureConfidence=pressureConfirmed?'confirmed':'unverified';
    sample.pressureReferenceMismatch=!matchingUnit;
    sample.expectedPressureUnit=pressureReference.pressureUnit;
@@ -1569,9 +1673,7 @@ const ELMOS_ARCHIVE=(()=>{
    const tPass=!toleranceEnabled||errT===null?null:Math.abs(errT)<=toleranceT+1e-12;
    const pass=mode==='pressure'?pPass:mode==='temperature'?tPass:
     (pPass===false||tPass===false)?false:(pPass===null||tPass===null)?null:true;
-   r.verificationConfig.toleranceEnabled=toleranceEnabled;
-   r.verificationConfig.pressureTolerancePercent=toleranceEnabled?tolerancePercent:null;
-   r.verificationConfig.temperatureTolerance=toleranceEnabled?toleranceT:null;
+   // Tolerances are fixed when the verification starts.
    await event('measurement',{stepIndex:S.step,attempt:attempts+1,toleranceApplied:toleranceEnabled,
     referencePressure:pressureReference.value,referencePressureInput:p,referenceTemperature:t,
     referenceSource:$('arReferenceSource').value||'Manuelle Eingabe',setpoint:step,
@@ -1593,6 +1695,8 @@ const ELMOS_ARCHIVE=(()=>{
       (toleranceEnabled?' / '+tolerancePercent+' % FS':''))+
     (!matchingUnit&&mode!=='temperature'?' · '+ui('Einheiten nicht identisch: ','Units differ: ')+(sample.pressureUnit||'–')+' / '+expectedUnit:''),
     pass===false);
+   // Advance only after the measurement event was persisted successfully. Keep final save explicit.
+   S.step=Math.min(S.step+1,r.plan.steps.length);
   }catch(e){
    try{await event('error',{stage:'verification_measurement',stepIndex:S.step,attempt:attempts+1,message:e.message,rawSamples:e.rawSamples||null,partialReadErrors:e.partialReadErrors||null})}
    catch(_){}
@@ -1629,9 +1733,10 @@ const ELMOS_ARCHIVE=(()=>{
    throw Error(ui('Eine positive Druck-Messspanne ist für die Prozenttoleranz erforderlich.','A positive full-scale pressure span is required for the percentage tolerance.'));
   refreshDetectedCalibrationTool();
   const enabled=$('arEnableTolerance').checked;
-  const percent=enabled?Number($('arToleranceP').value):null;
-  if(enabled&&(!Number.isFinite(percent)||percent<0||
-   !Number.isFinite(Number($('arToleranceT').value))||Number($('arToleranceT').value)<0))
+  const percent=enabled&&S.draft.mode!=='temperature'?Number($('arToleranceP').value):null;
+  const temperatureTolerance=enabled&&S.draft.mode!=='pressure'?Number($('arToleranceT').value):null;
+  if(enabled&&((S.draft.mode!=='temperature'&&(!Number.isFinite(percent)||percent<0))||
+   (S.draft.mode!=='pressure'&&(!Number.isFinite(temperatureTolerance)||temperatureTolerance<0))))
    throw Error(ui('Ungültige Toleranz.','Invalid tolerance.'));
   await begin('verification',S.draft,{label:trimInput('arVerificationName',120)});
   if(!S.record)return;
@@ -1649,7 +1754,7 @@ const ELMOS_ARCHIVE=(()=>{
    digitalReadout:'Digitaler Sensorwert',
    digitalRangeAutoVerified:sensorRangeMatches({calibrationMin:calibrated.min,
     calibrationMax:calibrated.max,pressureSpan:span,pressureUnit:calibrated.unit}),
-   toleranceBasis:'percent_full_scale',temperatureTolerance:enabled?Number($('arToleranceT').value):null,
+   toleranceBasis:'percent_full_scale',temperatureTolerance,
    pressureUnit:correction.pressureUnit,sensorType:correction.sensorType,
    referenceKind:correction.referenceKind,ambientPressure:correction.ambientPressure,
    correctionApplied:correction.correctionApplied,ambientTemperature:S.draft.mode==='pressure'?(S.draft.temperature[0]??null):null};
@@ -1686,9 +1791,10 @@ const ELMOS_ARCHIVE=(()=>{
   return '<div class="ar-top"><div><h2 id="arViewTitle">Kalibrierarchiv</h2><p id="arViewSubtitle">Vollständig lokal · archivierte Abgleiche, Tests und Prüfprotokolle durchsuchen</p></div><button type="button" id="archiveClose" class="guided-home-top">↩ Aufgabenauswahl</button></div>'+
   '<div class="ar-bar"><button id="archiveChoose" class="primary">Archivordner auswählen</button><span id="archiveFolder">Noch kein Archivordner gewählt</span><button id="archiveRefresh">Ordner einlesen</button><button id="archiveStartCalibration">Abgleich protokollieren</button></div>'+
   '<p id="archiveStatus" role="status">Bitte einen lokalen Ordner auswählen. Fremde Dateien im Ordner werden ignoriert.</p>'+
-  "\n<div class=\"ar-active\" id=\"arActive\" hidden>\n  <div class=\"ar-guide-progress\" id=\"arGuideProgress\" aria-live=\"polite\">\n    <strong id=\"arOverallProgress\">Prüffortschritt</strong><div class=\"ar-progress-track\"><span id=\"arProgressFill\"></span></div><span id=\"arOverallVerdict\">–</span>\n  </div>\n  <div class=\"ar-step-strip\" id=\"arStepStrip\" aria-label=\"Prüfpunkte direkt auswählen\"></div>\n  <div class=\"ar-workspace-grid\">\n    <section class=\"ar-wizard-card\">\n      <h3 id=\"arActiveState\"></h3>\n      <div id=\"arMeasureControls\" hidden>\n        <div class=\"ar-wizard-head\"><div><div class=\"ar-wizard-title\"><span class=\"ar-number-pill\">2</span><span id=\"arStepHeading\">Prüfpunkt</span></div>\n        <p class=\"ar-wizard-subtitle\" id=\"arStepDescription\"></p></div></div>\n        <input id=\"arPointKey\" type=\"hidden\" value=\"-1\">\n        <p class=\"ar-measure-intro\">Stelle den Prüfdruck am Kalibrator ein und starte die Messung, sobald die Bedingungen stabil sind.</p>\n        <div class=\"ar-ref-inputs\">\n          <label id=\"arRefPressureLabel\">Referenzdruck<input id=\"arRefPressure\" type=\"number\" step=\"any\"></label>\n          <label id=\"arRefTempLabel\">Referenztemperatur (°C)<input id=\"arRefTemp\" type=\"number\" step=\"any\"></label>\n        </div>\n        <div id=\"arMeasuredValue\" class=\"ar-measured-value pending\" role=\"status\" aria-live=\"polite\">\n          <span class=\"ar-measured-label\">Gemessener Sensorwert</span>\n          <strong id=\"arMeasuredNumber\">Noch keine Messung</strong>\n          <small id=\"arMeasuredContext\">Der letzte Messwert erscheint direkt nach der Aufnahme.</small>\n        </div>\n        <button id=\"arMeasure\" class=\"primary ar-action-primary\" type=\"button\">Messpunkt aufnehmen</button>\n        <p id=\"arAttemptNote\"></p>\n        <p id=\"arEvaluationHint\" class=\"ar-inline-tip\"></p>\n        <div class=\"ar-point-actionbar\"><button id=\"arPrevious\" type=\"button\">← Vorheriger Punkt</button><button id=\"arNext\" type=\"button\">Nächster Punkt →</button></div>\n        <details class=\"ar-more\" id=\"arEvaluationSettings\"><summary>Weitere Einstellungen · Toleranz und Auswertung</summary>\n          <p class=\"ar-inline-tip\">Die Toleranzbewertung ist standardmässig aus. Bei Aktivierung wird die Druckabweichung in % der kalibrierten Messspanne beurteilt.</p>\n          <div class=\"ar-grid\">\n            <label>Maximale Druckabweichung (% FS)<input id=\"arToleranceP\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0.2\"></label>\n            <label>Druck-Messspanne (Full Scale)<input id=\"arPressureSpan\" type=\"number\" min=\"0\" step=\"any\" value=\"10\"></label><label>Einheit der Druckreferenz<select id=\"arPressureUnit\"><option value=\"bar\">bar</option><option value=\"mbar\">mbar</option><option value=\"kPa\">kPa</option><option value=\"psi\">psi</option><option value=\"%\">%</option></select></label>\n            <label>Temperaturtoleranz (°C)<input id=\"arToleranceT\" type=\"number\" min=\"0\" step=\"any\" value=\"1\"></label>\n            <label>Samples pro Versuch<input id=\"arSamples\" type=\"number\" min=\"1\" max=\"100\" value=\"12\"></label>\n            <label>Referenzquelle<input id=\"arReferenceSource\" placeholder=\"z. B. Druckkalibrator oder Klimakammer\"></label>\n          </div>\n          <label class=\"ar-check\"><input id=\"arPressureScaleConfirmed\" type=\"checkbox\"> Druckskalierung wurde unabhängig überprüft und ist für diese Messung gültig.</label>\n          <label class=\"ar-check\"><input id=\"arTempConversionConfirmed\" type=\"checkbox\"> Temperaturumrechnung DSP_T → °C wurde unabhängig überprüft.</label>\n          <div class=\"ar-grid\">\n            <label>DSP_T-Skalierung (Digits / °C)<input id=\"arTempScale\" type=\"number\" step=\"any\" value=\"387.88\"></label>\n            <label>DSP_T-Offset (Digits)<input id=\"arTempOffset\" type=\"number\" step=\"any\" value=\"-16485\"></label>\n          </div>\n          <p class=\"ar-muted-explain\">Temperaturkoeffizienten sind Prüfstandsvorgaben und müssen vor einer Toleranzbewertung unabhängig validiert werden. Rohwerte werden immer gespeichert.</p>\n        </details>\n      </div>\n      <div class=\"ar-bottom-actions ar-buttons\">\n        <button id=\"arEndVerification\" hidden>Prüfung abschliessen und speichern</button>\n        <button id=\"arEndCalibration\">Vorgang abschliessen</button>\n        <button id=\"arAbort\">Abbrechen und archivieren</button>\n        <button id=\"arSaveCurrent\">Zwischenstand speichern</button>\n      </div>\n    </section>\n    <section class=\"ar-wizard-card\"><div id=\"arResultChart\"></div></section>\n  </div>\n</div>\n<section class=\"ar-finished-summary\" id=\"arFinishedSummary\" hidden>\n  <div class=\"ar-wizard-card\">\n    <div class=\"ar-finished-heading\"><div><span class=\"ar-finished-kicker\">PRÜFPROTOKOLL GESPEICHERT</span>\n    <h2 id=\"arFinishedTitle\">Zusammenfassung der Nachmessung</h2>\n    <p id=\"arFinishedSubtitle\"></p></div>\n    <div class=\"ar-finish-toolbar\">\n  <button type=\"button\" class=\"primary\" id=\"arExportPdf\">Prüfprotokoll als PDF speichern</button>\n  <button type=\"button\" id=\"arExportCsv\">CSV herunterladen</button>\n  <button type=\"button\" id=\"arReturnHome\">Zur Hauptseite</button>\n</div></div>\n    <div id=\"arFinishedStats\" class=\"ar-finished-stats\"></div>\n<div id=\"arFinishedMetadata\" class=\"ar-finished-metadata\"></div>\n    <div id=\"arFinishedChart\" class=\"ar-finished-chart\"></div>\n    <h3>Alle Prüfpunkte und Ergebnisse</h3>\n    <div class=\"ar-finished-table-scroll\"><table class=\"ar-finished-table\">\n      <thead><tr><th>Punkt</th><th>Referenz</th><th>Gemessen</th><th>Abweichung</th><th>Ergebnis</th></tr></thead>\n      <tbody id=\"arFinishedRows\"></tbody></table></div>\n    <p id=\"arFinishedFootnote\" class=\"ar-muted-explain\"></p>\n    <div class=\"ar-finished-actions\">\n  <button id=\"arExportPdfBottom\" type=\"button\" class=\"primary\">Prüfprotokoll als PDF speichern</button>\n  <button id=\"arReturnHomeBottom\" type=\"button\">Zur Hauptseite</button>\n</div>\n  </div>\n</section>\n<div class=\"ar-planner\" id=\"arPlanner\">\n  <div class=\"ar-wizard-head\"><div><div class=\"ar-wizard-title\"><span class=\"ar-number-pill\">1</span>Prüfablauf festlegen</div>\n  <p class=\"ar-plan-lead\">Wähle eine Prüfart. Du kannst die vorgegebenen Messpunkte übernehmen oder individuell anpassen.</p></div></div>\n  <div class=\"ar-plan-setup\">\n    <section class=\"ar-wizard-card ar-plan-main\">\n      <label>Name der Nachmessung (optional)\n        <input id=\"arVerificationName\" maxlength=\"120\" placeholder=\"z. B. Endprüfung Charge 104 oder Prüfung nach Temperaturzyklus\">\n        <small>Wird im Dateinamen und Archiv angezeigt. Leer lassen für automatische Benennung.</small>\n      </label>\n      <label>Was möchtest du prüfen?\n        <select id=\"arMode\"><option value=\"combined\">Druck und Temperatur</option><option value=\"pressure\">Nur Druck</option><option value=\"temperature\">Nur Temperatur</option></select>\n      </label>\n      <div class=\"ar-grid\">\n        <label id=\"arPressurePathLabel\">Druckreihe (hin und zurück, kommagetrennt)<input id=\"arPressurePath\" value=\"0, 2.5, 5, 7.5, 10, 7.5, 5, 2.5, 0\"></label>\n        <label id=\"arTempPathLabel\">Temperaturreihe (°C)<input id=\"arTempPath\" value=\"10, 40, 90, 40, 10\"></label>\n        <label>Wiederholungen (Zyklen)<input id=\"arCycles\" type=\"number\" min=\"1\" max=\"30\" value=\"1\"></label>\n      </div>\n      <div class=\"ar-grid ar-fixed-meta\">\n  <label id=\"arFixedPressureLabel\">Konstanter Prüfdruck<input id=\"arFixedPressure\" type=\"number\" step=\"any\" value=\"5\"></label>\n  <label id=\"arFixedTempLabel\">Umgebungstemperatur (optional, °C)<input id=\"arFixedTemp\" type=\"number\" step=\"any\" placeholder=\"optional\"></label>\n</div>\n<div class=\"ar-grid\" id=\"arPressureReferenceSettings\">\n  <label>Sensortyp<select id=\"arSensorType\"><option value=\"gauge\">Relativdrucksensor (Überdruck)</option><option value=\"absolute\">Absolutdrucksensor</option></select></label>\n  <label>Referenzdruck vom Kalibrator<select id=\"arReferenceKind\"><option value=\"gauge\">Relativdruck (gegen Umgebung)</option><option value=\"absolute\">Absolutdruck</option></select></label>\n</div>\n<label id=\"arAmbientPressureLabel\" class=\"ar-ambient-field\" hidden>Gemessener Umgebungsdruck (gleiche Einheit wie Prüfdruck)\n  <input id=\"arAmbientPressure\" type=\"number\" min=\"0.00001\" step=\"any\" value=\"1.01325\">\n  <small>Wird verwendet, wenn der Kalibrator Relativdruck und der Sensor Absolutdruck angibt (oder umgekehrt). 1,01325 bar ist nur ein Beispiel – den tatsächlichen Umgebungsdruck eingeben.</small>\n</label>\n<p id=\"arPressureFormula\" class=\"ar-inline-tip\"></p>\n      <div class=\"ar-plan-preview\"><p id=\"arPlanStatus\"></p><div class=\"ar-plan-always-visible\"><strong>Alle geplanten Prüfpunkte</strong><pre class=\"ar-plan\" id=\"arPlanPreview\"></pre></div></div>\n      \n    </section>\n    <section class=\"ar-wizard-card\">\n      <h3>So funktioniert die Nachmessung</h3>\n      <p class=\"ar-inline-tip\">1. Stelle Druck und Temperatur am Prüfstand ein.</p>\n      <p class=\"ar-inline-tip\">2. Wenn die Bedingungen stabil sind, nimm den Prüfpunkt auf.</p>\n      <p class=\"ar-inline-tip\">3. Prüfe die gemessenen Sensorwerte und Abweichungen im Diagramm. Eine Toleranzbewertung kann optional aktiviert werden.</p>\n      <p class=\"ar-inline-tip\">Danach führt dich die Anwendung zum nächsten Punkt. Alle Versuche werden im lokalen Archiv gespeichert.</p>\n      <p id=\"arStartValidationStatus\" class=\"ar-start-validation-status\" role=\"alert\" hidden></p>\n      <button id=\"arStart\" class=\"primary ar-action-primary\">Nachmessung starten</button>\n      <div class=\"ar-calibration-tool\">\n        <span class=\"ar-calibration-tool-kicker\">Kalibrierwerkzeug · automatisch erkannt</span>\n        <strong id=\"arDetectedCalibrationTool\">Wird beim Verbinden erkannt</strong>\n        <small id=\"arDetectedCalibrationToolDetails\">Web-App und angeschlossener Kommunikationsadapter werden automatisch protokolliert. Externe Druck- und Temperaturmessmittel bitte bei Bedarf unten ergänzen.</small>\n      </div>\n      <details class=\"ar-optional-documentation\" id=\"arVerificationDocumentation\">\n        <summary>Weitere Protokollangaben (optional)</summary>\n        <p>Alle Angaben sind freiwillig und werden zusammen mit den Messungen archiviert.</p>\n        <div class=\"ar-grid\">\n          <label>Prüfer<input id=\"arVerificationOperator\" maxlength=\"120\" placeholder=\"Name oder Kürzel\"></label>\n          <label>Auftrag / Projekt<input id=\"arVerificationProject\" maxlength=\"150\" placeholder=\"z. B. Prüfauftrag\"></label>\n          <label>Prüfort / Prüfstand<input id=\"arVerificationLocation\" maxlength=\"160\" placeholder=\"z. B. Labor 1\"></label>\n          <label>Prüfmittel / Zertifikatsreferenz<input id=\"arVerificationCertificate\" maxlength=\"200\" placeholder=\"z. B. Zertifikat-ID\"></label>\n        </div>\n        <label>Verwendete externe Messmittel (ein Eintrag pro Zeile)\n          <textarea id=\"arVerificationInstruments\" rows=\"3\" maxlength=\"3000\" placeholder=\"Gerät, Hersteller, Modell, Seriennummer ...\"></textarea>\n        </label>\n        <label>Zusätzliche Informationen / Bemerkungen\n          <textarea id=\"arVerificationNotes\" rows=\"3\" maxlength=\"4000\" placeholder=\"Prüfaufbau, besondere Bedingungen, Abweichungen ...\"></textarea>\n        </label>\n      </details>\n      <p class=\"ar-muted-explain\">Druckkalibrator und Klimakammer werden nicht automatisch gesteuert. Die Sollwerte müssen manuell eingestellt werden.</p>\n    </section>\n  </div>\n</div>\n"+
+  "\n<div class=\"ar-active\" id=\"arActive\" hidden>\n  <div class=\"ar-guide-progress\" id=\"arGuideProgress\" aria-live=\"polite\">\n    <strong id=\"arOverallProgress\">Prüffortschritt</strong><div class=\"ar-progress-track\"><span id=\"arProgressFill\"></span></div><span id=\"arOverallVerdict\">–</span>\n  </div>\n  <div class=\"ar-step-strip\" id=\"arStepStrip\" aria-label=\"Prüfpunkte direkt auswählen\"></div>\n  <div class=\"ar-workspace-grid\">\n    <section class=\"ar-wizard-card\">\n      <h3 id=\"arActiveState\"></h3>\n      <div id=\"arMeasureControls\" hidden>\n        <div class=\"ar-wizard-head\"><div><div class=\"ar-wizard-title\"><span class=\"ar-number-pill\">2</span><span id=\"arStepHeading\">Prüfpunkt</span></div>\n        <p class=\"ar-wizard-subtitle\" id=\"arStepDescription\"></p></div></div>\n        <input id=\"arPointKey\" type=\"hidden\" value=\"-1\">\n        <p class=\"ar-measure-intro\">Stelle den Prüfdruck am Kalibrator ein und starte die Messung, sobald die Bedingungen stabil sind.</p>\n        <div class=\"ar-target-pressure\" id=\"arTargetPressure\" role=\"status\" aria-live=\"polite\"><small>Solldruck am Prüfstand</small><strong id=\"arTargetPressureValue\">–</strong></div>\n        <div class=\"ar-ref-inputs\">\n          <label id=\"arRefPressureLabel\">Referenzdruck<input id=\"arRefPressure\" type=\"number\" step=\"any\"></label>\n          <label id=\"arRefTempLabel\">Referenztemperatur (°C)<input id=\"arRefTemp\" type=\"number\" step=\"any\"></label>\n        </div>\n        <div id=\"arMeasuredValue\" class=\"ar-measured-value pending\" role=\"status\" aria-live=\"polite\">\n          <span class=\"ar-measured-label\">Gemessener Sensorwert</span>\n          <strong id=\"arMeasuredNumber\">Noch keine Messung</strong>\n          <small id=\"arMeasuredContext\">Der letzte Messwert erscheint direkt nach der Aufnahme.</small>\n        </div>\n        <button id=\"arMeasure\" class=\"primary ar-action-primary\" type=\"button\">Messpunkt aufnehmen</button>\n        <p id=\"arAttemptNote\"></p>\n        <p id=\"arEvaluationHint\" class=\"ar-inline-tip\"></p>\n        <div class=\"ar-point-actionbar\"><button id=\"arPrevious\" type=\"button\">← Vorheriger Punkt</button><button id=\"arNext\" type=\"button\">Nächster Punkt →</button></div>\n        <details class=\"ar-more\" id=\"arEvaluationSettings\"><summary>Weitere Messeinstellungen</summary>\n          <p class=\"ar-inline-tip\">Die Toleranzen werden vor dem Prüfstart festgelegt.</p>\n          <div class=\"ar-grid\">\n            <label>Maximale Druckabweichung (% FS)<input id=\"arToleranceP\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0.2\"></label>\n            <label>Druck-Messspanne (Full Scale)<input id=\"arPressureSpan\" type=\"number\" min=\"0\" step=\"any\" value=\"10\"></label><label>Einheit der Druckreferenz<select id=\"arPressureUnit\"><option value=\"bar\">bar</option><option value=\"mbar\">mbar</option><option value=\"kPa\">kPa</option><option value=\"psi\">psi</option><option value=\"%\">%</option></select></label>\n            <label>Temperaturtoleranz (°C)<input id=\"arToleranceT\" type=\"number\" min=\"0\" step=\"any\" value=\"1\"></label>\n            <label>Samples pro Versuch<input id=\"arSamples\" type=\"number\" min=\"1\" max=\"100\" value=\"12\"></label>\n            <label>Referenzquelle<input id=\"arReferenceSource\" placeholder=\"z. B. Druckkalibrator oder Klimakammer\"></label>\n          </div>\n          <label class=\"ar-check\"><input id=\"arTempConversionConfirmed\" type=\"checkbox\"> Temperaturumrechnung DSP_T → °C wurde unabhängig überprüft.</label>\n          <div class=\"ar-grid\">\n            <label>DSP_T-Skalierung (Digits / °C)<input id=\"arTempScale\" type=\"number\" step=\"any\" value=\"387.88\"></label>\n            <label>DSP_T-Offset (Digits)<input id=\"arTempOffset\" type=\"number\" step=\"any\" value=\"-16485\"></label>\n          </div>\n          <p class=\"ar-muted-explain\">Temperaturkoeffizienten sind Prüfstandsvorgaben und müssen vor einer Toleranzbewertung unabhängig validiert werden. Rohwerte werden immer gespeichert.</p>\n        </details>\n      </div>\n      <div class=\"ar-bottom-actions ar-buttons\">\n        <button id=\"arEndVerification\" hidden>Prüfung abschliessen und speichern</button>\n        <button id=\"arEndCalibration\">Vorgang abschliessen</button>\n        <button id=\"arAbort\">Abbrechen und archivieren</button>\n        <button id=\"arSaveCurrent\">Zwischenstand speichern</button>\n      </div>\n    </section>\n    <section class=\"ar-wizard-card\"><div id=\"arResultChart\"></div></section>\n  </div>\n</div>\n<section class=\"ar-finished-summary\" id=\"arFinishedSummary\" hidden>\n  <div class=\"ar-wizard-card\">\n    <div class=\"ar-finished-heading\"><div><span class=\"ar-finished-kicker\">PRÜFPROTOKOLL GESPEICHERT</span>\n    <h2 id=\"arFinishedTitle\">Zusammenfassung der Nachmessung</h2>\n    <p id=\"arFinishedSubtitle\"></p></div>\n    <div class=\"ar-finish-toolbar\">\n  <button type=\"button\" class=\"primary\" id=\"arExportPdf\">Prüfprotokoll als PDF speichern</button>\n  <button type=\"button\" id=\"arExportCsv\">CSV herunterladen</button>\n  <button type=\"button\" id=\"arReturnHome\">Zur Hauptseite</button>\n</div></div>\n    <div id=\"arFinishedStats\" class=\"ar-finished-stats\"></div>\n<div id=\"arFinishedMetadata\" class=\"ar-finished-metadata\"></div>\n    <div id=\"arFinishedChart\" class=\"ar-finished-chart\"></div>\n    <h3>Alle Prüfpunkte und Ergebnisse</h3>\n    <div class=\"ar-finished-table-scroll\"><table class=\"ar-finished-table\">\n      <thead><tr><th>Punkt</th><th>Referenz</th><th>Gemessen</th><th>Abweichung</th><th>Ergebnis</th></tr></thead>\n      <tbody id=\"arFinishedRows\"></tbody></table></div>\n    <p id=\"arFinishedFootnote\" class=\"ar-muted-explain\"></p>\n    <div class=\"ar-finished-actions\">\n  <button id=\"arExportPdfBottom\" type=\"button\" class=\"primary\">Prüfprotokoll als PDF speichern</button>\n  <button id=\"arReturnHomeBottom\" type=\"button\">Zur Hauptseite</button>\n</div>\n  </div>\n</section>\n<div class=\"ar-planner\" id=\"arPlanner\">\n  <div class=\"ar-wizard-head\"><div><div class=\"ar-wizard-title\"><span class=\"ar-number-pill\">1</span>Prüfablauf festlegen</div>\n  <p class=\"ar-plan-lead\">Wähle eine Prüfart. Du kannst die vorgegebenen Messpunkte übernehmen oder individuell anpassen.</p></div></div>\n  <div class=\"ar-plan-setup\">\n    <section class=\"ar-wizard-card ar-plan-main\">\n      <label>Name der Nachmessung (optional)\n        <input id=\"arVerificationName\" maxlength=\"120\" placeholder=\"z. B. Endprüfung Charge 104 oder Prüfung nach Temperaturzyklus\">\n        <small>Wird als PDF-Titel und im Archiv verwendet. Ohne Name wird die Prüfart als Titel angezeigt.</small>\n      </label>\n      <div class=\"ar-grid ar-identification-fields\">\n        <label>Auftrag / Projekt (optional)<input id=\"arVerificationProject\" maxlength=\"150\" placeholder=\"z. B. Projekt 104\"></label>\n        <label>Produkt / Prüfling (optional)<input id=\"arVerificationDutName\" maxlength=\"160\" placeholder=\"z. B. Drucksensor 10 bar\"></label>\n        <label>DUT-Nr. (optional)<input id=\"arVerificationDutNumber\" maxlength=\"100\" placeholder=\"z. B. DUT-0042\"></label>\n      </div>\n      <label>Was möchtest du prüfen?\n        <select id=\"arMode\"><option value=\"combined\">Druck und Temperatur</option><option value=\"pressure\">Nur Druck</option><option value=\"temperature\">Nur Temperatur</option></select>\n      </label>\n      <div class=\"ar-grid\">\n        <label id=\"arPressurePathLabel\">Druckreihe (hin und zurück, kommagetrennt)<input id=\"arPressurePath\" value=\"0, 2.5, 5, 7.5, 10, 7.5, 5, 2.5, 0\"></label>\n        <label id=\"arTempPathLabel\">Temperaturreihe (°C)<input id=\"arTempPath\" value=\"10, 40, 90, 40, 10\"></label>\n        <label>Wiederholungen (Zyklen)<input id=\"arCycles\" type=\"number\" min=\"1\" max=\"30\" value=\"1\"></label>\n      </div>\n      <div class=\"ar-grid ar-fixed-meta\">\n  <label id=\"arFixedPressureLabel\">Konstanter Prüfdruck<input id=\"arFixedPressure\" type=\"number\" step=\"any\" value=\"5\"></label>\n  <label id=\"arFixedTempLabel\">Umgebungstemperatur (optional, °C)<input id=\"arFixedTemp\" type=\"number\" step=\"any\" placeholder=\"optional\"></label>\n</div>\n<div class=\"ar-grid\" id=\"arPressureReferenceSettings\">\n  <label>Sensortyp<select id=\"arSensorType\"><option value=\"gauge\">Relativdrucksensor (Überdruck)</option><option value=\"absolute\">Absolutdrucksensor</option></select></label>\n  <label>Referenzdruck vom Kalibrator<select id=\"arReferenceKind\"><option value=\"gauge\">Relativdruck (gegen Umgebung)</option><option value=\"absolute\">Absolutdruck</option></select></label>\n</div>\n<label id=\"arAmbientPressureLabel\" class=\"ar-ambient-field\" hidden>Gemessener Umgebungsdruck (gleiche Einheit wie Prüfdruck)\n  <input id=\"arAmbientPressure\" type=\"number\" min=\"0.00001\" step=\"any\" value=\"1.01325\">\n  <small>Wird verwendet, wenn der Kalibrator Relativdruck und der Sensor Absolutdruck angibt (oder umgekehrt). 1,01325 bar ist nur ein Beispiel – den tatsächlichen Umgebungsdruck eingeben.</small>\n</label>\n<p id=\"arPressureFormula\" class=\"ar-inline-tip\"></p>\n      <div class=\"ar-plan-preview\"><p id=\"arPlanStatus\"></p><div class=\"ar-plan-always-visible\"><strong>Alle geplanten Prüfpunkte</strong><pre class=\"ar-plan\" id=\"arPlanPreview\"></pre></div></div>\n      \n    </section>\n    <section class=\"ar-wizard-card\">\n      <h3>So funktioniert die Nachmessung</h3>\n      <p class=\"ar-inline-tip\">1. Stelle Druck und Temperatur am Prüfstand ein.</p>\n      <p class=\"ar-inline-tip\">2. Wenn die Bedingungen stabil sind, nimm den Prüfpunkt auf.</p>\n      <p class=\"ar-inline-tip\">3. Prüfe die gemessenen Sensorwerte und Abweichungen im Diagramm. Eine Toleranzbewertung kann optional aktiviert werden.</p>\n      <p class=\"ar-inline-tip\">Danach führt dich die Anwendung zum nächsten Punkt. Alle Versuche werden im lokalen Archiv gespeichert.</p>\n      <p id=\"arStartValidationStatus\" class=\"ar-start-validation-status\" role=\"alert\" hidden></p>\n      <button id=\"arStart\" class=\"primary ar-action-primary\">Nachmessung starten</button>\n      <div class=\"ar-calibration-tool\">\n        <span class=\"ar-calibration-tool-kicker\">Kalibrierwerkzeug · automatisch erkannt</span>\n        <strong id=\"arDetectedCalibrationTool\">Wird beim Verbinden erkannt</strong>\n        <small id=\"arDetectedCalibrationToolDetails\">Web-App und angeschlossener Kommunikationsadapter werden automatisch protokolliert. Externe Druck- und Temperaturmessmittel bitte bei Bedarf unten ergänzen.</small>\n      </div>\n      <details class=\"ar-optional-documentation\" id=\"arVerificationDocumentation\">\n        <summary>Weitere Protokollangaben (optional)</summary>\n        <p>Alle Angaben sind freiwillig und werden zusammen mit den Messungen archiviert.</p>\n        <div class=\"ar-grid\">\n          <label>Prüfer<input id=\"arVerificationOperator\" maxlength=\"120\" placeholder=\"Name oder Kürzel\"></label>\n          <label>Prüfort / Prüfstand<input id=\"arVerificationLocation\" maxlength=\"160\" placeholder=\"z. B. Labor 1\"></label>\n          <label>Prüfmittel / Zertifikatsreferenz<input id=\"arVerificationCertificate\" maxlength=\"200\" placeholder=\"z. B. Zertifikat-ID\"></label>\n        </div>\n        <label>Verwendete externe Messmittel (ein Eintrag pro Zeile)\n          <textarea id=\"arVerificationInstruments\" rows=\"3\" maxlength=\"3000\" placeholder=\"Gerät, Hersteller, Modell, Seriennummer ...\"></textarea>\n        </label>\n        <label>Zusätzliche Informationen / Bemerkungen\n          <textarea id=\"arVerificationNotes\" rows=\"3\" maxlength=\"4000\" placeholder=\"Prüfaufbau, besondere Bedingungen, Abweichungen ...\"></textarea>\n        </label>\n      </details>\n      <p class=\"ar-muted-explain\">Druckkalibrator und Klimakammer werden nicht automatisch gesteuert. Die Sollwerte müssen manuell eingestellt werden.</p>\n    </section>\n  </div>\n</div>\n"+
   '<div class="ar-results" id="arResults"><div class="ar-overview" id="archiveOverview"></div><div class="ar-files-panel"><div class="ar-files-head"><h3>Messdateien</h3><small id="archiveCount"></small></div><div class="ar-grid">'+
-  '<input id="archiveSearch" placeholder="Name, UID, Datum, Board oder Softwareversion suchen">'+
+  '<select id="archiveSearchField" aria-label="Suchfeld"><option value="all">Suchen in: Alle Felder</option><option value="userId">User-ID (NVM) · exakt</option><option value="chipUid">Chip-UID (48 Bit)</option><option value="protocolId">Protokoll-ID (UUID)</option><option value="name">Name / Produkt / Datei</option><option value="date">Datum</option><option value="board">Adapter / Board / Firmware</option><option value="version">Softwareversion</option><option value="operator">Prüfer / Kürzel</option></select>'+
+  '<input id="archiveSearch" type="search" aria-label="Suchbegriff" placeholder="Name, UID, Datum, Board oder Softwareversion"><small id="archiveSearchHint" class="ar-muted" role="status" hidden></small>'+
   '<select id="archiveFilterType"><option value="all">Alle Protokolltypen</option><option value="testlog">Test / Logging</option><option value="calibration">Kalibrierung</option><option value="verification">Nachmessung</option><option value="output">Ausgang</option></select>'+
   '<select id="archiveFilterStatus"><option value="all">Alle Ergebnisse</option><option value="completed">Abgeschlossen</option><option value="failed">Fehlerhaft</option><option value="incomplete">Unvollständig</option><option value="interrupted">Unterbrochen</option><option value="aborted">Abgebrochen</option></select></div>'+
   '<p class="ar-file-hint">Zwei Messdateien mit den Auswahlfeldern markieren und direkt vergleichen.</p><div class="ar-buttons"><button id="archiveCompare" disabled>0 von 2 Dateien markiert</button></div>'+
@@ -1697,6 +1803,7 @@ const ELMOS_ARCHIVE=(()=>{
  function init(){
   if(!$('archiveWorkspace'))return;
   $('archiveWorkspace').innerHTML=UI();
+  window.ELMOS_PERSONAL_PROFILE?.applyDefaults();
   addPressureUI();
   if(window.ELMOS_ARCHIVE_PHOTOS?.mount){
    const mount=window.ELMOS_ARCHIVE_PHOTOS.mount;
@@ -1750,8 +1857,6 @@ const ELMOS_ARCHIVE=(()=>{
   // Span always follows the calibration endpoints.
   $('arToleranceP').addEventListener('input',()=>{if(S.record?.type==='verification')renderStep()});
   $('arEnableTolerance').addEventListener('change',()=>{
-   const enabled=$('arEnableTolerance').checked;
-   $('arToleranceP').disabled=!enabled;$('arToleranceT').disabled=!enabled;
    if(S.record?.type==='verification')renderStep();
   });
   $('arNext').addEventListener('click',()=>advance().catch(e=>note(e.message,true)));
@@ -1777,7 +1882,8 @@ const ELMOS_ARCHIVE=(()=>{
   for(const id of ['arPressurePath','arTempPath','arCycles','arFixedPressure','arFixedTemp'])
    $(id).addEventListener('input',preview);
 
-  $('archiveSearch').addEventListener('input',renderList);
+  $('archiveSearch').addEventListener('input',()=>{syncArchiveSearchField();renderList()});
+  $('archiveSearchField').addEventListener('change',()=>{syncArchiveSearchField();renderList();$('archiveSearch').focus()});
   for(const id of ['archiveFilterType','archiveFilterStatus'])$(id).addEventListener('change',renderList);
   $('archiveCompare').addEventListener('click',compare);
   modeUI();preview();renderActive();renderList();refreshDetectedCalibrationTool();
@@ -1802,7 +1908,7 @@ const ELMOS_ARCHIVE=(()=>{
   }
   S.view=view==='verification'?'verification':'archive';
   $('archiveWorkspace').classList.toggle('ar-guided-verification',S.view==='verification');
-  if(S.view==='verification'){refreshDetectedCalibrationTool();autoCalibrationRange();}
+  if(S.view==='verification'){if(!S.record)window.ELMOS_PERSONAL_PROFILE?.applyDefaults();refreshDetectedCalibrationTool();autoCalibrationRange();}
   text('arViewTitle',S.view==='verification'?'Nachmessung':'Kalibrierarchiv');
   text('arViewSubtitle',S.view==='verification'?
    'Druck- und Temperaturprüfpläne mit Hysterese und vollständigem lokalen Protokoll':

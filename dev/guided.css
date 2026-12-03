@@ -469,7 +469,7 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
  #guidedWorkspace .gw-point-nav{min-width:0;max-width:100%}
 }
 
-/* Normal calibration: the original NVM is already secured at entry; keep a recovery action if it is not verified. Analog staging recalculates S0/S1 itself. Standalone output and classic view retain their controls. */
+/* Normal calibration and standalone output secure NVM at entry. The main output action calculates scaling; expert mode retains the separate calculation action. */
 #gwPage7.gw-output-no-reread #outputNvmRead,
 #gwPage7.gw-output-auto-analog #expertOutputPreset { display:none !important; }
 
@@ -643,3 +643,43 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedNvmWorkspace .guided-tool-toolbar{flex-wrap:wrap}
 #guidedNvmWorkspace #guidedNvmBack{margin-left:0}
 #guidedNvmWorkspace .guided-tool-toolbar button.workspace-home{margin-left:auto}
+
+/* Task dashboard: isolated from active calibration and connection pages. */
+#guidedWorkspace.gw-home-mode .gw-shell{grid-template-columns:minmax(0,1fr);min-height:0}
+#guidedWorkspace.gw-home-mode .gw-sidebar,#guidedWorkspace.gw-home-mode .gw-progressbar{display:none}
+#guidedWorkspace.gw-home-mode{min-height:0}
+#guidedWorkspace.gw-home-mode .gw-main{padding:12px 22px 10px}
+#guidedWorkspace.gw-home-mode .gw-topline{margin-bottom:3px}
+#guidedWorkspace.gw-home-mode .gw-heading-row{margin-bottom:0;gap:4px}
+#guidedWorkspace.gw-home-mode .gw-title{font-size:22px;margin:0 0 3px}
+#guidedWorkspace.gw-home-mode .gw-desc{margin:0 0 8px}
+#guidedWorkspace.gw-home-mode #gwPage0>.gw-alert{margin:7px 0 0;padding:6px 10px;font-size:11px;line-height:1.4}
+#guidedWorkspace.gw-home-mode .gw-footer{margin-top:7px;padding-top:6px}
+#guidedWorkspace .gw-task-groups{display:grid;gap:9px}
+#guidedWorkspace .gw-task-group{--task-bg:#eaf2f8;--task-border:#96b7cf;--task-ink:#173e5b;--task-accent:#21618c;--task-icon:#dbeaf5;--task-card:#fff;--task-hover:#dcebf8;--task-primary:#d8eaf8;min-width:0;border:1px solid var(--task-border);border-radius:12px;background:var(--task-bg);padding:9px 10px}
+#guidedWorkspace .gw-task-verification{--task-bg:#edf5f3;--task-border:#a4c2bf;--task-ink:#245b53;--task-accent:#34766c;--task-icon:#dcece8;--task-hover:#dcece8}
+#guidedWorkspace .gw-task-diagnostics{--task-bg:#f0f2f6;--task-border:#bac4d0;--task-ink:#394d68;--task-accent:#576a85;--task-icon:#e2e7ef;--task-hover:#e2e7ef}
+#guidedWorkspace .gw-task-group-head{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+#guidedWorkspace .gw-task-group-head>div{display:block;min-width:0}
+#guidedWorkspace .gw-task-group-head h3{font-size:15px;line-height:1.25;color:var(--task-ink);margin:0 0 2px}
+#guidedWorkspace .gw-task-group-head p{font-size:12px;line-height:1.4;color:var(--muted);margin:0}
+#guidedWorkspace .gw-task-group-icon{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:var(--task-icon);color:var(--task-accent);font-size:17px;font-weight:700}
+#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#guidedWorkspace .gw-task-diagnostics .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-width:0;min-height:76px;border-color:var(--task-border);background:var(--task-card);padding:10px 12px;gap:4px 10px;display:grid;grid-template-columns:30px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:start}
+#guidedWorkspace .gw-task-group .gw-choice>.gw-choice-icon{grid-column:1;grid-row:1 / span 2;align-self:center;width:30px;height:30px;font-size:16px}
+#guidedWorkspace .gw-task-group .gw-choice>strong,#guidedWorkspace .gw-task-group .gw-choice>small{grid-column:2;min-width:0;line-height:1.35;text-align:left;white-space:normal}
+/* Beta entries may add a tag or have no icon; keep them in a normal compact flow. */
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice.automation-marked,#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice:not(:has(>.gw-choice-icon)){display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+#guidedWorkspace .gw-task-group .gw-choice strong{color:var(--task-ink);font-size:14px}
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice small{color:var(--muted);font-size:12px;line-height:1.4}
+#guidedWorkspace .gw-task-group .gw-choice .gw-choice-icon{color:var(--task-accent);background:var(--task-icon)}
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice[data-gw-task="calibration"]{background:var(--task-primary)}
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice:hover,#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice[aria-pressed="true"]{border-color:var(--task-accent);background:var(--task-hover)}
+#guidedWorkspace .gw-task-group .gw-choice:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+#guidedWorkspace .gw-task-group .gw-choice[hidden]{display:none!important}
+html[data-theme="dark"] #guidedWorkspace .gw-task-group{--task-bg:#1c3041;--task-border:#54788f;--task-ink:#d4eaff;--task-accent:#9cd9ff;--task-icon:#31516c;--task-card:#203446;--task-hover:#2d536e;--task-primary:#294b64}
+html[data-theme="dark"] #guidedWorkspace .gw-task-verification{--task-bg:#1b3535;--task-border:#4b8279;--task-ink:#d4f5ed;--task-accent:#9bdac9;--task-icon:#294a46;--task-hover:#31564f}
+html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;--task-border:#64788f;--task-ink:#e0e9f4;--task-accent:#b8cee8;--task-icon:#3b4c60;--task-hover:#3a4d62}
+@media(max-width:790px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#guidedWorkspace.gw-home-mode .gw-main{padding:10px 12px}#guidedWorkspace .gw-task-group-head>div{display:block}}
+@media(max-width:520px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:minmax(0,1fr)}#guidedWorkspace .gw-task-group{padding:9px}#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-height:76px;padding:9px 10px}}

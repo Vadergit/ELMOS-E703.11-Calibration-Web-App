@@ -54,7 +54,7 @@ function setupDialog(id,closeId,header,snapshot){
 // Move only when necessary: preserve manual order, focus and keyboard tab order.
 function prioritizeAutomationCards(){
  const grid=document.querySelector('#gwPage0 .gw-columns');
- if(!grid)return;
+ if(!grid||grid.closest('.gw-task-group'))return;
  const cards=['acTile','autoVerifyHome','autoLoggingHome','clTile']
   .map(id=>$(id)).filter(el=>el&&el.parentElement===grid);
  cards.forEach((card,index)=>{

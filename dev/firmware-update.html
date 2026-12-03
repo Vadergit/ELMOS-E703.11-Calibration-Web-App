@@ -27,7 +27,11 @@
     .intro p, .note, figcaption { color: var(--muted); }
     .boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
     .board { padding: clamp(1rem, 2vw, 1.5rem); min-width: 0; border: 1px solid var(--line); border-radius: 1.15rem; background: var(--card); }
-    .version { color: var(--muted); font-size: .82em; white-space: nowrap; }
+    .version { color: var(--muted); font-size: .82em; white-space: normal; } 
+    .latest-firmware { margin: 1rem 0; padding: .85rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--panel); }
+    .latest-firmware button { width: 100%; }
+    .latest-firmware p { font-size: .9rem; }
+    .older-firmware { margin-top: 1rem; }
     .actions { margin-top: .9rem; min-height: 9.5rem; }
     .actions p { font-size: .9rem; }
     .buttons { display: flex; flex-wrap: wrap; gap: .45rem; }
@@ -101,10 +105,26 @@
   <div class="boards">
 
   <section class="board" aria-labelledby="esp32">
-    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.20 / v0.17 / v0.16 / v0.14</span></h2>
+    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.28</span></h2>
     <p>One-Wire und I²C. Wähle im USB-Dialog den ESP32-C3 SuperMini.</p>
+    <div class="latest-firmware">
+      <strong>v0.28 · Aktuelle Standardversion</strong>
+      <p class="note">Verbesserter One-Wire-Kaltstart mit automatischem, geprüftem RAM-Fallback bei Kommunikationsproblemen. Im Praxistest am betroffenen Sensor wiederholt erfolgreich. Reguläre Installationsversion; vollständige sensorübergreifende Hardwarevalidierung steht noch aus. Vorher Sensor abstecken und Abgleichdaten sichern.</p>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.28-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.28 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+      <p id="installerStatus" role="status">Installer wird geladen … Chrome oder Edge erforderlich.</p>
+      <noscript>Für den Browser-Installer muss JavaScript aktiv sein.</noscript>
+      <p><a href="plc-diagnostic-lab.html">PLC Diagnostic Lab V3 öffnen</a> · <a href="firmware/releases/esp32-c3/v0.28-combined/manifest.json">Firmware-Manifest</a></p><details><summary>Firmware-Dateien für manuelle Installation herunterladen</summary><p class="note">ESP32-C3 SuperMini · Flash-Adressen gemäss Manifest.</p><ul><li><a download href="firmware/releases/esp32-c3/v0.28-combined/bootloader.bin">bootloader.bin</a> · 0x0000</li><li><a download href="firmware/releases/esp32-c3/v0.28-combined/partitions.bin">partitions.bin</a> · 0x8000</li><li><a download href="firmware/releases/esp32-c3/v0.28-combined/boot_app0.bin">boot_app0.bin</a> · 0xE000</li><li><a download href="firmware/releases/esp32-c3/v0.28-combined/application.bin">application.bin</a> · 0x10000</li><li><a download href="firmware/releases/esp32-c3/v0.28-combined/SHA256SUMS.txt">SHA256SUMS.txt</a> · Prüfsummen</li></ul></details>
+    </div>
     <p class="note"><strong>Neu in v0.14:</strong> I²C-Erkennung auch für Sensoradressen 0x79–0x7F, einschliesslich 0x7D. Beide Adresspaare 0x6C/0x6D und 0x7C/0x7D am Sensor getestet. USB-Antworten werden vollständig gesendet, bevor der nächste Befehl verarbeitet wird. Die installierbare Firmware ist kompiliert. <strong>Der tatsächliche NVM-Schreibvorgang am Sensor ist noch nicht hardwarevalidiert.</strong> Nur mit einem entbehrlichen Testchip testen. Vor dem Firmwareupdate alle noch nicht gespeicherten Kalibrierdaten und das Original-NVM sichern. <a href="docs/ESP32_C3_PLC_TEST.md">Technische Details</a>.</p>
-    <div class="actions">
+    <details class="older-firmware"><summary>Ältere Firmwareversionen und Rückfallversionen anzeigen</summary><div class="actions">
+    <p class="note"><strong>v0.23 – Testfirmware:</strong> Erweiterte One-Wire-Startdiagnose. Noch nicht vollständig hardwarevalidiert. PLC-Prüfung unter Einstellungen bei aktivierten Expertenparametern; Kaltstarttests sind optional.</p>
+
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.27-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.27 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.26-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.26 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.25-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.25 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.24-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.24 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.23-combined-test/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.23 installieren (Test)</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+    <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.21-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.21 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
     <p class="note"><strong>v0.20 – Kombi-Firmware:</strong> Standard One-Wire/I²C und SSC Recovery ohne Firmwarewechsel. Recovery ist experimentell, nur für entbehrliche Testhardware; NVM-Reparatur kann den SSC unzugänglich machen. Kombi-Hardwarevalidierung noch nicht vollständig abgeschlossen.</p>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.20-combined-dev/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.20 installieren (Standard + Recovery)</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
     <p class="note">SSC Recovery direkt in der Aufgabenauswahl des Kalibrierassistenten öffnen.</p>
@@ -127,9 +147,7 @@
       <span slot="unsupported">Öffne diese Seite in Chrome oder Edge auf dem Computer.</span>
       <span slot="not-allowed">Öffne diese Seite über HTTPS oder localhost.</span>
     </esp-web-install-button>
-    <p id="installerStatus" role="status">Installer wird geladen …</p>
-    <noscript>Für den Browser-Installer muss JavaScript aktiv sein.</noscript>
-    </div>
+    </div></details>
     <figure>
       <div class="image-area">
         <div class="board-photo esp-photo">
@@ -273,22 +291,22 @@ function enableEspFlashFinish() {
   scan();
 }
 
-    import { setupProMicroInstaller } from './pro-micro-installer.js?v=0.29';
-    setupProMicroInstaller();
+    // Pro Micro must not block the ESP32 installer if its module fails.
+    import('./pro-micro-installer.js?v=0.29').then(m => m.setupProMicroInstaller()).catch(error => console.error('Pro Micro installer:',error));
     const installers = [...document.querySelectorAll('esp-web-install-button')];
     const status = document.getElementById('installerStatus');
     if (!window.isSecureContext || !('serial' in navigator)) {
-      installers.forEach(installer => { installer.hidden = true; });
-      status.textContent = 'Öffne diese Seite in Chrome oder Edge über HTTPS oder localhost.';
+      installers.forEach(installer => { installer.querySelector('button').disabled = true; });
+      status.textContent = !window.isSecureContext ? 'Installation benötigt HTTPS oder localhost.' : 'Dieser Browser unterstützt Web Serial nicht. Öffne diese Seite in Google Chrome oder Microsoft Edge auf dem Computer. Safari unterstützt das direkte USB-Flashen nicht.';
     } else {
       try {
         await import('https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module');
-        await customElements.whenDefined('esp-web-install-button');
-    enableEspFlashFinish();
+        if (!customElements.get('esp-web-install-button')) throw new Error('ESP Web Tools nicht registriert');
         installers.forEach(installer => { installer.querySelector('button').disabled = false; });
-        status.hidden = true;
-      } catch {
-        status.textContent = 'Installer konnte nicht geladen werden. Prüfe die Internetverbindung und lade die Seite neu.';
+        status.textContent = 'Bereit zur Installation. USB-Verbindung im Kalibrierassistenten vorher trennen.';
+        try { enableEspFlashFinish(); } catch (error) { console.warn('Finish extension:',error); }
+      } catch (error) {
+        status.textContent = 'Installer konnte nicht geladen werden: '+String(error.message || error)+'. Prüfe die Internetverbindung und lade die Seite neu.';
       }
     }
   </script>

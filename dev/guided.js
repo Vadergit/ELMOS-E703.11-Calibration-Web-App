@@ -6,7 +6,7 @@
 const ELMOS_GUIDED=(()=>{
  const $=id=>document.getElementById(id);
  const steps=[
-  ['Aufgabe','Was möchtest du machen?','Wähle dein Ziel. Danach stelle ich nur die dafür benötigten Fragen.'],
+  ['Aufgabe','Was möchtest du machen?','Wähle die gewünschte Aufgabe.'],
   ['Abgleich planen','Wie genau möchtest du abgleichen?','Lege zuerst fest, wie viele Druckpunkte und Temperaturstufen du benötigst.'],
   ['Sensor vorbereiten','Sensor und Referenzen definieren','Druckbereich, Referenzbedingungen und DSP-Endwert festlegen.'],
   ['Frontend einstellen','AFE optimal einstellen','Brückenpolarität, PGA1, Offset und PGA2 einstellen. Änderungen gehen nur ins RAM und werden rückgelesen.'],
@@ -26,7 +26,7 @@ const ELMOS_GUIDED=(()=>{
  const originalCaptureLabels=new Map();
  const subscriptions=[];
  const subscribe=(el,type,handler)=>{el.addEventListener(type,handler);subscriptions.push({el,type,handler})};
- const defaults={pCount:2,tCount:1,temps:[25],pmin:0,pmax:100,unit:'%',samples:12,outputLimit:32000,orderS:1,orderT:0};
+ const defaults={pCount:2,tCount:1,temps:[25],pmin:0,pmax:100,unit:'%',samples:12,outputLimit:30000,orderS:1,orderT:0};
  const state=()=>window.ELMOS_GUIDED_API?.state?.()||{chip:false,points:[],mode:'offline'};
  const VIEW_PREFERENCE_KEY='elmos-ui-last-view-v1';
  const SERIES_PREFERENCE_KEY='elmos-series-transfer-options-v1';
@@ -37,7 +37,7 @@ const ELMOS_GUIDED=(()=>{
   ['offset','AFE-Offset','Bei Abwahl: auf 0 setzen.',false],
   ['bridgeSupply','Brückenspannung','Bei Abwahl: Wert des neuen Sensors.',true],
   ['bridgeInvert','Brückenpolarität','Bei Abwahl: Wert des neuen Sensors.',true],
-  ['filter','ADC-Tiefpass','Bei Abwahl: Filter des neuen Sensors.',true],
+  ['filter','ADC-Tiefpass','Bei Abwahl: Standardpreset beim Erstabgleich, sonst vorhandener Filter.',false],
   ['dsp','DSP-Zielbereich','Bei Abwahl: Standardwert (±32’000 Digits).',false],
   ['output','Ausgang & Clipping','Bei Abwahl: Ausgang neu wählen.',true],
   ['alarm','Alarme & Fehler','Bei Abwahl: keine Alarmänderung übernehmen.',true]
@@ -90,18 +90,27 @@ const ELMOS_GUIDED=(()=>{
  function UI(){
   const sides=steps.map((v,i)=>'<button type="button" class="gw-sideitem" data-gw-side="'+i+'"><span class="gw-no">'+(i+1)+'</span><span>'+v[0]+'</span></button>').join('');
   return '<div class="gw-shell"><aside class="gw-sidebar"><div class="gw-backlogo"><span>◆</span> E703.11 · Geführter Abgleich</div><nav class="gw-sideitems">'+sides+'</nav><div class="gw-sidebar-footer">Die Originalsoftware bleibt jederzeit über «Klassisch» erreichbar.<div style="margin-top:9px">Laborversion · keine Hardwarefreigabe für NVM</div></div></aside><main class="gw-main"><div class="gw-topline"><span id="gwKicker" class="gw-kicker">Schritt 1</span><div class="gw-connection-top-actions"><span id="gwChipStatus" class="gw-chipstatus"></span><button type="button" id="gwConnectionToggle" class="gw-connection-link">Verbindung &amp; Diagnose</button></div></div><div class="gw-progressbar"><span id="gwProgress"></span></div><div class="gw-heading-row"><div><h2 class="gw-title" id="gwTitle"></h2><p class="gw-desc" id="gwDesc"></p></div><div class="gw-heading-actions"><button class="gw-preset gw-preset-launch" id="gwPresetLaunch" type="button" aria-haspopup="dialog" aria-controls="gwPresetDialog" hidden><strong>Preset laden</strong></button><button type="button" class="guided-home-top workspace-home" id="gwWorkspaceHome" data-workspace-home hidden title="Zur Aufgabenauswahl">↩ Aufgabenauswahl</button></div></div>'+
-   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span>Schnittstelle wählen, USB-Port öffnen. Der Programmer wird automatisch erkannt und bestätigt.</span></div><div class="gw-quick-actions"><label>Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-columns gw-six">'+
-    '<button class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Von der Messung über die DSP-Prüfung bis zur sicheren NVM-Programmierung.</small></button>'+
-    '<button class="gw-choice" data-gw-task="alarms"><span class="gw-choice-icon">⚑</span><strong>Alarme und Fehler ändern</strong><small>Bestehenden Sensor auslesen, Fehlerreaktionen einzeln anpassen und separat speichern.</small></button>'+
-    '<button class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Bereits kalibrierten Sensor prüfen und AODO-Ausgang neu konfigurieren.</small></button>'+
-    '<button type="button" class="gw-choice" data-gw-task="nvm"><span class="gw-choice-icon">▣</span><strong>Sensorbrücken-Rechner</strong><small>NVM-Daten importieren und Brückennullpunkt, Spanne, TK0 und TKR analysieren.</small></button>'+
-    '<button class="gw-choice" data-gw-task="inspect"><span class="gw-choice-icon">▤</span><strong>EEPROM / Diagnose</strong><small>Die bestehende Register- und EEPROM-Ansicht ohne geführten Abgleich öffnen.</small></button>'+
-    '<button class="gw-choice" data-gw-task="testlog"><span class="gw-choice-icon">◷</span><strong>Test / Logging</strong><small>Beliebige Sensortests durchführen, alle Telemetriedaten samt Notizen speichern.</small></button>'+
-    '<button class="gw-choice" data-gw-task="verification"><span class="gw-choice-icon">↕</span><strong>Nachmessung</strong><small>Druck- und Temperaturprüfungen mit Hysterese und frei wählbaren Prüfpunkten.</small></button>'+
-    '<button type="button" class="gw-choice" data-ssc-recovery><span class="gw-choice-icon">↻</span><strong>SSC Recovery</strong><small>One-Wire-Kommunikation wiederherstellen · ESP32-C3.</small></button>'+
-    '<button class="gw-choice" data-gw-task="archive"><span class="gw-choice-icon">▥</span><strong>Archiv</strong><small>Frühere Abgleiche und Tests suchen, Ergebnisse prüfen und vergleichen.</small></button></div>'+
+   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span>Schnittstelle wählen, USB-Port öffnen. Der Programmer wird automatisch erkannt und bestätigt.</span></div><div class="gw-quick-actions"><label>Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-task-groups">'+
+    '<section class="gw-task-group gw-task-configuration" aria-labelledby="gwTaskHeading-configuration"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">☷</span><div><h3 id="gwTaskHeading-configuration">Sensorabgleich &amp; Konfiguration</h3><p>Sensoren kalibrieren und Einstellungen verändern.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
+     '<button type="button" class="gw-choice" data-modular-open><span class="gw-choice-icon">⇄</span><strong>Modularer Abgleich</strong><small>Druck / Temperatur flexibel aufnehmen und fortsetzen.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Geführte Kalibrierung von AFE bis NVM.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Ausgangssignal neu konfigurieren.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="alarms"><span class="gw-choice-icon">⚑</span><strong>Alarme und Fehler ändern</strong><small>Fehlerreaktionen und Alarme einstellen.</small></button>'+
+    '</div></section>'+
+    '<section class="gw-task-group gw-task-verification" aria-labelledby="gwTaskHeading-verification"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">↗</span><div><h3 id="gwTaskHeading-verification">Prüfung &amp; Dokumentation</h3><p>Sensoren vermessen, überprüfen und Ergebnisse dokumentieren.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
+     '<button type="button" class="gw-choice" data-gw-task="verification"><span class="gw-choice-icon">↕</span><strong>Nachmessung</strong><small>Druck- und Temperaturprüfungen.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="testlog"><span class="gw-choice-icon">◷</span><strong>Test / Logging</strong><small>Messwerte erfassen und speichern.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="archive"><span class="gw-choice-icon">▥</span><strong>Archiv</strong><small>Frühere Abgleiche und Tests öffnen.</small></button>'+
+    '</div></section>'+
+    '<section class="gw-task-group gw-task-diagnostics" aria-labelledby="gwTaskHeading-diagnostics"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">⚙</span><div><h3 id="gwTaskHeading-diagnostics">Diagnose &amp; Service</h3><p>Sensorzustand analysieren, Fehler suchen und beheben.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
+     '<button type="button" class="gw-choice" data-gw-task="nvm"><span class="gw-choice-icon">▣</span><strong>Sensorbrücken-Rechner</strong><small>Impedanz, Nullpunkt, Hub und Temperaturkoeffizienten.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="inspect"><span class="gw-choice-icon">▤</span><strong>EEPROM / Diagnose</strong><small>Register und NVM-Daten analysieren.</small></button>'+
+     '<button type="button" class="gw-choice" data-sensor-compare><span class="gw-choice-icon">⇄</span><strong>Sensoren vergleichen</strong><small>Sensoren und gespeicherte Datensätze vergleichen.</small></button>'+
+     '<button type="button" class="gw-choice" data-ssc-recovery><span class="gw-choice-icon">↻</span><strong>SSC Recovery</strong><small>One-Wire-Kommunikation wiederherstellen · ESP32-C3.</small></button>'+
+    '</div></section>'+
+    '</div>'+
     '<div class="gw-alert">Für den Sensorbrücken-Rechner und das Archiv ist keine Sensorverbindung erforderlich. Für den geführten Sensorabgleich muss zuerst der Chip über USB erkannt werden.</div></div>'+
-   '<div id="gwPage1" class="gw-page" hidden><div class="gw-preset-grid">'+
+    '<div id="gwPage1" class="gw-page" hidden><div class="gw-preset-grid">'+
     '<button class="gw-preset" data-gw-preset="quick"><strong>Schnell</strong><small>0–100 % · 2 Druckpunkte, ohne Temperaturkorrektur.</small></button>'+
     '<button class="gw-preset" data-gw-preset="tk0"><strong>TK0 · 3 Punkte</strong><small>Nullpunkt-Temperaturgang und Druckspanne · ohne TKE.</small></button>'+
      '<button class="gw-preset" data-gw-preset="tke"><strong>TK0 + TKE · 4 Punkte</strong><small>Nullpunkt und Empfindlichkeit temperaturabhängig kalibrieren.</small></button>'+
@@ -177,6 +186,7 @@ const ELMOS_GUIDED=(()=>{
     '<label id="gwConnectionPowerWrap" class="gw-connection-power" hidden><input id="gwConnectionPowerCycle" type="checkbox" checked disabled> Sensorversorgung automatisch gesteuert (ESP32 GPIO10 / Pro Micro D7)</label>'+
     '<p id="gwConnectionPowerHint" class="gw-connection-hint" hidden>Der integrierte Lastschalter ermöglicht den automatischen Sensorneustart. Kein zusätzliches NVM-Schreiben.</p>'+
     '<div class="gw-panel-actions"><button id="gwConnectionApply" class="primary" type="button">Protokoll übernehmen &amp; verbinden</button><button id="gwConnectionChoose" type="button">Anderen USB-Port auswählen</button></div><p class="gw-connection-hint">Ein neuer Sensor erhält eine neue Chip-UID-Prüfung. Ein bisheriger Abgleich wird vor dem Wechsel separat abgeschlossen oder als unvollständig archiviert. Keine NVM-Programmierung.</p>'+
+    '<div class="gw-fields" style="margin:12px 0" aria-label="Erkannter Programmer"><div><small class="muted">Angeschlossener Programmer</small><div><strong id="gwDetectedProgrammer">—</strong></div></div><div><small class="muted">Firmware-Version</small><div><strong id="gwDetectedFirmware">—</strong></div></div></div>'+
     '<div class="gw-alert" id="gwConnectionStatus" role="status">Verbindungsstatus wird abgefragt.</div></section>'+
     '<section class="gw-tile"><h3>Verbindung beheben</h3><p>Falls der Adapter verbunden ist, aber der Sensor nicht antwortet, kannst du die Register nur lesend prüfen und das USB-Protokoll zur Fehlersuche speichern.</p>'+
     '<div class="gw-panel-actions"><button id="gwConnectionReinit" type="button">Sensor erneut erkennen</button><button id="gwConnectionLog" type="button">USB-Protokoll herunterladen</button><button id="gwConnectionDiagnose" data-gw-expert hidden type="button">Registerdiagnose (nur lesen)</button><button id="gwConnectionStartup" data-gw-expert hidden type="button">1-Wire-Lesetest (12 s)</button></div>'+
@@ -227,6 +237,8 @@ const ELMOS_GUIDED=(()=>{
   moveLabel('expertScaleEnable','gwOutputFields');
   moveLabel('psscVdd','gwVddHolder');
   moveLabel('psscS0','gwS0Holder');moveLabel('psscS1','gwS1Holder');
+  moveId('outputReferenceEdit','gwExpertOutputFields');
+  moveId('outputAnalogProposal','gwOutputStatuses');
   moveId('psscDefaultScaling','gwScalingActions');
   for(const id of ['expertScaleGain','expertScaleOffset'])moveLabel(id,'gwExpertOutputFields');
   for(const id of ['expertOutputPreset','expertOutputStage','outputNvmRead'])moveId(id,'gwOutputActions');
@@ -245,7 +257,8 @@ const ELMOS_GUIDED=(()=>{
   moveId('nvmWriteStatus','gwNvmWrite');
   moveId('nvmDiffDetails','gwNvmDetails');
   moveId('nvmRestartControls','gwPostBoot');
-  document.querySelectorAll('[data-gw-task]').forEach(button=>button.addEventListener('click',()=>openTask(button.dataset.gwTask)));
+  document.querySelectorAll('[data-gw-task]').forEach(button=>button.addEventListener('click',()=>openTask(button.dataset.gwTask))); document.querySelectorAll('[data-modular-open]').forEach(button=>button.addEventListener('click',()=>window.ELMOS_MODULAR?.open()));
+  document.querySelectorAll('[data-sensor-compare]').forEach(button=>button.addEventListener('click',()=>{if(window.ELMOS_TEST_LOGGER?.isBusy?.()||!window.ELMOS_SENSOR_COMPARE?.open?.('home'))msg('Bitte laufende Vorgänge zuerst abschliessen oder die App neu laden.','warn')}));
   $('gwStartRetry').addEventListener('click',()=>openTask('calibration'));
   $('gwStartCancel').addEventListener('click',()=>{
    if(startRecoveryMode==='wait'){startWaitCancelled=true;$('gwStartCancel').disabled=true;return;}
@@ -549,15 +562,15 @@ const ELMOS_GUIDED=(()=>{
  function updateOutputPresentation(s=state()){
   const page=$('gwPage7'),calibration=task==='calibration';
   page.classList.toggle('gw-output-calibration',calibration);
-  page.classList.toggle('gw-output-no-reread',calibration&&s.nvmBackupVerified);
-  const simpleAnalog=calibration&&!$('expertMode').checked&&['1','2','3'].includes($('expertOutputMode').value);
+  page.classList.toggle('gw-output-no-reread',(calibration||task==='output')&&s.currentNvmBackup);
+  const simpleAnalog=(calibration||task==='output')&&!$('expertMode').checked&&['1','2','3'].includes($('expertOutputMode').value);
   page.classList.toggle('gw-output-auto-analog',simpleAnalog);
-  $('gwOutputSkipAlarm').hidden=stage!==7||!calibration||connectionOpen||!!nextSensorPending;
+  $('gwOutputSkipAlarm').hidden=stage!==7||!(calibration||task==='output')||connectionOpen||!!nextSensorPending;
   $('gwOutputSkipAlarm').disabled=!outputNavigationReady(s);
-  if(stage===7)$('gwNext').textContent=calibration?'Weiter zu Alarmen & Fehlern':'Weiter';
+  if(stage===7)$('gwNext').textContent='Weiter zu Alarmen & Fehlern';
  }
  function outputNavigationReady(s){
-  return !!(s.chip&&s.calVerified&&!s.connectionBusy&&!s.outputScalingRequired&&s.calibrationOutputConfirmed&&!fixedFitBusy);
+  return !!(s.chip&&!s.connectionBusy&&!s.nvmBusy&&!fixedFitBusy&&(task==='output'?s.outputReady:s.calVerified&&!s.outputScalingRequired&&s.calibrationOutputConfirmed));
  }
  // Move the original status element, not a copy. Its original classic-view
  // placeholder is retained by moveId, so restoring classic remains unchanged.
@@ -922,10 +935,13 @@ const ELMOS_GUIDED=(()=>{
   const s=state(),working=connectionBusy||s.connectionBusy;
   const connected=!!s.chip,usb=!!s.usbConnected;
   const current=s.iface==='plc'?'1-Wire':s.iface==='i2c'?'I²C':s.iface==='spi'?'SPI':'unbekannt';
+  const info=s.programmerInfo||{};
+  $('gwDetectedProgrammer').textContent=info.status==='demo'?'Demo / Simulation':!usb?'Nicht verbunden':info.status==='confirmed'?(info.name||'Unbekannt'):'USB verbunden · nicht bestätigt';
+  $('gwDetectedFirmware').textContent=info.status==='confirmed'?(info.firmware||'Version nicht erkannt'):'—';
   const status=$('gwConnectionStatus');
   status.className='gw-alert '+(connected?'success':usb?'warn':'');
   status.textContent=(connected?'Sensor erkannt, UID '+(s.uid||'nicht bekannt')+'. ':s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':usb?'USB-Adapter verbunden, Sensor nicht erkannt. ':'Noch kein USB-Adapter verbunden. ')+
-   (usb?(s.programmerConfirmed?'Programmer bestätigt: '+(s.bridgeBoard||'ELMOS SSP3')+'. ':'Programmer noch nicht bestätigt. '):'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'');
+   (usb&&info.status!=='confirmed'?'Programmer noch nicht bestätigt. ':'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'');
   for(const id of ['gwConnectionApply','gwConnectionChoose','gwConnectionReinit','gwConnectionDiagnose','gwConnectionStartup','gwConnectionMagic'])
    $(id).disabled=working;
   $('gwConnectionReinit').disabled=working||!usb;
@@ -1046,13 +1062,13 @@ const ELMOS_GUIDED=(()=>{
   if(stage===4&&plan)renderCapture();
   if(stage===5||stage===6||stage===7||stage===9){
    // Reflect the same guarded source-of-truth as the classic buttons.
-   const text=stage===5?s.calStaged?'Koeffizienten im RAM bestätigt':'Noch keine bestätigte RAM-Übernahme':stage===6?s.calVerified?'DSP-Prüfung abgeschlossen':'DSP-Prüfung ausstehend':stage===7?(outputNavigationReady(s)?'Ausgangskonfiguration geprüft und vorgemerkt':s.outputScalingRequired?'Ausgangsskalierung für den aktuellen DSP-Bereich bestätigen':'Ausgangskonfiguration prüfen und vormerken'):s.nvmDone?'NVM-Schreiben bestätigt':'NVM-Schreiben noch nicht bestätigt';
+   const text=stage===5?s.calStaged?'Koeffizienten im RAM bestätigt':'Noch keine bestätigte RAM-Übernahme':stage===6?s.calVerified?'DSP-Prüfung abgeschlossen':'DSP-Prüfung ausstehend':stage===7?(outputNavigationReady(s)?'Ausgangskonfiguration geprüft und vorgemerkt':s.outputScalingRequired?'Ausgangsskalierung für den aktuellen DSP-Bereich bestätigen':'Ausgang berechnen, prüfen und vormerken'):s.nvmDone?'NVM-Schreiben bestätigt':'NVM-Schreiben noch nicht bestätigt';
    setText('gwFooterHint',text);
   }
   const autoAfe=window.ELMOS_GUIDED_AUTO_AFE;
   if(stage===3)autoAfe?.sync?.();
   if(autoAfe?.isBusy?.()){$('gwPrevious').disabled=true;$('gwConnectionToggle').disabled=true;for(const side of root.querySelectorAll('[data-gw-side]'))side.disabled=true;}
-  const ready=stage===3?(autoAfe?.ready?.()??true):stage===4?!!plan&&!s.capturePending&&s.calibrationReady!==false&&plan.points.every(p=>pointRecord(p)):stage===5?!!s.calStaged:stage===6?!!s.calVerified:stage===7&&task==='calibration'?outputNavigationReady(s):stage===9?!!s.nvmDone:true;
+  const ready=stage===3?(autoAfe?.ready?.()??true):stage===4?!!plan&&!s.capturePending&&s.calibrationReady!==false&&plan.points.every(p=>pointRecord(p)):stage===5?!!s.calStaged:stage===6?!!s.calVerified:stage===7&&(task==='calibration'||task==='output')?outputNavigationReady(s):stage===9?!!s.nvmDone:true;
   $('gwNext').disabled=fixedFitBusy||!!autoAfe?.isBusy?.()||!s.chip||(stage===10?nextSensorBusy||!s.nvmDone:!ready);
   if(stage===3)updateAfeTelemetry();
   if(stage===10)updateFinishTelemetry();
@@ -1077,6 +1093,8 @@ const ELMOS_GUIDED=(()=>{
   if($('gwPresetLaunch').hidden&&$('gwPresetDialog').open)$('gwPresetDialog').close();
   root.querySelector('.gw-footer').hidden=swapping||connectionOpen;
   root.classList.toggle('gw-logger-mode',loggerPage&&!connectionOpen);
+  const homePage=stage===0&&!connectionOpen&&!swapping;
+  root.classList.toggle('gw-home-mode',homePage);
   $('gwLogPage').hidden=connectionOpen||!loggerPage;
   for(let i=0;i<steps.length;i++){
    $('gwPage'+i).hidden=connectionOpen||swapping||i!==stage;
@@ -1086,7 +1104,7 @@ const ELMOS_GUIDED=(()=>{
    side.classList.toggle('is-done',visited.has(i)&&i!==stage);
    side.setAttribute('aria-current',i===stage?'step':'false');
   }
-  $('gwKicker').textContent=connectionOpen?'Verbindung / Diagnose':loggerPage?'Sensor-Testprotokoll':'Schritt '+(stage+1)+' von '+steps.length;
+  $('gwKicker').textContent=connectionOpen?'Verbindung / Diagnose':loggerPage?'Sensor-Testprotokoll':homePage?'Aufgabenauswahl':'Schritt '+(stage+1)+' von '+steps.length;
   $('gwTitle').textContent=connectionOpen?'Sensor verbinden und Protokoll prüfen':swapping?'Nächsten Sensor anschliessen':loggerPage?'Test / Logging':steps[stage][1];
   $('gwDesc').textContent=connectionOpen?'USB-Adapter, Chip-Schnittstelle und Diagnose direkt im geführten Modus bedienen.':swapping?'Wechsle den Sensor, um den Serienabgleich fortzusetzen.':loggerPage?
    'Sensorwerte in frei wählbaren Intervallen aufzeichnen, mitteln und mit Notizen archivieren.':
@@ -1107,7 +1125,7 @@ const ELMOS_GUIDED=(()=>{
    void refreshSwapPort();
    return;
   }
-  setText('gwFooterHint','E703.11 · Kalibrierassistent');
+  setText('gwFooterHint',homePage?'E703.11 · Kalibrierassistent · Laborversion · keine Hardwarefreigabe für NVM':'E703.11 · Kalibrierassistent');
   if(stage===0)document.querySelectorAll('[data-gw-task]').forEach(x=>{
    x.setAttribute('aria-pressed',String(x.dataset.gwTask===task));
   });
@@ -1225,11 +1243,14 @@ const ELMOS_GUIDED=(()=>{
   if(task==='calibration'){
    if(!s.calVerified){msg('Zuerst die unabhängige DSP-Prüfung abschliessen.','warn');return false;}
    if(s.outputScalingRequired||!s.calibrationOutputConfirmed){
-    msg('Bitte zuerst «Ausgangskonfiguration prüfen und vormerken» erfolgreich abschliessen. Die Messpunkte bleiben erhalten.','warn');return false;
+    msg('Bitte zuerst «Ausgang berechnen, prüfen und vormerken» erfolgreich abschliessen. Die Messpunkte bleiben erhalten.','warn');return false;
    }
   }
+  if(task==='output'&&(!s.outputReady||s.nvmBusy)){
+   msg('Bitte zuerst «Ausgang berechnen, prüfen und vormerken» erfolgreich abschliessen.','warn');return false;
+  }
   if(skip){
-   if(task!=='calibration')return false;
+   if(task!=='calibration'&&task!=='output')return false;
    $('gwUseAlarms').checked=false;$('gwAlarmConfigArea').hidden=true;
    window.ELMOS_GUIDED_API.skipAlarms();
    goto(9);return true;
@@ -1265,7 +1286,7 @@ const ELMOS_GUIDED=(()=>{
    if(task==='calibration'){
     window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
     msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn');
-    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({seriesRetryArchiveId,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
+    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
     catch(e){showStartRecovery(null);if(startWaitCancelled&&!seriesSettings){msg('Start abgebrochen.','warn');return;}msg('Neuer Abgleich konnte nicht vorbereitet werden: '+e.message,'error');if(!seriesSettings)showStartRecovery('error');return;}
    }
    if(task==='calibration'&&!seriesSettings){
@@ -1275,10 +1296,20 @@ const ELMOS_GUIDED=(()=>{
    msg('Ausgangskonfiguration wird gesichert: RAM und alle 64 NVM-Wörter lesen. Das kann einen Moment dauern.','warn');
    try{
     if(task==='output'||task==='alarms'){
-     if(!window.ELMOS_ARCHIVE?.active)await window.ELMOS_ARCHIVE?.begin('output');
-     else if(window.ELMOS_ARCHIVE.current?.type!=='output')throw Error('Ein anderes Prüfprotokoll läuft. Bitte zuerst abschliessen.');
+     const archive=window.ELMOS_ARCHIVE;
+     if(archive?.active&&(archive.current?.type!=='output'||archive.current?.chipUID!==s.uid))throw Error('Ein anderes Prüfprotokoll läuft. Bitte zuerst abschliessen.');
+     if(task==='output'){
+      // Require a fresh, UID/session-bound NVM backup before opening the form.
+      // The archive snapshot reuses this verified image, avoiding a second scan.
+      await window.ELMOS_GUIDED_API.prepareStandaloneOutput();
+     }
+     if(!archive?.active)await archive?.begin('output');
+     if(task==='output'){
+      const current=state();
+      if(!current.chip||current.uid!==s.uid||!current.currentNvmBackup)throw Error('Original-NVM oder Sensorverbindung nicht bestätigt. Bitte Ausgangsänderung erneut starten.');
+     }
     }else await window.ELMOS_ARCHIVE?.ensureCalibration();
-   }catch(e){msg('Archivierung vor dem Abgleich erforderlich: '+e.message,'error');return}
+   }catch(e){msg((task==='output'?'Ausgangsänderung konnte nicht vorbereitet werden: ':'Archivierung vor dem Abgleich erforderlich: ')+e.message,'error');return}
    if(seriesSettings){
     const current=state();
     if(!current.chip||current.uid!==s.uid)throw Error('Sensorverbindung hat sich geändert.');

@@ -1,0 +1,14 @@
+name: DEV modular calibration regression
+on:
+  push:
+    branches: ['dev/modular-calibration', main]
+    paths: ['dev/**', '.github/workflows/modular-calibration.yml']
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check dev/app.js && node --check dev/beta-runtime/app.js && node --check dev/guided.js && node --check dev/modular-calibration.js && node --test dev/modular-calibration.test.cjs

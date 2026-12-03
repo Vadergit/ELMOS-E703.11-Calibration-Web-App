@@ -2100,3 +2100,54 @@ window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
  "Merken": "Save",
  "Der Browser zeigt nur den Ordnernamen. Ein hier eingetragener Pfad dient ausschliesslich der Anzeige und ändert den tatsächlichen Speicherort nicht.": "The browser only reveals the folder name. A manually entered path is for display only and does not change the actual storage folder."
 });
+
+window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
+ "Persönliche Einstellungen":"Personal settings",
+ "← Zurück":"← Back",
+ "Standardangaben für neue Prüfungen und Protokolle. Darstellung, Logo und PDF-Layout werden automatisch gespeichert. Persönliche Angaben mit «Speichern» übernehmen. Alles bleibt lokal in diesem Browser.":"Defaults for new tests and reports. Appearance, logo and PDF layout are saved automatically. Use Save for personal details. Everything stays in this browser.",
+ "Anleitung im Wiki ↗":"Wiki guide ↗",
+ "Sprache, Farbmodus und Bedienung":"Language, theme and interface",
+ "Vorgaben für neue Messungen und Prüfprotokolle":"Defaults for new measurements and reports",
+ "Firma und Prüfstand":"Company and test bench",
+ "Stammdaten und wiederkehrende Prüfmittel":"Organisation and recurring test equipment",
+ "PDF-Gestaltung":"PDF design",
+ "Protokollkopf, Firmenlogo und Bilder gestalten. Änderungen werden direkt in der Vorschau angezeigt und automatisch gespeichert.":"Customise the report header, logo and photos. Changes appear in the preview and are saved automatically.",
+ "Protokollkopf und Bilder":"Report header and photos",
+ "Firmenlogo":"Company logo",
+ "Beispielbilder anzeigen":"Show sample photos",
+ "Ungespeicherte Angaben":"Unsaved details",
+ "Persönliche Angaben gespeichert.":"Personal details saved.",
+ "Live-Vorschau · Nachmessungsprotokoll":"Live preview · verification report"
+});
+
+window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
+ "DUT-Nr. (optional)":"DUT No. (optional)",
+ "Produkt / Prüfling (optional)":"Product / DUT (optional)",
+ "Auftrag / Projekt (optional)":"Order / Project (optional)",
+ "Wird als PDF-Titel und im Archiv verwendet. Ohne Name wird die Prüfart als Titel angezeigt.":"Used as the PDF title and in the archive. Without a name, the test type is shown.",
+ "PNG, JPG oder SVG, max. 10 MB. Das Logo ist optional.":"PNG, JPG or SVG, max. 10 MB. The logo is optional."
+});
+
+window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {"Angezeigte Informationen":"Displayed information","Nur die PDF-Darstellung ändert sich. Alle erfassten Daten bleiben im Archiv und CSV erhalten. Messwerte, Ergebnisse und Warnungen bleiben sichtbar.":"Only the PDF presentation changes. All recorded data remains in the archive and CSV. Measurements, results and warnings stay visible.","Nicht definierte Angaben ausblenden":"Hide undefined information","Spalten für Informationen":"Information columns","Automatisch (Layout)":"Automatic (layout)","1 Spalte":"1 column","2 Spalten":"2 columns","3 Spalten":"3 columns","Anzeige zurücksetzen":"Reset display","Identifikation":"Identification","Auftrag / Projekt":"Order / Project","Produkt / Prüfling":"Product / DUT","DUT-Nr.":"DUT No.","Chip-UID":"Chip UID","USER-ID":"User ID","Protokoll-ID":"Report ID","Beginn":"Started","Ende":"Ended","Technische Informationen":"Technical information","Kalibrierwerkzeug":"Calibration tool","Verwendeter Adapter":"Adapter used","Adapter-Version":"Adapter version","Kommunikation":"Interface","Web-App-Version":"Web app version","Dauer":"Duration","Prüfdokumentation":"Test documentation","Firma":"Company","Abteilung":"Department","Prüfer":"Examiner","Kürzel":"Initials","Prüfort / Prüfstand":"Test location / bench","Prüfmittel":"Test equipment","Kalibrierzertifikat / Referenz":"Calibration certificate / reference","Zusätzliche Informationen":"Additional information","Prüfbedingungen · Nachmessung":"Test conditions · verification","Prüfart":"Test type","Kalibrierter Druckbereich":"Calibrated pressure range","Messspanne":"Full scale","Prüfpunkte eingegeben als":"Verification points entered as","Ursprüngliche Prüfreihe":"Original setpoint series","Digitale Messwertquelle":"Digital measurement source","Max. Druckabweichung":"Max. pressure deviation","Temperaturtoleranz":"Temperature tolerance","Drucksensortyp":"Pressure sensor type","Referenzdruckart":"Pressure reference type","Umgebungsdruck":"Ambient pressure","Umgebungstemperatur":"Ambient temperature"});
+
+/* Task dashboard translations. */
+Object.assign(window.ELMOS_TRANSLATIONS_EN,{
+  "Wähle die gewünschte Aufgabe.": "Select the desired task.",
+  "E703.11 · Kalibrierassistent · Laborversion · keine Hardwarefreigabe für NVM": "E703.11 · Calibration assistant · Laboratory version · NVM operation not hardware-qualified",
+  "Sensorabgleich & Konfiguration": "Calibration & configuration",
+  "Sensoren kalibrieren und Einstellungen verändern.": "Calibrate sensors and change settings.",
+  "Geführte Kalibrierung von AFE bis NVM.": "Guided calibration from AFE to NVM.",
+  "Ausgangssignal neu konfigurieren.": "Reconfigure the output signal.",
+  "Fehlerreaktionen und Alarme einstellen.": "Configure alarms and fault responses.",
+  "Prüfung & Dokumentation": "Verification & documentation",
+  "Sensoren vermessen, überprüfen und Ergebnisse dokumentieren.": "Measure and verify sensors and document results.",
+  "Druck- und Temperaturprüfungen.": "Pressure and temperature verification.",
+  "Messwerte erfassen und speichern.": "Record and save measurements.",
+  "Frühere Abgleiche und Tests öffnen.": "Open previous calibrations and tests.",
+  "Diagnose & Service": "Diagnostics & service",
+  "Sensorzustand analysieren, Fehler suchen und beheben.": "Analyse sensor condition, identify and resolve faults.",
+  "Impedanz, Nullpunkt, Hub und Temperaturkoeffizienten.": "Impedance, offset, span and temperature coefficients.",
+  "Register und NVM-Daten analysieren.": "Analyse registers and NVM data.",
+  "Sensoren und gespeicherte Datensätze vergleichen.": "Compare sensors and saved data sets.",
+  "One-Wire-Kommunikation wiederherstellen · ESP32-C3.": "Restore One-Wire communication · ESP32-C3."
+});

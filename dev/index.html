@@ -208,6 +208,7 @@ button.danger{background:#9e3e34;border-color:#9e3e34;color:#fff}button.danger:h
 .settings-panel-head button{font-size:11px;padding:6px 9px}
 .settings-panel .settings-body{display:grid;gap:13px}
 .settings-panel .toggle{font-size:13px}
+#betaFeatureSettings [hidden],#settingsAutoReconnectInfo[hidden]{display:none!important}
 .settings-panel .settings-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .settings-panel .settings-fields label{display:block;min-width:0;font-size:11px;font-weight:650;color:#53667b}
 .settings-panel .settings-fields input,.settings-panel .settings-fields select{margin-top:5px;min-height:34px;padding:6px 8px;width:100%;font-size:12px}
@@ -298,6 +299,7 @@ button.danger{background:#9e3e34;border-color:#9e3e34;color:#fff}button.danger:h
 .output-endpoint-row input{width:100%;min-width:0}
 .output-preview{margin:10px 0 0;padding:10px;border-radius:8px;border:1px solid #cce1d6;background:#f4fbf7;color:#285e48;font-size:12px;line-height:1.5}
 .output-preview.invalid{border-color:#edc5c4;background:#fff7f7;color:#9d3736}
+.output-preview.pending{border-color:var(--line);background:var(--panel-subtle);color:var(--ink)}
 .output-errors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .output-errors label{min-width:0}
 .output-errors select{width:100%;margin-top:4px}
@@ -739,6 +741,7 @@ html[data-theme="dark"] #nvmWriteStatus[data-state="error"]{background:#3b1f29;c
 html[data-theme="dark"] #nvmWriteStatus[data-state="success"]{background:#15392c;color:#d2f4de}
 /* Prominent one-shot DSP/AFE calculation warning. No sensor writes from this dialog. */
 .dsp-risk-dialog{width:min(560px,calc(100vw - 26px));max-height:calc(100dvh - 36px);overflow:auto;border:2px solid #b84851;border-radius:16px;background:var(--paper);color:var(--ink);padding:24px;box-shadow:0 20px 74px #2a16294d}
+.dsp-risk-dialog.output-reference-neutral{border-color:var(--line)} .output-reference-neutral .dsp-risk-symbol{display:none} .output-reference-neutral .dsp-risk-eyebrow{color:inherit} .output-reference-neutral #outputRiskAdvice{background:var(--panel-subtle);border-color:var(--line);color:var(--ink)}
 .dsp-risk-dialog::backdrop{background:rgba(12,23,37,.66)}
 .dsp-risk-heading{display:flex;align-items:center;gap:14px;margin:0 0 16px}
 .dsp-risk-symbol{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:12px;background:#a8303d;color:#fff;font-weight:800;font-size:30px}
@@ -801,9 +804,9 @@ button.workspace-home[hidden]{display:none!important}
 #guidedHomeConfirmStatus{color:var(--red)}
 #guidedHomeConfirmStatus[hidden]{display:none!important}
 @media(max-width:700px){.guided-home-top{padding:6px 10px;font-size:12px}}
-</style><link rel="stylesheet" href="guided.css?v=0.7.318"><link rel="stylesheet" href="interface.css?v=0.7.318"><link rel="stylesheet" href="theme.css?v=0.7.9"><link rel="stylesheet" href="verification-guide.css?v=0.7.78"><link rel="stylesheet" href="calibration-graph.css?v=0.7.83"><link rel="stylesheet" href="archive-photos.css?v=0.7.73"><link rel="stylesheet" href="settings-refresh.css?v=0.7.77"><link rel="stylesheet" href="classic-compact.css?v=0.7.100"><link rel="stylesheet" href="eeprom-config-overview.css?v=0.7.121"><link rel="stylesheet" href="nvm-reconstruction.css?v=0.7.318"><link rel="stylesheet" href="formula-view.css?v=4">
-<style>#guidedWorkspace .ptc-offline-diagnostic{display:none!important}</style><style>.ptc-help{display:inline-grid;place-items:center;vertical-align:middle;width:20px;height:20px;padding:0;border-radius:50%;font-size:12px;line-height:1;color:var(--blue);background:var(--paper);border:1px solid var(--line);cursor:pointer}#gwPtcCurrent{margin:8px 0;line-height:1.5}</style><style>#gwPtcProgress{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--blue)}#gwPtcProgress[hidden]{display:none!important}#gwPtcProgress .gw-ptc-spinner{width:22px;height:22px;flex:none;border:3px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:gw-ptc-spin .85s linear infinite}@keyframes gw-ptc-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#gwPtcProgress .gw-ptc-spinner{animation:none}}</style></head><body data-app-version="0.7.318" data-app-channel="dev"><script>window.ELMOS_DEV_HARDWARE_ONLY=!["localhost","127.0.0.1","[::1]"].includes(location.hostname);if(window.ELMOS_DEV_HARDWARE_ONLY){const u=new URL(location.href);if(u.searchParams.has("demo")){u.searchParams.delete("demo");history.replaceState(null,"",u.href)}};</script><style>body[data-app-channel="dev"] #settingsDemoSection{display:none!important}</style><style>#gwPtcFields[hidden],#gwPtcTol[hidden],#gwEocFields[hidden],#gwEocTol[hidden],#gwPtcRealAnchor[hidden],#gwPtcRealHint[hidden],#gwPtcDemoPressure[hidden]{display:none!important}</style><script>window.ELMOS_PTC_DEV=true;</script><div class="wrap"><header class="top">
-<div class="brand"><div class="logo" aria-hidden="true">E</div><div><div class="eyebrow">E703.11 · PSSC · DEV v0.7.318</div><h1>Kalibrierassistent</h1></div></div>
+</style><link rel="stylesheet" href="guided.css?v=0.7.368-M1"><link rel="stylesheet" href="interface.css?v=0.7.368-M1"><link rel="stylesheet" href="theme.css?v=0.7.9"><link rel="stylesheet" href="verification-guide.css?v=0.7.368-M1"><link rel="stylesheet" href="calibration-graph.css?v=0.7.83"><link rel="stylesheet" href="archive-photos.css?v=0.7.73"><link rel="stylesheet" href="settings-refresh.css?v=0.7.77"><link rel="stylesheet" href="classic-compact.css?v=0.7.100"><link rel="stylesheet" href="eeprom-config-overview.css?v=0.7.121"><link rel="stylesheet" href="nvm-reconstruction.css?v=0.7.368-M1"><link rel="stylesheet" href="formula-view.css?v=4">
+<style>#guidedWorkspace .ptc-offline-diagnostic{display:none!important}</style><style>.ptc-help{display:inline-grid;place-items:center;vertical-align:middle;width:20px;height:20px;padding:0;border-radius:50%;font-size:12px;line-height:1;color:var(--blue);background:var(--paper);border:1px solid var(--line);cursor:pointer}#gwPtcCurrent{margin:8px 0;line-height:1.5}</style><style>#gwPtcProgress{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--blue)}#gwPtcProgress[hidden]{display:none!important}#gwPtcProgress .gw-ptc-spinner{width:22px;height:22px;flex:none;border:3px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:gw-ptc-spin .85s linear infinite}@keyframes gw-ptc-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#gwPtcProgress .gw-ptc-spinner{animation:none}}</style></head><body data-app-version="0.7.368-M1"><style>#gwPtcFields[hidden],#gwPtcTol[hidden],#gwEocFields[hidden],#gwEocTol[hidden],#gwPtcRealAnchor[hidden],#gwPtcRealHint[hidden],#gwPtcDemoPressure[hidden]{display:none!important}</style><script>window.ELMOS_PTC_DEV=true;</script><div class="wrap"><header class="top">
+<div class="brand"><div class="logo" aria-hidden="true">E</div><div><div class="eyebrow">E703.11 · PSSC · v0.7.368-M1</div><h1>Kalibrierassistent</h1></div></div>
 <div class="live-overview" role="group" aria-label="Live-Sensorwerte: zuerst Temperatur, danach Druck und Sensorwert">
   <div class="live-kpi" title="ADC_T · Temperatur-Rohwert, keine direkte Temperatur in °C."><span class="live-kpi-label">ADC_T</span><span class="live-kpi-reading" id="liveAdcT">—</span><span class="live-kpi-unit">Digits</span></div>
   <div class="live-kpi" title="SSC-Temperatur aus erkanntem DSP_T-Abgleich oder gekennzeichneter ADC_T-Näherung. Details beim Überfahren."><span class="live-kpi-label">SSC-Temperatur</span><span class="live-kpi-reading" id="liveTempC">—</span><span class="live-kpi-unit" id="liveTempUnit">°C · nicht kalibriert</span></div>
@@ -812,7 +815,7 @@ button.workspace-home[hidden]{display:none!important}
   <div class="live-kpi live-kpi-primary" id="livePressureCard" aria-describedby="livePressureTooltip"><span class="live-kpi-label">Sensorwert</span><span class="live-kpi-reading" id="livePressure">—</span><span class="live-kpi-unit" id="livePressureUnit">—</span><span id="livePressureTooltip" class="live-pressure-tooltip" role="tooltip" hidden></span></div>
   <div class="live-kpi live-kpi-user-id" id="liveUserIdCard" hidden title="Sensor-ID aus USER (0x6A) oder geprüftem NVM. Nicht die unveränderliche Chip-UID."><span class="live-kpi-label">Sensor-ID</span><span class="live-kpi-reading" id="liveUserId">—</span><span class="live-kpi-unit" id="liveUserIdHex">—</span></div>
 </div>
-<div class="live-connection"><div class="connection-actions"><button type="button" id="guidedHomeTop" class="settings-gear guided-home-top" title="Zur geführten Aufgabenauswahl">↩ Aufgabenauswahl</button><button type="button" id="archiveOpen" class="settings-gear" title="Lokales Kalibrierarchiv durchsuchen" hidden>▤ Archiv</button><button type="button" id="verificationOpen" hidden aria-hidden="true" tabindex="-1" title="Nachmessung öffnen"></button><button type="button" id="guidedLaunchTop" class="settings-gear" title="Zur geführten Ansicht wechseln" aria-pressed="false">◇ Geführt</button><a href="wiki.html" target="_blank" rel="noopener noreferrer" class="settings-gear" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" title="ELMOS Wiki und Nachschlagewerk öffnen">▤ Wiki</a><button type="button" data-plc-stability class="settings-gear" title="Stabilitätsanalyse am bestehenden USB-Anschluss">PLC-Diagnose</button><a href="../" class="settings-gear" style="text-decoration:none;color:inherit" title="Zur stabilen Version wechseln; vorher Sensorverbindung trennen">← Main</a><button type="button" id="settingsOpen" class="settings-gear" aria-expanded="false" aria-controls="settingsPanel" title="App-Einstellungen öffnen">⚙ Einstellungen</button><span class="chip"><span class="dot" id="statusDot"></span><span id="status">Nicht verbunden</span></span><span class="live-meta" id="liveFirmware" hidden></span><span class="live-meta"><span class="live-meta-dot" id="liveStateDot"></span><span id="liveState">Keine Live-Messung</span><span aria-hidden="true">·</span><span id="liveLastRead">—</span><span id="liveDiagnostic" title="Erfolgreiche ADC_S-Live-Abfragen / Versuche" style="font-size:10px;opacity:.85"></span></span></div></div>
+<div class="live-connection"><div class="connection-actions"><button type="button" id="mcLaunch" class="settings-gear" title="Modularer Abgleich (DEV)">⇄ Modular</button><button type="button" id="guidedHomeTop" class="settings-gear guided-home-top" title="Zur geführten Aufgabenauswahl">↩ Aufgabenauswahl</button><button type="button" id="archiveOpen" class="settings-gear" title="Lokales Kalibrierarchiv durchsuchen" hidden>▤ Archiv</button><button type="button" id="verificationOpen" hidden aria-hidden="true" tabindex="-1" title="Nachmessung öffnen"></button><button type="button" id="guidedLaunchTop" class="settings-gear" title="Zur geführten Ansicht wechseln" aria-pressed="false">◇ Geführt</button><a href="wiki.html" target="_blank" rel="noopener noreferrer" class="settings-gear" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" title="ELMOS Wiki und Nachschlagewerk öffnen">▤ Wiki</a><button type="button" id="settingsOpen" class="settings-gear" aria-expanded="false" aria-controls="settingsPanel" title="App-Einstellungen öffnen">⚙ Einstellungen</button><span class="chip"><span class="dot" id="statusDot"></span><span id="status">Nicht verbunden</span></span><span class="live-meta"><span class="live-meta-dot" id="liveStateDot"></span><span id="liveState">Keine Live-Messung</span><span aria-hidden="true">·</span><span id="liveLastRead">—</span><span id="liveDiagnostic" title="Erfolgreiche ADC_S-Live-Abfragen / Versuche" style="font-size:10px;opacity:.85"></span></span></div></div>
 </header>
 <dialog id="guidedHomeConfirm" class="guided-home-dialog" aria-labelledby="guidedHomeConfirmTitle" aria-describedby="guidedHomeConfirmMessage">
  <h2 id="guidedHomeConfirmTitle">Zur geführten Startseite?</h2>
@@ -835,6 +838,13 @@ button.workspace-home[hidden]{display:none!important}
  <p class="dsp-risk-note">Es wurde nichts dauerhaft im NVM geändert. Die bestehenden Referenzmesspunkte bleiben erhalten.</p>
  <div class="dsp-risk-actions"><button type="button" id="dspRiskDismiss">Verstanden</button><button type="button" class="primary" id="dspRiskApplyLimit" hidden>DSP-Endwert anpassen und Koeffizienten berechnen</button></div>
 </dialog>
+<dialog id="outputRiskDialog" class="dsp-risk-dialog" aria-labelledby="outputRiskTitle" aria-describedby="outputRiskDescription">
+ <div class="dsp-risk-heading"><span aria-hidden="true" class="dsp-risk-symbol">!</span><div><span class="dsp-risk-eyebrow">Ausgang konfigurieren</span><h2 id="outputRiskTitle">Ausgang prüfen</h2></div></div>
+ <p id="outputRiskDescription" class="dsp-risk-description"></p><div id="outputRiskAdvice" class="dsp-risk-advice"></div>
+ <div id="outputRiskReferenceField" hidden><label>DSP-Endwert (± Digits)<input id="outputManualDspLimit" type="number" min="1000" max="32000" step="1" autocomplete="off"></label></div>
+ <p class="dsp-risk-note">Keine dauerhafte Änderung im NVM. Nach Übernahme die Einstellungen prüfen und vormerken.</p>
+ <div class="dsp-risk-actions"><button type="button" id="outputRiskDismiss">Abbrechen</button><button type="button" class="primary" id="outputRiskApply">Vorschlag übernehmen</button></div>
+</dialog>
 <div id="sensorReconnectBanner" class="sensor-reconnect" role="status" aria-live="polite" hidden>
  <div><strong>Sensor nicht verbunden</strong><span id="sensorReconnectMessage">Keine gültige Sensorantwort. Sensoranschluss prüfen.</span><span id="sensorAutoReconnectStatus" class="sensor-autoreconnect-status"></span></div>
  <div class="sensor-reconnect-actions">
@@ -848,13 +858,74 @@ button.workspace-home[hidden]{display:none!important}
 </div>
 
 <div id="demoNotice" class="demo-notice" hidden><span><strong>Demo-Modus</strong> · Simulierte Messwerte und Schreibvorgänge</span><button type="button" id="demoExit">Demo beenden</button></div>
-<section class="settings-panel" id="settingsPanel" hidden aria-label="App-Einstellungen">
- <div class="settings-panel-head">
-  <div><strong>App-Einstellungen</strong><span>Darstellung und Messverhalten</span></div>
- </div>
- <div class="settings-body">
-  <section class="settings-group" aria-label="Darstellung">
-   <h3>Darstellung</h3>
+<style>
+#personalProfilePage{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;background:var(--bg,Canvas);color:var(--ink,CanvasText);overflow:auto;box-sizing:border-box;overscroll-behavior:contain;scroll-padding-top:110px}
+#personalProfilePage .personal-head{position:sticky;top:0;z-index:5;background:var(--paper,Canvas);border-bottom:1px solid var(--line);box-shadow:0 3px 12px #0000000b}
+#personalProfilePage .personal-head-inner{max-width:1280px;margin:auto;padding:14px clamp(16px,4vw,36px);display:flex;align-items:center;justify-content:space-between;gap:16px}
+#personalProfilePage .personal-head small{display:block;color:var(--muted);font-size:12px;font-weight:650}
+#personalProfilePage h1{margin:2px 0;font-size:clamp(20px,2.6vw,28px);line-height:1.2}
+#personalProfilePage .personal-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+#personalProfilePage .personal-actions button{white-space:nowrap;min-height:40px}
+#personalProfileStatus{color:var(--muted);font-size:12px;text-align:right;max-width:260px}
+#personalProfileStatus[data-state="dirty"]{color:var(--yellow,#966315)}
+#personalProfileStatus[data-state="saved"]{color:var(--green,#27715b)}
+#personalProfileStatus[data-state="error"]{color:var(--red,#9c3540)}
+#personalProfilePage .personal-content{max-width:1280px;margin:auto;padding:22px clamp(16px,4vw,36px) 40px}
+#personalProfilePage .personal-intro{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 18px;flex-wrap:wrap}
+#personalProfilePage .personal-intro p{margin:0;color:var(--muted);max-width:76ch}
+#personalProfilePage .personal-intro a{color:var(--blue);font-weight:650}
+#personalProfilePage .personal-top-grid{display:grid;grid-template-columns:minmax(260px,.85fr) minmax(0,1.65fr);gap:16px;align-items:start;margin-bottom:16px}
+#personalProfilePage .personal-section{border:1px solid var(--line);border-radius:14px;padding:22px;background:var(--paper,Canvas);min-width:0}
+#personalProfilePage #personalProfileForm{display:grid;gap:16px;min-width:0;margin:0}
+#personalProfilePage .personal-section h2{font-size:19px;line-height:1.3;margin:0 0 4px}
+#personalProfilePage .personal-section h3{font-size:15px;margin:0 0 9px}
+#personalProfilePage .personal-section-desc{color:var(--muted);font-size:13px;margin:0 0 17px}
+#personalProfilePage .personal-fields,#personalProfilePage .personal-display-settings .settings-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#personalProfilePage .personal-field-wide{grid-column:1/-1}
+#personalProfilePage label{display:grid;gap:5px;font-size:13px;font-weight:650;min-width:0}
+#personalProfilePage input:not([type=file]):not([type=checkbox]),#personalProfilePage textarea,#personalProfilePage select{width:100%;min-width:0;box-sizing:border-box;min-height:42px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--paper,Canvas);color:var(--ink,CanvasText)}
+#personalProfilePage textarea{resize:vertical;min-height:80px;font:inherit}
+#personalProfilePage :is(button,input,select,textarea,a):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#personalProfilePage .personal-display-settings .settings-switch-row{border-top:1px solid var(--line);padding:12px 0;margin:0}
+#personalProfilePage .personal-display-settings .toggle,#personalProfilePage .report-preview-check{display:flex;align-items:center;gap:10px}
+#personalProfilePage input[type=checkbox]{width:auto;flex:0 0 auto;margin:0;accent-color:var(--blue)}
+#personalProfilePage .personal-display-settings .toggle span{display:grid;gap:2px}
+#personalProfilePage .personal-display-settings .toggle small,#personalProfilePage .personal-report-preview small{font-weight:400;color:var(--muted)}
+#personalProfilePage .personal-report-design{display:grid;grid-template-columns:minmax(270px,.85fr) minmax(0,1.4fr);gap:20px;align-items:start}
+#personalProfilePage .personal-report-options{display:grid;gap:16px;min-width:0}
+#personalProfilePage .report-content-options summary{cursor:pointer;font-size:15px;font-weight:650;display:flex;align-items:center;gap:8px;list-style:none}
+#personalProfilePage .report-content-options summary::before{content:'▸';color:var(--muted)}
+#personalProfilePage .report-content-options[open] summary::before{content:'▾'}
+#personalProfilePage #reportContentCount{margin-left:auto;font-size:12px;font-weight:400;color:var(--muted)}
+#personalProfilePage .report-content-body{display:grid;gap:12px;margin-top:14px}
+#personalProfilePage .report-content-body .report-preview-check{padding:5px 0}
+#personalProfilePage #reportContentFields{display:grid;gap:10px}
+#personalProfilePage #reportContentFields fieldset{border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0;margin:0}
+#personalProfilePage #reportContentFields legend{font-size:12px;font-weight:650;color:var(--muted);padding:0 4px}
+#personalProfilePage #reportContentFields label{display:flex;align-items:flex-start;gap:8px;padding:5px 0;font-weight:500}
+#personalProfilePage #reportContentFields input{margin-top:3px}
+#personalProfilePage #reportContentReset{justify-self:start;font-size:12px;padding:7px 10px}
+#personalProfilePage .personal-report-group{border:1px solid var(--line);border-radius:10px;padding:15px;min-width:0}
+#personalProfilePage .personal-report-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#personalProfilePage .personal-logo-box{display:grid;gap:10px}
+#personalProfilePage .personal-logo-sample{border:1px solid var(--line);border-radius:8px;min-height:88px;display:grid;place-items:center;background:#fff;padding:12px}
+#personalProfilePage #reportLogoPreview{max-width:100%;max-height:64px;width:auto;height:auto;object-fit:contain}
+#personalProfilePage .settings-archive-actions{display:flex;gap:8px;flex-wrap:wrap}
+#personalProfilePage .settings-archive-actions button{padding:8px 11px}
+#personalProfilePage .personal-report-preview{position:sticky;top:104px;display:grid;gap:6px;min-width:0;align-self:start}
+#personalProfilePage .personal-preview-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#reportLayoutPreview{display:block;width:100%;height:clamp(440px,65vh,740px);border:1px solid var(--line);border-radius:10px;background:#fff}
+#personalProfilePage [hidden]{display:none!important}
+@media(max-width:900px){#personalProfilePage .personal-top-grid,#personalProfilePage .personal-report-design{grid-template-columns:1fr}#personalProfilePage .personal-report-preview{position:static}#reportLayoutPreview{height:520px}}
+@media(max-width:560px){#personalProfilePage{scroll-padding-top:150px}#personalProfilePage .personal-head-inner{flex-wrap:wrap;gap:8px;padding:10px 14px}#personalProfilePage .personal-actions{width:100%;justify-content:flex-end}#personalProfileStatus{flex:1;text-align:left}#personalProfilePage .personal-content{padding:16px 12px 24px}#personalProfilePage .personal-section{padding:15px}#personalProfilePage .personal-fields,#personalProfilePage .personal-display-settings .settings-fields,#personalProfilePage .personal-report-controls{grid-template-columns:1fr}#reportLayoutPreview{height:420px}}
+</style>
+<dialog id="personalProfilePage" aria-labelledby="personalProfileTitle">
+ <header class="personal-head"><div class="personal-head-inner"><div><small>E703.11 · Kalibrierassistent</small><h1 id="personalProfileTitle">Persönliche Einstellungen</h1></div><div class="personal-actions"><span id="personalProfileStatus" role="status" aria-live="polite"></span><button id="personalProfileBack" type="button">← Zurück</button><button id="personalProfileSave" type="submit" form="personalProfileForm" class="primary">Speichern</button></div></div></header>
+ <div class="personal-content">
+  <div class="personal-intro"><p>Standardangaben für neue Prüfungen und Protokolle. Darstellung, Logo und PDF-Layout werden automatisch gespeichert. Persönliche Angaben mit «Speichern» übernehmen. Alles bleibt lokal in diesem Browser.</p><a href="wiki.html#ansichten/persoenliche-einstellungen" target="_blank" rel="noopener noreferrer">Anleitung im Wiki ↗</a></div>
+  <div class="personal-top-grid">
+  <section class="personal-section personal-display-settings" aria-label="Darstellung">
+   <h2>Darstellung</h2><p class="personal-section-desc">Sprache, Farbmodus und Bedienung</p>
    <div class="settings-fields settings-view-fields">
     <label>Farbmodus
      <select id="settingsTheme" aria-describedby="settingsThemeHint">
@@ -873,6 +944,69 @@ button.workspace-home[hidden]{display:none!important}
     <label class="toggle"><input id="tooltips" type="checkbox" checked><span><strong>Hover-Erklärungen</strong><small>Kurze Hilfetexte beim Darüberfahren</small></span></label>
    </div>
   </section>
+  <form id="personalProfileForm">
+   <section class="personal-section"><h2>Prüfer</h2><p class="personal-section-desc">Vorgaben für neue Messungen und Prüfprotokolle</p><div class="personal-fields">
+    <label>Vorname<input name="firstName" maxlength="60" autocomplete="given-name"></label>
+    <label>Nachname<input name="lastName" maxlength="60" autocomplete="family-name"></label>
+    <label>Kürzel<input name="initials" maxlength="20" placeholder="z. B. DN"></label>
+   </div></section>
+   <section class="personal-section"><h2>Firma und Prüfstand</h2><p class="personal-section-desc">Stammdaten und wiederkehrende Prüfmittel</p><div class="personal-fields">
+    <label>Firma<input name="company" maxlength="120" autocomplete="organization"></label>
+    <label>Abteilung<input name="department" maxlength="120"></label>
+    <label>Prüfort / Prüfstand<input name="location" maxlength="160"></label>
+    <label class="personal-field-wide">Prüfmittel / externe Messmittel<textarea name="externalInstruments" rows="3" maxlength="3000" placeholder="Gerät, Modell, Seriennummer"></textarea></label>
+    <label class="personal-field-wide">Zertifikatsreferenz<input name="instrumentCertificate" maxlength="200"></label>
+   </div></section>
+  </form>
+  </div>
+  <section class="personal-section personal-report-section">
+   <h2>PDF-Gestaltung</h2><p class="personal-section-desc">Protokollkopf, Firmenlogo und Bilder gestalten. Änderungen werden direkt in der Vorschau angezeigt und automatisch gespeichert.</p>
+   <div class="personal-report-design"><div class="personal-report-options">
+   <div class="personal-report-group personal-logo-box">
+    <h3>Firmenlogo</h3>
+    <div class="personal-logo-sample"><img id="reportLogoPreview" alt="Firmenlogo" hidden></div>
+    <input id="reportLogoInput" type="file" accept="image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.svg" hidden>
+    <div class="settings-archive-actions" style="flex-wrap:wrap">
+     <button type="button" id="reportLogoChoose">Logo auswählen</button>
+     <button type="button" id="reportLogoRemove" disabled>Entfernen</button>
+    </div>
+    <small id="reportLogoStatus" role="status" aria-live="polite">Kein Logo hinterlegt</small>
+    <p class="settings-caption">PNG, JPG oder SVG, max. 10 MB. Das Logo ist optional.</p>
+    <div class="personal-report-controls">
+     <label>Position des Firmenlogos<select id="reportLayoutLogoPosition"><option value="left">Oben links</option><option value="center">Oben mittig</option><option value="right">Oben rechts · über Status</option><option value="beside-status">Rechts · links neben Status</option></select></label>
+     <label>Logo-Höhe (maximal)<select id="reportLayoutLogoHeight"><option value="auto">Automatisch (passend zum Header)</option><option value="8">8 mm</option><option value="12">12 mm</option><option value="18">18 mm</option><option value="24">24 mm</option><option value="30">30 mm</option></select></label>
+    </div></div>
+    <div class="personal-report-group"><h3>Protokollkopf und Bilder</h3><div class="personal-report-controls">
+     <label class="personal-field-wide">Darstellung des Protokollkopfs<select id="reportLayoutHeader"><option value="current">Standard (bisheriges Layout)</option><option value="compact">Kompakt</option><option value="ultra">Ultra-kompakt</option><option value="side">Kompakt · Informationen nebeneinander</option></select></label>
+     <label>Position der Bilder<select id="reportLayoutPhotos"><option value="top">Oben · direkt nach dem Header</option><option value="middle">Mitte · zwischen Header und Messresultaten</option><option value="bottom">Unten · nach den Messresultaten</option></select></label>
+     <label>Bildgrösse<select id="reportLayoutPhotoSize"><option value="normal">Normal</option><option value="small">Kompakt</option></select></label>
+
+    </div><small id="reportLayoutStatus" role="status" aria-live="polite">Layout wird automatisch gespeichert.</small></div>
+    <details class="personal-report-group report-content-options" id="reportContentOptions">
+     <summary><span>Angezeigte Informationen</span><small id="reportContentCount"></small></summary>
+     <div class="report-content-body">
+      <p class="settings-caption">Nur die PDF-Darstellung ändert sich. Alle erfassten Daten bleiben im Archiv und CSV erhalten. Messwerte, Ergebnisse und Warnungen bleiben sichtbar.</p>
+      <label class="report-preview-check"><input id="reportContentOmitEmpty" type="checkbox"> Nicht definierte Angaben ausblenden</label>
+      <label>Spalten für Informationen<select id="reportContentColumns"><option value="auto">Automatisch (Layout)</option><option value="1">1 Spalte</option><option value="2">2 Spalten</option><option value="3">3 Spalten</option></select></label>
+      <div id="reportContentFields"></div>
+      <button type="button" id="reportContentReset">Anzeige zurücksetzen</button>
+     </div>
+    </details>
+    </div>
+    <div class="personal-report-preview"><div class="personal-preview-head"><strong>Live-Vorschau · Nachmessungsprotokoll</strong><label class="report-preview-check"><input type="checkbox" id="reportLayoutShowPhotos" checked> Beispielbilder anzeigen</label></div><small>Beispieldaten, keine tatsächliche Messung. Vorschau ist scrollbar.</small>
+     <iframe id="reportLayoutPreview" title="Live-Vorschau des PDF-Prüfprotokolls" sandbox=""></iframe>
+    </div>
+   </div>
+
+
+  </section>
+ </div>
+</dialog>
+<section class="settings-panel" id="settingsPanel" hidden aria-label="App-Einstellungen">
+ <div class="settings-panel-head">
+  <div><strong>App-Einstellungen</strong><span>Darstellung und Messverhalten</span></div>
+ </div>
+ <div class="settings-body">
   <section class="settings-group" aria-label="Messung">
    <h3>Messung</h3>
    <div class="settings-fields">
@@ -892,9 +1026,13 @@ button.workspace-home[hidden]{display:none!important}
   <section class="settings-group" aria-label="Verbindung">
    <h3>Verbindung</h3>
    <div class="settings-switch-row">
-    <label class="toggle"><input id="settingsAutoReconnect" type="checkbox"><span><strong>Sensor automatisch wiederverbinden</strong><small>Verwendet bei einem Sensorwechsel dieselbe Initialisierung wie der manuelle Button. Eine temporäre RAM-Freigabe kann den Analogausgang beeinflussen; niemals automatisches NVM-Schreiben.</small></span></label>
+    <label class="toggle" title="Automatische Initialisierung; temporäre RAM-Freigabe kann den Analogausgang beeinflussen. Keine NVM-Schreibzugriffe."><input id="settingsAutoReconnect" type="checkbox" aria-describedby="settingsAutoReconnectInfo"><span><strong>Sensor automatisch wiederverbinden</strong></span></label>
    </div>
-   <p id="settingsAutoReconnectInfo" class="settings-caption">Standardmässig aus. Bei aktiviertem Auto-Connect kann eine temporäre One-Wire-Freigabe im Sensor-RAM nötig sein. Dadurch kann der Analogausgang vorübergehend beeinflusst werden. Keine NVM-Programmierung.</p>
+   <p id="settingsAutoReconnectInfo" class="settings-caption" hidden>Standardmässig aus. Bei aktiviertem Auto-Connect kann eine temporäre One-Wire-Freigabe im Sensor-RAM nötig sein. Dadurch kann der Analogausgang vorübergehend beeinflusst werden. Keine NVM-Programmierung.</p>
+  </section>
+  <section class="settings-group" aria-label="Persönliche Einstellungen">
+   <button type="button" id="personalProfileOpen" style="width:100%;text-align:left">Persönliche Einstellungen öffnen →</button>
+   <p class="settings-caption">Darstellung, Prüfer, Firma, Prüfstand und PDF-Gestaltung</p>
   </section>
   <section class="settings-group" aria-label="Speicherort">
    <h3>Speicherort für Messungen &amp; Kalibrierungen</h3>
@@ -932,6 +1070,11 @@ button.workspace-home[hidden]{display:none!important}
     <label class="toggle"><input id="demoMode" type="checkbox" aria-describedby="demoModeHint"><span><strong>Demo-Modus</strong><small id="demoModeHint">Sensorwerte und Schreibvorgänge simulieren</small></span></label>
    </div>
   </section>
+  <section class="settings-group" aria-label="PLC-Prüfung" data-expert-area hidden>
+   <h3>PLC-Prüfung</h3>
+   <button type="button" data-plc-stability>PLC-Prüfung öffnen</button>
+   <p class="settings-caption">One-Wire-Stabilitätstest am verbundenen ESP32 (Firmware v0.23 mit Diagnose-Unterstützung). Keine NVM-Schreibzugriffe.</p>
+  </section>
   <section class="settings-group" aria-label="One-Wire Labortest" id="owLabSettings" hidden>
    <h3>One-Wire Labortest</h3><p class="settings-caption">Reproduktion des Wiederverbindungsfehlers nach Analog-NVM-Programmierung.</p>
    <button type="button" id="owLabOpen">Wiederverbindungstest öffnen</button>
@@ -948,7 +1091,7 @@ button.workspace-home[hidden]{display:none!important}
     <a href="wiki.html" target="_blank" rel="noopener noreferrer" class="settings-resource-link"><span>Wiki &amp; Nachschlagewerk</span><span aria-hidden="true">↗</span></a><button type="button" id="programmerOpen" class="settings-resource-link" style="width:100%;text-align:left"><span>DIY-Programmer-Firmware</span><span aria-hidden="true">›</span></button>
     <a href="feedback.html" id="feedbackLink" target="_blank" rel="noopener noreferrer" class="settings-resource-link"><span>Feedback melden</span><span aria-hidden="true">↗</span></a>
     <a href="offline-anleitung.html" target="_blank" rel="noopener noreferrer" class="settings-resource-link"><span>Web-App offline nutzen</span><span aria-hidden="true">↗</span></a>
-    <a id="automationDevLink" href="https://vadergit.github.io/elmos-automation-dev/" target="_blank" rel="noopener noreferrer" class="settings-resource-link" title="Separate experimentelle Automation-DEV-Version öffnen (nur am beaufsichtigten Prüfplatz)"><span>Automation DEV</span><span aria-hidden="true">↗</span></a>
+    <a id="devVersionLink" href="../" class="settings-resource-link" title="Hardware-Testversion öffnen; vorher Sensorverbindung trennen"><span>DEV-Version</span><span aria-hidden="true">↗</span></a>
    </div>
    <details class="settings-technical"><summary>Technischer Status &amp; Quellen</summary><div class="inner small muted">ELMOS E703.11, SSP3, Web Serial. ADC/DSP-Livewerte, AFE-Abgleich, RAM-Prüfung, NVM-Diagnose, CRC und kontrollierte Schreibvorgänge. Factory- und Kommunikationsregister bleiben geschützt. Referenzen: AN 0204, AN 0203, E703.11 Datenblatt 25DS0170E.04. Kein Hardwarefreigabetest für permanente NVM-Programmierung.</div></details>
   </section>
@@ -1325,7 +1468,7 @@ button.workspace-home[hidden]{display:none!important}
 </div>
 <p class="muted small">TK0 (3 Messpunkte) korrigiert die Nullpunktverschiebung über die Temperatur. TKE (4 Messpunkte) korrigiert zusätzlich die temperaturabhängige Empfindlichkeit. Mit Temperaturordnung 0 ist ausdrücklich nur ein Druckabgleich bei einer Referenztemperatur möglich; eine gemessene TK0/TKE-Abhängigkeit wird dann nicht korrigiert.</p>
 <div class="fieldrow" style="margin-top:15px">
-<label>DSP-Endwert für die neue Kalibrierung (± Digits) <span class="help" data-help="dsp_limit">?</span><input id="calDspLimit" type="number" min="1000" max="32000" step="100" value="32000"></label>
+<label>DSP-Endwert für die neue Kalibrierung (± Digits) <span class="help" data-help="dsp_limit">?</span><input id="calDspLimit" type="number" min="1000" max="32000" step="100" value="30000"></label>
 <div class="kpiNote" id="calDspLimitHint">Standard ±32’000 Digits. Beispiel ±30’000 lässt zusätzliche Reserve zur 16-Bit-Grenze. Der gewählte Wert wird für die Koeffizienten und später für die Prüfung verwendet.</div>
 <div class="kpiNote" id="calDspExplanation" style="font-size:12px;line-height:1.4;margin-top:-4px"><a href="docs/DSP_SKALIERUNG.html" target="_blank" rel="noopener noreferrer">DSP-Skalierung &amp; Signalreserve erklärt ↗</a></div>
 </div>
@@ -1433,8 +1576,8 @@ button.workspace-home[hidden]{display:none!important}
       <label>Untergrenze (V)<input id="outputClipLow" type="number" step="any" min="0" placeholder="0.5" disabled></label>
       <label>Obergrenze (V)<input id="outputClipHigh" type="number" step="any" min="0" placeholder="4.5" disabled></label>
     </div>
-    <p class="muted small">Clipping begrenzt DSP_AODO unabhängig von S0/S1. Grenzen können auch ausserhalb des Messbereichs liegen, solange sie digital darstellbar sind. Nur 10–90 % VDD sind für den analogen Ausgang linearitätsspezifiziert.</p>
-    <p id="outputClippingWarning" class="callout warn" role="status" hidden></p>
+    <p class="muted small">Clipping muss den eingestellten S0/S1-Bereich vollständig umfassen. Ausserhalb 10–90 % VDD ist die Linearität nicht garantiert.</p>
+    <p id="outputClippingWarning" class="muted small" role="status" aria-live="polite" hidden></p>
   </div>
   <p id="outputModeHint" class="muted small" role="status" aria-live="polite">Ausgangstyp wählen. Noch keine Änderung am Chip.</p>
   <div id="psscOneWireOnlyStatus" class="callout" hidden>One Wire only ist keine eigene AODO-Registerart. Zuerst das Original-NVM lesen; nur bei dauerhaft aktiviertem 1-Wire wird diese Auswahl bestätigt.</div>
@@ -1448,6 +1591,8 @@ button.workspace-home[hidden]{display:none!important}
   <div class="output-heading"><h3 id="scalingTitle">Ausgangsskalierung</h3><span class="output-tag">S0 / S1 · Zielspannungen</span></div>
   <label class="toggle"><input id="expertScaleEnable" type="checkbox"> <strong>Skalierung aktivieren (für S0/S1 erforderlich)</strong></label>
   <p class="muted small">S0/S1 sind Sollspannungen: Standard 10–90 % VDD (bei 5 V: 0.5–4.5 V). Ohne Skalierung werden diese Zielwerte nicht angewendet. Die Anzeige ist eine Berechnung, keine Ausgangsmessung.</p>
+  <button type="button" id="outputReferenceEdit" hidden>DSP-Referenz ändern</button>
+  <div id="outputAnalogProposal" class="callout warn" hidden><span id="outputAnalogProposalText"></span><div class="flex" style="margin-top:8px"><button type="button" id="outputAnalogProposalApply">Vorschlag übernehmen und neu berechnen</button></div></div>
   <div id="psscAnalogFields">
     <div class="output-grid">
       <label>VDD (V) · Referenz für Skalierung und Clipping<input id="psscVdd" type="number" min="2.7" max="5.5" step="0.1" value="5"></label>
@@ -1458,7 +1603,7 @@ button.workspace-home[hidden]{display:none!important}
     <div class="output-endpoint-head"><span>Scaling</span><span>DSP_S</span><span>sensor value</span><span>Ausgang</span></div>
     <div class="output-endpoint-row"><strong>S0</strong><output id="psscDspS0">−32’000</output><span>0.0000 %</span><label><input id="psscS0" type="number" step="0.001" min="0" max="5.5" value="0.5" aria-label="Ausgang S0 in Volt"> V</label></div>
     <div class="output-endpoint-row"><strong>S1</strong><output id="psscDspS1">+32’000</output><span>100.0000 %</span><label><input id="psscS1" type="number" step="0.001" min="0" max="5.5" value="4.5" aria-label="Ausgang S1 in Volt"> V</label></div>
-    <div id="psscScalingPreview" class="output-preview" role="status" aria-live="polite">Ausgangsvorschau wird berechnet.</div>
+    <div id="psscScalingPreview" class="output-preview pending" role="status" aria-live="polite">Bitte «Ausgang berechnen, prüfen und vormerken» anklicken.</div>
   </div>
   <details class="output-detail" data-expert-area hidden><summary>Erweitert · AODO_F (Gain) und AODO_O (Offset)</summary><div class="inner">
     <p class="muted small">Die beiden 16-Bit-Q3.12-Register skalieren und verschieben DSP_S. Bei einer analogen Einstellung werden sie automatisch aus S0/S1 berechnet. Nur für Spezialabgleiche von Hand ändern.</p>
@@ -1491,8 +1636,8 @@ button.workspace-home[hidden]{display:none!important}
 </section>
 
 <div class="flex">
-  <button id="expertOutputPreset">Scaling berechnen und aktivieren</button>
-  <button class="primary" id="expertOutputStage">Ausgangskonfiguration prüfen und vormerken</button>
+  <button id="expertOutputPreset" hidden>Scaling berechnen und aktivieren</button>
+  <button class="primary" id="expertOutputStage">Ausgang berechnen, prüfen und vormerken</button>
   <button id="expertOutputDiscard">Ausgangsänderungen verwerfen</button>
 </div>
 <div id="expertOutputMsg" class="callout">Noch keine Ausgangsänderung vorgemerkt.</div>
@@ -1610,7 +1755,7 @@ button.workspace-home[hidden]{display:none!important}
 </div>
 <div class="nav"><button data-next="0">Zur Verbindung</button><button data-next="6">Zum NVM-Schritt</button></div>
 </section>
-<div class="foot"><b>Version v0.7.318</b> · <a href="CHANGELOG.md" target="_blank" rel="noopener noreferrer">Änderungsverlauf</a> · ELMOS E703.11 · unabhängiger Kalibrierprototyp · Sicherheitsprinzip: Factory-NVM geschützt; AODO- und One-Wire-Änderungen mit geprüftem NVM-Plan; Wiederherstellung nur mit passender Chip-UID.</div>
+<div class="foot"><b>Version v0.7.368-M1</b> · <a href="CHANGELOG.md" target="_blank" rel="noopener noreferrer">Änderungsverlauf</a> · ELMOS E703.11 · unabhängiger Kalibrierprototyp · Sicherheitsprinzip: Factory-NVM geschützt; AODO- und One-Wire-Änderungen mit geprüftem NVM-Plan; Wiederherstellung nur mit passender Chip-UID.</div>
 <section class="card panel" data-panel="10" hidden><div class="workspace-heading"><div>
 <div class="eyebrow">WERKZEUGE · SENSOR / DATEI</div>
 <h2>Sensorbrücken-Rechner</h2></div><button type="button" class="guided-home-top workspace-home" data-workspace-home title="Zur Aufgabenauswahl">↩ Aufgabenauswahl</button></div>
@@ -1736,4 +1881,11 @@ button.workspace-home[hidden]{display:none!important}
 #bridgeV2Dialog #bridgeV2Expected{max-width:180px}
 #bridgeV2Dialog #bridgeV2Verified{width:auto}
 @media(max-width:480px){#bridgeV2Dialog{padding:14px}#bridgeV2Dialog .bv2-metric strong{font-size:19px}}
-</style><dialog id="bridgeV2Dialog"><div class="bv2-header"><div><h2>Sensorbrücken-Rechner V2</h2><small>Beta 45 · v0.7.318</small></div><div class="task-dialog-actions"><button type="button" class="guided-home-top task-dialog-home" data-task-home-close="bridgeV2Close" title="Zur Aufgabenauswahl">↩ Aufgabenauswahl</button><button type="button" id="bridgeV2Close" aria-label="Brückenrechner schliessen">Schliessen</button></div></div><p class="bv2-meta">Brückenkennwerte und Widerstand · nur am Prüfplatz · kein NVM-Schreiben. Analogausgang während der Messung vorübergehend ungültig.</p><fieldset id="bridgeV2DigitalRange" hidden><legend>Digitaler DSP-Bereich (I²C)</legend><div class="bv2-grid bv2-range-grid"><label>DSP bei 0 % Druck [Digits]<input id="bridgeV2DspMin" type="number" min="-32768" max="32767" step="1" value="-26214"><small id="bridgeV2DspMinPct" class="bv2-meta">10.00 % Digitalbereich</small></label><label>DSP bei 100 % Druck [Digits]<input id="bridgeV2DspMax" type="number" min="-32768" max="32767" step="1" value="26214"><small id="bridgeV2DspMaxPct" class="bv2-meta">90.00 % Digitalbereich</small></label></div><p class="bv2-meta" aria-live="polite"><strong id="bridgeV2DspSpan"></strong> · Standard 10–90 % des 16-Bit-Bereichs. Nur Rückrechnung, kein neuer Abgleich.</p><label class="bv2-preference"><input type="checkbox" id="bridgeV2PreferSaved" checked> Passende gespeicherte Referenz bevorzugen</label></fieldset><div class="bv2-actions"><button type="button" id="bridgeV2Bench" class="primary">Brücke ausmessen</button><button type="button" id="bridgeV2Download" disabled>Messprotokoll herunterladen</button></div><div id="bridgeV2Progress" class="bv2-progress" role="status" aria-live="polite" hidden><span class="bv2-spinner" aria-hidden="true"></span><span id="bridgeV2ProgressText"></span></div><p role="status" aria-live="polite" id="bridgeV2Status">Bereit.</p><div id="bridgeV2Result"></div></dialog><div id="tip" class="tooltip"></div><script src="feature-flags.js?v=1"></script><script src="beta-runtime.js?v=3"></script><script src="calibration.js?v=0.7.318&amp;release=0.7.318"></script><script src="temperature-beta/calibration.js?v=0.7.318&amp;release=0.7.318"></script><script src="temperature-source-dispatch.js?v=0.7.318&amp;release=0.7.318"></script><script src="eeprom-help.js?v=0.7.111&amp;release=0.7.318"></script><script src="elmos-settings.js?v=0.7.122&amp;release=0.7.318"></script><script src="eeprom-config-overview.js?v=0.7.318&amp;release=0.7.318"></script><script src="nvm-reference-profile.js?v=0.7.120&amp;release=0.7.318"></script><script src="formula-view.js?v=3"></script><script src="nvm-reconstruction.js?v=0.7.318&amp;release=0.7.318"></script><script src="nvm-reconstruction-trace.js?v=0.1.3&amp;release=0.7.318"></script><script src="elmos-alarm-view.js?v=0.7.115&amp;release=0.7.318"></script><script src="alarm-config.js?v=0.7.318&amp;release=0.7.318"></script><script src="alarm-editor.js?v=0.7.318&amp;release=0.7.318"></script><script src="expert.js?v=0.7.318&amp;release=0.7.318"></script><script src="config.js?v=0.7.118&amp;release=0.7.318"></script><script src="guided-plan.js?v=0.7.318"></script><script src="temperature-beta/temperature-afe.js?v=0.7.318&amp;release=0.7.318"></script><script src="temperature-beta/ptc-profile.js?v=0.7.318&amp;release=0.7.318"></script><script src="demo.js?v=0.7.318&amp;release=0.7.318"></script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("archive-core.js?v=0.7.82&release=0.7.318","beta-runtime/archive-core.js?v=1",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"archive-core.js?v=0.7.82&release=0.7.318"+'"><'+'/script>')}</script><script src="test-logger-core.js?v=0.7.39&amp;release=0.7.318"></script><script src="archive-analysis.js?v=0.7.80&amp;release=0.7.318"></script><script src="verification-graph.js?v=0.7.78&amp;release=0.7.318"></script><script src="calibration-graph.js?v=0.7.83&amp;release=0.7.318"></script><script src="archive-photos.js?v=0.7.73&amp;release=0.7.318"></script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("verification-report.js?v=0.7.80&release=0.7.318","beta-runtime/verification-report.js?v=1",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"verification-report.js?v=0.7.80&release=0.7.318"+'"><'+'/script>')}</script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("calibration-report.js?v=0.7.89&release=0.7.318","beta-runtime/calibration-report.js?v=1",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"calibration-report.js?v=0.7.89&release=0.7.318"+'"><'+'/script>')}</script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("archive-readable-csv.js?v=0.7.78&release=0.7.318","beta-runtime/archive-readable-csv.js?v=1",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"archive-readable-csv.js?v=0.7.78&release=0.7.318"+'"><'+'/script>')}</script><script src="logging-report.js?v=0.7.74&amp;release=0.7.318"></script><script src="calibration-complete.js?v=0.7.120&amp;release=0.7.318"></script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("archive.js?v=0.7.318&release=0.7.318","beta-runtime/archive.js?v=2",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"archive.js?v=0.7.318&release=0.7.318"+'"><'+'/script>')}</script><script src="live-polling.js?v=0.7.74&amp;release=0.7.318"></script><script src="bridge-rechner-v2.js?v=45&amp;release=0.7.318"></script><script>if(window.ELMOS_BETA?.hardware){const b=window.ELMOS_BETA;b.emit('beta-runtime/port-roles.js?v=1',true);if(b.pressure)b.emit('pressure-controller.js?v=1',true);if(b.on('autoCalibration'))b.emit('auto-calibration.js?v=2',true);if(b.on('pressureVerify')||b.on('pressureLog'))b.emit('automatic-pressure-test.js?v=2',true);if(b.climateTasks){b.emit('temperature-controller.js?v=1',true);b.emit('climate-automation.js?v=2',true)}if(b.taskAvailable('verify')||b.taskAvailable('logging'))b.emit('automation-entry.js?v=2',true)}</script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("app.js?v=0.7.318&release=0.7.318&recovery=main3&programmer=4","beta-runtime/app.js?v=8",window.ELMOS_BETA.active)}else{document.write('<script src="'+"app.js?v=0.7.318&release=0.7.318&recovery=main3&programmer=4"+'"><'+'/script>')}</script><script src="compact.js?v=0.7.318&amp;release=0.7.318"></script><script src="test-logger.js?v=0.7.75&amp;release=0.7.318"></script><script src="temperature-beta/ptc-dev-integrated.js?v=0.7.318&amp;release=0.7.318"></script><script src="guided-auto-afe.js?v=8"></script><script src="guided.js?v=0.7.318&amp;release=0.7.318&amp;recovery=main3"></script><script src="home-navigation.js?v=0.7.318&amp;release=0.7.318"></script><script src="language-pack.js?v=0.7.318&amp;release=0.7.318"></script><script src="language.js?v=0.7.57&amp;release=0.7.318"></script><script type="module" src="programmer-integrated.js?v=6&amp;release=0.7.318"></script></body></html>
+</style><dialog id="bridgeV2Dialog"><div class="bv2-header"><div><h2>Sensorbrücken-Rechner V2</h2><small>Beta 45 · v0.7.368-M1</small></div><div class="task-dialog-actions"><button type="button" class="guided-home-top task-dialog-home" data-task-home-close="bridgeV2Close" title="Zur Aufgabenauswahl">↩ Aufgabenauswahl</button><button type="button" id="bridgeV2Close" aria-label="Brückenrechner schliessen">Schliessen</button></div></div><p class="bv2-meta">Brückenkennwerte und Widerstand · nur am Prüfplatz · kein NVM-Schreiben. Analogausgang während der Messung vorübergehend ungültig.</p><fieldset id="bridgeV2DigitalRange" hidden><legend>Digitaler DSP-Bereich (I²C)</legend><div class="bv2-grid bv2-range-grid"><label>DSP bei 0 % Druck [Digits]<input id="bridgeV2DspMin" type="number" min="-32768" max="32767" step="1" value="-26214"><small id="bridgeV2DspMinPct" class="bv2-meta">10.00 % Digitalbereich</small></label><label>DSP bei 100 % Druck [Digits]<input id="bridgeV2DspMax" type="number" min="-32768" max="32767" step="1" value="26214"><small id="bridgeV2DspMaxPct" class="bv2-meta">90.00 % Digitalbereich</small></label></div><p class="bv2-meta" aria-live="polite"><strong id="bridgeV2DspSpan"></strong> · Standard 10–90 % des 16-Bit-Bereichs. Nur Rückrechnung, kein neuer Abgleich.</p><label class="bv2-preference"><input type="checkbox" id="bridgeV2PreferSaved" checked> Passende gespeicherte Referenz bevorzugen</label></fieldset><div class="bv2-actions"><button type="button" id="bridgeV2Bench" class="primary">Brücke ausmessen</button><button type="button" id="bridgeV2Download" disabled>Messprotokoll herunterladen</button></div><div id="bridgeV2Progress" class="bv2-progress" role="status" aria-live="polite" hidden><span class="bv2-spinner" aria-hidden="true"></span><span id="bridgeV2ProgressText"></span></div><p role="status" aria-live="polite" id="bridgeV2Status">Bereit.</p><div id="bridgeV2Result"></div></dialog><div id="tip" class="tooltip"></div><script src="feature-flags.js?v=1"></script><script src="beta-runtime.js?v=4"></script><script src="calibration.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="temperature-beta/calibration.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="temperature-source-dispatch.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="eeprom-help.js?v=0.7.111&amp;release=0.7.368-M1"></script><script src="elmos-settings.js?v=0.7.122&amp;release=0.7.368-M1"></script><script src="eeprom-config-overview.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="nvm-reference-profile.js?v=0.7.120&amp;release=0.7.368-M1"></script><script src="formula-view.js?v=3"></script><script src="nvm-reconstruction.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="nvm-reconstruction-trace.js?v=0.1.3&amp;release=0.7.368-M1"></script><script src="elmos-alarm-view.js?v=0.7.115&amp;release=0.7.368-M1"></script><script src="alarm-config.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="alarm-editor.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="sensor-comparison-export.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="expert.js?v=0.7.368-M1&amp;release=0.7.368-M1&amp;sensorCompare=4"></script><script src="config.js?v=0.7.118&amp;release=0.7.368-M1"></script><script src="guided-plan.js?v=0.7.368-M1"></script><script src="temperature-beta/temperature-afe.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="temperature-beta/ptc-profile.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="demo.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("archive-core.js?v=0.7.82&release=0.7.368-M1","beta-runtime/archive-core.js?v=2",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"archive-core.js?v=0.7.82&release=0.7.368-M1"+'"><'+'/script>')}</script><script src="test-logger-core.js?v=0.7.39&amp;release=0.7.368-M1"></script><script src="archive-analysis.js?v=0.7.80&amp;release=0.7.368-M1"></script><script src="verification-metrics.js?v=0.7.368-M1"></script><script src="verification-graph.js?v=0.7.78&amp;release=0.7.368-M1"></script><script src="calibration-graph.js?v=0.7.83&amp;release=0.7.368-M1"></script><script src="archive-photos.js?v=0.7.73&amp;release=0.7.368-M1"></script><script src="report-logo.js?v=0.7.368-M1"></script><script src="report-layout.js?v=0.7.368-M1"></script><script src="personal-profile.js?v=0.7.368-M1"></script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("verification-report.js?v=0.7.80&release=0.7.368-M1","beta-runtime/verification-report.js?v=11",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"verification-report.js?v=0.7.80&release=0.7.368-M1"+'"><'+'/script>')}</script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("calibration-report.js?v=0.7.89&release=0.7.368-M1","beta-runtime/calibration-report.js?v=5",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"calibration-report.js?v=0.7.89&release=0.7.368-M1"+'"><'+'/script>')}</script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("archive-readable-csv.js?v=0.7.78&release=0.7.368-M1","beta-runtime/archive-readable-csv.js?v=1",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"archive-readable-csv.js?v=0.7.78&release=0.7.368-M1"+'"><'+'/script>')}</script><script src="logging-report.js?v=0.7.74&amp;release=0.7.368-M1"></script><script src="calibration-complete.js?v=0.7.120&amp;release=0.7.368-M1"></script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("archive.js?v=0.7.368-M1&release=0.7.368-M1","beta-runtime/archive.js?v=8",window.ELMOS_BETA.hardware)}else{document.write('<script src="'+"archive.js?v=0.7.368-M1&release=0.7.368-M1"+'"><'+'/script>')}</script><script src="live-polling.js?v=0.7.74&amp;release=0.7.368-M1"></script><script src="bridge-rechner-v2.js?v=45&amp;release=0.7.368-M1"></script><script>if(window.ELMOS_BETA?.hardware){const b=window.ELMOS_BETA;b.emit('beta-runtime/port-roles.js?v=1',true);if(b.pressure)b.emit('pressure-controller.js?v=1',true);if(b.on('autoCalibration'))b.emit('auto-calibration.js?v=3',true);if(b.on('pressureVerify')||b.on('pressureLog'))b.emit('automatic-pressure-test.js?v=2',true);if(b.climateTasks){b.emit('temperature-controller.js?v=1',true);b.emit('climate-automation.js?v=3',true)}if(b.taskAvailable('verify')||b.taskAvailable('logging'))b.emit('automation-entry.js?v=3',true)}</script><script>if(window.ELMOS_BETA){window.ELMOS_BETA.script("app.js?v=0.7.368-M1&release=0.7.368-M1&recovery=main3&programmer=5","beta-runtime/app.js?v=10-modular1",window.ELMOS_BETA.active)}else{document.write('<script src="'+"app.js?v=0.7.368-M1&release=0.7.368-M1&recovery=main3&programmer=5"+'"><'+'/script>')}</script><script src="compact.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="test-logger.js?v=0.7.75&amp;release=0.7.368-M1"></script><script src="temperature-beta/ptc-dev-integrated.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="guided-auto-afe.js?v=8"></script><script src="guided.js?v=0.7.368-M1&amp;release=0.7.368-M1&amp;recovery=main3"></script><script src="home-navigation.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="language-pack.js?v=0.7.368-M1&amp;release=0.7.368-M1"></script><script src="language.js?v=0.7.57&amp;release=0.7.368-M1"></script><script type="module" src="programmer-integrated.js?v=6&amp;release=0.7.368-M1&amp;firmware=028"></script><style>#mcDialog{width:min(900px,calc(100vw - 24px));max-height:90dvh;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:20px}#mcDialog::backdrop{background:#0006}#mcDialog fieldset{margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:8px}#mcDialog .mc-row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}#mcDialog label{display:flex;flex-direction:column;gap:3px}#mcDialog input[type=number]{width:100px}#mcDialog table{width:100%;font-size:13px;border-collapse:collapse}#mcDialog th,#mcDialog td{padding:6px;text-align:left;border-bottom:1px solid var(--line)}#mcDialog .mc-scroll{overflow:auto}#mcIdentity{overflow-wrap:anywhere}</style>
+<dialog id="mcDialog" aria-labelledby="mcTitle"><div class="mc-row" style="justify-content:space-between"><div><h2 id="mcTitle">Modularer Abgleich · DEV</h2><small>Temperatur und Druck in frei wählbarer Reihenfolge</small></div><button id="mcClose" type="button">Schliessen</button></div>
+<fieldset><legend>1 · Kalibrierprojekt und Sensor</legend><div class="mc-row"><button id="mcNew" type="button" class="primary">Neues Projekt</button><select id="mcProjects" aria-label="Gespeicherte Projekte"></select><button id="mcLoad" type="button">Laden</button><label>JSON importieren<input id="mcImport" type="file" accept=".json,application/json"></label><button id="mcExport" type="button">JSON herunterladen</button><button id="mcCheck" type="button">Sensor prüfen</button></div><p id="mcIdentity"></p><p id="mcConnection"></p><div class="mc-row"><label>Fertigungszustand<select id="mcStage"><option value="raw">Unverbaut</option><option value="mounted">Im Gehäuse</option><option value="final">Final montiert</option></select></label><button id="mcChangeStage" type="button">Zustand übernehmen</button></div></fieldset>
+<fieldset><legend>2 · AFE und Messplan</legend><div class="mc-row"><button id="mcAfe" type="button">AFE einstellen</button><label>Modell<select id="mcModel"><option value="pressure">Nur Druck</option><option value="tk0">Druck + TK0</option><option value="tke">Druck + TK0 + TKE</option></select></label><label>Druck min<input id="mcPmin" type="number" value="0" step="any"></label><label>Druck max<input id="mcPmax" type="number" value="100" step="any"></label><label>T1 °C<input id="mcT1" type="number" value="25" step="any"></label><label>T2 °C<input id="mcT2" type="number" value="60" step="any"></label><button id="mcConfigure" type="button">Messplan übernehmen</button></div><small>Druckeinheit und Temperaturquelle aus der bestehenden Kalibrierseite. Für TK-Messungen muss das Druck-AFE bereits feststehen.</small></fieldset>
+<fieldset><legend>3 · Separate Temperaturreferenz</legend><div class="mc-row"><label>Referenz °C<input id="mcTemperature" type="number" value="25" step="any"></label><button id="mcCaptureTemp" type="button">ADC_T aufnehmen</button></div><p class="muted small">Druck nicht erforderlich. Referenzdaten werden dokumentiert, aber nicht automatisch als TK0/TKE oder eigenständige Temperaturkoeffizienten verwendet. Nach Montage Messprofil und Temperaturreferenz erneut validieren.</p><ul id="mcThermal"></ul></fieldset>
+<fieldset><legend>4 · Druck- und TK-Messpunkte</legend><p id="mcProgress"></p><div class="mc-scroll"><table><thead><tr><th>Druck</th><th>Temperatur</th><th>Status</th><th>ADC_S</th><th>Aktion</th></tr></thead><tbody id="mcPoints"></tbody></table></div><div class="mc-row"><button id="mcRestore" type="button">Gesicherte Punkte laden</button><button id="mcFit" type="button" class="primary">Berechnen</button><button id="mcFinish" type="button">Zum bestehenden DSP-/NVM-Abgleich</button></div></fieldset>
+<p id="mcStatus" role="status" aria-live="polite">Bereit. Keine automatische NVM-Programmierung.</p></dialog>
+<script src="modular-calibration-core.js?v=1"></script><script src="modular-calibration.js?v=1"></script></body></html>

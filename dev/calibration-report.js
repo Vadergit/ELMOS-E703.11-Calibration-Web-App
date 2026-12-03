@@ -68,7 +68,14 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
   const equipment=record.equipment||{},software=record.software||{};
   const state=typeof window!=='undefined'&&window.ELMOS_ARCHIVE_CORE?.displayStatus?
    window.ELMOS_ARCHIVE_CORE.displayStatus(record):record.status;
+  const personal=record.personalProfile||{};
+  const personalName=[personal.firstName,personal.lastName].filter(Boolean).join(' ')||personal.initials;
+  const layout=typeof window!=='undefined'?window.ELMOS_REPORT_LAYOUT:null,content=layout?.readContent?.();
+  const visible=(key,value)=>layout?.visible?.(key,value,content)??true;
+  const datum=(key,value)=>visible(key,value)?field(key,value):'';
+  const dateLine=layout?.dateRange?.(date(record.startedAt),date(record.endedAt),content)??(date(record.startedAt)+' – '+date(record.endedAt));
   const deviceFields=[
+   ...[[tr('Prüfer','Examiner'),personalName],[tr('Kürzel','Initials'),personal.initials],[tr('Firma','Company'),personal.company],[tr('Abteilung','Department'),personal.department],[tr('Prüfort / Prüfstand','Test location / bench'),personal.location]].filter(([,v])=>v),
    [tr('Sensor UID','Sensor UID'),record.chipUID],
    [tr('Benutzer-ID','User ID'),record.customUID||record.initial?.configuredUserId],
    [tr('Adapter / Board','Adapter / board'),equipment.adapter],
@@ -170,21 +177,20 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
    [tr('Ausser Toleranz','Out of tolerance'),verifications.filter(x=>x.data.pass===false).length],
    [tr('Fehlermeldungen','Errors'),errors.length]
   ].map(([label,value])=>'<div class="metric"><strong>'+escape(value)+'</strong><small>'+escape(label)+'</small></div>').join('');
-  return '<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
-   escape(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Calibration_'+(record.chipUID||'Unknown')+'_'+(record.id||''))+
+  const markup='<!doctype html><html lang="'+(en()?'en':'de-CH')+'"><head><meta charset="UTF-8"><title>'+
+   escape(layout?.reportTitle?.((typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Calibration_'+(record.chipUID||'Unknown')+'_'+(record.id||'')),tr('Kalibrierung – Prüfprotokoll','Calibration report'),content)??(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Calibration_'+(record.chipUID||'Unknown')+'_'+(record.id||'')))+
    '</title><style>'+css+'</style></head><body>'+
    '<div class="toolbar"><span>'+escape(tr('Im Druckdialog «Als PDF speichern» wählen.','Choose Save as PDF in the print dialog.'))+
    '</span><button onclick="window.print()">'+escape(tr('Als PDF speichern / Drucken','Save as PDF / Print'))+'</button></div>'+
-   '<main><header><div><div class="muted">ELMOS E703.11 · '+escape(software.name||'Calibration Assistant')+
-   (software.version?' v'+escape(software.version):'')+'</div>'+
+   '<main><header><div>'+
    '<h1>'+escape(tr('Kalibrierung – Prüfprotokoll','Calibration report'))+'</h1>'+
-   '<div class="muted">'+escape(date(record.startedAt))+' – '+escape(date(record.endedAt))+'</div></div>'+
-   '<strong>'+escape(status(state))+'</strong></header>'+
+   (dateLine?'<div class="muted">'+escape(dateLine)+'</div>':'')+'</div>'+
+   (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<strong>'+escape(status(state))+'</strong>'):'<strong>'+escape(status(state))+'</strong>')+'</header>'+
    '<div class="metrics">'+summaryCards+'</div>'+
-   '<h2>'+escape(tr('Sensor, Werkzeug und Aufzeichnung','Sensor, tool and recording'))+'</h2><div class="grid">'+
-   deviceFields.map(([a,b])=>field(a,b)).join('')+'</div>'+
+   '<div class="report-front"><section class="report-front-section"><h2>'+escape(tr('Sensor, Werkzeug und Aufzeichnung','Sensor, tool and recording'))+'</h2><div class="grid">'+
+   deviceFields.map(([a,b])=>datum(a,b)).join('')+'</div></section><section class="report-front-section">'+
    '<h2>'+escape(tr('Kalibrierung, DSP und NVM','Calibration, DSP and NVM'))+'</h2><div class="grid">'+
-   fitFields.map(([a,b])=>field(a,b)).join('')+'</div>'+
+   fitFields.map(([a,b])=>field(a,b)).join('')+'</div></section></div>'+
    '<h2>'+escape(tr('Aufgenommene Kalibrierpunkte','Recorded calibration points'))+'</h2>'+
    '<table><thead><tr><th>#</th><th>'+escape(tr('Zeit','Time'))+'</th><th>'+
    escape(tr('Punkt','Point'))+'</th><th>'+escape(tr('Referenz','Reference'))+'</th><th>'+
@@ -207,7 +213,8 @@ const ELMOS_CALIBRATION_REPORT=(()=>{
    '<p class="notice">'+escape(tr('Dieses Dokument gibt die gespeicherten Kalibrier- und Prüfergebnisse wieder. Ein abgeschlossener Archivstatus allein bestätigt keine vollständig bestandene unabhängige DSP- oder NVM-Verifikation. Technische Originaldaten und vollständige Ereignisse sind weiterhin als JSON verfügbar.',
     'This document reproduces recorded calibration and verification data. A completed archive status alone does not establish a fully passed independent DSP or NVM verification. Technical source data and complete events remain available in JSON.'))+'</p>'+
    '<div class="footer"><span>ELMOS E703.11 · '+escape(tr('Lokaler Kalibrierbericht','Local calibration report'))+
-   '</span><span>'+escape(record.id||'')+' · '+escape(tr('Erstellt','Generated'))+' '+escape(date(new Date().toISOString()))+'</span></div></main></body></html>';
+   '</span><span>'+(visible('reportId',record.id)?escape(record.id||'')+' · ':'')+escape(tr('Erstellt','Generated'))+' '+escape(date(new Date().toISOString()))+'</span></div></main></body></html>';
+  return typeof window!=='undefined'&&window.ELMOS_REPORT_LAYOUT?window.ELMOS_REPORT_LAYOUT.decorate(markup):markup;
  }
  function print(record){
   if(!record||record.type!=='calibration')return false;

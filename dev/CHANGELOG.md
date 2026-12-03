@@ -1,54 +1,241 @@
-## DEV v0.7.318 – Diagnose nach Fehler fortsetzen
+## v0.7.368 – Kalibrierarchiv: gezielte Suche nach User-ID, Chip-UID und Metadaten
 
-- Fehler und Teilantworten sichern. Weitere Phasen nur bei erneut bestätigter gleicher UID und gültiger ADC_S-Abfrage mit Standardpause; kein Kaltstart und keine neue USB-Port-Auswahl. Diagnosemodus wird hierzu neu eröffnet. Gesamtergebnis bleibt bei Phasenfehlern ausdrücklich fehlerhaft.
+- Suchfeld-Auswahl für alle Felder, exakte NVM-User-ID (dezimal oder 0x-Hex), Chip-UID, Protokoll-ID, Name/Produkt/Datei, Datum, Adapter, Softwareversion und Prüfer. Bei dokumentierten User-ID-Wechseln werden beide IDs berücksichtigt; vorhandene Protokolle bleiben unverändert.
+- User-ID in der Dateiliste anzeigen; Protokolltyp und Ergebnisfilter bleiben kombinierbar. Gleiche Funktion im Main- und Beta-Archiv.
 
-## DEV v0.7.317 – Kaltstarttest optional
+## v0.7.367 – Ausgang: neutraler Status bis zur Prüfung
 
-- Kaltstarttest beim Laden der PLC-Diagnose standardmässig deaktiviert. Nur ausdrücklich gesetztes Häkchen erlaubt Kaltstartversuche; vorhandene Hardwarefreigabe bleibt Voraussetzung. Keine Firmwareänderung.
+- Vor der bewussten Berechnung erscheint ein neutraler Bedienhinweis statt eines roten DSP-Endwert-Fehlers oder einer orangefarbenen Warnung bei Eingabeänderungen. Änderungen setzen den Prüfstatus zurück; tatsächliche Prüffehler und NVM-Sperren bleiben erhalten. Erfolgreich vorgemerkte Ausgangsänderungen werden als Erfolg angezeigt.
 
-## DEV v0.7.316 – Diagnose: fehlende USB-Abschlussmeldung
+## v0.7.366 – Ausgang mit einer Aktion berechnen, prüfen und vormerken
 
-- Beim vorhandenen vollständigen, passenden PHASE-Status und fehlendem Abschluss werden die Messdaten ohne erneuten Sensorzugriff über DIAG DUMP nachgefordert. PASS nur bei passender Anzahl, Messdauer, CRC-gültigen Daten und beidseitig doppelt bestätigter UID. USB-Fehler bleibt im Bericht. Ohne vollständige Zusammenfassung bleibt der Test gesperrt bzw. fehlerhaft. Phasen-Timeout an Messdauer angepasst. Keine Firmware- oder NVM-Änderung.
+- Der normale geführte Ablauf (Abgleich und reine Ausgangsänderung) sowie die klassische Normalansicht benötigen nur noch den Hauptbutton. Analoge und PWM/FM-Skalierung werden dort automatisch berechnet. Der separate Scaling-Button bleibt ausschliesslich im Expertenmodus verfügbar.
+- Bestätigte Korrekturvorschläge setzen die ursprüngliche Aktion fort; abgelehnte Vorschläge erstellen keinen NVM-Plan. Die bestehende NVM-Schreibfreigabe bleibt unverändert.
 
-## DEV v0.7.315 – sichtbarer Diagnosefortschritt und Timeout-Behandlung
+## v0.7.365 – Ausgang ändern: ohne unnötigen DSP-Dialog und mit automatischer NVM-Lesung
 
-- Fixierter Aktivitätsbereich mit Spinner, Gesamt-/Phasenlaufzeit, abgeschlossenen Schritten und Datenübertragungsstatus. Keine simulierte Messfortschrittsanzeige; autonome Phasen melden erst am Ende zurück.
-- Antwort-Timeouts einschliesslich Teilantwort im JSON. Bestätigtes Diagnoseende am vorhandenen USB-Port versuchen; bei fehlender Bestätigung sichere Sperre mit erneutem Prüfbutton und Export erhalten. Keine automatische Sensor-Neuinitialisierung. Firmware v0.23 unverändert.
+- Bei unveränderter, anhand der aktuellen RAM- und verifizierten NVM-Register nachgewiesener AODO-Skalierung wird die bestehende rekonstruierte DSP-Referenz ohne Dialog ausschliesslich zum Erhalt dieser Skalierung verwendet. Fehlende Referenz oder geänderte Ausgangszuordnung erfordern weiterhin eine Bestätigung; keine DSP-Koeffizientenänderung.
+- Beim Start von «Ausgang ändern» wird das vollständige Original-NVM automatisch gelesen und geprüft. Der Assistent öffnet die Ausgangsseite erst mit gültiger UID-/Session-gebundener Sicherung; der separate Leseknopf wird bei gültiger Sicherung ausgeblendet. Bei einem Fehler bleibt der Einstieg gesperrt.
 
-## DEV v0.7.314 – integrierte PLC-Diagnose
+## v0.7.364 – Clipping-Grenzen und neutrale DSP-Neuberechnung
 
-- Diagnose als Dialog mit exklusiver Übernahme der vorhandenen USB-Sitzung; kein erneutes Öffnen oder Auswählen. Verdrahtung und Versorgungssteuerung werden übernommen. Auto-Reconnect und Live-Abfragen pausieren. Nach Diagnoseende alte Sensor-Schreibfreigaben invalidiert; keine automatische Neuinitialisierung nach Fehler. Firmwareversion aus echter .VERSION-Antwort in Kopfzeile und Verbindungsübersicht. ESP32-Firmware v0.23 unverändert.
+- Aktive Clipping-Grenzen müssen S0/S1 vollständig umfassen. Eingabegrenzen folgen S0/S1 und VDD; ungültige Werte werden vor Berechnung und Vormerkung mit einem kurzen Inline-Hinweis abgewiesen. Grössere Bereiche bleiben zulässig; die Linearität ausserhalb 10–90 % VDD ist weiterhin nicht garantiert.
+- Bereits bekannte DSP-Referenzen bleiben unverändert. Eine aus der bisherigen AODO-Skalierung abgeleitete Referenz wird neutral als bestehender Wert angezeigt, mit «Neu berechnen und weiter» statt einer vermeintlichen Anpassung. Bei fehlendem Nachweis bleibt die ausdrückliche Bestätigung erforderlich.
 
-## DEV v0.7.313 – One-Wire-Stabilitätsanalyse / ESP32 v0.23
+## v0.7.363 – Ausgang ändern: Scaling prüfen und Alarme überspringen
 
-- Separater expliziter Firmware-Diagnosemodus: UID-Prüfung, autonome Lesematrix, Rohflanken des ersten Fehlers, keine automatische Wiederinitialisierung nach Fehler, JSON-Export und optional bestätigte Kaltstartserie. Keine NVM-Programmierung. Standardkommunikation und v0.21/0.22 bleiben verfügbar. Diagnose im DEV-Header. Hardwarevalidierung offen.
+- Ausgangs- und Clipping-Ziele können ohne sofortiges Scaling-Popup bearbeitet werden. Empfehlungen erscheinen erst bei expliziter Berechnung oder Vormerkung (manuelle DSP-Referenz weiterhin separat verfügbar).
+- Auch bei einer reinen Ausgangsänderung kann nach bestätigtem, UID-gebundenem Ausgangsplan direkt zum NVM gewechselt werden, ohne bestehende Alarm- oder Fehlerwerte zu ändern. NVM-Schreibfreigabe und Sicherheitsprüfungen bleiben unverändert.
 
-## DEV v0.7.312 – ESP32 v0.22 Feldtest
+## v0.7.362 – Aufgabenauswahl: kompakt und ausführlich
 
-- Bestehende v0.21-Profile unverändert. Nach fehlgeschlagenem PLC RECOVER START: begrenzte zusätzliche RAM-Startprofile, definierter GPIO-Ausgangszustand, variierte Entladezeit, Timing und RAM-Freigabe. Doppelte UID und bestehende CRC-/AFE-/Adressprüfung erforderlich. Keine NVM-Programmierung.
-- Detailprotokoll pro Profil, angepasster Timeout in beiden Runtimes. v0.21 bleibt Standard im Installer; v0.22 separat auswählbar. Hardwarevalidierung offen.
+- Anordnung und vollständige Beschreibungstexte der ersten Dashboard-Version beibehalten (3/3/2+2 Kacheln). Icons links neben Titel und Beschreibung; Kacheln mit 76 px Mindesthöhe, 10/12 px Innenabstand und 8–9 px Zwischenraum. Gruppenüberschriften mit Untertiteln, responsive Umbrüche, unveränderte Farben und Funktionen. Keine Änderung an Kalibrierung, Kommunikation, RAM oder NVM.
 
-## DEV v0.7.310 – begrenzter SSP3-Startfallback
+## v0.7.361 – Kompakte Aufgabenauswahl
 
-Nach erfolglosen bisherigen SSP3-Profilen und ausschliesslich bei bestätigtem vollständigem Antwortausfall: maximal zwei zusätzliche, adressbezogene frühe Magic-Cookie-Bursts, 100 ms Entladepause. Bekannte SSP3-Firmware, bestätigter Programmer und Prüfplatzversorgung erforderlich. Kein neuer automatischer Power-Cycle im Hintergrund, kein NVM-Schreiben, keine Änderung an ESP32-Firmware, I²C oder erfolgreichem Standardpfad. Physisches Timing und Hardwareerfolg noch nicht verifiziert.
+- Diagnose & Service am Desktop mit vier Kacheln in einer Reihe. Alle Aufgabenkacheln mit seitlichen Icons, kompakten Abständen und weiterhin gut lesbaren Texten. Gruppenbeschreibungen neben den Überschriften, weniger vertikaler Platzbedarf im Startbereich. Responsive Umbrüche für kleinere Bildschirme; keine Änderung der Sensor-, Kalibrier- oder NVM-Logik.
 
-## DEV v0.7.309 – Hardware-Testversion
+## v0.7.360 – Aufgabenauswahl als Dashboard
 
-- Stabile Main-Oberfläche als Basis; automatische Programmer-Erkennung und NVM-Kommunikationsschutz aus DEV beibehalten.
-- Öffentlicher DEV-Einstieg ohne Demo-Modus; Demo-Simulation bleibt ausschliesslich auf localhost für Regressionstests verfügbar.
-- Versionskennzeichnung DEV und Rückweg zur stabilen Version. Keine zusätzlichen Änderungen an Firmware, SSP3, I²C oder Kalibrierlogik.
+- Drei eingerahmte und farblich getrennte Bereiche: Sensorabgleich & Konfiguration, Prüfung & Dokumentation und Diagnose & Service. Alle zehn Aufgaben bleiben direkt erreichbar; Schrittleiste und Fortschrittsbalken werden auf der Startseite ausgeblendet. Responsive Darstellung, Dark Mode, englische Übersetzungen. Optionale Automatisierungskarten bleiben verfügbar. Keine Änderung an Sensor-, RAM- oder NVM-Logik.
 
-## v0.7.308 – DEV: Programmer-Automatik beim Wiederverbinden
+## v0.7.359 – Wiki: Sensorvergleich und Dateiformate
 
-Automatik bleibt auch im geführten Verbindungsdialog aktiv. USB-Anstecken berücksichtigt alle bekannten Programmer, nicht nur SSP3; mehrere passende Ports werden nicht geraten. Neue Automatik-Voreinstellung unabhängig von alten Testpräferenzen. Statusanzeige unterscheidet Programmer und Sensor. Keine Firmwareänderung. Hardwarevalidierung offen.
+- Wiki v4.24 (DE/EN): neuer Artikel über Dateinamenslogik, vollständige Abgleichdateien, NVM-/RAM-Daten, UID/CRC-Prüfung, Vorher-/Nachher-Vergleich und Export. Verlinkt aus EEPROM-/Config- und Archiv-Artikeln, über Wiki-Suche erreichbar. Reines Dokumentationsupdate; keine Änderung der Kalibrier- oder Programmierlogik.
 
-## v0.7.307 – DEV: automatische Programmer-Erkennung
+## v0.7.358 – Sensorvergleich: PDF-Kopf vereinfachen
 
-USB-Kennung wählt SSP3 / ESP32-C3 / Pro Micro; vor Sensorzugriff muss die passende Firmware antworten. Manuelle Alternative bleibt erhalten; widersprüchliche oder unbekannte automatische Zuordnung wird blockiert. Keine automatische Umstellung der Sensorschnittstelle, keine Firmware- oder NVM-Guard-Änderung. Beide Laufzeiten, Diagnoseexport und geführte Auswahl ergänzt. Hardwarevalidierung offen.
+- PDF-Kopf zeigt nur Titel und Erstellungszeitpunkt neben dem Firmenlogo. PDF, XLSX und CSV enthalten weiterhin sämtliche Vergleichszeilen unabhängig vom Bildschirmfilter und den persönlichen Protokoll-Inhaltsfiltern. Logo und Logogrösse bleiben aus den persönlichen Einstellungen übernommen.
 
-## v0.7.306 – DEV: unabhängiger NVM Communication Guard
+## v0.7.357 – Sensorvergleich: PDF-Logo und Dateifehler
 
-Nur DEV, Basis Main v0.7.305. Kommunikationswörter und 4-ms-Analogumstellung unabhängig prüfen; vollständige Schreibdifferenz aus geprüftem NVM-Abbild neu ableiten, mit Vorschau vergleichen und unveränderlich speichern. Sitzung und Plan vor Freigabe und vor jedem Wort prüfen; vollständige Rücklesung gegen unveränderliches Ziel. SSP3-Neustartregeln, Recovery und Hardware-Firmware unverändert. Hardwarevalidierung offen.
+- PDF: Firmenlogo aus persönlichen Einstellungen oben rechts, konfigurierte Logo-Grösse übernommen. Überflüssige Abweichungsspalte entfernt, farbliche Hervorhebung bleibt erhalten. CSV und Excel unverändert.
+- Dateifehler direkt im betreffenden Sensorplatz mit Dateiname, verständlichem Hinweis und konkreter Ursache. Bestehende Vergleichsdaten bleiben bei einem fehlgeschlagenen Import erhalten; erneute Dateiauswahl möglich. Keine Änderung an NVM-/RAM-Schreiblogik.
+
+## v0.7.356 – Sensorvergleich mit Export
+
+- Eigener Arbeitsbereich statt Popup, direkter Einstieg über die Aufgabenauswahl oder den EEPROM Viewer. Vergleichsplätze bleiben beim Sensorwechsel und beim Verlassen erhalten.
+- Benutzer-ID (dezimal und Hex) aus USER-Register in der Kopfzeile und Vergleichsspalten, sofern verfügbar; Chip-UID bleibt sichtbar.
+- CSV, formatierte XLSX-Arbeitsmappe mit getrennten Tabellen für Sensoreinstellungen und EEPROM-Rohwerte, sowie Druck/PDF über die Browser-Druckfunktion. Alle geladenen Vergleichsdaten werden unabhängig vom Bildschirmfilter exportiert; Abweichungen werden gekennzeichnet. Keine NVM-Schreibzugriffe.
+
+## v0.7.355 – Individuelle PDF-Feldauswahl
+
+- Einklappbarer Bereich «Angezeigte Informationen» in persönlichen Einstellungen, 34 schaltbare Metadaten, optionale Unterdrückung leerer Angaben und Informationsspalten automatisch/1/2/3. Sofortige Live-Vorschau, lokale Speicherung, separate Rücksetzung. Gemeinsame Angaben auch in Kalibrier- und Logging-PDFs. Keine Änderung an Messwerten, Ergebnissen, Warnungen, JSON, CSV, NVM oder Sensorlogik. Wiki v4.24 DE/EN.
+
+## v0.7.354 – Prüfidentifikation in beiden CSV-Exportpfaden
+
+- Auch der kompakte Nachmessungs-CSV-Export übernimmt Prüfungsname, Produkt/Prüfling und DUT-Nr. Rohdaten und bestehende Exportspalten bleiben unverändert.
+
+## v0.7.353 – Aussagekräftige Prüfprotokolle und einmaliges Beispiellogo
+
+- Name der Nachmessung als PDF-Titel, Dokumenttyp darunter; Projekt, Produkt/Prüfling und externe DUT-Nr. direkt unter dem Kopf. Ohne Titel gilt die Prüfart. Leere Identifikationsfelder entfallen. Manuelle und automatische Nachmessung, Archivsuche, Abschluss-/Archivbearbeitung und CSV ergänzt; keine Änderungen an Messwerten oder bestehenden Dateinamen.
+- DynoForce nur als initiales Beispiellogo bei unkonfiguriertem Browser; Entfernen/Ersetzen bleibt gespeichert, Wiederherstellungsbutton entfällt. PDF-Vorschau mit Beispielidentifikation. Wiki DE/EN v4.23.
+
+## v0.7.352 – Persönliche Einstellungen übersichtlicher
+
+- Responsive Oberfläche mit dauerhaft sichtbarer Kopfzeile, Speichern oben rechts, getrennten Stammdaten- und Darstellungsbereichen sowie Logo- und PDF-Optionen neben einer grösseren Live-Vorschau. Mobile Darstellung einspaltig.
+- Bestehende Speicherlogik beibehalten: Stammdaten explizit speichern, Darstellung/Logo/PDF automatisch; Status für ungespeicherte Angaben und Rückfrage beim Verlassen. Keine Änderungen an Sensorparametern, Archivdaten oder PDF-Renderer.
+- Wiki DE/EN v4.22 mit zentraler Anleitung zu persönlichen Vorgaben, Logo, Header, Bildern und Speicherung ergänzt.
+
+## v0.7.351 – DEV-Zugang in Einstellungen
+
+- DEV-Link aus dem Kopfbereich nach Einstellungen → Hilfen & Tools verschoben; ersetzt den separaten Automation-DEV-Link. Testversion bleibt über denselben relativen Pfad erreichbar. Keine Änderung an Firmware oder Automatisierungsfunktionen.
+
+## v0.7.350 – Veröffentlichung der Codex-Firmware v0.24
+
+- Veraltete Regressionstest-Erwartungen an den Release-Pfad, die App-Version und die erweiterte Auto-Reconnect-Sperre korrigiert. Firmware-Build muss vor Veröffentlichung die vollständigen Dateien und Prüfsummen nachweisen. Installer lädt ohne Cache und meldet fehlende v0.24 ohne Flashversuch. Keine Änderung am Codex-Firmwarequellcode.
+
+## v0.7.349 – ESP32 v0.24 aus Codex-Stand neu aufbauen
+
+- v0.24 bleibt Standardauswahl. Neuer, separater Release-Pfad verhindert das erneute Flashen der bisherigen DEV-v0.24. Exakter Codex-Quellstand cc91b172d550e91dedcba47e8fc90ccf89bf38f1 (v0.21+plc-100k), nur die .VERSION-Kennung geändert. Vorhandene v0.21-Binärdateien bleiben unverändert.
+- GitHub Actions kompiliert und veröffentlicht die neue v0.24; bis die neuen Dateien vorhanden sind, kann sie nicht installiert werden. Recovery enthalten; separate PLC-Stabilitätsdiagnose weiterhin mit v0.23. Wiki DE/EN v4.21 korrigiert. Hardwareprüfung offen.
+
+## v0.7.348 – Wiki v4.20 und ESP32 v0.24
+
+- Bereits kompilierte ESP32-C3-Kombi-Firmware v0.24 als normale Standardauswahl im integrierten Main-Programmer und separaten Installer. Ältere Versionen bleiben verfügbar; keine automatische Installation, keine Änderung der Firmware-Binärdateien oder Sensor-NVM-Logik. Hardwarevalidierung offen.
+- Wiki DE/EN: 16 Artikel zu Programmer, PLC, Recovery, AFE, DSP, Ausgang, NVM, Filter, Brückenrechner, Nachmessung, Archiv, PDF und Einstellungen aktualisiert. Bestehende Artikel-IDs erhalten.
+
+## v0.7.347 – Aufgeräumte Einstellungen
+
+- Beta-Neuladen nur bei geänderten Beta-Einstellungen oder nach fehlgeschlagenem Beta-Start sichtbar. «Änderung übernehmen» lädt erst nach bewusster Bestätigung und bestehenden Sicherheitsprüfungen neu. Bei unveränderten, deaktivierten Beta-Funktionen bleiben Hinweise und Button ausgeblendet.
+- Verbindung: nur Checkbox «Sensor automatisch wiederverbinden»; Sicherheitsinformation als kurzer Tooltip und zugänglicher Beschreibungstext. Keine Änderung der Wiederverbindungslogik.
+
+## v0.7.346 – DynoForce-Standard und kompakter PDF-Kopf
+
+- Redundante Softwarebezeichnung im Kopf aller Prüfprotokolle entfernt; Versionsangaben bleiben im Dokument erhalten.
+- DynoForce-Logo als integriertes Standardlogo (rechts, links neben Status, maximal 12 mm). Individuell gespeicherte Einstellungen bleiben erhalten. «DynoForce-Standard» stellt Logo, Höhe und Position wieder her. Entfernen bleibt dauerhaft möglich.
+
+## v0.7.345 – Persönliche Darstellung und Experten-PLC-Prüfung
+
+- Farbmodus, Sprache, Kompaktmodus und Hover-Erklärungen aus den allgemeinen Einstellungen in den persönlichen Bereich verschoben. Bestehende Einstellungen und lokale Speicherung bleiben erhalten.
+- PLC-Prüfung wird ausschliesslich bei aktivierten Expertenparametern sichtbar und befindet sich bei den Expertenwerkzeugen. Der Aufruf im normalen Modus wird zusätzlich abgefangen.
+
+## v0.7.344 – Mittiges Firmenlogo im Protokollkopf
+
+- Position «Oben mittig» korrigiert: Titel links, Firmenlogo exakt in der Mitte und Status rechts, gemeinsam in einer einzigen horizontalen Zeile. Keine separate Logo-Zeile. Gespeicherte Einstellungen, Logo-Höhen und andere Positionen bleiben unverändert.
+
+## v0.7.343 – Firmenlogo neben dem Protokollstatus
+
+- Zusätzliche Logo-Position «Rechts · links neben Status» in den persönlichen PDF-Einstellungen. Logo und Status stehen horizontal nebeneinander, vertikal zentriert. Die Logo-Höhe bleibt separat einstellbar. Bisherige Positionen und gespeicherte Vorgaben bleiben erhalten. Live-Vorschau und PDF verwenden dieselbe Darstellung.
+
+## v0.7.342 – Individuelle Firmenlogo-Position und Grösse
+
+- Persönliche PDF-Gestaltung: Firmenlogo links, mittig oder rechts im Kopf; maximale Höhe automatisch oder 8, 12, 18, 24 bzw. 30 mm. Proportionen bleiben erhalten. Bestehende Einstellungen behalten standardmässig rechts und die automatische, zum Header passende Grösse.
+- Änderungen sofort in der Live-Vorschau und allen neuen PDF-Exporten sichtbar, automatisch lokal gespeichert. Logo-Upload oberhalb der Vorschau.
+
+## v0.7.341 – Automatische Druckbereichszuordnung
+
+- Manuelle Bestätigung der Druckskalierung in der Nachmessung entfernt. Gültige digitale Prozentwerte werden automatisch dem angegebenen kalibrierten Druckbereich zugeordnet. Widersprüchliche Sensorprofile und ungültige Messwerte bleiben von der Toleranzbewertung ausgeschlossen. Die verwendete Zuordnung wird im Protokoll dokumentiert. Temperaturbestätigung bleibt unverändert.
+
+## v0.7.340 – Bilder zwischen Protokollkopf und Messresultaten
+
+- Neue Bildposition «Mitte» in den persönlichen PDF-Einstellungen: Fotos nach den Protokollangaben und Prüfbedingungen, vor Kennwerten, Diagrammen und Messresultaten. Sofortige Live-Vorschau und automatische Speicherung. Bestehende Bildpositionen und Layoutvorgaben bleiben erhalten.
+
+## v0.7.339 – Toleranz vor der Nachmessung festlegen
+
+- Toleranzaktivierung und relevante Grenzwerte zusammen im Prüfplan vor dem Start. Druck- und Temperaturgrenzen je nach Prüfart sichtbar. Toleranzbewertung bleibt optional (0.2 % FS / 1 °C als bisherige Startwerte).
+- Beim Prüfstart werden die gewählten Grenzen im Prüfprotokoll fixiert; alle Messpunkte und Wiederholungen verwenden dieselben Grenzen. In der Messansicht erscheint nur eine Zusammenfassung; keine versehentliche Änderung zwischen Punkten.
+
+## v0.7.338 – Individuelle PDF-Gestaltung
+
+- Unter Persönliche Einstellungen → PDF-Gestaltung: Standard, Kompakt, Ultra-kompakt und kompakte Informationsblöcke nebeneinander; Bilder oben/unten und normale/kompakte Bildgrösse. Lokale automatische Speicherung.
+- Scrollbare Live-Vorschau mit dem tatsächlichen Nachmessungs-PDF-Renderer, Beispieldaten, optionalen Beispielbildern und vorhandenem Firmenlogo. Keine Messdaten werden verändert.
+- Layout für Nachmessungs-, Kalibrier- und Logging-PDFs; Bildposition bei Berichten mit Fotos. Bestehende PDF-Dateien bleiben unverändert.
+
+## v0.7.337 – Nachmessung mit AODO-Rekonstruktion und Nullpunktstatistik
+
+- Gültige AODO-Rekonstruktion (Standard/RAM-AODO) für den angegebenen kalibrierten Druckbereich zulassen. Sensoridentität, gültiger DSP-Endwert und widerspruchsfreie Bereichszuordnung erforderlich; Rekonstruktionsbasis bleibt im Protokoll sichtbar. Geprüfte passende Sensorprofile ebenfalls automatisch akzeptieren.
+- Toleranzaktivierung und manuelle Bereichsbestätigung vor Prüfstart sichtbar. Toleranzbewertung bleibt optional. Ohne Toleranz «Erfasst», bei fehlender Skalierung «Bewertung offen» statt unspezifischer Meldung. Keine nachträgliche Umwertung historischer Messwerte.
+- Bei konstantem Druck Mittelwert, Schwankungsbreite, Stichproben-Standardabweichung und bei Nullpunktmessung mittlere Nullpunktabweichung berechnen. Ohne bestätigte Skalierung digitale Signalstatistik separat kennzeichnen. Prüfmittelfeld wieder sichtbar.
+
+## v0.7.336 – Automatische Nachmessungskennwerte
+
+- Maximal- und RMS-Druckabweichung, Endpunkt-Linearität (mindestens drei Druckstufen und 80 % FS Abdeckung je vergleichbarer Rampe), maximale Druckhysterese bei passenden Hin-/Rückmessungen und Wiederholabweichung aus separaten Zyklen. Bestätigte Temperaturabweichung bei Temperaturprüfungen.
+- Hysterese und Wiederholbarkeit nur bei tatsächlichen Referenzdrücken innerhalb 0.01 % FS und vergleichbaren Temperaturen (0.2 °C; bei reiner Druckprüfung ohne Temperaturangabe gilt dieselbe Prüfbedingung als Annahme). Je Prüfpunkt zählt der letzte Versuch. Keine erfundenen Werte oder zusätzliche Toleranzbewertung.
+- Kennwerte in Messansicht, Archiv, Abschlussübersicht und PDF, nur bei ausreichenden bestätigten Daten. Keine Änderungen an Messdaten oder Sensorparametern.
+
+## v0.7.335 – Kompakter Nachmessungsbericht
+
+- ESP32-Firmware separat aus der tatsächlichen .VERSION-Antwort archivieren. Im Nachmessungs-PDF nur die Versionsnummer (z. B. V0.23), ohne Board- oder Capability-Liste. Alte Protokolle ohne auswertbare Firmware-Version zeigen «–»; SSP3-Version bleibt erhalten.
+- PDF mit kompakteren Kopf-, Metadaten-, Tabellen- und Abschnittsabständen, kleineren Seitenrändern und flexibleren Seitenumbrüchen. Messdaten und Diagramme bleiben erhalten.
+
+## v0.7.334 – Nachmessung: Prüfmittel und geführter Prüfablauf
+
+- Prüfmittel und Zertifikatsreferenz als lokale persönliche Vorgabe; bei der Nachmessung editierbar und im PDF angezeigt.
+- Nachträgliche Bearbeitung von Name der Nachmessung, Prüfer, Prüfmittel und Zertifikatsreferenz in der Abschlussübersicht und im Archiv. Änderungen werden dokumentiert; Messwerte bleiben unverändert, bestehender Dateiname bleibt erhalten.
+- Automatisch zum nächsten Prüfpunkt nach erfolgreich gespeichertem Messwert. Bei Aufnahme-/Speicherfehlern bleibt der Punkt aktiv. Abschluss und Speicherung bleiben bewusst explizit.
+- Solldruck am Prüfstand deutlich grösser, mit Einheit; Referenzdruck weiterhin editierbar.
+
+## v0.7.333 – Adapter-Version im Nachmessungs-PDF
+
+- «Verwendeter Adapter» ohne Zusatz «(automatisch)»; rechts daneben die gespeicherte Adapter-Firmware. Fehlende Versionen bleiben als «–» gekennzeichnet.
+
+## v0.7.332 – Persönliche Einstellungen
+
+- Eigene Einstellungsseite innerhalb der App (ohne Seitenreload) für Vorname, Nachname, Kürzel, Firma, Abteilung, Prüfstand und bestehendes Firmenlogo. Lokale Speicherung im Browser.
+- Prüfer und Prüfstand als editierbare Vorgaben für neue Prüfungen; persönliche Angaben werden bei neuen Archivvorgängen gespeichert und in den jeweiligen PDF-Berichten angezeigt. Alte Archivdateien bleiben unverändert.
+
+## v0.7.331 – Firmenlogo in PDF-Berichten
+
+- Optionales Firmenlogo unter Einstellungen → PDF-Voreinstellungen. PNG, JPG und SVG werden proportional auf ein lokales PNG reduziert; Vorschau, Ersetzen und Entfernen sind verfügbar.
+- Logo bleibt nach Neuladen im lokalen Browser gespeichert und erscheint oben rechts in Kalibrier-, Nachmessungs- und Test/Logging-PDFs (auch bei aktivierten Automations-Beta-Funktionen). Ohne Logo bleibt der bisherige Berichtskopf unverändert. Keine Übertragung, keine Änderung an Archivdaten oder Sensorparametern.
+
+## v0.7.330 – Kompakter Ausgangsschritt
+
+- DSP-Referenzblock aus der normalen Ausgangsansicht entfernt. Bekannte Referenz intern übernehmen; fehlenden Endwert nur im Popup bestätigen/eingeben. Manuelle Änderung weiterhin im Expertenmodus möglich. Keine pauschale Änderung bestehender DSP-Koeffizienten; NVM-Schutz unverändert.
+
+## v0.7.329 – DSP-Standard ±30’000 Digits
+
+- Neue Druckabgleiche mit ±30’000 Digits als Standard im klassischen und geführten Modus. Bei bestätigter DSP-Sättigung Reduktionsvorschläge ±28’500, ±25’000 und bei Bedarf kleinere Schritte. Bestehende Messpunkte bleiben erhalten; erneute RAM- und DSP-Prüfung erforderlich.
+- Ausgangskonfiguration ohne DSP-Reservewarnung oder DSP-Neuberechnung. Nur gültige DSP-Referenz und tatsächliche Ausgangsgrenzen prüfen. Bestehende Sensorabgleiche bleiben unverändert.
+- Gezielte Regressionstests ergänzt; vollständige CI-, Browser-, Deployment- und Hardwareprüfung offen.
+
+## v0.7.328 – Standardausgang ohne unnötige Warnung
+
+- 10–90 % VDD (bei 5 V: 0.5–4.5 V) und andere gültige Ausgangsziele werden ohne künstlichen Spannungs-/Gain-Reservevorschlag akzeptiert. Vorschläge nur bei tatsächlichen Linearitäts-, Clipping- oder Registergrenzen. DSP-Referenz- und DSP-Sättigungswarnungen bleiben unverändert.
+- Regressionstests aktualisiert; vollständige Browser-, CI- und Hardwareprüfung offen.
+
+## v0.7.327 – Aktives Popup für Ausgangsvorschläge
+
+- Bei abgeschlossenen Benutzereingaben sowie Berechnen/Vormerken ein modales Fenster für fehlende DSP-Referenz, knappe DSP-Reserve oder vorgeschlagene S0/S1 anzeigen. Übernahme oder Beibehalten explizit wählen; kein Popup während Live-Abfragen. Aus bestehender 10–90-%-Skalierung abgeleitete Referenz bleibt eine zu prüfende Annahme.
+- Sensor-/Sitzungswechsel und geänderte Eingaben machen alte Vorschläge ungültig. Keine direkte NVM-Schreibung durch Vorschlagsübernahme. Gezielte simulierte Dialogtests bestanden; vollständige Browser-, CI- und Hardwareprüfung offen.
+
+## v0.7.326 – Vorschläge für Ausgangs- und DSP-Reserve
+
+- Bei knappen oder nicht darstellbaren ratiometrischen Zielwerten einen optionalen S0/S1-Vorschlag mit 1 % VDD Abstand zu Linearitäts-/Clippinggrenzen und 2 % Gain-Registerreserve anzeigen. Übernahme berechnet ausschliesslich AODO-Scaling neu, keine direkte Chip-Schreibung.
+- Bei DSP-Zielen ab ±31’000 Digits die bestehende Empfehlung ±30’000 anzeigen. Nur bei laufendem Abgleich mit vorhandenen Messpunkten die echte Koeffizienten-Neuberechnung und erneute DSP-Prüfung anbieten; keine künstliche DSP-Reserve durch Änderung der Ausgangsreferenz.
+- Gezielte Rechentests bestanden; vollständige CI-, Browser- und Hardwareprüfung offen.
+
+## v0.7.325 – DSP-Referenz für bestehende Sensoren
+
+- Ausgangsskalierung mit automatisch übernommenem oder manuell definiertem symmetrischem DSP-Endwert (±1’000 bis ±32’000 Digits) neu berechnen. Manuelle Referenz ist an Chip-UID und Verbindungssitzung gebunden und ändert keine DSP-Koeffizienten. Laufender Abgleich behält Vorrang.
+- Bestehende NVM-Sicherung, UID-, CRC-, Register- und Schreibprüfungen bleiben erhalten. Unverbindlicher Vorschlag aus bisheriger 10–90-%-Skalierung, falls verfügbar. Hardware- und Deployment-Validierung offen.
+
+## v0.7.324 – ADC-Tiefpass-Standardpreset für neue Sensoren
+
+- Beim geführten Erstabgleich eines anhand des Original-NVM eindeutig als unkalibriert erkannten Sensors Bessel · 190 Hz · 8 kS/s · 14 Bit über die bestehende RAM-Transaktion einstellen und rücklesen. Keine automatische NVM-Schreibung, kein Eingriff beim reinen Verbinden oder bei bereits kalibrierten Sensoren.
+- Serienübernahme des bisherigen Filters bleibt auswählbar; ohne diese Auswahl gilt beim Erstabgleich das Standardpreset. Gespeicherte Serienauswahlen bleiben erhalten. Hardware- und Deployment-Validierung offen.
+
+## v0.7.323 – One-Wire-Diagnose: alle möglichen Testphasen abarbeiten
+
+- SSC-Einzelfehler und USB-Timeouts getrennt protokollieren. Nach bestätigtem Diagnoseende wird der lesende Diagnosemodus ohne Sensorneustart erneut geöffnet; gleiche Chip-ID muss erneut bestätigt sein.
+- Lesende Testphasen maximal dreimal versuchen. Ein nicht eindeutig abgeschlossener Kaltstart wird nicht blind wiederholt; weitere freigegebene Kaltstarts nur bei zulässiger Identität. Abhängige Tests ohne bestätigte Identität begründet überspringen.
+- Fortschritt zählt abgearbeitete bzw. begründet übersprungene Testphasen. Abschlussübersicht, verständliche Ergebnisse, farbliche Kennzeichnung, ein JSON-Download. Automatische USB-Freigabeprüfung mit bis zu drei Versuchen; bei unbestätigtem sicheren Zustand bleibt die USB-Sperre bestehen.
+- Kein Eingriff in Kalibrierung, NVM oder Firmware v0.23. JavaScript-Syntaxprüfung und sechs simulierte Ablaufvarianten erfolgreich; Hardware- und Deployment-Validierung offen.
+
+## v0.7.312 – ESP32 v0.23 als optionale Testfirmware
+
+- Identische bereits kompilierte v0.23-Binärdateien aus DEV im Main-Firmware-Updater verfügbar, v0.21 bleibt Standard. Ausschliesslich für v0.23-fähige Recovery-Startbefehle verlängerte Antwortfrist. PLC-Diagnose weiterhin in DEV. Keine Übernahme der experimentellen Kalibratorlogik oder Änderung der NVM-Funktionen. Vollständige Hardwarevalidierung offen.
+
+## v0.7.311 – Automatische Programmer-Erkennung
+
+Die erprobte DEV-Programmer-Auswahl ist jetzt standardmässig im Main aktiv: USB-Kennung und Firmware-Handshake für SSP3, ESP32-C3 und Pro Micro, manuelle Auswahl weiterhin möglich. Automatik gilt auch beim Wiederverbinden und im geführten Modus. Unbekannte oder widersprüchliche Zuordnungen werden vor Sensorbefehlen gesperrt. Die Sensor-Schnittstelle bleibt manuell gewählt. Keine Übernahme des experimentellen SSP3-Startfallbacks, des neuen NVM-Guards oder der DEV-Demo-Sperre. Offline-Tests ergänzt; Hardwarevalidierung offen.
+
+## v0.7.306 – DEV-Einstieg
+
+- Direkter Button «DEV» im Kopfbereich zur separaten Hardware-Testversion unter `dev/`.
+- Stabile Kalibrier-, Firmware- und Kommunikationslogik unverändert; keine Übernahme experimenteller Logik in Main.
+- DEV ist separat versioniert und enthält die automatische Programmer-Erkennung sowie den Kommunikationsschutz aus dem Entwicklungsbranch.
 
 ## v0.7.305 – Brückenrechner V2: separater Faktor für Rohschätzung
 

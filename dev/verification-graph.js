@@ -131,6 +131,15 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
   head.append(title);
   head.append(node('p',result.measured+' / '+result.total+' '+local('Messpunkte erfasst','measurement points recorded'),'vg-muted'));
   host.append(head);
+  const metrics=window.ELMOS_VERIFICATION_METRICS?.rows(record,document.documentElement.lang==='en')||[];
+  if(metrics.length){
+   const block=node('section',null,'vg-derived-metrics');
+   block.append(node('h3',local('Berechnete Kennwerte','Calculated metrics')));
+   const grid=node('div',null,'vg-derived-grid');
+   for(const m of metrics){const card=node('div');card.append(node('small',m.label),node('strong',m.value),node('small',m.detail));grid.append(card)}
+   block.append(grid,node('p',local('Kennwerte für vergleichbare Prüfbedingungen. Unbestätigte digitale Signalwerte sind separat gekennzeichnet.','Metrics for comparable test conditions. Unconfirmed digital signal values are labelled separately.'),'vg-muted'));
+   host.append(block);
+  }
   const axisUnits=mode==='temperature'?'°C':'% FS';
   if(mode!=='temperature'&&!(result.span>0)){
    host.append(node('p',local('Für die Prozentbewertung fehlt eine gültige Druck-Messspanne. Gib diese unter «Weitere Einstellungen» ein.','A valid pressure full-scale span is required for percentage evaluation. Enter it under Additional settings.'),'vg-warning'));
@@ -172,7 +181,7 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
     ' · '+local('Referenz','Reference')+': '+decimal(p.referencePressureInput,4)+' '+(record?.verificationConfig?.pressureUnit||''):'';
    const tt=local('Punkt ','Point ')+(p.index+1)+' · '+local('Soll','Target')+': '+decimal(p.step.pressure,3)+(p.step.temperature==null?'':' / '+decimal(p.step.temperature,2)+' °C')+actualReference+' · '+
     local('Abweichung','Deviation')+': '+decimal(p.plotValue,4)+' '+axisUnits+' · '+
-    (p.status==='pass'?local('Bestanden','Passed'):p.status==='fail'?local('Ausser Toleranz','Out of tolerance'):p.status==='recorded'?local('Erfasst, keine Bewertung','Recorded, not assessed'):local('Nicht bewertet','Not evaluated'));
+    (p.status==='pass'?local('Bestanden','Passed'):p.status==='fail'?local('Ausser Toleranz','Out of tolerance'):p.status==='recorded'?local('Erfasst, keine Bewertung','Recorded, not assessed'):local('Bewertung offen','Assessment pending'));
    marker.append(svg('title',{},tt));
    marker.addEventListener('click',()=>onSelect?.(p.index));
    marker.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect?.(p.index)}});
@@ -200,7 +209,7 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
   const resultCard=node('div',null,'vg-current '+(current.status==='pass'?'pass':current.status==='fail'?'fail':'pending'));
   const label=current.status==='pass'?local('✓ Prüfpunkt bestanden','✓ Point passed'):
    current.status==='fail'?local('✕ Ausser Toleranz','✕ Out of tolerance'):
-   current.status==='recorded'?local('● Messpunkt erfasst','● Measurement recorded'):current.status==='unknown'?local('! Nicht bewertet','! Not assessed'):local('○ Noch nicht gemessen','○ Not measured yet');
+   current.status==='recorded'?local('● Messpunkt erfasst','● Measurement recorded'):current.status==='unknown'?local('! Bewertung offen – Skalierung prüfen','! Assessment pending – check scaling'):local('○ Noch nicht gemessen','○ Not measured yet');
   resultCard.append(node('strong',local('Punkt ','Point ')+(current.index+1)+' · '+label));
   if(current.item){
    const observed=current.item.sample;

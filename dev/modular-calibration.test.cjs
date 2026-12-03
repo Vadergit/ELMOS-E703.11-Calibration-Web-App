@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'),a=require('node:assert/strict'),C=require('./modular-calibration-core.js');
+const s={uid:'AABBCC',demo:false,userId:6,words:Array(64).fill(0),ram:Object.fromEntries(Array.from({length:10},(_,i)=>[i,0])),gains:{pga1:2}};
+const make=()=>C.create(s,'12345678-1234-4234-8234-123456789abc');
+const point={kind:'lo',pressure:0,temperature:25,adc_s:12,adc_t:34,temperatureUid:s.uid,gains:s.gains};
+const draft={version:1,uid:s.uid,words:s.words,ram:s.ram,gains:s.gains,reference:{pmin:'0'},points:[point]};
+test('UID and NVM mismatch blocked; user ID not unique',()=>{const p=make();a.throws(()=>C.assertSensor(p,{...s,uid:'AAAAAA'}));a.throws(()=>C.assertSensor(p,{...s,demo:true}));a.throws(()=>C.assertSensor(p,{...s,words:s.words.map((v,i)=>i===30?7:v)}));a.equal(C.assertSensor(p,s),true);});
+test('temperature before pressure and reverse',()=>{for(const first of [true,false]){const p=make(),t={temperature:25,adc_t:12,samples:[11,12,13],profile:{ram:s.ram,gains:s.gains}};if(first)C.thermal(p,s,t);C.saveDraft(p,s,draft);if(!first)C.thermal(p,s,t);a.equal(p.draft.points.length,1);a.equal(p.thermal.length,1);a.deepEqual(C.validate(JSON.parse(JSON.stringify(p))),p);}});
+test('mechanical change archives pressure and flags temperature',()=>{const p=make();C.saveDraft(p,s,draft);C.thermal(p,s,{temperature:25,adc_t:12,samples:[11,12,13],profile:{ram:s.ram,gains:s.gains}});C.stage(p,'mounted');a.equal(p.draft,null);a.equal(p.history.length,1);a.match(C.thermalStatus(p.thermal[0],s,p.stage),/Montage/);});
+test('duplicate points, wrong UID and invalid sample rejected',()=>{for(const points of [[point,point],[{...point,temperatureUid:'AAAAAA'}],[{...point,adc_s:null}]]){const p=make();a.throws(()=>C.saveDraft(p,s,{...draft,points}));}});
+test('filename uses UUID and physical UID',()=>a.match(C.filename(make()),/UserID-00006_UID-AABBCC_Projekt-12345678/));

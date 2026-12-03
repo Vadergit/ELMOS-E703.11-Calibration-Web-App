@@ -33,20 +33,24 @@
   for(const [id,label] of Object.entries(labels)){const t=toggle(label,current.flags[id]);controls[id]=t.i;list.append(t.row)}
   list.hidden=!master.i.checked;section.append(list);
   const note=document.createElement('p');note.className='settings-caption';note.setAttribute('role','status');section.append(note);
-  const apply=document.createElement('button');apply.type='button';apply.className='primary';apply.textContent='Jetzt neu laden';section.append(apply);
+  const apply=document.createElement('button');apply.type='button';apply.className='primary';apply.textContent='Änderung übernehmen';apply.hidden=true;section.append(apply);
   let saved=current;
   const readSelection=()=>({master:master.i.checked,flags:Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.checked]))});
   const syncSelection=()=>{master.i.checked=saved.master;for(const [k,v] of Object.entries(controls))v.checked=saved.flags[k]===true;list.hidden=!master.i.checked};
   const running=()=>{const s=window.ELMOS_GUIDED_API?.state?.();return !s||s.connectionBusy||window.ELMOS_ARCHIVE?.active||window.ELMOS_GUIDED?.hasPendingOperation?.()||otherBusy('none')||document.querySelector('#acDialog[open],#atDialog[open],#clDialog[open]')};
   const connected=()=>{const s=window.ELMOS_GUIDED_API?.state?.();return !!(s?.usbConnected||s?.chip)};
   function updateNote(){
-   if(failed){note.textContent='Beta-Start fehlgeschlagen. Deine Auswahl bleibt gespeichert; die Standardversion ist als Rückfall aktiv. Zum erneuten Versuch jetzt neu laden.';return}
    const changed=JSON.stringify(saved)!==JSON.stringify(current);
+   const retry=failed&&saved.master;
+   apply.hidden=!(changed||retry);
+   apply.textContent=retry?'Beta-Start erneut versuchen':'Änderung übernehmen';
+   note.hidden=!(changed||retry||saved.master);
+   if(retry){note.textContent='Beta-Start fehlgeschlagen. Deine Auswahl bleibt gespeichert; die Standardversion ist als Rückfall aktiv. Zum erneuten Versuch jetzt neu laden.';return}
    const missing=saved.master&&(['autoCalibration','pressureVerify','pressureLog'].some(k=>saved.flags[k])&&!saved.flags.dpi&&!saved.flags.pace||['climateCal','climateVerify','climateLog'].some(k=>saved.flags[k])&&!saved.flags.cts);
    note.textContent=(changed?'Auswahl gespeichert. Wirksam nach dem nächsten Neuladen. ':'Auswahl gespeichert. ')+(missing?'Bitte benötigte Geräteanbindung auswählen. ':'')+(connected()?'Vor dem Neuladen Sensor trennen. ':'')+'Nur beaufsichtigte Prüfstände. Hardwarevalidierung ausstehend.';
   }
   function saveSelection(){
-   if(running()){syncSelection();note.textContent='Während eines laufenden Vorgangs können Beta-Einstellungen nicht geändert werden.';return false}
+   if(running()){syncSelection();note.hidden=false;note.textContent='Während eines laufenden Vorgangs können Beta-Einstellungen nicht geändert werden.';return false}
    const next=readSelection();
    try{
     storage.setItem(key,JSON.stringify(next));
@@ -55,12 +59,13 @@
     saved=next;
     try{sessionStorage.removeItem(fallbackKey)}catch{}
     list.hidden=!saved.master;updateNote();return true;
-   }catch(e){syncSelection();note.textContent='Beta-Einstellungen konnten nicht gespeichert werden: '+e.message;return false}
+   }catch(e){syncSelection();note.hidden=false;note.textContent='Beta-Einstellungen konnten nicht gespeichert werden: '+e.message;return false}
   }
   master.i.addEventListener('change',saveSelection);
   for(const control of Object.values(controls))control.addEventListener('change',saveSelection);
   apply.onclick=()=>{
-   if(running()||connected()){note.textContent='Zuerst laufende Vorgänge abschliessen, Geräte sicher entlasten / stoppen und Sensorverbindung trennen.';return}
+   if(apply.hidden)return;
+   if(running()||connected()){note.hidden=false;note.textContent='Zuerst laufende Vorgänge abschliessen, Geräte sicher entlasten / stoppen und Sensorverbindung trennen.';return}
    if(saveSelection()){try{sessionStorage.removeItem(fallbackKey)}catch{}location.reload()}
   };
   updateNote();

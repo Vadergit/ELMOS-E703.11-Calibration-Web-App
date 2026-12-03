@@ -13,17 +13,41 @@
 .activity-meta{display:flex;gap:8px 20px;flex-wrap:wrap;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 #activityDetail{font-size:13px}#activityWarning{font-size:13px;color:light-dark(#83500a,#ffcc82)}
 @keyframes activity-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.activity[data-state="running"] .activity-dot{animation:none;background:var(--blue)}}
+#recoveryConfirm{width:min(480px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;margin:auto;padding:22px;border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--ink);box-shadow:0 12px 40px #0004}
+#recoveryConfirm::backdrop{background:#101c2b99}
+#recoveryConfirm h2{font-size:19px;margin:0 0 12px}
+#recoveryConfirm p{margin:10px 0}
+#recoveryConfirm .settings{margin:12px 0;border:1px solid var(--line);border-radius:9px;padding:0 12px}
+#recoveryConfirm .settings div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0}
+#recoveryConfirm .settings div+div{border-top:1px solid var(--line)}
+#recoveryConfirm .settings dt{color:var(--muted)}
+#recoveryConfirm .settings dd{margin:0;font-weight:650;text-align:right}
+#recoveryConfirm .row{justify-content:flex-end;margin:18px 0 0}
+#recoveryConfirm button.primary{min-width:0}
+#recoveryConfirm .warn,#outputReconfigure{font-size:14px}
 </style></head>
 <body><main><header><strong>ELMOS E703.11 · SSC Recovery</strong><a class="nav" href="./#aufgabenauswahl">Zur Aufgabenauswahl</a></header>
 <h1>One-Wire-Kommunikation wiederherstellen</h1><p class="note">Automatische Wiederherstellung mit ESP32-C3 · Kombi-Firmware v0.20 oder v0.21</p>
-<article><div class="warn"><strong>Nur Troubleshooting · nicht für Produktion</strong><br>Starten erlaubt die gezielte NVM-Reparatur nach verifizierter UID und CRC. Permanentes PLC und 200-ms-Startfenster werden aktiviert; AODO bleibt auch ohne Programmer belegt. Nur entbehrliche Testhardware verwenden. Recovery nicht garantiert; der SSC kann unzugänglich werden oder beschädigt werden. Unterstützt wird ausschliesslich der ESP32-C3 SuperMini mit Kombi-Firmware v0.20 oder v0.21. SSP3 und Pro Micro werden nicht unterstützt. Während des Schreibens nicht trennen.</div>
+<article><div class="warn"><strong>Nur Troubleshooting · nicht für Produktion</strong><br>Starten erlaubt die gezielte NVM-Reparatur nach verifizierter UID und CRC. One-Wire (PLC) wird dauerhaft aktiviert und das Startfenster auf 200 ms gesetzt. AODO bleibt auch ohne Programmer belegt. Nach dem Recovery muss der Ausgang neu konfiguriert werden. Nur entbehrliche Testhardware verwenden. Recovery nicht garantiert; der SSC kann unzugänglich werden oder beschädigt werden. Unterstützt wird ausschliesslich der ESP32-C3 SuperMini mit Kombi-Firmware v0.20 oder v0.21. SSP3 und Pro Micro werden nicht unterstützt. Während des Schreibens nicht trennen.</div>
 <div id="availability" class="note" role="status" aria-live="polite" style="margin:12px 0 0;font-weight:600"></div><div class="row"><button id="start" class="primary" disabled>Recovery starten</button><button id="download" disabled>Recovery-Log herunterladen</button></div>
 <div id="status" role="status" aria-live="polite">Recovery übernimmt den bestehenden USB-Port des Kalibrierassistenten.</div>
 <div id="activity" class="activity" data-state="idle"><div class="activity-top"><span class="activity-dot" aria-hidden="true"></span><span id="activityTitle">Bereit</span></div><div id="activityDetail">Noch kein Recovery-Vorgang gestartet.</div><div class="activity-meta"><span id="elapsed">Laufzeit: –</span><span id="stepElapsed">Schritt: –</span><span id="lastRx">Letzter USB-Empfang: –</span><span id="rxCount">Empfangene Zeilen: 0</span></div><div id="activityWarning" role="status" aria-live="polite" hidden></div></div><div id="stage" class="stage">Sensor erkennen → NVM prüfen → Kommunikation reparieren → Neustart prüfen</div><progress id="progress" max="5" value="0"></progress>
-<section class="result" id="result" hidden><h2 id="headline">Ergebnis</h2><p id="explanation"></p><table><tbody id="facts"></tbody></table><p id="next" class="note"></p></section>
+<section class="result" id="result" hidden><h2 id="headline">Ergebnis</h2><p id="explanation"></p><table><tbody id="facts"></tbody></table><p id="outputReconfigure" class="warn" role="status" hidden><strong>Ausgang neu konfigurieren</strong><br>One-Wire (PLC) ist dauerhaft aktiv, das Startfenster beträgt 200 ms. Der Ausgang muss vor der weiteren Verwendung neu konfiguriert werden.</p><p id="next" class="note"></p></section>
 <section aria-label="Technisches Protokoll"><h2 style="font-size:16px;margin:18px 0 4px">Technisches Protokoll</h2><pre id="tail" tabindex="0">Noch kein Test gestartet.</pre></section>
 <p class="note"><a href="firmware-update.html?v=combined020">Kombi-Firmware installieren</a></p>
 </article></main>
+<dialog id="recoveryConfirm" aria-labelledby="recoveryConfirmTitle" aria-describedby="recoveryConfirmDescription">
+  <h2 id="recoveryConfirmTitle">SSC-Recovery starten?</h2>
+  <p id="recoveryConfirmDescription">Beim Recovery werden die Kommunikationseinstellungen im NVM bei Bedarf dauerhaft neu geschrieben.</p>
+  <dl class="settings">
+    <div><dt>Startfenster</dt><dd>200 ms</dd></div>
+    <div><dt>One-Wire (PLC)</dt><dd>Dauerhaft aktiv</dd></div>
+  </dl>
+  <div class="warn"><strong>Achtung: Ausgang neu konfigurieren</strong><br>Nach erfolgreichem Recovery muss der Ausgang neu konfiguriert werden. AODO bleibt für One-Wire reserviert.</div>
+  <p class="note">Nur entbehrliche Testhardware verwenden. Während der Reparatur die Versorgung nicht trennen.</p>
+  <p>Möchten Sie das SSC-Recovery wirklich durchführen?</p>
+  <div class="row"><button type="button" id="recoveryCancel" autofocus>Abbrechen</button><button type="button" class="primary" id="recoveryProceed">Recovery starten</button></div>
+</dialog>
 <script>
 
 'use strict';
@@ -85,7 +109,7 @@ function renderActivity(now=Date.now()){
 function scheduleLog(){if(!timer)timer=setTimeout(()=>{timer=null;const tail=$('tail');const atBottom=tail.scrollHeight-tail.scrollTop-tail.clientHeight<35;tail.textContent=lines.slice(-100).map(v=>v.line).join('\n')||'Noch kein Test gestartet.';if(atBottom)tail.scrollTop=tail.scrollHeight;sync();},120);}
 
 function summary(title,msg,completed=false){
- $('result').hidden=false;$('headline').textContent=title;$('explanation').textContent=msg;
+ $('result').hidden=false;$('headline').textContent=title;$('explanation').textContent=msg;$('outputReconfigure').hidden=!(completed||success);
  const rows=[];if(uid)rows.push(['Sensor-UID',uid]);if(trial||uid)rows.push(['Startversuche',String(trial)]);if(successfulTrial)rows.push(['Erfolgreiche Startsequenz',successfulTrial]);if(initialCrc)rows.push(['Original-NVM','64 Wörter · CRC8/CRC16 bestätigt (Firmware)']);
  if(Object.keys(base).length===64){
  const w=base,win=['4 ms','10 ms','200 ms','aus'][(w[18]>>>12)&3];
@@ -97,7 +121,7 @@ function summary(title,msg,completed=false){
  if(completed)rows.push(['Verifikation','Ziel-NVM vollständig geprüft; direkte UID- und Registerantwort nach Neustart']);
  if(reason)rows.push(['Diagnosehinweis',reason]);if(unsafe)rows.push(['Sicherheit','Schreibzustand nicht abschliessend bestätigt – nicht ausschalten, nicht erneut schreiben.']);
  const body=$('facts');body.replaceChildren();for(const [k,v] of rows){const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');th.scope='row';th.textContent=k;td.textContent=v;tr.append(th,td);body.append(tr);}
- $('next').textContent=completed?'AODO bleibt dauerhaft für PLC reserviert. Für Analogbetrieb später einen separat validierten Übergang verwenden. VDD wurde nicht physikalisch gemessen.':unsafe?'Recovery-Log exportieren und Schreibzustand prüfen. Keine automatische Wiederholung.':'Recovery-Log exportieren. Eine konkrete elektrische Ursache ist aus dem Protokoll allein nicht sicher ableitbar.';
+ $('next').textContent=completed?'Für Analogbetrieb einen separat validierten Übergang verwenden. VDD wurde nicht physikalisch gemessen.':unsafe?'Recovery-Log exportieren und Schreibzustand prüfen. Keine automatische Wiederholung.':'Recovery-Log exportieren. Eine konkrete elektrische Ursache ist aus dem Protokoll allein nicht sicher ableitbar.';
 }
 async function send(cmd){if(!port?.writable)throw Error('USB-Verbindung fehlt');const w=port.writable.getWriter();try{await w.write(new TextEncoder().encode(cmd+'\n'));}finally{w.releaseLock();}}
 function error(e){reason=String(e?.message||e);lines.push({at:new Date().toISOString(),line:'HOST_ERROR '+reason});if(writeSent&&!success)unsafe=true;phase='failed';setStatus(unsafe?'Schreibzustand unklar. Sensor eingeschaltet lassen.':'Recovery nicht vollständig bestätigt.');summary('Recovery nicht abgeschlossen',reason);sync();}
@@ -150,12 +174,23 @@ function onLine(line){
  renderActivity();
 }
 async function readLoop(p){try{reader=p.readable.getReader();const d=new TextDecoder();while(true){const {value,done}=await reader.read();if(done)break;if(value?.length){lastRxAt=Date.now();rxBytes+=value.length;}pending+=d.decode(value,{stream:true});let i;while((i=pending.indexOf('\n'))>=0){const l=pending.slice(0,i).replace(/\r$/,'');pending=pending.slice(i+1);if(l)onLine(l);}}}catch(e){error(e);}finally{try{reader?.releaseLock()}catch{}reader=null;if(pending)lines.push({at:new Date().toISOString(),line:'PARTIAL_LINE '+pending});if(waitVersion){waitVersion(false);waitVersion=null;}try{await p.close();}catch(e){reason+=' USB-Port konnte nicht geschlossen werden: '+e.message;unsafe=true;}port=null;if(confirmedExit&&!unsafe){phase='idle';setStatus(success?'Recovery abgeschlossen · '+(embedded?'USB bleibt verbunden. Zur Aufgabenauswahl zurückkehren.':'USB frei · Kalibrierassistent kann wieder geöffnet werden.')+'':'Recovery beendet · '+(embedded?'USB bleibt verbunden.':'USB frei.')+'');}else if(!confirmedExit){error('USB-Verbindung beendet, ohne bestätigten Moduswechsel.');}sync();}}
-$('start').onclick=async()=>{
+const recoveryConfirm=$('recoveryConfirm');
+$('start').onclick=()=>{
+ if(port||unsafe||phase!=='idle'||previous?.state==='write-pending'||!getEligibility().allowed){sync();return;}
+ if(!isSecureContext||(!embedded&&!navigator.serial)){setStatus('Chrome oder Edge über HTTPS verwenden.');return;}
+ if(!recoveryConfirm.open)recoveryConfirm.showModal();
+};
+$('recoveryCancel').onclick=()=>recoveryConfirm.close();
+$('recoveryProceed').onclick=()=>{
+ if(!recoveryConfirm.open)return;
+ recoveryConfirm.close();
+ void startRecovery();
+};
+async function startRecovery(){
  if(port||unsafe||phase!=='idle'||previous?.state==='write-pending')return;
  const eligible=getEligibility();if(!eligible.allowed){sync();return;}
  if(!isSecureContext||(!embedded&&!navigator.serial)){setStatus('Chrome oder Edge über HTTPS verwenden.');return;}
- if(!confirm('Recovery starten? UID und NVM werden geprüft. Falls erforderlich werden PLC und 200-ms-Startfenster dauerhaft programmiert. AODO bleibt reserviert. Nur entbehrliche Testhardware; während der Reparatur nicht ausschalten.'))return;
- lastRxAt=lastLineAt=rxLines=rxBytes=repairWords=finishedAt=0;nvmVerified=false;phaseAt=Date.now();observedPhase='connecting';started=null;phase='connecting';sync();lines=[];pending='';uid=null;trial=0;first={};base={};changes=[];plan=null;target=null;success=false;writeSent=false;unsafe=false;confirmedExit=false;initialCrc=false;successfulTrial=null;afe=null;ram={};reason='';firmware=null;started=new Date().toISOString();$('result').hidden=true;$('progress').value=0;$('tail').textContent='USB-Verbindung wird vorbereitet …';renderActivity();
+ lastRxAt=lastLineAt=rxLines=rxBytes=repairWords=finishedAt=0;nvmVerified=false;phaseAt=Date.now();observedPhase='connecting';started=null;phase='connecting';sync();lines=[];pending='';uid=null;trial=0;first={};base={};changes=[];plan=null;target=null;success=false;writeSent=false;unsafe=false;confirmedExit=false;initialCrc=false;successfulTrial=null;afe=null;ram={};reason='';firmware=null;started=new Date().toISOString();$('result').hidden=true;$('outputReconfigure').hidden=true;$('progress').value=0;$('tail').textContent='USB-Verbindung wird vorbereitet …';renderActivity();
  try{
   // Ensure storage is available before allowing even the search to begin.
   localStorage.setItem(KEY+'.probe','ok');if(localStorage.getItem(KEY+'.probe')!=='ok')throw Error('Interne Sicherung nicht verfügbar');localStorage.removeItem(KEY+'.probe');
@@ -164,7 +199,7 @@ $('start').onclick=async()=>{
   await send('VERSION');if(!await v)throw Error('Kombi-Firmware v0.20 oder v0.21 nicht erkannt. Firmware-Updater verwenden.');
   phase='search';setStatus('One-Wire-Kommunikation suchen',1);await send('RECOVERY START');
  }catch(e){error(e);if(reader)try{await reader.cancel()}catch{}else{phase='idle';sync();}}
-};
+}
 $('download').onclick=()=>{const data={schema:1,tool:'ELMOS SSC Recovery',started,exported:new Date().toISOString(),firmware,uid,trial,successfulTrial,phase,success,writeSent,unsafe,reason,originalNvm:base,targetNvm:target,initialNvm:first,plan,changes,ram,previousCheckpoint:previous,activity:{lastRxAt,lastLineAt,rxLines,rxBytes,phaseAt,repairWords,nvmVerified},rawLines:lines,limitations:['VDD nicht physikalisch gemessen','Rate ist Firmware-Timingparameter','AFE und Kalibrierkoeffizienten werden nicht repariert','Ursache nicht allein anhand eines Registerbefunds bewiesen']};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='ELMOS_SSC_Recovery_'+(uid||previous?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{previous=JSON.parse(localStorage.getItem(KEY)||'null');if(previous?.state==='write-pending'){unsafe=true;reason='Vorheriger Schreibvorgang nicht abschliessend bestätigt. Keine automatische Wiederholung.';setStatus(reason);summary('Offener Recovery-Schreibzustand',reason);}}catch(e){unsafe=true;setStatus('Interne Sicherung nicht lesbar. Recovery gesperrt.');}
 window.addEventListener('beforeunload',e=>{if(port||unsafe){e.preventDefault();e.returnValue='';}});setInterval(()=>sync(),1000);sync();
