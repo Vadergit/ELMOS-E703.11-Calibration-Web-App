@@ -1,0 +1,85 @@
+'use strict';
+const {app,BrowserWindow,session,dialog,shell,Menu,powerSaveBlocker}=require('electron');
+const path=require('node:path'),fs=require('node:fs');
+const {start,ORIGIN}=require('./server.cjs');
+const ONLINE='https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/';
+const smoke=process.argv.includes('--desktop-smoke');
+let main,server,blocker,info;
+const trusted=url=>{try{return new URL(url).origin===ORIGIN;}catch{return false;}};
+const webPreferences={contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false,spellcheck:false};
+function externalFor(url){
+ try{
+  const u=new URL(url);
+  if(trusted(url)&&(/^\/dev(?:\/|$)/.test(u.pathname)||u.pathname==='/feedback.html'))return ONLINE+u.pathname.slice(1)+u.search+u.hash;
+  if(!trusted(url)&&u.protocol==='https:')return u.href;
+ }catch{}
+ return null;
+}
+function openExternal(url,owner){
+ const target=externalFor(url);if(!target)return;
+ dialog.showMessageBox(owner||main,{type:'question',buttons:['Abbrechen','Im Browser öffnen'],defaultId:0,cancelId:0,message:'Externe Webseite öffnen?',detail:target}).then(r=>{if(r.response===1)return shell.openExternal(target);}).catch(()=>{});
+}
+function isLocalPage(url){return trusted(url)&&!externalFor(url);}
+function configureContents(wc){
+ wc.on('will-navigate',(e,url)=>{if(!isLocalPage(url)&&url!=='about:blank'){e.preventDefault();openExternal(url,BrowserWindow.fromWebContents(wc));}});
+ wc.on('will-redirect',(e,url)=>{if(!isLocalPage(url))e.preventDefault();});
+ wc.setWindowOpenHandler(({url})=>{
+  if(isLocalPage(url)||url==='about:blank')return {action:'allow',overrideBrowserWindowOptions:{autoHideMenuBar:true,webPreferences:{...webPreferences}}};
+  openExternal(url,BrowserWindow.fromWebContents(wc));return {action:'deny'};
+ });
+ wc.on('will-attach-webview',e=>e.preventDefault());
+}
+function configureSession(s){
+ const localRequest=(wc,origin,d)=>!!wc&&!wc.isDestroyed()&&trusted(wc.getURL())&&trusted(origin||d?.requestingUrl||d?.securityOrigin||wc.getURL());
+ s.setPermissionCheckHandler((wc,p,origin,d)=>localRequest(wc,origin,d)&&['serial','clipboard-sanitized-write'].includes(p));
+ s.setPermissionRequestHandler((wc,p,callback,d)=>{
+  if(!localRequest(wc,d?.requestingUrl||d?.securityOrigin,d))return callback(false);
+  if(p==='serial'||p==='clipboard-sanitized-write')return callback(true);
+  if(p==='fileSystem')return dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',buttons:['Ablehnen','Erlauben'],defaultId:0,cancelId:0,message:'Zugriff auf die ausgewählte Datei oder den Ordner erlauben?',detail:d?.filePath||'Lokaler Datei- oder Ordnerzugriff'}).then(r=>callback(r.response===1),()=>callback(false));
+  callback(false);
+ });
+ s.on('select-serial-port',(event,ports,wc,callback)=>{
+  event.preventDefault();
+  if(!trusted(wc.getURL())||!ports.length){callback('');if(!ports.length&&!smoke)dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{message:'Keine verfügbaren seriellen Anschlüsse gefunden.',detail:'USB-Kabel, Treiber und andere Programme prüfen.',type:'info'}).catch(()=>{});return;}
+  const buttons=['Abbrechen',...ports.map(p=>[p.displayName||p.portName||'Serieller Anschluss',p.vendorId&&p.productId?'USB '+p.vendorId+':'+p.productId:'',p.serialNumber||''].filter(Boolean).join(' · '))];
+  dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',message:'Seriellen Anschluss auswählen',buttons,defaultId:0,cancelId:0,noLink:true}).then(r=>callback(r.response>0?ports[r.response-1]?.portId||'':''),()=>callback(''));
+ });
+ s.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!trusted(d.url)&&!(/^(data:|blob:|about:)/.test(d.url))}));
+}
+function awake(enabled){
+ if(enabled&&blocker===undefined)blocker=powerSaveBlocker.start('prevent-app-suspension');
+ if(!enabled&&blocker!==undefined){powerSaveBlocker.stop(blocker);blocker=undefined;}
+}
+function buildMenu(){
+ Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'ELMOS',submenu:[{label:'Über diese Version',click:()=>dialog.showMessageBox(main,{type:'info',message:'ELMOS Desktop '+info.webVersion,detail:'Main-Commit: '+info.sourceCommit+'\nBuild: '+info.desktopBuild+'\nElectron: '+process.versions.electron+'\nLaborversion – Hardwarefreigabe separat erforderlich.'})},{label:'Automatischen Standby verhindern',type:'checkbox',checked:true,click:item=>awake(item.checked)},{label:'Beenden',role:'quit'}]},{label:'Bearbeiten',submenu:[{role:'undo'},{role:'redo'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'Fenster',submenu:[{role:'minimize'},{role:'togglefullscreen'}]}]));
+}
+async function runSmoke(win){
+ const deadline=Date.now()+20000;let result;
+ do{
+  result=await win.webContents.executeJavaScript("({version:document.body?.dataset.appVersion,secure:isSecureContext,serial:typeof navigator.serial?.requestPort==='function',directory:typeof showDirectoryPicker==='function',guided:!!window.ELMOS_GUIDED_API?.state,isolated:typeof require==='undefined'&&typeof process==='undefined'})");
+  if(result.version===info.webVersion&&result.secure&&result.serial&&result.directory&&result.guided&&result.isolated)break;
+  await new Promise(r=>setTimeout(r,250));
+ }while(Date.now()<deadline);
+ if(!(result.version===info.webVersion&&result.secure&&result.serial&&result.directory&&result.guided&&result.isolated))throw Error('Desktop smoke failed: '+JSON.stringify(result));
+ const firmware=await win.webContents.executeJavaScript("Promise.all([fetch('./firmware/releases/esp32-c3/v0.29-combined/manifest.json').then(r=>r.ok),fetch('./desktop-vendor/esptool.js',{method:'HEAD'}).then(r=>r.ok),fetch('./wiki.html').then(r=>r.ok)]).then(a=>a.every(Boolean))");
+ if(!firmware)throw Error('Offline assets missing');
+ console.log('Desktop smoke passed: '+JSON.stringify(result));app.exit(0);
+}
+if(!app.requestSingleInstanceLock())app.quit();
+else{
+ app.on('second-instance',()=>{if(main){if(main.isMinimized())main.restore();main.focus();}});
+ app.whenReady().then(async()=>{
+  const root=app.isPackaged?path.join(process.resourcesPath,'web'):path.join(__dirname,'web');
+  info=JSON.parse(fs.readFileSync(path.join(root,'desktop-build-info.json'),'utf8'));
+  server=await start(root);
+  const s=session.fromPartition('persist:elmos-desktop-v1');configureSession(s);
+  app.on('web-contents-created',(_,wc)=>configureContents(wc));
+  main=new BrowserWindow({width:1350,height:900,minWidth:760,minHeight:540,show:!smoke,title:'ELMOS Calibration Studio',webPreferences:{...webPreferences,session:s}});
+  main.on('closed',()=>{main=null;app.quit();});
+  if(!smoke){awake(true);buildMenu();}
+  await main.loadURL(ORIGIN+'/index.html');
+  if(smoke)await runSmoke(main);
+ }).catch(e=>{console.error(e);if(!smoke)dialog.showErrorBox('ELMOS konnte nicht gestartet werden',String(e.message||e)+'\nBei belegtem lokalem Port andere ELMOS-Instanzen schliessen.');app.exit(1);});
+ app.on('window-all-closed',()=>app.quit());
+ app.on('will-quit',()=>{awake(false);server?.close();});
+}

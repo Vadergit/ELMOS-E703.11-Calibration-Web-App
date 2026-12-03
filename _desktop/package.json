@@ -1,0 +1,68 @@
+{
+  "name": "elmos-calibration-desktop",
+  "productName": "ELMOS Calibration Studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline desktop wrapper for ELMOS E703.11",
+  "author": "ELMOS Calibration Studio project",
+  "main": "main.cjs",
+  "scripts": {
+    "stage": "node stage.cjs",
+    "test": "node --test server.test.cjs",
+    "smoke": "electron . --desktop-smoke",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "26.18.1",
+    "esbuild": "0.25.12",
+    "esptool-js": "0.7.1",
+    "crypto-js": "4.2.0",
+    "esp-web-tools": "10.5.2"
+  },
+  "build": {
+    "appId": "ch.elmos.calibration.desktop",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "server.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "web",
+        "to": "web"
+      }
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "artifactName": "ELMOS-Desktop-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.developer-tools",
+      "identity": null
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility"
+    },
+    "publish": null
+  }
+}

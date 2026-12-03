@@ -1,0 +1,103 @@
+name: Build ELMOS Desktop (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Create a draft prerelease after successful main CI checks (otherwise download Actions artifacts)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: elmos-desktop-build
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, arch: x64, platform: win}
+          - {os: macos-15-intel, arch: x64, platform: mac}
+          - {os: macos-15, arch: arm64, platform: mac}
+          - {os: ubuntu-24.04, arch: x64, platform: linux}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: _desktop
+        shell: bash
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned direct build dependencies
+        run: npm install --no-audit --no-fund
+      - name: Stage the exact Main snapshot and offline firmware libraries
+        run: npm run stage
+      - name: Static server tests and syntax
+        run: |
+          node --check main.cjs
+          node --check stage.cjs
+          npm test
+      - name: Smoke test Electron (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run smoke
+      - name: Smoke test Electron (Windows and macOS)
+        if: runner.os != 'Linux'
+        run: npm run smoke
+      - name: Package without publishing
+        run: npm run dist -- --${{ matrix.platform }} --${{ matrix.arch }}
+      - name: Collect versioned installers and provenance
+        run: |
+          mkdir -p release-files
+          node -e "const f=require('fs'),p=require('path'),c=require('crypto');const files=f.readdirSync('dist').filter(n=>/\.(exe|dmg|AppImage|deb)$/.test(n));if(!files.length)throw Error('No installers');for(const n of files)f.copyFileSync(p.join('dist',n),p.join('release-files',n));const suffix='${{ matrix.platform }}-${{ matrix.arch }}';f.copyFileSync('web/desktop-build-info.json','release-files/build-info-'+suffix+'.json');f.copyFileSync('package-lock.json','release-files/dependency-lock-'+suffix+'.json');f.writeFileSync('release-files/SHA256SUMS-'+suffix+'.txt',files.map(n=>c.createHash('sha256').update(f.readFileSync(p.join('release-files',n))).digest('hex')+'  '+n).join('\n')+'\n')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.platform }}-${{ matrix.arch }}
+          path: _desktop/release-files/*
+          if-no-files-found: error
+          retention-days: 30
+  release:
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Require successful existing Main workflows for the exact source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" --jq '.workflow_runs[] | [.name,.conclusion,.run_attempt] | @tsv' > checks.tsv
+          python3 - <<'PY'
+          import pathlib
+          checks={}
+          for line in pathlib.Path('checks.tsv').read_text().splitlines():
+              name, conclusion, attempt=line.split('\t')
+              if name not in checks: checks[name]=conclusion
+          required=['E703.11 offline calibration regression','Automation beta isolation','E703.11 alarm configuration safety','E703.11 temperature AFE planner']
+          missing=[n for n in required if checks.get(n)!='success']
+          if missing: raise SystemExit('Draft release blocked; checks not successful: '+', '.join(missing))
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: installers
+      - name: Create separate draft prerelease, never replace firmware or existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c "import json; print(json.load(open('installers/installers-win-x64/build-info-win-x64.json'))['webVersion'])")
+          tag="desktop-v${version}-build${GITHUB_RUN_ID}"
+          mapfile -d '' files < <(find installers -type f -print0)
+          gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "ELMOS Desktop $version · Build $GITHUB_RUN_NUMBER" --notes "Main commit: $GITHUB_SHA. Laboratory preview; USB, NVM and installation hardware acceptance required. Unsigned unless separately signed. No automatic updates."
