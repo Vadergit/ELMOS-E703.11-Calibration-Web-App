@@ -1,3 +1,9 @@
+## v0.7.356 – Sensorvergleich mit Export
+
+- Eigener Arbeitsbereich statt Popup, direkter Einstieg über die Aufgabenauswahl oder den EEPROM Viewer. Vergleichsplätze bleiben beim Sensorwechsel und beim Verlassen erhalten.
+- Benutzer-ID (dezimal und Hex) aus USER-Register in der Kopfzeile und Vergleichsspalten, sofern verfügbar; Chip-UID bleibt sichtbar.
+- CSV, formatierte XLSX-Arbeitsmappe mit getrennten Tabellen für Sensoreinstellungen und EEPROM-Rohwerte, sowie Druck/PDF über die Browser-Druckfunktion. Alle geladenen Vergleichsdaten werden unabhängig vom Bildschirmfilter exportiert; Abweichungen werden gekennzeichnet. Keine NVM-Schreibzugriffe.
+
 ## v0.7.355 – Individuelle PDF-Feldauswahl
 
 - Einklappbarer Bereich «Angezeigte Informationen» in persönlichen Einstellungen, 34 schaltbare Metadaten, optionale Unterdrückung leerer Angaben und Informationsspalten automatisch/1/2/3. Sofortige Live-Vorschau, lokale Speicherung, separate Rücksetzung. Gemeinsame Angaben auch in Kalibrier- und Logging-PDFs. Keine Änderung an Messwerten, Ergebnissen, Warnungen, JSON, CSV, NVM oder Sensorlogik. Wiki v4.24 DE/EN.
