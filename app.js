@@ -1718,17 +1718,18 @@ if(typeof document!=='undefined') (function UI(){
    if(start.requiresCookie&&!psscRecoveryProven())await refreshPsscRecoveryProofReadOnly();
   }
   const recovery=!!(st.coldStartAfeRestored||st.psscRamRecovery||(st.regs[0x06]===0x6C04&&words[17]!==0x6C04));
-  const allowOperatingChanges=st.adapterKind==='ssp3'&&st.iface==='plc';
+  const blankRamOnly=verifiedBlankRamStart();
+  const allowOperatingChanges=(st.adapterKind==='ssp3'&&st.iface==='plc')||blankRamOnly;
   const mode=(words[16]>>9)&7;
   // The final NVM gate also demands a verified cold start when a cookie is
   // required but no eligible recovery/live-calibration path is active.
   if(st.iface==='plc'&&CAL.oneWireStartupStatus(words).requiresCookie&&!recovery&&!psscRecoveryProven()&&!bridgeColdStartVerified())
    throw Error('NVM-Vorabprüfung: bestätigter Sensor-Kaltstart für Magic-Cookie-Startmodus fehlt. Sensor vor der Messung neu verbinden und prüfen.');
-  if(st.adapterKind==='bridge'&&((!st.bridgeUserNvm&&!st.bridgeCalibrationNvm)||st.bridgeReadOnly||!bridgeColdStartVerified()))
+  if(st.adapterKind==='bridge'&&((!st.bridgeUserNvm&&!st.bridgeCalibrationNvm)||st.bridgeReadOnly||(!bridgeColdStartVerified()&&!blankRamOnly)))
    throw Error('DIY-Programmer: NVM-fähige Firmware und bestätigten Sensor-Kaltstart vor Abgleich sicherstellen.');
   if(st.coldStartAfeRestored&&(!allowOperatingChanges||mode<1||mode>3))throw Error('AFE-Wiederanlauf: nur kombinierter SSP3-Analogabgleich für NVM freigegeben.');
   if(recovery&&!psscRecoveryProven()&&!bridgeColdStartVerified()&&!(allowOperatingChanges&&mode>=1&&mode<=3&&st.plcAddressVerified&&P.plcAddressFromConfig(words[17],words[19])===st.plcAddress))throw Error('Kein bestätigter Kaltstart und keine unterstützte SSP3-Live-Kalibrierung.');
-  if(recovery&&st.adapterKind==='bridge'&&mode>=1&&mode<=3&&!bridgeCombinedRecoveryReady())throw Error('DIY-Recovery mit Analogausgang benötigt generische RAM-/NVM-Firmware und Kaltstart.');
+  if(recovery&&st.adapterKind==='bridge'&&mode>=1&&mode<=3&&!bridgeCombinedRecoveryReady()&&!blankRamOnly)throw Error('DIY-Recovery mit Analogausgang benötigt generische RAM-/NVM-Firmware und Kaltstart.');
   const selected=String($('expertOutputMode').value);
   if(recovery&&selected!=='onewire'&&Number(selected)!==mode)throw Error('Ausgangsart an den vorhandenen NVM-Modus anpassen (Recovery).');
   if(recovery&&selected==='onewire'&&(st.coldStartAfeRestored||!CAL.oneWireOnlyStatus(words).ok))throw Error('One Wire only benötigt permanenten One-Wire-Startmodus und keinen AFE-Wiederanlauf.');
@@ -1769,8 +1770,8 @@ if(typeof document!=='undefined') (function UI(){
     if(!window.confirm('NVM-Vorabprüfung – folgende Änderungen erst nach bestandenem DSP-Test speichern:\n'+details+
      (plan.replaceTemperature?'\nACHTUNG: Der bisher temperaturkompensierte Druckabgleich wird durch einen Abgleich ohne TK ersetzt. Soll die TK erhalten bleiben, abbrechen und Temperaturabgleich wählen.':'')+'\nFortfahren?'))throw Error('Änderungen nicht bestätigt.');
    }
-   st.calibrationPreflight={uid,session,port,words,ram,reference,plan,allowOperatingChanges};
-   show('calPreflightStatus',routineFirstCalibration?
+   st.calibrationPreflight={uid,session,port,words,ram,reference,plan,allowOperatingChanges,blankRamOnly};
+   show('calPreflightStatus',blankRamOnly?'Erstabgleich im RAM bereit. NVM bleibt gesperrt: regulärer Firmware-Kaltstart nicht bestätigt.':routineFirstCalibration?
     'Erstabgleich bereit: Original-EEPROM und Messprofil geprüft. Änderungen werden erst nach DSP-Verifikation und endgültiger Schreibbestätigung gespeichert.':
     'Vorabprüfung bestanden: UID/CRC, Messprofil und Betriebsart geprüft. DSP-Verifikation und endgültige Schreibprüfung bleiben Pflicht.','success');
    return st.calibrationPreflight;
@@ -2007,6 +2008,10 @@ if(typeof document!=='undefined') (function UI(){
  // generic user-NVM transport, an actual switched sensor VDD cold-start and
  // a UID/session-bound bridge proof. Firmware NVM ARM HOST independently
  // checks its own coldStartVerified latch immediately before programming.
+ function verifiedBlankRamStart(){
+  return !bridgeColdStartVerified()&&st.coldStartAfeRestored===true&&st.bridgeGenericRam===true&&
+   bridgeV2BlankStartVerified()&&hasCurrentNvmBackup()&&CAL.uncalibratedPressureBlank(st.nvmBackup);
+ }
  function bridgeCombinedRecoveryReady(){
   return st.adapterKind==='bridge'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&
    st.iface==='plc'&&st.bridgeGenericRam===true&&
@@ -2198,6 +2203,8 @@ if(typeof document!=='undefined') (function UI(){
   }
  }
  function psscNvmBlock(initial,modified,restoring=false,outputOnly=false,alarmOnly=false,allowCombinedRecovery=false){
+  if(st.adapterKind==='bridge'&&(st.calibrationPreflight?.blankRamOnly||verifiedBlankRamStart()))
+   return 'Erstabgleich im RAM: NVM bleibt gesperrt, bis ein regulärer Firmware-Kaltstart bestätigt ist.';
   // Unified low-level bridge: no firmware feature-specific NVM address list.
   // Same sensor/boot/UID/CRC checks as SSP3 are performed later in the UI.
   if(st.adapterKind==='bridge'&&st.bridgeUserNvm){
@@ -7946,10 +7953,13 @@ if(typeof document!=='undefined') (function UI(){
    if(archive?.active)await finishSensorArchive(priorUid);
    await reinitializeSensor({newCalibrationStart:path});
    if(st.port!==port||st.sessionIndex!==session||!st.chip||st.uid?.hex!==priorUid)throw Error('Sensor nach Neustart nicht mit derselben UID bestätigt. Verbindung prüfen.');
-   if(!newCalibrationRestartProven(path,{port,session,uid:priorUid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart,manualConfirmed}))throw Error('Sensorneustart nicht bestätigt. Keine neue Kalibrierung gestartet.');
+   const blankRamOnly=path==='bridge-power'&&verifiedBlankRamStart();
+   if(!blankRamOnly&&!newCalibrationRestartProven(path,{port,session,uid:priorUid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart,manualConfirmed}))throw Error('Sensorneustart nicht bestätigt. Keine neue Kalibrierung gestartet.');
    st.calibrationRamWorkspace=null;
-   st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
-   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
+   if(!blankRamOnly){
+    st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
+    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
+   }
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==priorUid)throw Error('Sensor nach NVM-Lesung gewechselt.');
    const profile=await readCalibrationProfile(),words=st.nvmBackup;
    if(profile[0x1E]!==words[29]||((profile[0x1A]^words[27])&0xf0)!==0)throw Error('Temperatur-AFE im RAM stimmt nach Neustart nicht mit dem NVM überein. Versorgung und Startsequenz prüfen.');
@@ -7962,7 +7972,7 @@ if(typeof document!=='undefined') (function UI(){
    resetDspRiskForNewCalibration();
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
    logging('Neuer Abgleich: '+path+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
-   show('connMsg','Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.','success');
+   show('connMsg',blankRamOnly?'Erstabgleich im RAM bereit: Sensor-UID und Original-NVM geprüft; NVM-Schreiben bleibt gesperrt.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.',blankRamOnly?'warn':'success');
   }finally{newCalibrationBusy=false;if(priorPause!==null){st.manualLivePause=priorPause;if(!priorPause&&st.chip&&!st.closing)startLive();}renderStatus();}
  }
 

@@ -1,3 +1,9 @@
+## v0.7.369 – ESP32-Erstabgleich im RAM (Test)
+
+- UID- und CRC-geprüften Druck-Blank-RAM-Start für Erstabgleich vorbereiten; NVM-Schreiben bleibt ohne regulären Firmware-Kaltstart gesperrt.
+- ESP32 v0.28 bleibt installierte Standardfirmware. Firmware v0.29 noch nicht kompiliert oder veröffentlicht.
+- Hardwarevalidierung offen.
+
 ## v0.7.368 – Kalibrierarchiv: gezielte Suche nach User-ID, Chip-UID und Metadaten
 
 - Suchfeld-Auswahl für alle Felder, exakte NVM-User-ID (dezimal oder 0x-Hex), Chip-UID, Protokoll-ID, Name/Produkt/Datei, Datum, Adapter, Softwareversion und Prüfer. Bei dokumentierten User-ID-Wechseln werden beide IDs berücksichtigt; vorhandene Protokolle bleiben unverändert.
