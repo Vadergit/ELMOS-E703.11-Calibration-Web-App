@@ -65,6 +65,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   const abort=$('guidedHomeAbort'),stay=$('guidedHomeStay'),save=$('guidedHomeSave');
   const recoverable=!s.critical&&s.archiveType==='calibration'&&!!api()?.recoveryAvailable?.();
   if(save){save.hidden=!recoverable;save.disabled=!recoverable;}
+  abort?.classList?.toggle('primary',!recoverable);
   const title=$('guidedHomeConfirmTitle');if(title)title.textContent=recoverable?'Abgleich wirklich verlassen?':'Zur geführten Startseite?';
   const destination=target==='classic'?'klassischen Ansicht':'geführten Aufgabenauswahl';
   if(stay)stay.textContent='Vorgang fertig machen';

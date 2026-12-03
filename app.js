@@ -8341,19 +8341,19 @@ if(typeof document!=='undefined') (function UI(){
   const points=st.uid?.hex===uid&&st.calpoints.length?structuredClone(st.calpoints):structuredClone(checkpoint?.points||[]);
   const draft=proof&&points.length?{version:1,uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points,at:new Date().toISOString()}:checkpoint;
   const online=!!(st.chip&&st.port&&st.uid?.hex===uid&&!st.closing);
-  let ram=null,ramStatus='nicht verfügbar';
+  let ram=null,ramStatus='nicht verfügbar',identityMismatch=false;
   if(online){
    const port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
    stopLive();st.calTask=true;
    try{
     if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-    if(await readCalibrationUid()!==uid)throw Error('Hardware-UID gewechselt.');
+    if(await readCalibrationUid()!==uid){identityMismatch=true;throw Error('Hardware-UID gewechselt.');}
     const words=await readCalibrationProfile();
     for(const addr of [...CAL_REGS,0xA0,0xA2])words[addr]=await readReg(addr);
-    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||await readCalibrationUid()!==uid)throw Error('Sensor während Sicherung gewechselt.');
+    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||await readCalibrationUid()!==uid){identityMismatch=true;throw Error('Sensor während Sicherung gewechselt.');}
     ram=words;ramStatus='rückgelesen';
    }catch(error){
-    if(st.port!==port||st.sessionIndex!==session||(st.uid?.hex&&st.uid.hex!==uid))throw error;
+    if(identityMismatch||st.port!==port||st.sessionIndex!==session||(st.uid?.hex&&st.uid.hex!==uid))throw error;
     ramStatus='Lesefehler: '+String(error.message||error);
    }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
   }
@@ -8365,7 +8365,7 @@ if(typeof document!=='undefined') (function UI(){
    coefficientFit:online?st.calfit:null,verification:online?st.calValidation:null,
    equipment:rec.equipment,archiveId:rec.id,events:rec.events,
    nvmState:{done:false,requiresFreshRead:true},settings:calibrationReferenceSnapshot()});
-  const raw=await R.seal({hardwareUid:uid,calibrationUuid:crypto.randomUUID(),appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,snapshot});
+  const raw=await R.seal({hardwareUid:uid,calibrationUuid:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rec.id)?rec.id:crypto.randomUUID(),appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,snapshot});
   const saved=await R.store(localStorage,raw,{hardwareUid:uid,demo:false});
   download(saved.filename,raw);
   return saved.body;
@@ -8373,13 +8373,15 @@ if(typeof document!=='undefined') (function UI(){
  async function findRecoverySnapshots(){
   const R=window.ELMOS_CALIBRATION_RECOVERY;
   if(!R||demoEnabled||!st.chip||!st.port||!st.uid?.hex)return {found:[],invalid:[]};
-  if(newCalibrationBlocker())throw Error('Sensorvorgang aktiv. Recovery-Suche erneut versuchen.');
   const uid=st.uid.hex,port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
+  const indexed=await R.list(localStorage,{hardwareUid:uid,demo:false});
+  if(!indexed.found.length&&!indexed.invalid.length)return indexed;
+  if(newCalibrationBlocker())throw Error('Sensorvorgang aktiv. Recovery-Suche erneut versuchen.');
   stopLive();st.calTask=true;
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Hardware-UID nicht bestätigt.');
-   return await R.list(localStorage,{hardwareUid:uid,demo:false});
+   return indexed;
   }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
  }
  async function restoreRecoveryPoints(raw){
