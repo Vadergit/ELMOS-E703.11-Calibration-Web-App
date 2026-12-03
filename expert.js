@@ -1393,7 +1393,7 @@ const ELMOS_EXPERT=(()=>{
    const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
    const panel=make('section');panel.className='eeprom-overview';
    const heading=make('h3','Factory Reset · Hardwaretest');
-   const description=make('p','Setzt den gesamten Benutzerbereich auf die dokumentierten Elmos-Auslieferungswerte zurück. Druckabgleich und User-ID gehen verloren. UID, Werkstrimmung und Factory-CRC8 bleiben erhalten. Dauerhaftes One-Wire belegt AODO. Nur Original-SSP3 über One-Wire am entbehrlichen Prüfsensor. Kein automatischer Neustart.');
+   const description=make('p','Setzt den gesamten Benutzerbereich auf die dokumentierten Elmos-Auslieferungswerte zurück. Druckabgleich und User-ID gehen verloren. UID, Werkstrimmung und Factory-CRC8 bleiben erhalten. Dauerhaftes One-Wire belegt AODO. Original-SSP3 oder ESP32-C3 über One-Wire am entbehrlichen Prüfsensor. ESP32: Firmware mit User-NVM und bestätigter Kaltstart über GPIO10 erforderlich. Kein automatischer Neustart.');
    description.className='muted small';
    const controls=make('div');controls.className='flex';
    const label=make('label','Reset-Profil ');
@@ -1406,7 +1406,7 @@ const ELMOS_EXPERT=(()=>{
    const saveBackup=make('button','Original-Backup exportieren');saveBackup.type='button';saveBackup.disabled=true;
    const write=make('button','Factory Reset ins NVM schreiben');write.type='button';write.className='danger';write.disabled=true;
    const verify=make('button','Nach Neustart prüfen');verify.type='button';
-   const status=make('div','Original-SSP3 verbinden und Reset vorbereiten.');status.className='callout';status.setAttribute('role','status');
+   const status=make('div','Original-SSP3 oder ESP32-C3 verbinden und Reset vorbereiten.');status.className='callout';status.setAttribute('role','status');
    const diff=make('pre');diff.className='monoarea';diff.hidden=true;
    let proof=null,busy=false;
    const message=(txt,kind='')=>{status.textContent=txt;status.className='callout '+kind;};
@@ -1419,14 +1419,14 @@ const ELMOS_EXPERT=(()=>{
     if(busy)return;
     invalidate();lock(true);
     try{
-     if(!factoryResetEligible())throw Error('Original-SSP3 über One-Wire verbinden. Laufende Abgleiche/Protokolle zuerst beenden.');
-     if(!await readNvm()||!trusted()||!factoryResetEligible())throw Error('Aktuelles Chip-Backup oder Schreibvoraussetzungen fehlen.');
+     if(!factoryResetEligible(false))throw Error('Original-SSP3 oder ESP32-C3 mit User-NVM über One-Wire verbinden. Laufende Abgleiche/Protokolle zuerst beenden.');
+     if(!await readNvm()||!trusted()||!factoryResetEligible(false))throw Error('Aktuelles Chip-Backup oder Voraussetzungen fehlen.');
      const before=st.nvmBackup.slice(),plan=factoryResetPreview(CAL,before,select.value);
      if(!archiveCurrentNvm('Vor Factory-Reset-Vorschau'))throw Error('Original-Backup konnte nicht gesichert werden.');
      proof={uid:st.uid.hex,session:st.sessionIndex,port:st.port,words:st.nvmBackup,profile:select.value,before,plan};
      diff.textContent=['CM-Adresse · Original → Ziel',...plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after))].join('\n');
      diff.hidden=false;
-     message(plan.changes.length?plan.changes.length+' abweichende Wörter. 16 Factory-Wörter unverändert. NVM-Schreiben nach ausdrücklicher Bestätigung möglich.':'Sensor entspricht bereits diesem Reset-Profil.',plan.changes.length?'warn':'success');
+     message(plan.changes.length?plan.changes.length+' abweichende Wörter. 16 Factory-Wörter unverändert. '+(factoryResetEligible()?'NVM-Schreiben nach ausdrücklicher Bestätigung möglich.':'Schreiben gesperrt: ESP32-Kaltstart über GPIO10 bestätigen, erneut verbinden und Vorschau erstellen.'):'Sensor entspricht bereits diesem Reset-Profil.',plan.changes.length?'warn':'success');
     }catch(e){message('Vorschau nicht möglich: '+e.message,'error');}
     finally{lock(false);}
    });

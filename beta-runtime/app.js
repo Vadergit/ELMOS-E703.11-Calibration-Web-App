@@ -5713,8 +5713,14 @@ if(typeof document!=='undefined') (function UI(){
 
  // Independent, explicitly confirmed factory-reset transaction. Only USER CM
  // addresses 0x20..0x7E are writable. Normal calibration/restore guards remain.
- function factoryResetEligible(){
-  return !demoEnabled&&st.mode==='usb'&&st.adapterKind==='ssp3'&&st.iface==='plc'&&
+ // ESP32 HOST mode is restricted in firmware to CM word indices 16..63.
+ function factoryResetBridgeReady(requireCold=true){
+  return st.adapterKind==='bridge'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&
+   st.bridgeGenericRam===true&&st.bridgeUserNvm===true&&st.bridgeCalibrationNvm===true&&
+   (!requireCold||(st.sensorPowerEnabled===true&&bridgeColdStartVerified()));
+ }
+ function factoryResetEligible(requireCold=true){
+  return !demoEnabled&&st.mode==='usb'&&(st.adapterKind==='ssp3'||factoryResetBridgeReady(requireCold))&&st.iface==='plc'&&
    st.programmerConfirmed&&st.plcAddressVerified&&st.port&&st.chip&&!st.closing&&!st.sensorLost&&
    !st.calTask&&!st.writing&&!st.nvmWorking&&!st.reinitRunning&&!st.powerCycleRunning&&
    !st.afeWriteActive&&!st.nvmAttempting&&!st.nvmRechecking&&!st.startupRunning&&
@@ -5729,10 +5735,11 @@ if(typeof document!=='undefined') (function UI(){
   if(lsGet(key)!==raw)throw Error('Factory-Reset-Protokoll konnte nicht dauerhaft gespeichert werden.');
  }
  async function factoryResetWrite(request){
-  return withProgress('Factory Reset · Original-SSP3',async progress=>{
-   if(!factoryResetEligible()||!hasCurrentNvmBackup())throw Error('Original-SSP3 über One-Wire verbinden. Laufende Abgleiche/Protokolle zuerst beenden und aktuelle Vorschau erstellen.');
+  return withProgress('Factory Reset · '+(st.adapterKind==='bridge'?'ESP32-C3':'Original-SSP3'),async progress=>{
+   if(!factoryResetEligible()||!hasCurrentNvmBackup())throw Error('Original-SSP3 oder ESP32-C3 über One-Wire verbinden. ESP32 benötigt User-NVM-Firmware und bestätigten Kaltstart über GPIO10. Laufende Vorgänge zuerst beenden und aktuelle Vorschau erstellen.');
    const {profile,uid,before,after}=request;
-   const port=st.port,session=st.sessionIndex,original=st.nvmBackup;
+   const port=st.port,session=st.sessionIndex,original=st.nvmBackup,adapter=st.adapterKind;
+   const bridge=adapter==='bridge';
    if(uid!==st.uid.hex||request.session!==session||request.port!==port||
       !Array.isArray(before)||!before.every((v,i)=>v===original[i])||before.length!==64)
     throw Error('Vorschau gehört nicht zum aktuellen Sensor / NVM.');
@@ -5740,12 +5747,12 @@ if(typeof document!=='undefined') (function UI(){
    if(!Array.isArray(after)||after.length!==64||!after.every((v,i)=>v===plan.after[i]))
     throw Error('Zielbild entspricht nicht den dokumentierten Auslieferungswerten.');
    if(!plan.changes.length)return {unchanged:true};
-   if(!expert.archiveCurrentNvm('Vor Factory Reset · Original-SSP3'))throw Error('Original-Backup fehlt. Kein Schreiben.');
+   if(!expert.archiveCurrentNvm('Vor Factory Reset · '+(bridge?'ESP32-C3':'Original-SSP3')))throw Error('Original-Backup fehlt. Kein Schreiben.');
    expert.exportCurrent();
-   const record={schema:'elmos-factory-reset-v1',uid,profile,before:original.slice(),after:plan.after.slice(),
+   const record={schema:'elmos-factory-reset-v1',uid,profile,adapter,firmware:st.firmware,before:original.slice(),after:plan.after.slice(),
     startedAt:new Date().toISOString(),state:'prepared',written:[]};
    persistFactoryReset(record);
-   const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
+   const same=()=>st.port===port&&st.sessionIndex===session&&st.adapterKind===adapter&&st.iface==='plc'&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
    const guard=()=>{if(!same())throw Error('Sensor / USB-Sitzung geändert.');};
    const resume=st.live&&!st.manualLivePause;
    let attempted=false,verified=false,problem=null;
@@ -5762,7 +5769,13 @@ if(typeof document!=='undefined') (function UI(){
     }
     guard();
     if(await readCalibrationUid()!==uid)throw Error('Chip-UID abweichend.');
-    for(const cmd of [0x98BD,0x25BF,0x36D8])await maintWrite(0x4E,cmd);
+    if(bridge){
+     if(!factoryResetBridgeReady())throw Error('ESP32: Kaltstart/Benutzer-NVM-Freigabe nicht mehr bestätigt.');
+     const reply=await exchange('NVM ARM HOST');
+     if(!/(?:^|[\r\n])# NVM HOST ARMED(?:[\r\n]|$)/i.test(reply))throw Error('ESP32: NVM ARM HOST nicht bestätigt. Kein NVM geschrieben: '+reply.slice(0,140));
+     guard();
+    }
+    for(const cmd of [0x98BD,0x25BF,0x36D8]){guard();await maintWrite(0x4E,cmd);}
     if(!((await readReg(0x46))&8))throw Error('CM_STATUS.ep_en=0: Benutzer-NVM nicht freigegeben.');
     // Change communications last, and CRC16 absolutely last. No RAM boot
     // writes are sent; the new persistent settings take effect at restart.
@@ -5789,8 +5802,16 @@ if(typeof document!=='undefined') (function UI(){
     verified=true;
    }catch(e){problem=e;}
    finally{
-    try{if(same()){await maintWrite(0x4E,0);await ramLock();}
-     else throw Error('Schreibfreigabe konnte nach Verbindungsverlust nicht aufgehoben werden.');
+    try{
+     if(!same())throw Error('Schreibfreigabe konnte nach Verbindungsverlust nicht aufgehoben werden.');
+     try{await maintWrite(0x4E,0);}
+     finally{
+      if(bridge){
+       const reply=await exchange('NVM DISARM');
+       if(!/(?:^|[\r\n])# NVM DISARMED(?:[\r\n]|$)/i.test(reply))throw Error('ESP32: NVM DISARM nicht bestätigt.');
+      }
+      await ramLock();
+     }
     }catch(e){verified=false;problem=problem||e;}
     st.ramWriteScope=null;st.nvmWorking=false;st.writing=false;st.calTask=false;
     if(attempted){
@@ -5815,7 +5836,7 @@ if(typeof document!=='undefined') (function UI(){
   },true);
  }
  async function factoryResetVerify(){
-  if(!factoryResetEligible())throw Error('Original-SSP3 über One-Wire verbinden und laufende Vorgänge beenden.');
+  if(!factoryResetEligible(false))throw Error('Original-SSP3 oder kompatiblen ESP32-C3 über One-Wire verbinden und laufende Vorgänge beenden.');
   const uid=st.uid?.hex;
   if(!uid)throw Error('Chip-UID fehlt.');
   const record=JSON.parse(lsGet(factoryResetKey(uid))||'null');
@@ -5825,7 +5846,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!await nvmScan({postBoot:true})||!hasCurrentNvmBackup()||st.uid?.hex!==uid||
      !st.nvmBackup.every((w,i)=>w===record.after[i]))throw Error('NVM nach Neustart weicht vom Reset-Zielbild ab.');
   return withProgress('Factory Reset · Bootregister prüfen',async()=>{
-   if(!factoryResetEligible())throw Error('Sensor nicht mehr verfügbar.');
+   if(!factoryResetEligible(false))throw Error('Sensor nicht mehr verfügbar.');
    const port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
    st.calTask=true;stopLive();
    try{
@@ -5838,7 +5859,7 @@ if(typeof document!=='undefined') (function UI(){
       boot[a]===record.after[i];
      if(!match)throw Error('RAM-Bootregister 0x'+h(a)+' stimmt nicht mit dem Reset-Ziel überein.');
     }
-    for(const [i,a] of [[21,14],[23,18],[24,20],[25,22],[26,24],[27,26],[28,28],[29,30],
+    for(const [i,a] of [[21,14],[23,18],[24,20],[25,22],[26,24],[27,26],[28,28],[29,30],[30,0x6A],
      ...Array.from({length:32},(_,k)=>[31+k,0x6c+2*k])]){
      if(await readReg(a)!==record.after[i])throw Error('RAM-Register 0x'+h(a)+' stimmt nicht mit dem Reset-Ziel überein.');
     }
