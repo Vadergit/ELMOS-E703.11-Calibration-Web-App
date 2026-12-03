@@ -1,3 +1,9 @@
+## v0.7.389 – Einzeltests entfernt und EEPROM-Identität abgesichert
+
+- Manuelle I²C-/SPI- und Filter-Testbuttons im EEPROM Viewer entfernt. Bestehender PLC-Labortest und R5-Recovery bleiben verfügbar.
+- EEPROM-Lesung prüft die aktuelle Hardware-UID vor und nach der Lesung sowie die Seriennummer im NVM, bevor eine Verifikation oder Zuordnung erfolgt. Sensorwechsel verwirft alte Freigaben; keine automatische NVM-Programmierung. Konkrete Lesefehler werden im Viewer angezeigt.
+- Automatische NVM-Kombinationsmatrix mit R5-Wiederherstellung noch nicht implementiert; Hardwareprüfung ausstehend.
+
 ## v0.7.388 – I²C-Filtertest unabhängig vom Startfenster
 
 - Isolierter CFG_PADS2-Bit-12-Test akzeptiert vorhandene sichere 4/10/200-ms-Startfenster oder permanentes One-Wire. Keine Änderung des Startfensters oder anderer Register.

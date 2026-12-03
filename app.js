@@ -5431,7 +5431,7 @@ if(typeof document!=='undefined') (function UI(){
   return withProgress('NVM wird gelesen',progress=>nvmScanOperation(options, progress),true);
  }
  async function nvmScanOperation(options, progress){
-  let started=false;
+  let started=false,granted=false,identityChanged=false;
   const postBoot=options?.postBoot===true,expertRead=options?.expertRead===true,preview=options?.preview===true;
   const backupStarted=Date.now();
   try{
@@ -5443,7 +5443,11 @@ if(typeof document!=='undefined') (function UI(){
    ca('nvmMsg','NVM wird vollständig gelesen …','warn');
    const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
    const read=options?.labRead||readReg;
-   const before=await bootSnapshot(read);await ramGrant();const words=[];
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(!uid)throw Error('Chip-UID fehlt. Sensor neu initialisieren.');
+   const actualUid=await readCalibrationUid(read);
+   if(actualUid!==uid){identityChanged=true;throw Error('Sensorwechsel erkannt: bisher '+uid+', aktuell '+actualUid+'. Sensor neu initialisieren.');}
+   const before=await bootSnapshot(read);await ramGrant();granted=true;const words=[];
    for(let i=0;i<64;i++){words.push(await nvmReadWord(i*2,read));options?.labProgress?.(i+1,64);progress.update('NVM wird gelesen',i+1,64);$('nvmProgress').textContent=`NVM lesen: ${i+1}/64`;$('backupProgress').textContent=`NVM: ${i+1} / 64 Wörter`}
    const crc=CAL.crc16(words);
    if(crc!==words[63])throw Error(`CRC16 im bestehenden NVM ungültig: berechnet 0x${h(crc,2)}, gelesen 0x${h(words[63],2)}. Programmierung nicht zulässig.`);
@@ -5453,6 +5457,8 @@ if(typeof document!=='undefined') (function UI(){
    const after=await bootSnapshot(read);if(!sameBoot(before,after))throw Error('Bootregister haben sich beim NVM-Lesen verändert');
    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||st.sensorLost)
     throw Error('Sensor oder USB-Sitzung während NVM-Lesung geändert');
+   const finalUid=await readCalibrationUid(read),serial=h(words[1],2)+h(words[0],2);
+   if(finalUid!==uid||serial!==uid.slice(4)){identityChanged=true;throw Error('Chip-UID stimmt nicht mit EEPROM überein: Sitzung '+uid+', RAM '+finalUid+', EEPROM '+serial+'. Sensor neu initialisieren.');}
    if(!debugTrace.originalNvm)debugTrace.originalNvm={words:words.slice(),at:new Date().toISOString(),uid,crc8Verified:true,crc16Verified:true};
    st.nvmBackup=words;st.nvmBackupVerified=true;st.nvmBackupProof={port,session,uid,words,readAt:new Date().toISOString()};st.calImage=null;
    st.liveUserIdProof={port,session,uid,value:words[30]};renderLiveUserId();
@@ -5468,11 +5474,11 @@ if(typeof document!=='undefined') (function UI(){
    ca('nvmMsg',`Aktuelles NVM gelesen und CRC8/CRC16 geprüft. Chipkennung SER1/SER0: ${h(words[1],2)}${h(words[0],2)}. ${preview?'Änderungsplan wird berechnet.':'NVM-Lesung erfolgreich.'}`,'success');
   }catch(e){
    logging('NVM-Backup: '+e.message);
-   standardDisplayRange=null;st.nvmBackup=null;st.nvmBackupVerified=false;expert.refreshEEPROMViewer();
+   standardDisplayRange=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;expert.refreshEEPROMViewer();
    ca('nvmMsg','NVM-Backup fehlgeschlagen: '+e.message,'error');
    ca('backupMsg','NVM-Backup fehlgeschlagen: '+e.message,'error');
   }
-  finally{if(started){await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false}renderStatus();if(started&&!postBoot&&!st.manualLivePause&&st.chip&&!st.nvmWorking)startLive()}
+  finally{if(started){if(granted&&!identityChanged)await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false}if(identityChanged){const detail=$('backupMsg').textContent;markSensorUnavailable(detail);show('eepromStatus',detail,'error');}renderStatus();if(started&&!identityChanged&&!postBoot&&!st.manualLivePause&&st.chip&&!st.nvmWorking)startLive()}
   return !!st.nvmBackupVerified
  }
  // A new fit owns its calculated RAM words, not the user's output settings.

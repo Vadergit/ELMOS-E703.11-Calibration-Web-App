@@ -493,7 +493,7 @@ const ELMOS_EXPERT=(()=>{
     show('eepromStatus','EEPROM wird vollständig gelesen und mit CRC8/CRC16 geprüft …','warn');
     const ok=await nvmScan({expertRead:true});
     refreshEEPROMViewer();
-    if(!ok)show('eepromStatus','EEPROM-Lesen fehlgeschlagen. Bitte Chipverbindung und Diagnoselog kontrollieren.','error');
+    if(!ok)show('eepromStatus',$('backupMsg').textContent||'EEPROM-Lesen fehlgeschlagen. Bitte Chipverbindung und Diagnoselog kontrollieren.','error');
     return !!ok;
    }catch(e){show('eepromStatus','EEPROM-Lesen fehlgeschlagen: '+e.message,'error');show('expertRestoreMsg','EEPROM-Lesen fehlgeschlagen: '+e.message,'error');return false}
    finally{$('eepromRead').disabled=!st.port||!st.chip||st.calTask||st.writing||st.nvmWorking;}
@@ -1645,55 +1645,7 @@ const ELMOS_EXPERT=(()=>{
    actions.append(preview,write,verify);panel.append(heading,desc,controls,actions,status,diff);host.after(panel);refreshFullRestoreBackups();
   }
   initFullRestore();
-  // One explicit action; no backup selection, file export or calibration.
-  function initDirectAnalogCommunication(){
-   const host=$('eepromStatus');if(!host)return;
-   const make=(tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;return n;};
-   const panel=make('section','');panel.id='directAnalogCommunication';panel.className='eeprom-overview';
-   const heading=make('h3','Kommunikation · direkter Hardwaretest');
-   const description=make('p','Nur für entbehrliche Testsensoren mit Analogausgang. I²C aktivieren reproduziert gezielt 0x6C00 → 0x6C02 bei unverändertem NVM 18 = 0xC000 (4 ms). I²C/SPI deaktivieren stellt Analog + 4 ms wieder her. Kalibrierung und Skalierung bleiben erhalten. Der I²C-Signalfilter lässt sich separat über CFG_PADS2, Bit 12, umschalten; alle anderen Bits und das vorhandene sichere One-Wire-Startfenster (4/10/200 ms oder dauerhaft) bleiben unverändert. Die Testbuttons schreiben direkt ins NVM; Kommunikation kann nach Neustart verloren gehen. Kein Backup-Import oder Datei-Export nötig.');
-   description.className='muted small';
-   const actions=make('div','');actions.className='flex';
-   const write=make('button','I²C/SPI deaktivieren · Analog + 4 ms ins NVM schreiben');write.id='directAnalogWrite';write.type='button';write.className='danger';
-   const enable=make('button','I²C aktivieren · 0x6C02 ins NVM schreiben');enable.id='directAnalogEnableI2c';enable.type='button';enable.className='danger';
-   const filterOff=make('button','I²C-Signalfilter deaktivieren · NVM');filterOff.id='directI2cFilterOff';filterOff.type='button';filterOff.className='danger';
-   const filterOn=make('button','I²C-Signalfilter aktivieren · NVM');filterOn.id='directI2cFilterOn';filterOn.type='button';filterOn.className='danger';
-   filterOff.disabled=filterOn.disabled=!directAnalogWrite;
-   const verify=make('button','Nach Neustart prüfen');verify.type='button';
-   const status=make('div','Sensor über One-Wire verbinden. Kein automatischer Neustart.');status.className='callout';status.setAttribute('role','status');
-   let busy=false;
-   const message=(s,k='')=>{status.textContent=s;status.className='callout '+k;};
-   const lock=on=>{busy=on;write.disabled=enable.disabled=verify.disabled=on;filterOff.disabled=filterOn.disabled=on||!directAnalogWrite;};
-   async function runDirect(enableI2c,filterEnabled=null){
-    if(busy||!directAnalogWrite)return;lock(true);
-    try{
-     if(!factoryResetEligible())throw Error('Schreibfreigabe fehlt: One-Wire-Verbindung, keine laufende Kalibrierung und beim ESP32 bestätigter GPIO10-Kaltstart erforderlich.');
-     const uid=st.uid?.hex,port=st.port,session=st.sessionIndex;
-     if(!uid)throw Error('Chip-UID fehlt.');
-     message('Aktuelles NVM wird gelesen und geprüft …','warn');
-     if(!await nvmScan({expertRead:true,preview:true})||!st.nvmBackupVerified||st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session)throw Error('NVM oder aktuelle Chip-UID nicht bestätigt.');
-     const before=st.nvmBackup.slice(),plan=directAnalogCommunicationPreview(CAL,before,uid,enableI2c,filterEnabled);
-     const values=(typeof filterEnabled==='boolean'?[20,63]:[17,18,63]).map(i=>'NVM '+i+': 0x'+hx(before[i])+' → 0x'+hx(plan.after[i])).join(' · ');
-     if(!plan.changes.length){message('Sensor '+uid+' · Bereits korrekt eingestellt. Kein Schreiben erforderlich. '+values,'success');return;}
-     message('Sensor '+uid+' · NVM wird geschrieben: '+values,'warn');
-     const result=await directAnalogWrite({uid,port,session,before,after:plan.after,enableI2c,filterEnabled});
-     message('Sensor '+uid+' · '+result.written+' Wörter geschrieben; 64/64 und CRC bestätigt. '+values+' · Jetzt kontrolliert neu starten, verbinden und prüfen.','success');
-    }catch(error){message('Direktänderung fehlgeschlagen: '+error.message,'error');}
-    finally{lock(false);}
-   }
-   enable.addEventListener('click',()=>runDirect(true));
-   write.addEventListener('click',()=>runDirect(false));
-   filterOff.addEventListener('click',()=>runDirect(false,false));
-   filterOn.addEventListener('click',()=>runDirect(false,true));
-   verify.addEventListener('click',async()=>{
-    if(busy||!fullRestoreVerify)return;lock(true);
-    try{await fullRestoreVerify(true);message('Direktänderung nach Neustart bestätigt: UID, 64 NVM-Wörter und CRC. Analogausgang separat messen.','success');}
-    catch(error){message('Neustartprüfung fehlgeschlagen: '+error.message,'error');}
-    finally{lock(false);}
-   });
-   actions.append(enable,write,filterOff,filterOn,verify);panel.append(heading,description,actions,status);host.after(panel);
-  }
-  initDirectAnalogCommunication();
+
 
   $('eepromRead').addEventListener('click',readNvm);
   $('eepromExport').addEventListener('click',exportCurrent);
