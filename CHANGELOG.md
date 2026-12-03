@@ -1,3 +1,9 @@
+## v0.7.372 – ESP32 v0.30 Erstabgleich (Testbranch, nicht freigegeben)
+
+- Experimenteller Firmware-Kaltstartnachweis für eindeutig uninitialisierte Drucksensoren: unabhängige 64-Wort-Lesung, CRC8/CRC16, UID und aktives RAM-Profil; der Nachweis selbst aktiviert keinen NVM-Schreibzugriff.
+- Web-App prüft den Nachweis, bevor der vollständige Erstabgleich angeboten wird; bestehende User-NVM-, DSP-, 4-ms-, Backup- und Neustartprüfungen bleiben Pflicht.
+- Noch nicht hardwarevalidiert; kein Einsatz als produktive Standardfirmware.
+
 ## v0.7.371 – RAM-Funktionstest klar vor Abgleichbeginn kennzeichnen
 
 - Uninitialisierte ESP32-Sensoren ohne regulären Firmware-Kaltstartnachweis vor Abgleichbeginn ausdrücklich als RAM-Funktionstest bestätigen; Abbruch ohne neue Messungen möglich.

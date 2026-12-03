@@ -23,6 +23,8 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Test blank first-calibration guards
+        run: node --test tests/esp32-blank-nvm-proof.test.cjs
       - name: Compile combined firmware
         run: |
           mkdir -p build/combined
