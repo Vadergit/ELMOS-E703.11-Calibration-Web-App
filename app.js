@@ -8186,11 +8186,13 @@ if(typeof document!=='undefined') (function UI(){
   }
   logging('Erstabgleich: ADC-Standardpreset Bessel · 190 Hz · 8 kS/s · 14 Bit im RAM bestätigt. Kein NVM-Schreiben.');
  }
+ // Restore live acquisition only after a verified calibration start; keep failure pauses.
+ function calibrationLivePauseAfterStart(priorPause,restartStarted,calibrationReady){return calibrationReady?false:restartStarted?true:priorPause;}
  async function prepareNewCalibration({onWait,isCancelled,seriesRetryArchiveId=null,preferSeriesFilter=false}={}){
   if(newCalibrationBusy)throw Error('Vorbereitung eines neuen Abgleichs läuft bereits.');
   if(!st.chip||!st.port||st.closing)throw Error('Zuerst Sensor verbinden.');
   newCalibrationBusy=true;
-  let priorPause=null;
+  let priorPause=null, restartStarted=false, calibrationReady=false;
   const priorUid=st.uid?.hex,port=st.port,session=st.sessionIndex;
   try{
    await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:()=>st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===priorUid&&!st.closing,cancelled:isCancelled,onWait});
@@ -8203,7 +8205,7 @@ if(typeof document!=='undefined') (function UI(){
     demoPort.clearPtcProfile();demoPort.reboot();
     st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.nvmDone=false;st.trend=[];st.history=[];erasePoints();
     resetDspRiskForNewCalibration();
-    await readADC();logging('Neuer Demo-Abgleich: Sensor-RAM simuliert neu gestartet.');
+    await readADC();calibrationReady=true;logging('Neuer Demo-Abgleich: Sensor-RAM simuliert neu gestartet.');
     return;
    }
    if(!priorUid)throw Error('Sensor-UID fehlt.');
@@ -8227,6 +8229,7 @@ if(typeof document!=='undefined') (function UI(){
     if(!manualConfirmed)throw Error('Neustart nicht bestätigt.');
    }
    if(archive?.active)await finishSensorArchive(priorUid);
+   restartStarted=true;
    await reinitializeSensor({newCalibrationStart:path});
    if(st.port!==port||st.sessionIndex!==session||!st.chip||st.uid?.hex!==priorUid)throw Error('Sensor nach Neustart nicht mit derselben UID bestätigt. Verbindung prüfen.');
    const blankRamOnly=path==='bridge-power'&&verifiedBlankRamStart();
@@ -8251,7 +8254,15 @@ if(typeof document!=='undefined') (function UI(){
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
    logging('Neuer Abgleich: '+path+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
    show('connMsg',blankRamOnly?'Erstabgleich im RAM bereit: Sensor-UID und Original-NVM geprüft; NVM-Schreiben bleibt gesperrt.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.',blankRamOnly?'warn':'success');
-  }finally{newCalibrationBusy=false;if(priorPause!==null){st.manualLivePause=priorPause;if(!priorPause&&st.chip&&!st.closing)startLive();}renderStatus();}
+   calibrationReady=true;
+  }finally{
+   newCalibrationBusy=false;
+   if(priorPause!==null){
+    st.manualLivePause=calibrationLivePauseAfterStart(priorPause,restartStarted,calibrationReady);
+    if(!st.manualLivePause&&st.port===port&&st.sessionIndex===session&&st.uid?.hex===priorUid&&st.chip&&!st.closing)startLive();
+   }
+   renderStatus();
+  }
  }
 
  async function prepareNextSensor(matrix){
