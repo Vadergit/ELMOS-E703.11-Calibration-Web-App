@@ -1055,7 +1055,7 @@ const ELMOS_EXPERT=(()=>{
    const style=el('style');style.textContent='html.sensor-compare-active .content,html.sensor-compare-active #guidedWorkspace,html.sensor-compare-active #compactWorkspace,html.sensor-compare-active #guidedNvmWorkspace,html.sensor-compare-active #archiveWorkspace{display:none!important}html.sensor-compare-active body{overflow:auto!important}#sensorCompareDialog{width:100%;max-width:1500px;margin:16px auto;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)}#sensorCompareDialog .sc-id{display:inline-block;font-size:12px;font-weight:600;color:var(--muted);margin-left:8px}#sensorCompareDialog .sc-export{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}#scPrintReport{display:none}@media print{html body.sc-print{overflow:visible!important;height:auto!important}body.sc-print>*:not(#scPrintReport){display:none!important}body.sc-print #scPrintReport{display:block!important;color:#182a39;background:#fff;font:10pt Arial,sans-serif}#scPrintReport .sc-print-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16pt;border-bottom:1px solid #c8d4df;margin-bottom:12pt;padding-bottom:6pt}#scPrintReport .sc-print-header>div{flex:1;min-width:0}#scPrintReport .sc-print-logo{display:block;width:auto;height:auto;max-width:32%;object-fit:contain;flex:0 1 auto;margin-left:auto}#scPrintReport h1{font-size:19pt;margin:0 0 5pt}#scPrintReport h2{font-size:13pt;margin-top:14pt}#scPrintReport table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:12pt}#scPrintReport th,#scPrintReport td{border:1px solid #c8d4df;padding:4pt;text-align:left;overflow-wrap:anywhere}#scPrintReport thead{display:table-header-group}#scPrintReport tr{break-inside:avoid}#scPrintReport th{background:#e8eff5}#scPrintReport .sc-diff{background:#fff0b4;font-weight:bold;print-color-adjust:exact;-webkit-print-color-adjust:exact}#scPrintReport .sc-group{background:#e8eff5;font-weight:bold;print-color-adjust:exact;-webkit-print-color-adjust:exact}}.sc-head,.sc-tools,.sc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sc-head{justify-content:space-between}.sc-head h2{margin:0}.sc-slots{display:grid;grid-template-columns:repeat(var(--sc-count),minmax(0,1fr));gap:10px;margin:12px 0}.sc-slot{border:1px solid var(--line);border-radius:9px;padding:12px;min-width:0}.sc-slot h3{margin:0 0 8px}.sc-slot p{overflow-wrap:anywhere;margin:8px 0;white-space:pre-line}.sc-slot .sc-actions{align-items:stretch}.sc-slot .sc-actions button{font-size:12px}.sc-scroll{overflow:auto;border:1px solid var(--line);border-radius:8px;margin:9px 0 16px}.sc-table{table-layout:fixed;min-width:520px;width:100%}.sc-table th:first-child{width:34%}.sc-table td{overflow-wrap:anywhere}.sc-section th{background:var(--panel-subtle,var(--paper));font-weight:750}.sc-raw{max-height:54vh}.sc-raw thead th{position:sticky;top:0;background:var(--paper);z-index:1}.sc-missing{color:var(--muted)}#sensorCompareDialog .sc-error{color:var(--red,#a1313f)}#sensorCompareDialog .sc-file-error{padding:10px 12px;border:1px solid currentColor;border-radius:7px;margin:10px 0 4px;line-height:1.45;font-size:13px;overflow-wrap:anywhere}#sensorCompareDialog .sc-file-error strong{display:block;margin-bottom:3px}@media(max-width:700px){#sensorCompareDialog{padding:12px}.sc-slots{grid-template-columns:1fr}}';
    dialog.append(style);
    const head=el('div',undefined,'sc-head'),title=el('h2','Sensoren vergleichen');title.id='sensorCompareTitle';
-   function leave(){if(busy)return false;dialog.hidden=true;document.documentElement.classList.remove('sensor-compare-active');window.scrollTo(0,0);return true;}
+   function leave(){if(busy)return false;if(searchScanning){++searchRun;searchScanning=false;renderSearch();}dialog.hidden=true;document.documentElement.classList.remove('sensor-compare-active');window.scrollTo(0,0);return true;}
    const close=button('Zurück zum EEPROM Viewer',leave);
    const home=button('Aufgabenauswahl',()=>{if(leave())window.ELMOS_HOME_NAVIGATION?.requestHome?.()});
    head.append(title,close,home);dialog.append(head,el('p','Zwei Sensoren direkt vergleichen, optional einen dritten hinzufügen. Daten bleiben beim Sensorwechsel und beim Verlassen dieser Ansicht erhalten (bis zum Neuladen der App). Keine NVM-Programmierung oder Übernahme von Einstellungen.','muted small'));
@@ -1080,6 +1080,113 @@ const ELMOS_EXPERT=(()=>{
     if(dialog.hidden||!event.target.closest?.('#guidedHomeTop,#guidedLaunchTop,#archiveOpen,#verificationOpen'))return;
     if(!leave()){event.preventDefault();event.stopImmediatePropagation();}
    },true);
+
+   // Independent, read-only search. Never change the configured archive directory.
+   const searchPanel=el('section',undefined,'sc-slot');searchPanel.hidden=true;
+   const searchTitle=el('h3','Kalibrationsdateien suchen'),searchInfo=el('p','Archivordner oder anderen lokalen Ordner durchsuchen.','muted small');
+   const searchControls=el('div',undefined,'sc-actions'),searchFilters=el('div',undefined,'sc-actions'),searchList=el('div'),searchCount=el('p','','muted small');
+   searchCount.setAttribute('role','status');searchCount.setAttribute('aria-live','polite');
+   const searchField=el('select'),searchInput=el('input'),searchType=el('select'),searchTarget=el('select');
+   const option=(select,value,label)=>{const o=el('option',label);o.value=value;select.append(o)};
+   for(const [v,l] of [['all','Alle Metadaten'],['userId','Sensor-ID / User-ID (exakt)'],['chipUid','Chip-UID (exakt)'],['protocolId','UUID / Protokoll-ID (exakt)'],['dut','DUT- / Sensornummer (exakt)'],['name','Name / Produkt / Dateiname'],['tags','Tags'],['addresses','Adresse / Tag-Adresse'],['date','Datum'],['operator','Prüfer'],['version','Softwareversion']])option(searchField,v,l);
+   searchField.setAttribute('aria-label','Suchfeld');searchInput.type='search';searchInput.placeholder='Suchbegriff';searchInput.setAttribute('aria-label','Suchbegriff');
+   searchType.setAttribute('aria-label','Dateityp');option(searchType,'all','Alle Dateitypen');
+   searchTarget.setAttribute('aria-label','Ziel-Vergleichsplatz');
+   let searchRows=[],searchDir=null,searchRun=0,searchScanning=false,searchSkipped=0,searchPage=0;
+   const archiveSearch=button('Archivordner',()=>void scanSearch(window.ELMOS_ARCHIVE?.getComparisonReadFolder?.(),true));
+   const folderSearch=button('Ordner wählen',async()=>{try{if(!window.showDirectoryPicker)throw Error('Ordnerzugriff benötigt Chrome oder Edge über HTTPS.');const dir=await window.showDirectoryPicker({id:'elmos-sensor-comparison',mode:'read'});if(!searchPanel.hidden&&!dialog.hidden)await scanSearch(dir,false)}catch(e){if(e.name!=='AbortError')searchInfo.textContent=e.message}});
+   const refreshSearch=button('Aktualisieren',()=>void scanSearch(searchDir,false));
+   const cancelSearch=button('Abbrechen',()=>{++searchRun;searchScanning=false;searchInfo.textContent='Suche abgebrochen · bisherige Treffer bleiben sichtbar.';renderSearch()});
+   const closeSearch=button('Suche schliessen',()=>{++searchRun;searchScanning=false;searchPanel.hidden=true});
+   searchControls.append(archiveSearch,folderSearch,refreshSearch,cancelSearch,closeSearch);
+   searchFilters.append(searchField,searchInput,searchType,searchTarget);searchFilters.style.marginTop='8px';
+   searchPanel.append(searchTitle,searchControls,searchInfo,searchFilters,searchCount,searchList);
+   dialog.insertBefore(searchPanel,tools);
+   function searchTargets(i){
+    const old=searchTarget.value;searchTarget.replaceChildren();
+    for(let j=0;j<count;j++)option(searchTarget,String(j),'In Sensor '+(j+1)+' laden');
+    searchTarget.value=i!=null?String(i):Number(old)<count?old:'0';
+   }
+   function showSearch(i){
+    searchPanel.hidden=false;searchTargets(i);renderSearch();
+    const dir=window.ELMOS_ARCHIVE?.getComparisonReadFolder?.();
+    if(!searchDir&&!searchScanning&&dir)void scanSearch(dir,true);
+    else searchInput.focus();
+   }
+   async function scanSearch(dir,ask){
+    if(searchScanning)return;
+    if(!dir){searchInfo.textContent='Kein Archivordner hinterlegt. Bitte einen Ordner wählen.';return}
+    const run=++searchRun;
+    searchScanning=true;searchInfo.textContent='Ordner wird gelesen …';renderSearch();
+    try{
+     // Request read permission only, from the explicit button gesture.
+     if(ask&&dir.requestPermission&&await dir.requestPermission({mode:'read'})!=='granted')throw Error('Lesezugriff nicht erteilt.');
+     if(run!==searchRun)return;
+     searchDir=dir;searchRows=[];searchSkipped=0;searchPage=0;
+     searchType.replaceChildren();option(searchType,'all','Alle Dateitypen');
+     let scanned=0;
+     async function walk(folder,prefix){
+      for await(const [name,handle] of folder.entries()){
+       if(run!==searchRun)return;
+       const path=prefix?prefix+'/'+name:name;
+       if(handle.kind==='directory'){try{await walk(handle,path)}catch(_){searchSkipped++}continue}
+       if(handle.kind!=='file'||!/\.(json|hex|xml|log|txt)$/i.test(name))continue;
+       try{
+        const file=await handle.getFile();if(file.size>30*1024*1024)throw Error('Datei zu gross');
+        const raw=await file.text();
+        if(run!==searchRun)return;
+        const isExternal=/\.(hex|xml)$/i.test(name),data=isExternal?null:JSON.parse(raw);
+        const variants=isExternal?parseText(raw,name):parseFile(data);
+        if(!variants.length)throw Error('Keine Vergleichsdaten');
+        const meta=ELMOS_ARCHIVE_CORE.comparisonFileMeta(data,variants,path,file.lastModified);
+        searchRows.push({handle,meta});
+       }catch(_){searchSkipped++}
+       if(++scanned%25===0){searchInfo.textContent=dir.name+' · '+scanned+' Dateien geprüft …';renderSearch();await new Promise(resolve=>setTimeout(resolve,0))}
+      }
+     }
+     await walk(dir,'');
+     if(run!==searchRun)return;
+     searchRows.sort((a,b)=>(Date.parse(b.meta.date)||b.meta.modified||0)-(Date.parse(a.meta.date)||a.meta.modified||0)||a.meta.path.localeCompare(b.meta.path));
+     searchInfo.textContent=dir.name+' · lokaler Lesezugriff · neueste Stände zuerst';
+    }catch(e){if(run===searchRun)searchInfo.textContent='Ordner nicht lesbar: '+e.message}
+    finally{if(run===searchRun){searchScanning=false;renderSearch();searchInput.focus()}}
+   }
+   function renderSearch(){
+    const type=searchType.value||'all',kinds=[...new Set(searchRows.map(r=>r.meta.kind))].sort();
+    searchType.replaceChildren();option(searchType,'all','Alle Dateitypen');kinds.forEach(k=>option(searchType,k,k));searchType.value=kinds.includes(type)?type:'all';
+    const field=searchField.value,term=searchInput.value;
+    searchInput.placeholder=field==='userId'?'z. B. 510 oder 0x01FE':field==='chipUid'?'Vollständige Chip-UID':field==='protocolId'?'Vollständige Protokoll-ID':field==='dut'?'Exakte DUT-Nummer':'Suchbegriff';
+    const invalid=field==='userId'&&term.trim()&&ELMOS_ARCHIVE_CORE.parseUserId(term)===null;
+    searchInput.setAttribute('aria-invalid',String(!!invalid));
+    const rows=searchRows.filter(r=>(searchType.value==='all'||r.meta.kind===searchType.value)&&ELMOS_ARCHIVE_CORE.matchesComparisonFile(r.meta,field,term));
+    const pageSize=30,maxPage=Math.max(0,Math.ceil(rows.length/pageSize)-1);searchPage=Math.min(searchPage,maxPage);
+    searchCount.textContent=(invalid?'Sensor-ID muss 0–65535 oder Hex mit 0x sein. · ':'')+rows.length+' / '+searchRows.length+' vergleichbare Dateien'+(searchSkipped?' · '+searchSkipped+' nicht lesbar oder nicht vergleichbar':'')+(searchScanning?' · Suche läuft …':'');
+    archiveSearch.disabled=folderSearch.disabled=searchScanning||busy;refreshSearch.disabled=!searchDir||searchScanning||busy;cancelSearch.hidden=!searchScanning;
+    searchList.replaceChildren();
+    if(!rows.length){searchList.append(el('p',searchScanning?'Dateien werden geprüft …':'Keine passenden Dateien gefunden.','muted small'));return}
+    const wrap=el('div',undefined,'sc-scroll'),table=el('table',undefined,'eeprom-overview-table'),head=el('thead'),tr=el('tr');
+    for(const l of ['Datum / Datei','Sensor-ID','Chip-UID / DUT','Typ / Protokoll-ID','Aktion'])tr.append(el('th',l));
+    head.append(tr);table.append(head);const body=el('tbody');
+    for(const row of rows.slice(searchPage*pageSize,(searchPage+1)*pageSize)){
+     const m=row.meta,line=el('tr'),f=el('td');
+     f.append(el('strong',m.date?new Date(m.date).toLocaleString('de-CH'):'Kein Protokolldatum'),el('div',m.path,'small'));
+     if(!m.date&&m.modified)f.append(el('small','Datei geändert: '+new Date(m.modified).toLocaleString('de-CH')));
+     if(m.name.length)f.append(el('div',m.name.join(' · '),'small'));
+     const id=el('td',m.ids.map(n=>n+' / 0x'+hx(n)).join(' · ')||'—');
+     const uid=el('td',m.uids.join(' · ')||'—');if(m.dut.length)uid.append(el('div','DUT: '+m.dut.join(' · '),'small'));
+     const kind=el('td',m.kind);if(m.protocol.length)kind.append(el('div',m.protocol.join(' · '),'small'));
+     if(m.tags.length||m.addresses.length)kind.append(el('div',[...m.tags,...m.addresses].join(' · '),'small'));
+     const action=el('td'),load=button('Laden',async()=>{
+      const i=Number(searchTarget.value);if(busy||searchScanning||i>=count)return;
+      try{const file=await row.handle.getFile();if(!dialog.hidden&&!searchPanel.hidden)await loadComparisonFile(i,file)}catch(e){status.textContent='Datei nicht verfügbar: '+e.message}
+     });load.disabled=busy||searchScanning;action.append(load);line.append(f,id,uid,kind,action);body.append(line);
+    }
+    table.append(body);wrap.append(table);searchList.append(wrap);
+    if(maxPage){const nav=el('div',undefined,'sc-actions'),prev=button('Zurück',()=>{searchPage--;renderSearch()}),next=button('Weiter',()=>{searchPage++;renderSearch()});prev.disabled=searchPage===0;next.disabled=searchPage===maxPage;nav.append(prev,el('span','Seite '+(searchPage+1)+' / '+(maxPage+1)),next);searchList.append(nav)}
+   }
+   for(const control of [searchField,searchType])control.addEventListener('change',()=>{searchPage=0;renderSearch()});
+   searchInput.addEventListener('input',()=>{searchPage=0;renderSearch()});
+   searchTargets(0);
    const userId=d=>isWord(d?.words?.[30])?String(d.words[30])+' (0x'+hx(d.words[30])+')':null;
    const currentData=()=>slots.slice(0,count).map(v=>v?.variants[v.selected]||null);
    const sensorLabel=(d,i)=>'Sensor '+(i+1)+(userId(d)!==null?' · ID '+userId(d):'');
@@ -1178,16 +1285,8 @@ const ELMOS_EXPERT=(()=>{
     }catch(e){status.textContent='Lesen fehlgeschlagen: '+e.message+' · bisheriger Vergleichsplatz bleibt unverändert.';}
     finally{busy=false;render();}
    }
-   function render(){
-    slotArea.style.setProperty('--sc-count',String(count));slotArea.replaceChildren();
-    add.hidden=count===3;remove.hidden=count===2;for(const b of [close,home,add,remove,clear])b.disabled=busy;
-    for(let i=0;i<count;i++){
-     const card=el('section',undefined,'sc-slot'),v=slots[i],active=v?.variants[v.selected];const heading=el('h3','Sensor '+(i+1));const id=userId(active);if(id!==null)heading.append(el('span','Benutzer-ID: '+id,'sc-id'));card.append(heading);
-     const actions=el('div',undefined,'sc-actions'),input=el('input');input.type='file';input.accept='.json,.hex,.xml,.log,.txt';input.hidden=true;
-     const load=button('Datei laden',()=>input.click()),read=button('Aktuellen Sensor lesen (NVM)',()=>void live(i),'primary');
-     const del=button('Entfernen',()=>{slots[i]=null;fileErrors[i]=null;render()});del.disabled=busy||!v;load.disabled=read.disabled=busy;
-     input.addEventListener('change',async()=>{
-      if(busy||!input.files?.[0])return;const f=input.files[0];input.value='';
+   async function loadComparisonFile(i,f){
+    if(busy||i<0||i>=count)return;
       busy=true;fileErrors[i]=null;status.textContent='Sensor '+(i+1)+': Datei wird geprüft …';render();
       try{
        if(f.size>30*1024*1024)throw Error('Datei zu gross (max. 30 MB).');
@@ -1199,13 +1298,23 @@ const ELMOS_EXPERT=(()=>{
        fileErrors[i]={name:f.name,detail};
        status.textContent='Sensor '+(i+1)+': Datei nicht geladen. Bitte eine andere Datei wählen.';
       }finally{busy=false;render();}
-     });
-     actions.append(read,load,del,input);card.append(actions);
+   }
+   function render(){
+    slotArea.style.setProperty('--sc-count',String(count));slotArea.replaceChildren();
+    add.hidden=count===3;remove.hidden=count===2;for(const b of [close,home,add,remove,clear])b.disabled=busy;
+    for(let i=0;i<count;i++){
+     const card=el('section',undefined,'sc-slot'),v=slots[i],active=v?.variants[v.selected];const heading=el('h3','Sensor '+(i+1));const id=userId(active);if(id!==null)heading.append(el('span','Benutzer-ID: '+id,'sc-id'));card.append(heading);
+     const actions=el('div',undefined,'sc-actions'),input=el('input');input.type='file';input.accept='.json,.hex,.xml,.log,.txt';input.hidden=true;
+     const load=button('Datei laden',()=>input.click()),read=button('Aktuellen Sensor lesen (NVM)',()=>void live(i),'primary');
+     const del=button('Entfernen',()=>{slots[i]=null;fileErrors[i]=null;render()});del.disabled=busy||!v;load.disabled=read.disabled=busy;
+     input.addEventListener('change',()=>{const f=input.files?.[0];input.value='';if(f)void loadComparisonFile(i,f)});
+     const find=button('Datei suchen',()=>showSearch(i));find.disabled=busy;
+     actions.append(read,load,find,del,input);card.append(actions);
      if(fileErrors[i]){const err=el('div',undefined,'sc-error sc-file-error');err.setAttribute('role','alert');err.append(el('strong','Datei nicht geladen: '+fileErrors[i].name),el('span','Die Datei enthält keine verwendbaren NVM-/EEPROM-Daten, RAM-Werte oder unterstützte Config-Vorlage. Bitte wähle eine andere Datei.'),el('p',fileErrors[i].detail,'small'),el('small',v?'Die bisherigen Vergleichsdaten bleiben erhalten.':'Geeignet sind z. B. EEPROM-Backups oder Kalibrierdateien.'));card.append(err);}
      if(v?.variants.length>1){const select=el('select');select.setAttribute('aria-label','Datenstand Sensor '+(i+1));v.variants.forEach((a,j)=>{const opt=el('option',a.kind);opt.value=String(j);select.append(opt)});select.value=String(v.selected);select.disabled=busy;select.addEventListener('change',()=>{v.selected=Number(select.value);render()});card.append(select);}
      card.append(el('p',active?v.name+'\n'+active.kind+'\nUID: '+(active.uid||'nicht vorhanden')+(active.at?'\n'+active.at:'')+(active.nvm?'\nCRC8/CRC16 geprüft':''): 'Noch keine Daten geladen.','muted small'));
      slotArea.append(card);
-    }renderTables();
+    }renderTables();if(!searchPanel.hidden){searchTargets();renderSearch();}
    }
    function renderTables(){
     tables.replaceChildren();exportSections=[];const data=currentData();
