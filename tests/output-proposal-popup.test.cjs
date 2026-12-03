@@ -9,10 +9,10 @@ test('output proposal modal supports missing reference, accept, keep and stale-s
  $('expertOutputMode').value='1';$('psscS0').value='.5';$('psscS1').value='4.5';
  const st={uid:{hex:'A'},port:{},sessionIndex:1,calStaged:false};
  let limit,candidate=30000,analog=null,refit=false,resumed=0,applied=0;let manualOutputReference=null,outputEdited=false,manualScaling=false;
- const f=new Function('$','st','outputProposalBusy','inferredOutputReference','currentLimit','canRefitOutputDsp','currentAnalogProposal','Event','show','isAnalog','calculateAnalogScaling','let manualOutputReference=null,outputEdited=false,manualScaling=false;const invalidateOutputPlan=()=>{};const renderOutputPreview=()=>{};'+block+'return {requestOutputPopup,finishOutputPopup}')($,st,()=>false,()=>candidate,()=>limit,()=>refit,()=>analog,class{},()=>{},()=>true,()=>{applied++;limit=Number($('outputManualDspLimit').value);candidate=null;});
+ const f=new Function('$','st','outputProposalBusy','inferredOutputReference','currentLimit','canRefitOutputDsp','currentAnalogProposal','reuseExistingAnalogReference','Event','show','isAnalog','calculateAnalogScaling','let manualOutputReference=null,outputEdited=false,manualScaling=false;const invalidateOutputPlan=()=>{};const renderOutputPreview=()=>{};'+block+'return {requestOutputPopup,finishOutputPopup}')($,st,()=>false,()=>candidate,()=>limit,()=>refit,()=>analog,()=>false,class{},()=>{},()=>true,()=>{applied++;limit=Number($('outputManualDspLimit').value);candidate=null;});
  assert.ok(f.requestOutputPopup());assert.ok($('outputRiskDialog').open);
- assert.equal($('outputRiskTitle').textContent,'Scaling neu berechnen');
- assert.equal($('outputRiskApply').textContent,'Neu berechnen und weiter');
+ assert.equal($('outputRiskTitle').textContent,'DSP-Referenz prüfen');
+ assert.equal($('outputRiskApply').textContent,'Übernehmen und neu berechnen');
  assert.match($('outputRiskDescription').textContent,/Bestehende/);
  f.finishOutputPopup(true);assert.equal(limit,30000);assert.equal(applied,1);
  analog={s0:.55,s1:4.45};assert.ok(f.requestOutputPopup(()=>resumed++));
@@ -38,4 +38,21 @@ test('clipping must encompass dynamic S0/S1 limits without forbidding wider limi
  for(const [vdd,s0,s1,lo,hi] of [[5,.5,4.5,.6,4.7],[5,.5,4.5,.3,4.4],[5,.5,4.5,-.1,4.7],[5,.5,4.5,.3,5.1],[3.3,.4,2.8,.45,3.1],[5,.5,4.5,NaN,4.7]])assert.ok(validate(vdd,s0,s1,lo,hi));
  assert.match(src,/function preset\(skipPopup=false\)\{\s+const clippingError=syncClippingValidity\(\);\s+if\(clippingError\)return;/);
  assert.match(src,/function propose\(event,skipPopup=false\)\{\s+const clippingError=syncClippingValidity\(\);\s+if\(clippingError\)return;/);
+});
+
+test('clipping-only recalculation retains proven original AODO words without a modal',()=>{
+ const src=read('expert.js');
+ const block=src.slice(src.indexOf('  function unchangedAnalogFit('),src.indexOf('  // Only open a modal on committed user actions'));
+ const port={},uid={hex:'A',ser0:1,ser1:2},words=Array(64).fill(0);
+ words[0]=1;words[1]=2;words[16]=(1<<9)|64;words[22]=0x0880;words[58]=3579;
+ const st={chip:true,port,uid,sessionIndex:1,nvmBackup:words,nvmBackupVerified:true,nvmBackupProof:{port,session:1,uid:'A',words}};
+ const r={uid:'A',port,session:1,en:words[16],ao:words[22],gainRaw:words[58],offsetRaw:0};
+ const values={expertOutputMode:{value:'1'},psscVdd:{valueAsNumber:5},psscS0:{valueAsNumber:.5},psscS1:{valueAsNumber:4.5},outputClippingMode:{value:'on'}};
+ const CAL={analogScaling:(s0,s1,vdd,limit)=>({gain:Math.floor(26214/limit*4096)/4096,offset:0})};
+ const f=new Function('$','st','CAL','outputReadback','isAnalog','outputProposalBusy','inferredOutputReference','currentLimit','proposalClipping','let manualScaling=false,manualOutputReference=null;'+block+'return {fit:unchangedAnalogFit,reuse:reuseExistingAnalogReference,ref:()=>manualOutputReference}')(id=>values[id],st,CAL,r,m=>String(m)==='1',()=>false,()=>30000,()=>undefined,()=>[.3,4.7]);
+ assert.ok(f.fit(30000));assert.equal(f.reuse(),true);assert.equal(f.ref().limit,30000);
+ values.psscS1.valueAsNumber=4.4;assert.equal(f.fit(30000),null);assert.equal(f.reuse(),false);
+ values.psscS1.valueAsNumber=4.5;st.sessionIndex=2;assert.equal(f.reuse(),false);
+ st.sessionIndex=1;words[58]=3580;assert.equal(f.reuse(),false);
+ assert.match(src,/if\(!editReference&&resume\)reuseExistingAnalogReference\(\);/);
 });

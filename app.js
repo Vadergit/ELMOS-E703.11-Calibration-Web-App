@@ -8192,7 +8192,7 @@ if(typeof document!=='undefined') (function UI(){
    calStaged:!!st.calStaged,calVerified:verificationComplete(),nvmDone:!!st.nvmDone,
    capturePending:!!st.calCapturePending,calibrationReady:calEndpointsReady(),calibrationReadinessMessage:calEndpointsReady()?'':calibrationReadinessReason(),
    postBootVerified:!!(st.nvmDone&&st.chip&&st.postBootProof&&st.postBootProof.port===st.port&&st.postBootProof.session===st.sessionIndex&&st.postBootProof.uid===st.uid?.hex),
-   nvmBackupVerified:!!st.nvmBackupVerified,nvmPlanPrepared:!!st.calImage,nvmBusy:!!(st.nvmWorking||st.nvmAttempting||st.nvmRechecking),outputReady:expert.outputReady(),
+   nvmBackupVerified:!!st.nvmBackupVerified,currentNvmBackup:hasCurrentNvmBackup(),nvmPlanPrepared:!!st.calImage,nvmBusy:!!(st.nvmWorking||st.nvmAttempting||st.nvmRechecking),outputReady:expert.outputReady(),
    calibrationOutputConfirmed:verificationComplete()&&$('expertOutputMsg').classList.contains('success')&&($('expertOutputMode').value==='keep'||!!st.expertOutputPlan&&String(st.expertOutputPlan.mode)===$('expertOutputMode').value),
    outputScalingRequired:outputScalingPreflight().required
   }),
@@ -8224,6 +8224,11 @@ if(typeof document!=='undefined') (function UI(){
   alarmProfile:()=>ELMOS_ALARM_EDITOR.profileFromUi(),
   offerSeriesPreset,
   prepareNewCalibration,
+  prepareStandaloneOutput:async()=>{
+   if(!st.chip||!st.port||!st.uid?.hex)throw Error('Sensor und Chip-UID zuerst bestätigen.');
+   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nicht vollständig verifiziert werden. Bitte erneut versuchen.');
+   return true;
+  },
   prepareNextSensor,
   applySeriesSettings:applyNextSensorSettings,
   hasKnownSwapPort:async()=>{

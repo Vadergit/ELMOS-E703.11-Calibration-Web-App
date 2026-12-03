@@ -1,3 +1,8 @@
+## v0.7.365 – Ausgang ändern: ohne unnötigen DSP-Dialog und mit automatischer NVM-Lesung
+
+- Bei unveränderter, anhand der aktuellen RAM- und verifizierten NVM-Register nachgewiesener AODO-Skalierung wird die bestehende rekonstruierte DSP-Referenz ohne Dialog ausschliesslich zum Erhalt dieser Skalierung verwendet. Fehlende Referenz oder geänderte Ausgangszuordnung erfordern weiterhin eine Bestätigung; keine DSP-Koeffizientenänderung.
+- Beim Start von «Ausgang ändern» wird das vollständige Original-NVM automatisch gelesen und geprüft. Der Assistent öffnet die Ausgangsseite erst mit gültiger UID-/Session-gebundener Sicherung; der separate Leseknopf wird bei gültiger Sicherung ausgeblendet. Bei einem Fehler bleibt der Einstieg gesperrt.
+
 ## v0.7.364 – Clipping-Grenzen und neutrale DSP-Neuberechnung
 
 - Aktive Clipping-Grenzen müssen S0/S1 vollständig umfassen. Eingabegrenzen folgen S0/S1 und VDD; ungültige Werte werden vor Berechnung und Vormerkung mit einem kurzen Inline-Hinweis abgewiesen. Grössere Bereiche bleiben zulässig; die Linearität ausserhalb 10–90 % VDD ist weiterhin nicht garantiert.

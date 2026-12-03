@@ -561,7 +561,7 @@ const ELMOS_GUIDED=(()=>{
  function updateOutputPresentation(s=state()){
   const page=$('gwPage7'),calibration=task==='calibration';
   page.classList.toggle('gw-output-calibration',calibration);
-  page.classList.toggle('gw-output-no-reread',calibration&&s.nvmBackupVerified);
+  page.classList.toggle('gw-output-no-reread',(calibration||task==='output')&&s.currentNvmBackup);
   const simpleAnalog=calibration&&!$('expertMode').checked&&['1','2','3'].includes($('expertOutputMode').value);
   page.classList.toggle('gw-output-auto-analog',simpleAnalog);
   $('gwOutputSkipAlarm').hidden=stage!==7||!(calibration||task==='output')||connectionOpen||!!nextSensorPending;
@@ -1295,10 +1295,20 @@ const ELMOS_GUIDED=(()=>{
    msg('Ausgangskonfiguration wird gesichert: RAM und alle 64 NVM-Wörter lesen. Das kann einen Moment dauern.','warn');
    try{
     if(task==='output'||task==='alarms'){
-     if(!window.ELMOS_ARCHIVE?.active)await window.ELMOS_ARCHIVE?.begin('output');
-     else if(window.ELMOS_ARCHIVE.current?.type!=='output')throw Error('Ein anderes Prüfprotokoll läuft. Bitte zuerst abschliessen.');
+     const archive=window.ELMOS_ARCHIVE;
+     if(archive?.active&&(archive.current?.type!=='output'||archive.current?.chipUID!==s.uid))throw Error('Ein anderes Prüfprotokoll läuft. Bitte zuerst abschliessen.');
+     if(task==='output'){
+      // Require a fresh, UID/session-bound NVM backup before opening the form.
+      // The archive snapshot reuses this verified image, avoiding a second scan.
+      await window.ELMOS_GUIDED_API.prepareStandaloneOutput();
+     }
+     if(!archive?.active)await archive?.begin('output');
+     if(task==='output'){
+      const current=state();
+      if(!current.chip||current.uid!==s.uid||!current.currentNvmBackup)throw Error('Original-NVM oder Sensorverbindung nicht bestätigt. Bitte Ausgangsänderung erneut starten.');
+     }
     }else await window.ELMOS_ARCHIVE?.ensureCalibration();
-   }catch(e){msg('Archivierung vor dem Abgleich erforderlich: '+e.message,'error');return}
+   }catch(e){msg((task==='output'?'Ausgangsänderung konnte nicht vorbereitet werden: ':'Archivierung vor dem Abgleich erforderlich: ')+e.message,'error');return}
    if(seriesSettings){
     const current=state();
     if(!current.chip||current.uid!==s.uid)throw Error('Sensorverbindung hat sich geändert.');
