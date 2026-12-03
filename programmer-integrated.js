@@ -6,7 +6,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const runtimeFilters=[{usbVendorId:0x2341,usbProductId:0x8036},{usbVendorId:0x2a03,usbProductId:0x8036},{usbVendorId:0x1b4f,usbProductId:0x9204},{usbVendorId:0x1b4f,usbProductId:0x9206}];
 const bootFilters=[{usbVendorId:0x2341,usbProductId:0x0036},{usbVendorId:0x2a03,usbProductId:0x0036},{usbVendorId:0x1b4f,usbProductId:0x9203},{usbVendorId:0x1b4f,usbProductId:0x9205}];
 const espFilters=[{usbVendorId:0x303a,usbProductId:0x1001}];
-const versions={'0.28':'v0.28-combined','0.27':'v0.27-combined','0.26':'v0.26-combined','0.25':'v0.25-combined','0.24':'v0.24-combined','0.23':'v0.23-combined-test','0.21':'v0.21-combined','0.20':'v0.20-combined-dev','0.17':'v0.17','0.16':'v0.16','0.14':'v0.14'};
+const versions={'0.29':'v0.29-combined','0.28':'v0.28-combined','0.27':'v0.27-combined','0.26':'v0.26-combined','0.25':'v0.25-combined','0.24':'v0.24-combined','0.23':'v0.23-combined-test','0.21':'v0.21-combined','0.20':'v0.20-combined-dev','0.17':'v0.17','0.16':'v0.16','0.14':'v0.14'};
 const matches=(p,filters)=>filters.some(f=>{const i=p.getInfo();return i.usbVendorId===f.usbVendorId&&i.usbProductId===f.usbProductId});
 function checkClock(port,clock){
  const i=port.getInfo();
@@ -15,6 +15,19 @@ function checkClock(port,clock){
 async function get(url,kind){
  const response=await fetch(url,{cache:'no-store'});if(!response.ok){if(url.includes('/v0.28-combined/')&&response.status===404)throw Error('Firmware v0.28 ist nicht verfügbar. Es wurde nichts geflasht.');throw Error('Firmware-Datei fehlt: '+url);}
  return response[kind]();
+}
+async function esp29Available(){
+ const path='./firmware/releases/esp32-c3/v0.29-combined/';
+ try{
+  const response=await fetch(path+'manifest.json',{cache:'no-store'});
+  if(!response.ok)return false;
+  const manifest=await response.json();
+  const parts=manifest.builds?.find(b=>b.chipFamily==='ESP32-C3')?.parts;
+  const names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin'],offsets=[0,32768,57344,65536];
+  if(manifest.version!=='0.29'||!Array.isArray(parts)||parts.length!==4||!parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))return false;
+  const checks=await Promise.all([...names,'SHA256SUMS.txt'].map(name=>fetch(path+name,{method:'HEAD',cache:'no-store'})));
+  return checks.every(response=>response.ok);
+ }catch{return false;}
 }
 async function prepareEsp(version){
  const path='./firmware/releases/esp32-c3/'+versions[version]+'/';
@@ -140,7 +153,7 @@ progressStyle.textContent=`
 @media(max-width:480px){#programmerDialog .programmer-steps span{font-size:10px;}#programmerDialog .programmer-progress{padding:12px;}}
 `;
 document.head.append(progressStyle);
-dialog.innerHTML=`<div class="flex" style="justify-content:space-between;align-items:center;gap:12px"><h2 id="programmerTitle">DIY-Programmer-Firmware</h2><button type="button" id="programmerClose">Schliessen</button></div><p class="muted small" id="programmerConnection"></p><div class="programmer-layout"><div class="programmer-main"><div class="settings-group"><label>Programmer <select id="programmerBoard"><option value="esp">ESP32-C3 SuperMini</option><option value="pro">Arduino Pro Micro</option></select></label><label id="programmerVersionLabel">Firmware <select id="programmerVersion"><option value="0.28" selected>v0.28 · Standard</option><option value="0.24">v0.24 · Rückfallversion</option><option value="0.27">v0.27 · Normaler PLC-Kaltstart (Test)</option><option value="0.26">v0.26 · Kaltstartdiagnose (Test)</option><option value="0.25">v0.25 · PLC Diagnostic Lab (Test)</option><option value="0.21">v0.21 · Adaptiver One-Wire-Start + Recovery</option><option value="0.23">v0.23 · Testfirmware + PLC-Diagnose</option><option value="0.20">v0.20 · Standard + SSC Recovery</option><option value="0.17">v0.17 · Standard</option><option value="0.16">v0.16 · One-Wire-Test</option><option value="0.14">v0.14 · Rückfallversion</option></select></label><label id="programmerClockLabel" hidden>Ausführung <select id="programmerClock"><option value="">Bitte wählen</option><option value="16">5 V / 16 MHz</option><option value="8">3,3 V / 8 MHz</option></select></label><p class="small muted">Nur Firmware des DIY-Adapters. Keine Sensor-NVM-Programmierung. Abgleichdaten vorher sichern, Sensor möglichst abstecken. USB beim Flashen nicht entfernen. Firmware noch nicht vollständig hardwarevalidiert.</p><label class="toggle"><input type="checkbox" id="programmerConfirm"><span>Ich habe den richtigen Programmer gewählt und alle Abgleichdaten gesichert.</span></label><div class="flex" style="gap:8px;flex-wrap:wrap"><button type="button" id="programmerStart" class="primary">Firmware installieren</button><button type="button" id="programmerBoot" hidden>Bootloader auswählen</button><button type="button" id="programmerCancelBoot" hidden>Abbrechen</button></div></div><section id="programmerProgress" class="programmer-progress" aria-label="Firmware-Fortschritt"><div class="programmer-progress-head"><strong id="programmerPhase">Bereit zur Installation</strong><span id="programmerPercent"></span></div><div class="programmer-steps" aria-label="Ablaufschritte"><span>Vorbereiten</span><span>Installieren</span><span>Neustart</span><span>Verbinden</span><span>Prüfen</span></div><progress id="programmerBar" max="100" value="0" aria-label="Fortschritt des aktuellen Schritts"></progress><p id="programmerStatus" role="status" aria-live="polite">Bereit.</p></section><details><summary>Manuelle Installation</summary><p class="small">Bei einem neuen Bootloader-Port kann ein Browser-Auswahldialog erforderlich sein.</p><p class="small" id="programmerStandalone">Nur ohne offene USB-Verbindung im Kalibrierassistenten: <a href="firmware-update.html" target="_blank" rel="noopener">Standalone-Installer</a>.</p></details></div><aside class="programmer-pinouts" aria-labelledby="programmerPinoutTitle"><h3 id="programmerPinoutTitle">Anschlussplan &amp; Pinout</h3><section id="programmerPinoutEsp"><h4>ESP32-C3 SuperMini</h4><figure>
+dialog.innerHTML=`<div class="flex" style="justify-content:space-between;align-items:center;gap:12px"><h2 id="programmerTitle">DIY-Programmer-Firmware</h2><button type="button" id="programmerClose">Schliessen</button></div><p class="muted small" id="programmerConnection"></p><div class="programmer-layout"><div class="programmer-main"><div class="settings-group"><label>Programmer <select id="programmerBoard"><option value="esp">ESP32-C3 SuperMini</option><option value="pro">Arduino Pro Micro</option></select></label><label id="programmerVersionLabel">Firmware <select id="programmerVersion"><option value="0.29" disabled>v0.29 · Build noch nicht verfügbar</option><option value="0.28" selected>v0.28 · Standard</option><option value="0.24">v0.24 · Rückfallversion</option><option value="0.27">v0.27 · Normaler PLC-Kaltstart (Test)</option><option value="0.26">v0.26 · Kaltstartdiagnose (Test)</option><option value="0.25">v0.25 · PLC Diagnostic Lab (Test)</option><option value="0.21">v0.21 · Adaptiver One-Wire-Start + Recovery</option><option value="0.23">v0.23 · Testfirmware + PLC-Diagnose</option><option value="0.20">v0.20 · Standard + SSC Recovery</option><option value="0.17">v0.17 · Standard</option><option value="0.16">v0.16 · One-Wire-Test</option><option value="0.14">v0.14 · Rückfallversion</option></select></label><label id="programmerClockLabel" hidden>Ausführung <select id="programmerClock"><option value="">Bitte wählen</option><option value="16">5 V / 16 MHz</option><option value="8">3,3 V / 8 MHz</option></select></label><p class="small muted">Nur Firmware des DIY-Adapters. Keine Sensor-NVM-Programmierung. Abgleichdaten vorher sichern, Sensor möglichst abstecken. USB beim Flashen nicht entfernen. Firmware noch nicht vollständig hardwarevalidiert.</p><label class="toggle"><input type="checkbox" id="programmerConfirm"><span>Ich habe den richtigen Programmer gewählt und alle Abgleichdaten gesichert.</span></label><div class="flex" style="gap:8px;flex-wrap:wrap"><button type="button" id="programmerStart" class="primary">Firmware installieren</button><button type="button" id="programmerBoot" hidden>Bootloader auswählen</button><button type="button" id="programmerCancelBoot" hidden>Abbrechen</button></div></div><section id="programmerProgress" class="programmer-progress" aria-label="Firmware-Fortschritt"><div class="programmer-progress-head"><strong id="programmerPhase">Bereit zur Installation</strong><span id="programmerPercent"></span></div><div class="programmer-steps" aria-label="Ablaufschritte"><span>Vorbereiten</span><span>Installieren</span><span>Neustart</span><span>Verbinden</span><span>Prüfen</span></div><progress id="programmerBar" max="100" value="0" aria-label="Fortschritt des aktuellen Schritts"></progress><p id="programmerStatus" role="status" aria-live="polite">Bereit.</p></section><details><summary>Manuelle Installation</summary><p class="small">Bei einem neuen Bootloader-Port kann ein Browser-Auswahldialog erforderlich sein.</p><p class="small" id="programmerStandalone">Nur ohne offene USB-Verbindung im Kalibrierassistenten: <a href="firmware-update.html" target="_blank" rel="noopener">Standalone-Installer</a>.</p></details></div><aside class="programmer-pinouts" aria-labelledby="programmerPinoutTitle"><h3 id="programmerPinoutTitle">Anschlussplan &amp; Pinout</h3><section id="programmerPinoutEsp"><h4>ESP32-C3 SuperMini</h4><figure>
       <div class="image-area">
         <div class="board-photo esp-photo">
           <img src="assets/boards/esp32-c3-supermini.png" width="464" height="388" alt="ESP32-C3 SuperMini von oben, USB-C-Anschluss oben">
@@ -251,10 +264,23 @@ function requestBoot(){
   cancel.onclick=()=>{cleanup();reject(Error('Bootloader-Auswahl abgebrochen.'))};
  });
 }
+let versionCheck=0;
+async function refreshEsp29Default(){
+ const ticket=++versionCheck,previous=version.value;
+ const ready=await esp29Available();
+ if(ticket!==versionCheck||busy||!dialog.open)return;
+ const next=version.querySelector('option[value="0.29"]'),old=version.querySelector('option[value="0.28"]');
+ next.disabled=!ready;next.textContent=ready?'v0.29 · Standard (Hardwaretest)':'v0.29 · Build noch nicht verfügbar';
+ old.textContent=ready?'v0.28 · Rückfallversion':'v0.28 · Standard';
+ if(!ready&&version.value==='0.29')version.value='0.28';
+ else if(ready&&version.value===previous&&board.value==='esp'&&previous==='0.28')version.value='0.29';
+ refresh();
+}
 $('programmerOpen')?.addEventListener('click',()=>{
  const info=api()?.info();
  if(info?.usbFamily==='pro'||info?.board==='Arduino Pro Micro')board.value='pro';else board.value='esp';
  confirm.checked=false;resetProgress();refresh();if(!dialog.open){dialog.showModal();api()?.setViewOpen?.(true);}
+ void refreshEsp29Default();
 });
 for(const el of [board,version,clock,confirm])el.addEventListener('change',()=>{resetProgress();refresh()});
 // Refresh eligibility after an already-running sensor probe finishes, or a

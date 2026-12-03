@@ -105,10 +105,17 @@
   <div class="boards">
 
   <section class="board" aria-labelledby="esp32">
-    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.28</span></h2>
+    <h2 id="esp32">ESP32-C3 SuperMini <span id="espStandardVersion" class="version">v0.28</span></h2>
     <p>One-Wire und I²C. Wähle im USB-Dialog den ESP32-C3 SuperMini.</p>
+    <div class="latest-firmware" id="esp29Release" hidden>
+      <strong>v0.29 · Standard (Hardwaretest)</strong>
+      <p class="note">Gezielte Erkennung uninitialisierter AFE-Register. Hardwarevalidierung offen, NVM-Schutz unverändert. Sensor vor dem Flashen abstecken. v0.28 bleibt Rückfallversion.</p>
+      <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.29-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.29 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+      <p><a href="firmware/releases/esp32-c3/v0.29-combined/manifest.json">Firmware-Manifest</a></p>
+    </div>
+    <p id="esp29Availability" class="note">Verfügbarkeit von v0.29 wird geprüft.</p>
     <div class="latest-firmware">
-      <strong>v0.28 · Aktuelle Standardversion</strong>
+      <strong id="esp28Label">v0.28 · Aktuelle Standardversion</strong>
       <p class="note">Verbesserter One-Wire-Kaltstart mit automatischem, geprüftem RAM-Fallback bei Kommunikationsproblemen. Im Praxistest am betroffenen Sensor wiederholt erfolgreich. Reguläre Installationsversion; vollständige sensorübergreifende Hardwarevalidierung steht noch aus. Vorher Sensor abstecken und Abgleichdaten sichern.</p>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.28-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.28 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
       <p id="installerStatus" role="status">Installer wird geladen … Chrome oder Edge erforderlich.</p>
@@ -293,6 +300,25 @@ function enableEspFlashFinish() {
 
     // Pro Micro must not block the ESP32 installer if its module fails.
     import('./pro-micro-installer.js?v=0.29').then(m => m.setupProMicroInstaller()).catch(error => console.error('Pro Micro installer:',error));
+    async function esp29Available(){
+ const path='./firmware/releases/esp32-c3/v0.29-combined/';
+ try{
+  const response=await fetch(path+'manifest.json',{cache:'no-store'});
+  if(!response.ok)return false;
+  const manifest=await response.json();
+  const parts=manifest.builds?.find(b=>b.chipFamily==='ESP32-C3')?.parts;
+  const names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin'],offsets=[0,32768,57344,65536];
+  if(manifest.version!=='0.29'||!Array.isArray(parts)||parts.length!==4||!parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))return false;
+  const checks=await Promise.all([...names,'SHA256SUMS.txt'].map(name=>fetch(path+name,{method:'HEAD',cache:'no-store'})));
+  return checks.every(response=>response.ok);
+ }catch{return false;}
+}
+
+    void esp29Available().then(ready=>{
+      document.getElementById('esp29Release').hidden=!ready;
+      document.getElementById('esp29Availability').textContent=ready?'v0.29 verfügbar · Hardwaretest ausstehend.':'v0.29 noch nicht installierbar. v0.28 bleibt Standard.';
+      if(ready){document.getElementById('espStandardVersion').textContent='v0.29';document.getElementById('esp28Label').textContent='v0.28 · Rückfallversion';}
+    });
     const installers = [...document.querySelectorAll('esp-web-install-button')];
     const status = document.getElementById('installerStatus');
     if (!window.isSecureContext || !('serial' in navigator)) {

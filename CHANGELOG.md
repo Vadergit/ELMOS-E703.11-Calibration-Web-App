@@ -1,3 +1,9 @@
+## v0.7.370 – ESP32 v0.29 Standard nach Bereitstellung
+
+- Eigenständiger v0.29-Quellstand und Build-Workflow im Main, v0.28 unverändert.
+- Installer bietet v0.29 erst als Standard an, wenn Manifest, alle vier Flash-Dateien und Prüfsummen-Datei verfügbar sind. Bis dahin bleibt v0.28 Standard; danach Rückfallversion.
+- V0.29 Hardwarevalidierung offen, NVM-Erstabgleich weiterhin gesperrt.
+
 ## v0.7.369 – ESP32-Erstabgleich im RAM (Test)
 
 - UID- und CRC-geprüften Druck-Blank-RAM-Start für Erstabgleich vorbereiten; NVM-Schreiben bleibt ohne regulären Firmware-Kaltstart gesperrt.
