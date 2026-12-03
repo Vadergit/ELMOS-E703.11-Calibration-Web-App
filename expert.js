@@ -47,6 +47,18 @@ const ELMOS_EXPERT=(()=>{
    return {s0:lo,s1:hi,fit};
   }catch(_){return null;}
  }
+ function factoryResetPreview(CAL,before,profile='dual'){
+ const word=v=>Number.isInteger(v)&&v>=0&&v<=65535;
+ if(!Array.isArray(before)||before.length!==64||!before.every(word)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('Original-NVM oder CRC ungültig');
+ if(!['dfn14','bare','dual'].includes(profile))throw Error('Unbekanntes Reset-Profil');
+ // Elmos DS 25DS0170E.04, Table 6.6.1-1, pp. 81-83. Index = CM byte address / 2.
+ const after=before.slice(0,16).concat(Array(48).fill(0));
+ const defaults={16:0x1214,17:0x6C06,18:profile==='dfn14'?0x4000:0xC000,19:0x099F,20:0x100F,22:0x0880,24:0x48A0,25:0x2E56,26:0x04B4,27:0x0C80,28:0x0800,29:0x1154,32:0x1000,51:0x0F4D,52:0xBC8E,53:0xFC54};
+ for(const [i,value] of Object.entries(defaults))after[Number(i)]=value;
+ after[63]=CAL.crc16(after);
+ if(!after.every(word)||before.slice(0,16).some((v,i)=>after[i]!==v)||CAL.crc8(after)!==(before[15]>>>8)||!CAL.oneWireStartupStatus(after).ok)throw Error('Factory-Schutz oder Schnittstellenprüfung fehlgeschlagen');
+ return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
+}
  function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
@@ -1374,6 +1386,48 @@ const ELMOS_EXPERT=(()=>{
    render();
   }
   initSensorComparison();
+
+  // Deliberately read-only: this plan is never assigned to st.calImage or sent to a programmer.
+  function initFactoryResetPreview(){
+   const host=$('eepromStatus');if(!host)return;
+   const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
+   const panel=make('section');panel.className='eeprom-overview';
+   const heading=make('h3','Factory Reset · Vorbereitung');
+   const description=make('p','Setzt in der Vorschau ausschliesslich den Benutzerbereich auf die dokumentierten Elmos-Auslieferungswerte. Chip-UID, Werkstrimmung und Factory-CRC8 bleiben unverändert. Dauerhaftes One-Wire belegt AODO. Die NVM-Schreibfunktion ist bis zur Prüfung am realen Chip gesperrt.');
+   description.className='muted small';
+   const controls=make('div');controls.className='flex';
+   const label=make('label','Reset-Profil ');
+   const select=make('select');select.setAttribute('aria-label','Factory-Reset-Profil');
+   for(const [value,title] of [['dual','One-Wire dauerhaft + I²C fest'],['dfn14','DFN14 · Hersteller-Default (SPI/I²C per Pin)'],['bare','Bare die · Hersteller-Default']]){
+    const option=make('option',title);option.value=value;select.append(option);
+   }
+   label.append(select);
+   const preview=make('button','Factory Reset vorbereiten');preview.type='button';
+   const saveBackup=make('button','Original-Backup exportieren');saveBackup.type='button';saveBackup.disabled=true;
+   const status=make('div','Nur Vorschau · noch kein NVM geschrieben.');status.className='callout';status.setAttribute('role','status');
+   const diff=make('pre');diff.className='monoarea';diff.hidden=true;
+   const invalidate=()=>{diff.hidden=true;diff.textContent='';saveBackup.disabled=true;status.textContent='Neue Vorschau erforderlich. Kein NVM geschrieben.';};
+   select.addEventListener('change',invalidate);
+   let proof=null;
+   const trusted=()=>st.mode==='usb'&&st.port&&st.chip&&st.uid&&st.nvmBackupVerified&&st.nvmBackupProof?.port===st.port&&st.nvmBackupProof?.session===st.sessionIndex&&st.nvmBackupProof?.uid===st.uid.hex&&st.nvmBackupProof?.words===st.nvmBackup&&st.uid.ser0===st.nvmBackup[0]&&st.uid.ser1===st.nvmBackup[1];
+   preview.addEventListener('click',async()=>{
+    preview.disabled=true;select.disabled=true;invalidate();proof=null;
+    try{
+     if(!await readNvm()||!trusted())throw Error('Aktuelles Chip-Backup mit UID und CRC fehlt.');
+     const before=st.nvmBackup.slice(),plan=factoryResetPreview(CAL,before,select.value);
+     if(!archiveCurrentNvm('Vor Factory-Reset-Vorschau'))throw Error('Original-Backup konnte nicht gesichert werden.');
+     proof={uid:st.uid.hex,session:st.sessionIndex,words:st.nvmBackup};
+     diff.textContent=['CM-Adresse · Original → Ziel',...plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after))].join('\n');
+     diff.hidden=false;saveBackup.disabled=false;
+     status.textContent=plan.changes.length+' abweichende Wörter inklusive CRC16. 16 Factory-Wörter unverändert. Nur Vorschau; Schreiben gesperrt.';
+    }catch(e){status.textContent='Vorschau nicht möglich: '+e.message;}
+    finally{preview.disabled=false;select.disabled=false;}
+   });
+   saveBackup.addEventListener('click',()=>{if(!trusted()||!proof||proof.uid!==st.uid.hex||proof.session!==st.sessionIndex||proof.words!==st.nvmBackup){invalidate();return;}exportCurrent();});
+   controls.append(label,preview,saveBackup);panel.append(heading,description,controls,status,diff);host.after(panel);
+  }
+  initFactoryResetPreview();
+
 
   $('eepromRead').addEventListener('click',readNvm);
   $('eepromExport').addEventListener('click',exportCurrent);
