@@ -1,3 +1,8 @@
+## v0.7.353 – Aussagekräftige Prüfprotokolle und einmaliges Beispiellogo
+
+- Name der Nachmessung als PDF-Titel, Dokumenttyp darunter; Projekt, Produkt/Prüfling und externe DUT-Nr. direkt unter dem Kopf. Ohne Titel gilt die Prüfart. Leere Identifikationsfelder entfallen. Manuelle und automatische Nachmessung, Archivsuche, Abschluss-/Archivbearbeitung und CSV ergänzt; keine Änderungen an Messwerten oder bestehenden Dateinamen.
+- DynoForce nur als initiales Beispiellogo bei unkonfiguriertem Browser; Entfernen/Ersetzen bleibt gespeichert, Wiederherstellungsbutton entfällt. PDF-Vorschau mit Beispielidentifikation. Wiki DE/EN v4.23.
+
 ## v0.7.352 – Persönliche Einstellungen übersichtlicher
 
 - Responsive Oberfläche mit dauerhaft sichtbarer Kopfzeile, Speichern oben rechts, getrennten Stammdaten- und Darstellungsbereichen sowie Logo- und PDF-Optionen neben einer grösseren Live-Vorschau. Mobile Darstellung einspaltig.

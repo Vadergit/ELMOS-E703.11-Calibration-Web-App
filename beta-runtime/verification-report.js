@@ -68,6 +68,13 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
  function makeReport(record){
   if(!record||record.type!=='verification')throw Error('Verification report required');
   const mode=record.plan?.mode||'pressure',config=record.verificationConfig||{},meta=record.verificationMetadata||{};
+  const title=String(record.label||'').trim()||modeName(mode)+' · '+tr('Nachmessung','verification');
+  const dutName=Object.hasOwn(meta,'dutName')?meta.dutName:meta.dut;
+  const identification=[
+   [tr('Auftrag / Projekt','Order / Project'),meta.project],
+   [tr('Produkt / Prüfling','Product / DUT'),dutName],
+   [tr('DUT-Nr.','DUT No.'),meta.dutNumber]
+  ].filter(([,value])=>value!=null&&String(value).trim()!=='').map(([key,value])=>fld(key,value)).join('');
   const tool=record.calibrationTool||{};
   const application=tool.application||'ELMOS E703.11 Calibration Assistant';
   const version=tool.applicationVersion||record.software?.version||null;
@@ -103,14 +110,12 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
   const extras=[
    ...[[tr('Firma','Company'),personal.company],[tr('Abteilung','Department'),personal.department]].filter(([,v])=>v),
    [tr('Prüfer','Examiner'),meta.operator],
-   [tr('Auftrag / Projekt','Order / Project'),meta.project],
    [tr('Prüfort / Prüfstand','Test location / bench'),meta.location],
    [tr('Prüfmittel','Test equipment'),meta.externalInstruments],
       [tr('Kalibrierzertifikat / Referenz','Calibration certificate / reference'),meta.instrumentCertificate],
    [tr('Zusätzliche Informationen','Additional information'),meta.notes]
   ].filter(x=>x[1]).map(x=>fld(x[0],x[1])).join('');
   const settings=[
-   fld(tr('Name der Nachmessung','Verification name'),record.label||null),
    fld(tr('Prüfart','Test type'),modeName(mode)),
    fld(tr('Kalibrierter Druckbereich','Calibrated pressure range'),
     Number.isFinite(config.calibrationMin)&&Number.isFinite(config.calibrationMax)?
@@ -173,7 +178,7 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
   const photosHtml=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?
    ELMOS_ARCHIVE_PHOTOS.reportPhotos(record.photos):'';
   const photosCss=typeof ELMOS_ARCHIVE_PHOTOS!=='undefined'?ELMOS_ARCHIVE_PHOTOS.pdfCss:'';
-  const css='*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#15344b;font-family:Arial,sans-serif;font-size:11px;line-height:1.3}.toolbar{background:#124260;color:#fff;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:20px}.toolbar button{background:white;color:#124260;border:0;border-radius:7px;padding:10px 16px;font-weight:bold;cursor:pointer}.sheet{background:white;max-width:990px;margin:12px auto;padding:22px 30px;box-shadow:0 8px 28px #314e642a}header{display:flex;justify-content:space-between;gap:10px;border-bottom:2px solid #176487;padding-bottom:8px}h1{font-size:22px;margin:2px 0}h2{color:#1a4d6d;font-size:13px;margin:12px 0 5px}.muted{color:#6a8292;font-size:10px}.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}.kpi{border:1px solid #d8e6ef;background:#f6f9fb;border-radius:6px;padding:5px 7px}.kpi b{display:block;font-size:17px;color:#174c6d}.kpi span{font-size:9px;color:#587286}.kpi.green b{color:#177953}.kpi.red b{color:#ab373c}.kpi.yellow b{color:#936923}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px 12px}.datum{min-width:0;border-bottom:1px solid #e4ebf1;padding:3px 2px;overflow-wrap:anywhere;white-space:pre-wrap}.datum small{color:#6d8191;font-size:9px;display:block}.datum strong{font-size:11px;color:#2b4c62}.plot{border:1px solid #dae6ef;border-radius:6px;padding:5px;margin:7px 0;break-inside:avoid;page-break-inside:avoid}.plot-label{font-size:10px;font-weight:bold;color:#2d5d7d}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#edf4f9;text-align:left;color:#365d77;padding:4px 5px}td{border-top:1px solid #e3ebf1;padding:3px 5px;vertical-align:top}.tag{font-size:9px;padding:3px 5px;border-radius:4px;white-space:nowrap}.tag.pass{background:#e7f7ed;color:#167450}.tag.fail{background:#ffe9eb;color:#a6323e}.tag.unknown{background:#fff2d7;color:#8d661b}.tag.pending{background:#e9f0f5;color:#63798a}.warning{background:#fff8e6;border-left:3px solid #cfa341;padding:6px;margin:8px 0;color:#725c2b}.footer{border-top:1px solid #dce7ef;margin-top:12px;padding-top:6px;color:#6a8292;font-size:9px;display:flex;justify-content:space-between;gap:10px}@page{size:A4;margin:11mm 12mm}@media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar{display:none}.sheet{max-width:none;padding:0;margin:0;box-shadow:none}h2{page-break-after:avoid;break-after:avoid}.kpis,.datum{break-inside:avoid;page-break-inside:avoid}.grid{break-inside:auto}tr{break-inside:avoid}}';
+  const css='*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#15344b;font-family:Arial,sans-serif;font-size:11px;line-height:1.3}.toolbar{background:#124260;color:#fff;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;gap:20px}.toolbar button{background:white;color:#124260;border:0;border-radius:7px;padding:10px 16px;font-weight:bold;cursor:pointer}.sheet{background:white;max-width:990px;margin:12px auto;padding:22px 30px;box-shadow:0 8px 28px #314e642a}header{display:flex;justify-content:space-between;gap:10px;border-bottom:2px solid #176487;padding-bottom:8px}h1{font-size:22px;margin:2px 0;line-height:1.18;overflow-wrap:anywhere}header>div:first-child{min-width:0;flex:1 1 auto}.report-type{font-size:10px;color:#587286;font-weight:700;letter-spacing:.035em;margin:2px 0 4px}.report-identity{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 12px;background:#f3f7fa;border:1px solid #dce7ef;border-radius:6px;padding:5px 8px;margin:8px 0;break-inside:avoid}.report-identity .datum{border:0}.report-identity .datum strong{font-size:12px}h2{color:#1a4d6d;font-size:13px;margin:12px 0 5px}.muted{color:#6a8292;font-size:10px}.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}.kpi{border:1px solid #d8e6ef;background:#f6f9fb;border-radius:6px;padding:5px 7px}.kpi b{display:block;font-size:17px;color:#174c6d}.kpi span{font-size:9px;color:#587286}.kpi.green b{color:#177953}.kpi.red b{color:#ab373c}.kpi.yellow b{color:#936923}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px 12px}.datum{min-width:0;border-bottom:1px solid #e4ebf1;padding:3px 2px;overflow-wrap:anywhere;white-space:pre-wrap}.datum small{color:#6d8191;font-size:9px;display:block}.datum strong{font-size:11px;color:#2b4c62}.plot{border:1px solid #dae6ef;border-radius:6px;padding:5px;margin:7px 0;break-inside:avoid;page-break-inside:avoid}.plot-label{font-size:10px;font-weight:bold;color:#2d5d7d}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#edf4f9;text-align:left;color:#365d77;padding:4px 5px}td{border-top:1px solid #e3ebf1;padding:3px 5px;vertical-align:top}.tag{font-size:9px;padding:3px 5px;border-radius:4px;white-space:nowrap}.tag.pass{background:#e7f7ed;color:#167450}.tag.fail{background:#ffe9eb;color:#a6323e}.tag.unknown{background:#fff2d7;color:#8d661b}.tag.pending{background:#e9f0f5;color:#63798a}.warning{background:#fff8e6;border-left:3px solid #cfa341;padding:6px;margin:8px 0;color:#725c2b}.footer{border-top:1px solid #dce7ef;margin-top:12px;padding-top:6px;color:#6a8292;font-size:9px;display:flex;justify-content:space-between;gap:10px}@page{size:A4;margin:11mm 12mm}@media print{body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar{display:none}.sheet{max-width:none;padding:0;margin:0;box-shadow:none}h2{page-break-after:avoid;break-after:avoid}.kpis,.datum{break-inside:avoid;page-break-inside:avoid}.grid{break-inside:auto}tr{break-inside:avoid}}';
   const auto=record.verificationConfig?.automatic===true&&!record.verificationConfig?.climate;
   const autoSummary=(record.events||[]).filter(e=>e.kind==='automatic_pressure_summary').at(-1)?.data;
   const autoRepeats=(record.events||[]).filter(e=>e.kind==='automatic_pressure_repeat').map(e=>e.data).filter(Boolean);
@@ -211,9 +216,11 @@ const ELMOS_VERIFICATION_REPORT=(()=>{
    '<div class="toolbar"><span>'+esc(tr('PDF-Bericht: «Als PDF speichern» im Druckdialog auswählen.','PDF report: Choose Save as PDF in the print dialog.'))+
    '</span><button onclick="window.print()">'+esc(tr('Als PDF speichern / Drucken','Save as PDF / Print'))+'</button></div>'+
    '<main class="sheet"><header><div>'+
-   '<h1>'+esc(tr('Nachmessung – Prüfprotokoll','Verification test report'))+'</h1>'+
+   '<h1>'+esc(title)+'</h1>'+
+   '<div class="report-type">'+esc(tr('Nachmessung · Prüfprotokoll','Verification · test report'))+'</div>'+
    '<div class="muted">'+esc(dt(record.startedAt))+' – '+esc(dt(record.endedAt))+'</div></div>'+
    (typeof ELMOS_REPORT_LOGO!=='undefined'?ELMOS_REPORT_LOGO.headerStatus('<b>'+esc(status(archiveStatus))+'</b>'):'<b>'+esc(status(archiveStatus))+'</b>')+'</header>'+
+   (identification?'<section class="report-identity" aria-label="'+esc(tr('Prüfidentifikation','Test identification'))+'">'+identification+'</section>':'')+
    '<p class="muted">'+esc(progress)+'</p>'+
    (correctedLegacyStatus?'<p class="muted">'+esc(tr(
     'Statushinweis: In diesem älteren Archiv wurde «Unvollständig» gespeichert, obwohl alle Prüfpunkte erfasst wurden. Die Anzeige wurde korrigiert; die ursprüngliche Archivdatei bleibt unverändert.',

@@ -19,7 +19,7 @@ test('personal profile has a sticky external submit and preserves report control
  assert.match(html,/#personalProfilePage \.personal-head\{position:sticky;top:0/);
  assert.match(dialog,/<button id="personalProfileSave" type="submit" form="personalProfileForm" class="primary">Speichern<\/button>/);
  assert.ok(dialog.indexOf('id="personalProfileSave"')<dialog.indexOf('<form id="personalProfileForm">'));
- for(const id of ['reportLogoInput','reportLogoPreview','reportLogoChoose','reportLogoRemove','reportLogoDefault','reportLayoutHeader','reportLayoutPhotos','reportLayoutPhotoSize','reportLayoutLogoPosition','reportLayoutLogoHeight','reportLayoutShowPhotos','reportLayoutPreview','personalProfileStatus','settingsTheme','uiLanguage','compactMode','tooltips']){
+ for(const id of ['reportLogoInput','reportLogoPreview','reportLogoChoose','reportLogoRemove','reportLayoutHeader','reportLayoutPhotos','reportLayoutPhotoSize','reportLayoutLogoPosition','reportLayoutLogoHeight','reportLayoutShowPhotos','reportLayoutPreview','personalProfileStatus','settingsTheme','uiLanguage','compactMode','tooltips']){
   assert.equal((dialog.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
  }
  assert.match(dialog,/<iframe id="reportLayoutPreview"[^>]*sandbox=""/);

@@ -38,10 +38,10 @@ const ELMOS_READABLE_CSV=(()=>{
  const meta=(record)=>{
   const config=record.verificationConfig||{},test=record.testConfiguration||{},ver=record.verificationMetadata||{};
   return [
-   ['Sensor-UID',record.chipUID],['Produkt / DUT',test.dutName],
+   ['Sensor-UID',record.chipUID],['Produkt / DUT',record.type==='verification'?(Object.hasOwn(ver,'dutName')?ver.dutName:ver.dut):test.dutName],['DUT-Nr.',ver.dutNumber],
    ['Prüfer',ver.operator||test.operator],['Projekt / Auftrag',ver.project],
    ['Prüfstand',ver.location],['Prüfmittel / Zertifikat',ver.instrumentCertificate],
-   ['Testname',test.name],['Testbeschreibung',test.description],
+   ['Testname',record.type==='verification'?record.label:test.name],['Testbeschreibung',test.description],
    ['Beginn',date(record.startedAt)],['Ende',date(record.endedAt)],
    ['Archivstatus',status(record.status)],
    ['Protokoll-ID',record.id],

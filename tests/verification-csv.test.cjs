@@ -72,3 +72,11 @@ test('CSV protects against formulas but keeps negative decimal numbers',()=>{
  assert.ok(!csv.includes(String.fromCharCode(34,39,45)+'0.0019531'));
  assert.throws(()=>X.csvVerification({type:'testlog'}),/Nachmessungsprotokoll/);
 });
+
+test('verification CSV includes test title and external DUT identifier',()=>{
+ const r=fixture();r.label='Endprüfung';r.verificationMetadata.dutName='Sensor A';r.verificationMetadata.dutNumber='DUT-0042';
+ const csv=X.csvVerification(r);
+ assert.ok(csv.includes('"Testname";"Endprüfung"'));
+ assert.ok(csv.includes('"Produkt / DUT";"Sensor A"'));
+ assert.ok(csv.includes('"DUT-Nr.";"DUT-0042"'));
+});

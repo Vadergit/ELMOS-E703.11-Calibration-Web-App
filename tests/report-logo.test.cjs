@@ -12,7 +12,7 @@ test('saved logo survives a new read, preserves status and can be removed',()=>{
  assert.equal(logo.read(store),png);
  assert.ok(logo.headerStatus(status,store).includes(png));
  assert.ok(logo.headerStatus(status,store).includes(status));
- logo.remove(store);assert.equal(logo.headerStatus(status,store),status);assert.equal(logo.read(store),'');logo.restore(store);assert.match(logo.read(store),/^data:image\/png;base64,/);
+ logo.remove(store);assert.equal(logo.headerStatus(status,store),status);assert.equal(logo.read(store),'');assert.equal(logo.read(store),'');assert.equal(logo.restore,undefined);
 });
 test('non-PNG and unsafe logo data are not persisted',()=>{
  const store=storage();logo.save(png,store);
@@ -29,4 +29,9 @@ test('stable and automation PDF headers share the optional logo renderer',()=>{
  const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
  assert.match(html,/id="reportLogoInput"/);
  assert.match(html,/report-logo\.js\?v=/);
+});
+
+test('there is no restore-logo button or default reset in the application',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+ assert.doesNotMatch(html,/id="reportLogoDefault"/);
 });

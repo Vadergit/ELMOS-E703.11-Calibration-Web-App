@@ -47,3 +47,9 @@ test('centered company logo shares one header row and stays at the physical cent
   assert.doesNotMatch(css,/grid-row:2/);
  }
 });
+
+test('top photos follow report identity',()=>{
+ const identity='<section class="report-identity" aria-label="Identification"><div class="datum">DUT-0042</div></section>';
+ const src=html.replace('</header>','</header>'+identity);
+ assert.ok(layout.decorate(src,{photos:'top'}).includes('</header>'+identity+photo));
+});

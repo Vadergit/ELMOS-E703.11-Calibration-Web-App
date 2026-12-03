@@ -30,7 +30,7 @@ const ELMOS_REPORT_LAYOUT=(()=>{
    if(photo){
     const without=result.slice(0,photo.index)+result.slice(photo.index+photo[0].length);
     // Middle means after the complete metadata/test conditions, before results.
-    const anchor=p.photos==='top'?without.match(/<\/header>/):
+    const anchor=p.photos==='top'?without.match(/<\/header>(?:<section class="report-identity"[^>]*>[\s\S]*?<\/section>)?/):
      without.match(/<div class="report-front"><section class="report-front-section">[\s\S]*?<\/section><section class="report-front-section">[\s\S]*?<\/section><\/div>/);
     if(anchor){
      const index=anchor.index+anchor[0].length;
@@ -52,9 +52,9 @@ const ELMOS_REPORT_LAYOUT=(()=>{
   if(!plan)throw Error('Berichtsmodul noch nicht geladen');
   const personal=window.ELMOS_PERSONAL_PROFILE?.read()||{};
   const now='2026-01-01T10:00:00.000Z';
-  return {type:'verification',id:'BEISPIEL-0001',status:'completed',label:'Beispielprüfung',chipUID:'000000123456',customUID:'0006',startedAt:now,endedAt:'2026-01-01T10:05:00.000Z',
+  return {type:'verification',id:'BEISPIEL-0001',status:'completed',label:'Drucksensor – Endprüfung nach Temperaturzyklus',chipUID:'000000123456',customUID:'0006',startedAt:now,endedAt:'2026-01-01T10:05:00.000Z',
    software:{version:document.body.dataset.appVersion||'0.7.338'},equipment:{adapter:'ESP32-C3 SuperMini',adapterFirmware:'0.23',interface:'plc'},personalProfile:personal,
-   verificationMetadata:{operator:window.ELMOS_PERSONAL_PROFILE?.operator(personal)||'Max Muster',location:personal.location||'Labor',externalInstruments:personal.externalInstruments||'Druckkalibrator',instrumentCertificate:personal.instrumentCertificate||'Beispiel'},
+   verificationMetadata:{project:'Entwicklung Drucksensor 10 bar',dutName:'Drucksensor 0–10 bar',dutNumber:'DUT-0042',operator:window.ELMOS_PERSONAL_PROFILE?.operator(personal)||'Max Muster',location:personal.location||'Labor',externalInstruments:personal.externalInstruments||'Druckkalibrator',instrumentCertificate:personal.instrumentCertificate||'Beispiel'},
    verificationConfig:{pressureSpan:10,pressureUnit:'bar',calibrationMin:0,calibrationMax:10,toleranceEnabled:true,pressureTolerancePercent:.2,ambientTemperature:25,sensorType:'gauge',referenceKind:'gauge'},
    plan,events:plan.steps.map((s,i)=>({kind:'measurement',data:{stepIndex:s.index,attempt:1,referencePressure:s.pressure,referencePressureInput:s.pressure,referenceTemperature:25,pressureError:[.003,.006,-.004,.008,.002][i],pressureFullScaleSpan:10,pressureUnit:'bar',toleranceApplied:true,pressureTolerancePercent:.2,pass:true,sample:{pressureConfidence:'confirmed',sensorPressure:s.pressure+[.003,.006,-.004,.008,.002][i],pressureUnit:'bar',sensorPercent:s.pressure*10}}})),
    photos:showPhotos?[samplePhoto('Beispielbild 1'),samplePhoto('Beispielbild 2')]:[]};

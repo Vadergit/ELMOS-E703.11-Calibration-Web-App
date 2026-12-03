@@ -1,5 +1,8 @@
 name: Verification regression
 on:
+  push:
+    branches: [main]
+    paths: ['archive.js','beta-runtime/archive.js','verification-report.js','beta-runtime/verification-report.js','archive-readable-csv.js','beta-runtime/archive-readable-csv.js','report-logo.js','report-layout.js','tests/verification-reference.test.cjs','tests/verification-csv.test.cjs','tests/report-logo.test.cjs','tests/report-layout.test.cjs','tests/personal-profile.test.cjs','.github/workflows/verification-regression.yml']
   pull_request:
     branches: [main]
 jobs:
@@ -26,3 +29,7 @@ jobs:
           node --check archive-readable-csv.js
       - name: Unit and regression tests
         run: node --test tests/verification-reference.test.cjs tests/view-persistence.test.cjs tests/pressure-preset.test.cjs tests/calibration-graph.test.cjs tests/calibration-report.test.cjs tests/archive-folder-settings.test.cjs tests/tk0-tke.test.cjs tests/classic-compact-layout.test.cjs tests/eeprom-config-overview.test.cjs
+
+      - name: Report identity and logo regression
+        if: always()
+        run: node --test tests/verification-reference.test.cjs tests/verification-csv.test.cjs tests/report-logo.test.cjs tests/report-layout.test.cjs tests/personal-profile.test.cjs

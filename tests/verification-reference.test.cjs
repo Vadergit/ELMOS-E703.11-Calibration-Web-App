@@ -140,3 +140,14 @@ test('Archive UI prevents empty files and hides existing empty archive records',
  assert.match(archive,/if\(!C\.hasMeaningfulData\(parsed\)\)\{hiddenEmpty\+\+;continue\}/);
  assert.doesNotMatch(archive,/<option value="running">/);
 });
+
+test('verification PDF starts with user test title and external identification',()=>{
+ const record=example();record.label='Endprüfung <10 bar>';record.verificationMetadata={project:'P-104',dutName:'Sensor A',dutNumber:'DUT-0042'};
+ const html=modules().ELMOS_VERIFICATION_REPORT.makeReport(record);
+ assert.match(html,/<h1>Endprüfung &lt;10 bar&gt;<\/h1>/);
+ assert.match(html,/Nachmessung · Prüfprotokoll/);
+ assert.ok(html.indexOf('P-104')<html.indexOf('Chip-UID'));
+ assert.ok(html.indexOf('DUT-0042')<html.indexOf('Chip-UID'));
+ assert.equal(html.split('P-104').length,2);
+ assert.match(modules().ELMOS_VERIFICATION_REPORT.makeReport(example()),/<h1>Druck · Nachmessung<\/h1>/);
+});

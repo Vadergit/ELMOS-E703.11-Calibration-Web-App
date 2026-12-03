@@ -2119,3 +2119,11 @@ window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
  "Persönliche Angaben gespeichert.":"Personal details saved.",
  "Live-Vorschau · Nachmessungsprotokoll":"Live preview · verification report"
 });
+
+window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
+ "DUT-Nr. (optional)":"DUT No. (optional)",
+ "Produkt / Prüfling (optional)":"Product / DUT (optional)",
+ "Auftrag / Projekt (optional)":"Order / Project (optional)",
+ "Wird als PDF-Titel und im Archiv verwendet. Ohne Name wird die Prüfart als Titel angezeigt.":"Used as the PDF title and in the archive. Without a name, the test type is shown.",
+ "PNG, JPG oder SVG, max. 10 MB. Das Logo ist optional.":"PNG, JPG or SVG, max. 10 MB. The logo is optional."
+});
