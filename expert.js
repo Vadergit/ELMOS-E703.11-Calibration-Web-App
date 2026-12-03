@@ -442,7 +442,7 @@ const ELMOS_EXPERT=(()=>{
     low:$('outputClipLow').valueAsNumber,high:$('outputClipHigh').valueAsNumber,
     vdd:Number($('psscVdd').value)}:undefined});
 
-  let manualScaling=false,modeChoiceEdited=false,outputEdited=false,outputReadback=null,lastOutputUid=null,targetHydrated=false,targetNote='';
+  let manualScaling=false,modeChoiceEdited=false,outputEdited=false,outputReadback=null,lastOutputUid=null,targetHydrated=false,targetNote='',lastClippingMode='keep';
   const isAnalog=mode=>['1','2','3'].includes(String(mode));
   // A manual endpoint is an output calculation reference, not a calibration profile.
   // Never carry it to another UID, port or connection session.
@@ -987,24 +987,21 @@ const ELMOS_EXPERT=(()=>{
    if(isAnalog(mode)&&!deferAnalogScaling)calculateAnalogScaling();
    renderOutputMode();invalidateOutputPlan();
   }
+  function fillClippingDefaults(reset){
+   const vdd=$('psscVdd').valueAsNumber;
+   const supply=Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5?vdd:5;
+   for(const [id,ratio] of [['outputClipLow',.05],['outputClipHigh',.95]]){
+    const field=$(id);
+    if(reset||field.value.trim()==='')field.value=String(Number((supply*ratio).toFixed(5)));
+   }
+  }
   function renderOutputMode(){
    const mode=$('expertOutputMode').value;
    const clippingEnabled=isAnalog(mode)&&$('outputClippingMode').value==='on';
    $('outputClippingFields').hidden=!isAnalog(mode);
-   // The grey 0.5 V / 4.5 V placeholders are not values. On first
-   // activation put the actual 10–90 % VDD defaults in both inputs.
-   // Never overwrite a previously entered limit when re-rendering.
-   if(clippingEnabled){
-    const vdd=$('psscVdd').valueAsNumber;
-    for(const [id,ratio,placeholder] of [['outputClipLow',.1,.5],['outputClipHigh',.9,4.5]]){
-     const field=$(id);
-     if(field.value.trim()===''){
-      const target=$(id==='outputClipLow'?'psscS0':'psscS1').valueAsNumber;
-      const reference=Number.isFinite(target)?target:Number.isFinite(vdd)&&vdd>0?vdd*ratio:placeholder;
-      field.value=String(Number(reference.toFixed(5)));
-     }
-    }
-   }
+   // Fill missing limits with 5–95 % VDD; do not overwrite profile or manual values on render.
+   if(clippingEnabled)fillClippingDefaults(false);
+   lastClippingMode=$('outputClippingMode').value;
    $('outputClipLow').disabled=$('outputClipHigh').disabled=!clippingEnabled;
    syncClippingValidity();
    $('expertPwmPeriodField').hidden=mode!=='4';
@@ -1061,7 +1058,14 @@ const ELMOS_EXPERT=(()=>{
   }
   $('expertScaleEnable').addEventListener('change',()=>{outputEdited=true;manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
   for(const id of ['expertScaleGain','expertScaleOffset'])$(id).addEventListener('change',()=>{outputEdited=true;manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
-  for(const id of ['outputClippingMode','outputClipLow','outputClipHigh'])
+  $('outputClippingMode').addEventListener('input',()=>{
+   const next=$('outputClippingMode').value,r=outputReadback;
+   const activeReadback=!!(r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex&&(r.en&128));
+   if(next==='on'&&lastClippingMode!=='on'&&isAnalog($('expertOutputMode').value)&&
+      (lastClippingMode==='off'||!activeReadback))fillClippingDefaults(true);
+   outputEdited=true;renderOutputMode();invalidateOutputPlan();
+  });
+  for(const id of ['outputClipLow','outputClipHigh'])
    $(id).addEventListener('input',()=>{outputEdited=true;renderOutputMode();invalidateOutputPlan()});
   $('expertPwmPeriod').addEventListener('change',invalidateOutputPlan);
   renderOutputMode();
