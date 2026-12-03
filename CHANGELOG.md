@@ -1,3 +1,9 @@
+## v0.7.387 – I²C-Signalfilter isoliert testen
+
+- EEPROM Viewer: Signalfilter aktivieren/deaktivieren als direkter Hardwaretest (CFG_PADS2, NVM 20, Bit 12; 0 = aktiv). Nur dieses Bit und CRC16 dürfen sich ändern. NVM 17, 4-ms-Startfenster und Kalibrierung bleiben erhalten.
+- Bestehende UID-/CRC-Prüfung, internes Transaktionsjournal, Schreibfreigabe und Rücklesen aller 64 Wörter bleiben aktiv. Kein manueller Backup-Import/Export oder automatischer Neustart. Nur entbehrliche Testsensoren; Hardwaretest ausstehend.
+- Bitzuordnung entspricht bestehender EEPROM-Registerauswertung; Herstellerdokument nicht unabhängig verifiziert.
+
 ## v0.7.386 – I²C-Fehler gezielt reproduzieren
 
 - Neuer direkter Schreibbutton im EEPROM Viewer: I²C aktivieren, NVM 17 von 0x6C00 auf 0x6C02 setzen. Voraussetzung NVM 18 = 0xC000. Nur NVM 17 und CRC16 dürfen sich ändern; 4 ms, AFE/DSP, Ausgang und alle übrigen Daten bleiben unverändert.
