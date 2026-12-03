@@ -1,3 +1,7 @@
+## v0.7.362 – Aufgabenauswahl: kompakt und ausführlich
+
+- Anordnung und vollständige Beschreibungstexte der ersten Dashboard-Version beibehalten (3/3/2+2 Kacheln). Icons links neben Titel und Beschreibung; Kacheln mit 76 px Mindesthöhe, 10/12 px Innenabstand und 8–9 px Zwischenraum. Gruppenüberschriften mit Untertiteln, responsive Umbrüche, unveränderte Farben und Funktionen. Keine Änderung an Kalibrierung, Kommunikation, RAM oder NVM.
+
 ## v0.7.361 – Kompakte Aufgabenauswahl
 
 - Diagnose & Service am Desktop mit vier Kacheln in einer Reihe. Alle Aufgabenkacheln mit seitlichen Icons, kompakten Abständen und weiterhin gut lesbaren Texten. Gruppenbeschreibungen neben den Überschriften, weniger vertikaler Platzbedarf im Startbereich. Responsive Umbrüche für kleinere Bildschirme; keine Änderung der Sensor-, Kalibrier- oder NVM-Logik.
