@@ -180,10 +180,11 @@ test('mandatory USB restart modal is shown after failed reconnect, not during fl
 });
 
 
-test('ESP32 v0.24 is the default and has all flash parts',()=>{
+test('ESP32 v0.28 is the default and v0.24 remains available for rollback',()=>{
  const js=read('programmer-integrated.js');
  assert.match(js,/'0\.24':'v0\.24-combined'/);
- assert.match(js,/<option value="0\.24" selected>v0\.24<\/option>/);
+ assert.match(js,/<option value="0\.28" selected>v0\.28 · Standard<\/option>/);
+ assert.match(js,/<option value="0\.24">v0\.24 · Rückfallversion<\/option>/);
  const dir='firmware/releases/esp32-c3/v0.24-combined/';
  const fw=read('firmware/esp32c3_combined_v024/esp32c3_combined_v024.ino');
  assert.match(fw,/{100000,100,400,100,true}/);
@@ -200,3 +201,5 @@ test('ESP32 v0.24 is the default and has all flash parts',()=>{
  for(const part of build.parts)assert.ok(fs.statSync(path.join(__dirname,'..',dir,part.path)).size>0);
  assert.match(read('firmware-update.html'),/ESP32 v0\.24 installieren<\/button>/);
 });
+
+test('v0.28 standard installer has all published files and matching SHA256',()=>{const dir='firmware/releases/esp32-c3/v0.28-combined/',html=read('firmware-update.html'),manifest=JSON.parse(read(dir+'manifest.json'));assert.match(html,/v0\.28 · Aktuelle Standardversion/);assert.equal(manifest.version,'0.28');assert.equal(manifest.new_install_prompt_erase,false);const parts=manifest.builds.find(b=>b.chipFamily==='ESP32-C3').parts;assert.deepEqual(parts.map(p=>p.offset),[0,32768,57344,65536]);const hashes=Object.fromEntries(read(dir+'SHA256SUMS.txt').trim().split(/\r?\n/).map(l=>l.trim().split(/\s+/).reverse()));for(const file of [...parts.map(p=>p.path),'manifest.json']){const data=fs.readFileSync(path.join(__dirname,'..',dir,file));assert.ok(data.length);assert.equal(require('node:crypto').createHash('sha256').update(data).digest('hex'),hashes[file]);if(file.endsWith('.bin'))assert.ok(html.includes('download href="'+dir+file+'"'));}});
