@@ -714,3 +714,5 @@ html[data-theme=dark] #modularWorkspace .gw-sidebar{background:var(--paper);bord
 html[data-theme=dark] #modularWorkspace .gw-title,html[data-theme=dark] #modularWorkspace .gw-tile h3,html[data-theme=dark] #modularWorkspace .gw-choice strong{color:var(--ink)}
 @media(max-width:850px){#modularWorkspace .gw-main{padding:16px}#modularWorkspace .mc-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){#modularWorkspace .mc-overview-grid{grid-template-columns:1fr}#modularWorkspace .gw-heading-row{flex-wrap:wrap}}
+
+#modularWorkspace .mc-identity-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}#modularWorkspace .mc-identity-actions button{padding:5px 9px;font-size:11px}

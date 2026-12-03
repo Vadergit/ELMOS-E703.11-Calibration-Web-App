@@ -17,7 +17,7 @@
   text('mcChip',attached()?'Sensor bestätigt':window.ELMOS_GUIDED_API?.state?.()?.chip?'Sensor verbunden · prüfen':'Kein Sensor bestätigt');$('mcChip').classList.toggle('is-offline',!attached());
   text('mcIdentity',project?'Projekt '+project.id+' · Chip-UID '+project.uid+' · User-ID '+project.userId+' (0x'+project.userId.toString(16).toUpperCase().padStart(4,'0')+')'+(project.demo?' · DEMO':''):'Noch kein Projekt gewählt.');
   text('mcConnection',snapshot?'Verbunden: '+snapshot.uid+(attached()?' · Zuordnung bestätigt':' · Projekt nicht bestätigt'):'Sensor noch nicht geprüft.');
-  if(project&&$('mcStage').dataset.project!==project.id){$('mcStage').dataset.project=project.id;$('mcStage').value=project.stage;$('mcTargetId').value=project.targetUserId??project.userId;}
+  if(project&&$('mcStage').dataset.project!==project.id){$('mcStage').dataset.project=project.id;$('mcStage').value=project.stage;$('mcTargetId').value=project.targetUserId??project.userId;const r=project.draft?.reference||project.plan;if(r){$('mcModel').value=r.calFitMode==='tk0'?'tk0':Number(r.calTOrder)>0?'tke':'pressure';$('mcPmin').value=r.pmin;$('mcPmax').value=r.pmax;$('mcT1').value=r.calLoTemp;$('mcT2').value=Number(r.calTOrder)>0?r.calExtra1Temp:60;}}
   const refs=project?.draft?.reference||project?.plan||api()?.refs(),active=api()?.points()||[], body=$('mcPoints');body.replaceChildren();
   const n=Number(refs?.calPointCount)||0, keys=['lo',...Array.from({length:Math.max(0,n-2)},(_,i)=>'extra'+(i+1)),'hi'];
   for(const k of keys){const extra=k.startsWith('extra'),p=extra?refs['calExtra'+k.slice(5)+'Pressure']:refs?.[k==='lo'?'pmin':'pmax'],t=extra?refs['calExtra'+k.slice(5)+'Temp']:refs?.[k==='lo'?'calLoTemp':'calHiTemp'];const saved=project?.draft?.points.find(x=>C.key(x)===k),live=active.find(x=>C.key(x)===k);
@@ -43,7 +43,7 @@
   if(busy||isOpen())return false;
   const g=window.ELMOS_GUIDED;
   if(g?.hasPendingOperation?.()||g?.hasUnfinishedTask?.()||window.ELMOS_TEST_LOGGER?.isBusy?.()||window.ELMOS_ARCHIVE?.isFinishing)return false;
-  snapshot=null;return show(0);
+  snapshot=null;const opened=show(0);if(project&&window.ELMOS_GUIDED_API?.state?.()?.chip)void run(async()=>{await check();message('Gespeichertes Projekt und Sensor bestätigt.');});return opened;
  }
  function hide(){ $('modularWorkspace').hidden=true;$('guidedWorkspace').hidden=false;document.documentElement.classList.remove('modular-active'); }
  function home(target='guided'){
@@ -56,7 +56,7 @@
   if(!g.openModularStage(n))throw Error('Geführte Seite konnte nicht sicher geöffnet werden.');
   hide();window.scrollTo({top:0,behavior:'auto'});
  }
- function returnFromAfe(){snapshot=null;show(2);message('AFE-Einstellungen übernommen bzw. geprüft. Sensor vor weiterer Aufnahme erneut bestätigen.');}
+ function returnFromAfe(){snapshot=null;show(2);void run(async()=>{await check();message('AFE-Einstellungen geprüft. Sensor bestätigt; Temperatur und Druck können aufgenommen werden.');});}
 
  function init(){
   $('mcClose').onclick=()=>home();$('mcOverview').onclick=()=>setPage(0);$('mcNext').onclick=()=>setPage(Math.min(page+1,5));

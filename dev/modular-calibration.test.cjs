@@ -23,3 +23,5 @@ test('modular workspace is in document flow and shares guided styling',()=>{
  a.match(nav,/ELMOS_MODULAR\?\.isOpen/);a.match(css,/#modularWorkspace\[hidden\]/);
  a.match(read('../index.html'),/id="devVersionLink" href="\.\/dev\/"/);
 });
+
+test('sensor check stays accessible across modules',()=>{const h=require('node:fs').readFileSync(require('node:path').join(__dirname,'index.html'),'utf8');a.equal((h.match(/id="mcCheck"/g)||[]).length,1);a.match(h,/mc-identity-actions[\s\S]{0,250}id="mcCheck"/);});
