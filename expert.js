@@ -67,7 +67,7 @@ const ELMOS_EXPERT=(()=>{
  return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
 }
  // Full user-area restoration is an explicit operation, separate from calibration.
- function fullRestorePreview(CAL,before,backup,uid){
+ function fullRestorePreview(CAL,before,backup,uid,isolatedFilterTest=false){
   const validWords=w=>Array.isArray(w)&&w.length===64&&w.every(x=>Number.isInteger(x)&&x>=0&&x<=65535)&&CAL.crc8(w)===(w[15]>>>8)&&CAL.crc16(w)===w[63];
   const identity=w=>w.slice(0,2).reverse().map(x=>x.toString(16).toUpperCase().padStart(4,'0')).join('');
   if(!validWords(before)||!validWords(backup?.words))throw Error('Original-NVM oder Backup: 64 Wörter / CRC8 / CRC16 ungültig.');
@@ -76,7 +76,10 @@ const ELMOS_EXPERT=(()=>{
   const after=before.slice(0,16).concat(backup.words.slice(16));
   const startup=CAL.oneWireStartupStatus(after);
   if(!startup.ok)throw Error('Backup würde den One-Wire-Start gefährden: '+startup.errors.join('; '));
-  if(!startup.permanent&&startup.startupWindow!==0)throw Error('Backup benötigt permanentes One-Wire oder das 4-ms-Startfenster. Abweichendes Startprofil nicht freigegeben.');
+  // Only the isolated CFG_PADS2 filter test may keep a longer existing
+  // startup window. A restore or any other boot change retains the 4 ms rule.
+  if(isolatedFilterTest&&(before.some((v,i)=>i!==20&&i!==63&&v!==after[i])||((before[20]^after[20])&~0x1000)!==0))throw Error('Filtertest darf nur CFG_PADS2 Bit 12 und CRC16 ändern.');
+  if(!isolatedFilterTest&&!startup.permanent&&startup.startupWindow!==0)throw Error('Backup benötigt permanentes One-Wire oder das 4-ms-Startfenster. Abweichendes Startprofil nicht freigegeben.');
   if(!CAL.oneWireStartupStatus(before).ok)throw Error('Aktueller One-Wire-Start nicht sicher. Zuerst Kommunikation diagnostizieren.');
   if(!((after[28]&0x0800))||(after[27]&3)===3||![0,2].includes(after[16]&3))throw Error('Backup enthält keine sichere AFE-/ADC-Konfiguration.');
   const address=(((after[17]>>8)&0x7E)|((after[19]&0x1000)?0x80:0));
@@ -109,7 +112,7 @@ const ELMOS_EXPERT=(()=>{
   if(typeof filterEnabled==='boolean'){
    // CFG_PADS2 / NVM 20, bit 12: 0 = active, 1 = disabled.
    // Match the existing EEPROM decoder; preserve all other bits.
-   if((before[18]&0x3000)!==0)throw Error('I²C-Filtertest benötigt das vorhandene 4-ms-Startfenster.');
+   // Preserve the current startup window; fullRestorePreview checks that it is safe.
    words[20]=filterEnabled?(before[20]&~0x1000):(before[20]|0x1000);
   }else if(enableI2c===true){
    // Isolated reproduction: change only bit 1, never adjust the startup register.
@@ -120,7 +123,7 @@ const ELMOS_EXPERT=(()=>{
    words[18]=(words[18]&~0xF000)|0xC000; // startup_com=11, startup_plc=00
   }
   words[63]=CAL.crc16(words);
-  const result=fullRestorePreview(CAL,before,{uid,words},uid);
+  const result=fullRestorePreview(CAL,before,{uid,words},uid,typeof filterEnabled==='boolean');
   if(result.changes.some(x=>!(typeof filterEnabled==='boolean'?[20,63]:enableI2c===true?[17,63]:[17,18,63]).includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
   return result;
  }
@@ -1648,7 +1651,7 @@ const ELMOS_EXPERT=(()=>{
    const make=(tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;return n;};
    const panel=make('section','');panel.id='directAnalogCommunication';panel.className='eeprom-overview';
    const heading=make('h3','Kommunikation · direkter Hardwaretest');
-   const description=make('p','Nur für entbehrliche Testsensoren mit Analogausgang. I²C aktivieren reproduziert gezielt 0x6C00 → 0x6C02 bei unverändertem NVM 18 = 0xC000 (4 ms). I²C/SPI deaktivieren stellt Analog + 4 ms wieder her. Kalibrierung und Skalierung bleiben erhalten. Der I²C-Signalfilter lässt sich separat über CFG_PADS2, Bit 12, umschalten; alle anderen Bits bleiben unverändert. Die Testbuttons schreiben direkt ins NVM; Kommunikation kann nach Neustart verloren gehen. Kein Backup-Import oder Datei-Export nötig.');
+   const description=make('p','Nur für entbehrliche Testsensoren mit Analogausgang. I²C aktivieren reproduziert gezielt 0x6C00 → 0x6C02 bei unverändertem NVM 18 = 0xC000 (4 ms). I²C/SPI deaktivieren stellt Analog + 4 ms wieder her. Kalibrierung und Skalierung bleiben erhalten. Der I²C-Signalfilter lässt sich separat über CFG_PADS2, Bit 12, umschalten; alle anderen Bits und das vorhandene sichere One-Wire-Startfenster (4/10/200 ms oder dauerhaft) bleiben unverändert. Die Testbuttons schreiben direkt ins NVM; Kommunikation kann nach Neustart verloren gehen. Kein Backup-Import oder Datei-Export nötig.');
    description.className='muted small';
    const actions=make('div','');actions.className='flex';
    const write=make('button','I²C/SPI deaktivieren · Analog + 4 ms ins NVM schreiben');write.id='directAnalogWrite';write.type='button';write.className='danger';

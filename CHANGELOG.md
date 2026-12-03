@@ -1,3 +1,8 @@
+## v0.7.388 – I²C-Filtertest unabhängig vom Startfenster
+
+- Isolierter CFG_PADS2-Bit-12-Test akzeptiert vorhandene sichere 4/10/200-ms-Startfenster oder permanentes One-Wire. Keine Änderung des Startfensters oder anderer Register.
+- Ausnahme ausschliesslich für den Filtertest; allgemeine Wiederherstellung, UID/CRC, AFE-/ADC- und Kommunikationsschutz unverändert. Gesperrt bleibt eine Konfiguration ohne erreichbaren One-Wire-Start. Hardwaretest ausstehend.
+
 ## v0.7.387 – I²C-Signalfilter isoliert testen
 
 - EEPROM Viewer: Signalfilter aktivieren/deaktivieren als direkter Hardwaretest (CFG_PADS2, NVM 20, Bit 12; 0 = aktiv). Nur dieses Bit und CRC16 dürfen sich ändern. NVM 17, 4-ms-Startfenster und Kalibrierung bleiben erhalten.

@@ -15,7 +15,19 @@ assert.deepEqual(base,original);
 assert.deepEqual(EXP.directAnalogCommunicationPreview(CAL,off.after,uid,false,true).after,base);
 assert.equal(EXP.directAnalogCommunicationPreview(CAL,base,uid,false,true).changes.length,0);
 assert.equal(EXP.directAnalogCommunicationPreview(CAL,off.after,uid,false,false).changes.length,0);
-const wrong=base.slice();wrong[18]|=0x1000;wrong[63]=CAL.crc16(wrong);
+for(const code of [0,1,2]){
+ const image=base.slice();image[18]=(image[18]&~0x3000)|(code<<12);image[63]=CAL.crc16(image);
+ const result=EXP.directAnalogCommunicationPreview(CAL,image,uid,false,false);
+ assert.equal(result.after[18],image[18]);
+ assert.deepEqual(result.changes.map(x=>x.index),[20,63]);
+ assert.deepEqual(EXP.directAnalogCommunicationPreview(CAL,result.after,uid,false,true).after,image);
+ if(code!==0)assert.throws(()=>EXP.fullRestorePreview(CAL,image,{uid,words:result.after},uid));
+ const forbidden=result.after.slice();forbidden[17]^=2;forbidden[63]=CAL.crc16(forbidden);
+ assert.throws(()=>EXP.fullRestorePreview(CAL,image,{uid,words:forbidden},uid,true));
+}
+const permanent=base.slice();permanent[17]|=4;permanent[18]|=0x3000;permanent[19]|=0x0180;permanent[63]=CAL.crc16(permanent);
+assert.deepEqual(EXP.directAnalogCommunicationPreview(CAL,permanent,uid,false,false).changes.map(x=>x.index),[20,63]);
+const wrong=base.slice();wrong[18]|=0x3000;wrong[63]=CAL.crc16(wrong);
 assert.throws(()=>EXP.directAnalogCommunicationPreview(CAL,wrong,uid,false,false));
 assert.throws(()=>EXP.directAnalogCommunicationPreview(CAL,base,'0020018B39FB',false,false));
 console.log('I2C filter isolated NVM plan: OK');
