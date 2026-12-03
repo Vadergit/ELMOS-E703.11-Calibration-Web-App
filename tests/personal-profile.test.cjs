@@ -12,3 +12,16 @@ test('defaults do not overwrite individually edited fields',()=>{
  profile.applyDefault(field,'New Default');assert.equal(field.value,'New Default');
  field.value='Manual';profile.applyDefault(field,'Other');assert.equal(field.value,'Manual');
 });
+
+test('personal profile has a sticky external submit and preserves report controls',()=>{
+ const fs=require('node:fs'),path=require('node:path'),html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+ const dialog=html.match(/<dialog id="personalProfilePage"[\s\S]*?<\/dialog>/)[0];
+ assert.match(html,/#personalProfilePage \.personal-head\{position:sticky;top:0/);
+ assert.match(dialog,/<button id="personalProfileSave" type="submit" form="personalProfileForm" class="primary">Speichern<\/button>/);
+ assert.ok(dialog.indexOf('id="personalProfileSave"')<dialog.indexOf('<form id="personalProfileForm">'));
+ for(const id of ['reportLogoInput','reportLogoPreview','reportLogoChoose','reportLogoRemove','reportLogoDefault','reportLayoutHeader','reportLayoutPhotos','reportLayoutPhotoSize','reportLayoutLogoPosition','reportLayoutLogoHeight','reportLayoutShowPhotos','reportLayoutPreview','personalProfileStatus','settingsTheme','uiLanguage','compactMode','tooltips']){
+  assert.equal((dialog.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+ }
+ assert.match(dialog,/<iframe id="reportLayoutPreview"[^>]*sandbox=""/);
+ assert.match(html,/@media\(max-width:900px\)/);
+});

@@ -13,10 +13,17 @@ const ELMOS_PERSONAL_PROFILE=(()=>{
  function mount(){
   const dialog=document.getElementById('personalProfilePage'),open=document.getElementById('personalProfileOpen'),form=document.getElementById('personalProfileForm'),status=document.getElementById('personalProfileStatus'),back=document.getElementById('personalProfileBack');
   if(!dialog||!open||!form||!status||!back)return;
-  function load(){const p=read();for(const k of Object.keys(limits))form.elements.namedItem(k).value=p[k];status.textContent=''}
+  let baseline=read();
+  const values=()=>normalize(Object.fromEntries(Object.keys(limits).map(k=>[k,form.elements.namedItem(k).value])));
+  const dirty=()=>JSON.stringify(values())!==JSON.stringify(baseline);
+  function feedback(message,state=''){status.textContent=message;status.dataset.state=state}
+  function load(){baseline=read();for(const k of Object.keys(limits))form.elements.namedItem(k).value=baseline[k];feedback('')}
+  form.addEventListener('input',()=>feedback(dirty()?'Ungespeicherte Angaben':'',dirty()?'dirty':''));
+  function canClose(){return !dirty()||window.confirm(document.documentElement.lang==='en'?'Discard unsaved personal details?':'Ungespeicherte persönliche Angaben verwerfen?')}
   open.addEventListener('click',()=>{load();const gear=document.getElementById('settingsOpen');if(!document.getElementById('settingsPanel').hidden)gear.click();dialog.showModal()});
-  form.addEventListener('submit',e=>{e.preventDefault();try{save(Object.fromEntries(Object.keys(limits).map(k=>[k,form.elements.namedItem(k).value])));applyDefaults();load();status.textContent='Persönliche Einstellungen gespeichert.'}catch(e){status.textContent='Speichern fehlgeschlagen: '+(e.message||e)}});
-  back.addEventListener('click',()=>dialog.close());
+  form.addEventListener('submit',e=>{e.preventDefault();try{save(Object.fromEntries(Object.keys(limits).map(k=>[k,form.elements.namedItem(k).value])));applyDefaults();load();feedback('Persönliche Angaben gespeichert.','saved')}catch(e){feedback('Speichern fehlgeschlagen: '+(e.message||e),'error')}});
+  back.addEventListener('click',()=>{if(canClose())dialog.close()});
+  dialog.addEventListener('cancel',e=>{if(!canClose())e.preventDefault()});
   dialog.addEventListener('close',()=>{document.getElementById('settingsOpen')?.focus()});
   window.addEventListener('storage',e=>{if(e.key===key||e.key===null){applyDefaults();if(!dialog.open)load()}});
   applyDefaults();

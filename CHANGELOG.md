@@ -1,3 +1,9 @@
+## v0.7.352 – Persönliche Einstellungen übersichtlicher
+
+- Responsive Oberfläche mit dauerhaft sichtbarer Kopfzeile, Speichern oben rechts, getrennten Stammdaten- und Darstellungsbereichen sowie Logo- und PDF-Optionen neben einer grösseren Live-Vorschau. Mobile Darstellung einspaltig.
+- Bestehende Speicherlogik beibehalten: Stammdaten explizit speichern, Darstellung/Logo/PDF automatisch; Status für ungespeicherte Angaben und Rückfrage beim Verlassen. Keine Änderungen an Sensorparametern, Archivdaten oder PDF-Renderer.
+- Wiki DE/EN v4.22 mit zentraler Anleitung zu persönlichen Vorgaben, Logo, Header, Bildern und Speicherung ergänzt.
+
 ## v0.7.351 – DEV-Zugang in Einstellungen
 
 - DEV-Link aus dem Kopfbereich nach Einstellungen → Hilfen & Tools verschoben; ersetzt den separaten Automation-DEV-Link. Testversion bleibt über denselben relativen Pfad erreichbar. Keine Änderung an Firmware oder Automatisierungsfunktionen.

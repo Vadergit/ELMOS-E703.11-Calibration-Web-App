@@ -2100,3 +2100,22 @@ window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
  "Merken": "Save",
  "Der Browser zeigt nur den Ordnernamen. Ein hier eingetragener Pfad dient ausschliesslich der Anzeige und ändert den tatsächlichen Speicherort nicht.": "The browser only reveals the folder name. A manually entered path is for display only and does not change the actual storage folder."
 });
+
+window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
+ "Persönliche Einstellungen":"Personal settings",
+ "← Zurück":"← Back",
+ "Standardangaben für neue Prüfungen und Protokolle. Darstellung, Logo und PDF-Layout werden automatisch gespeichert. Persönliche Angaben mit «Speichern» übernehmen. Alles bleibt lokal in diesem Browser.":"Defaults for new tests and reports. Appearance, logo and PDF layout are saved automatically. Use Save for personal details. Everything stays in this browser.",
+ "Anleitung im Wiki ↗":"Wiki guide ↗",
+ "Sprache, Farbmodus und Bedienung":"Language, theme and interface",
+ "Vorgaben für neue Messungen und Prüfprotokolle":"Defaults for new measurements and reports",
+ "Firma und Prüfstand":"Company and test bench",
+ "Stammdaten und wiederkehrende Prüfmittel":"Organisation and recurring test equipment",
+ "PDF-Gestaltung":"PDF design",
+ "Protokollkopf, Firmenlogo und Bilder gestalten. Änderungen werden direkt in der Vorschau angezeigt und automatisch gespeichert.":"Customise the report header, logo and photos. Changes appear in the preview and are saved automatically.",
+ "Protokollkopf und Bilder":"Report header and photos",
+ "Firmenlogo":"Company logo",
+ "Beispielbilder anzeigen":"Show sample photos",
+ "Ungespeicherte Angaben":"Unsaved details",
+ "Persönliche Angaben gespeichert.":"Personal details saved.",
+ "Live-Vorschau · Nachmessungsprotokoll":"Live preview · verification report"
+});
