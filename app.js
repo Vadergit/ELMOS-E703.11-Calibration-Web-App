@@ -4989,7 +4989,7 @@ if(typeof document!=='undefined') (function UI(){
   return $('chart')?.closest('#gwAfeChartHost')?guidedTarget:limit;
  }
  function draw(){const dspReference=updateDspChartReference();const c=$('chart');if(!c||c.closest('[hidden]'))return;const d=window.devicePixelRatio||1,w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(w<20)return;if(c.width!==w||c.height!==h){c.width=w;c.height=h}const g=c.getContext('2d');g.clearRect(0,0,w,h);
- const dark=document.documentElement.dataset.theme==='dark';const x0=55*d,y0=10*d,yh=h-20*d,y=v=>y0+(32767-v)/65535*(yh-y0);g.font=`${11*d}px sans-serif`;for(const v of [32767,0,-32768]){g.beginPath();g.strokeStyle=v?(dark?'#718096':'#b8c5d2'):(dark?'#536e84':'#d7e4ef');g.setLineDash([]);g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke();g.setLineDash([]);g.fillStyle=dark?'#d7e5f0':'#74849a';g.fillText((v>0?'+':'')+v,5*d,y(v)+4*d)}if(dspReference!==null){g.save();g.strokeStyle=dark?'#c5a5fa':'#8261b4';g.lineWidth=1.5*d;g.setLineDash([6*d,4*d]);for(const v of [dspReference,-dspReference]){g.beginPath();g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke();}g.restore();}const prediction=ptcDev?window.ELMOS_PTC_DEV_UI?.pressureBand?.():null;if(prediction){g.save();g.fillStyle='rgba(222,173,46,.18)';g.fillRect(x0,y(Math.min(32767,prediction.max)),w-x0-8*d,y(Math.max(-32768,prediction.min))-y(Math.min(32767,prediction.max)));g.strokeStyle='#d9a72e';g.setLineDash([4*d,3*d]);for(const v of [prediction.min,prediction.max])if(v>=-32768&&v<=32767){g.beginPath();g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke()}g.restore()}if(st.trend.length<1)return;const left=Date.now()-60000,x=t=>x0+(w-x0-10*d)*Math.max(0,Math.min(1,(t-left)/60000));g.beginPath();g.strokeStyle=dark?'#9bddff':'#2867a6';g.lineWidth=2*d;st.trend.forEach((p,i)=>i?g.lineTo(x(p.x),y(p.y)):g.moveTo(x(p.x),y(p.y)));g.stroke()}
+ const dark=document.documentElement.dataset.theme==='dark';const x0=55*d,y0=10*d,yh=h-20*d,y=v=>y0+(32767-v)/65535*(yh-y0);g.font=`${11*d}px sans-serif`;for(const v of [32767,0,-32768]){g.beginPath();g.strokeStyle=v?(dark?'#718096':'#b8c5d2'):(dark?'#536e84':'#d7e4ef');g.setLineDash([]);g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke();g.setLineDash([]);g.fillStyle=dark?'#d7e5f0':'#74849a';g.fillText((v>0?'+':'')+v,5*d,y(v)+4*d)}if(dspReference!==null){g.save();g.strokeStyle=dark?'#c5a5fa':'#8261b4';g.lineWidth=1.5*d;g.setLineDash([6*d,4*d]);for(const v of [dspReference,-dspReference]){g.beginPath();g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke();}g.restore();}const prediction=ptcDev?window.ELMOS_PTC_DEV_UI?.pressureBand?.():null;if(prediction){g.save();g.fillStyle='rgba(222,173,46,.18)';g.fillRect(x0,y(Math.min(32767,prediction.max)),w-x0-8*d,y(Math.max(-32768,prediction.min))-y(Math.min(32767,prediction.max)));g.strokeStyle='#d9a72e';g.setLineDash([4*d,3*d]);for(const v of [prediction.min,prediction.max])if(v>=-32768&&v<=32767){g.beginPath();g.moveTo(x0,y(v));g.lineTo(w-8*d,y(v));g.stroke()}g.restore()}if(st.trend.length<1)return;const left=Date.now()-60000,x=t=>x0+(w-x0-10*d)*Math.max(0,Math.min(1,(t-left)/60000));g.beginPath();g.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--preset-chart').trim()||(dark?'#9bddff':'#2867a6');g.lineWidth=2*d;st.trend.forEach((p,i)=>i?g.lineTo(x(p.x),y(p.y)):g.moveTo(x(p.x),y(p.y)));g.stroke()}
  function download(name,txt,mime='application/json'){let b=new Blob([txt],{type:mime}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=(demoEnabled?'DEMO_':'')+name;a.click();setTimeout(()=>URL.revokeObjectURL(u),2000)}
  const report=()=>({tool:'ELMOS E703.11 Kalibrierassistent v0.7.131',created:new Date().toISOString(),connection:demoEnabled?'Demo':st.port?'USB':'offline',hardwareValidated:false,unit:pressureUnit(),pointNames:{lower:pointName('lo'),upper:pointName('hi')},interface:st.iface,firmware:st.firmware,bootProtection:'Boot-/Werks-NVM-Schreiben gesperrt; kalibrierungsbezogenes User-NVM mit Bestätigung freigegeben',ramWriteActive:!!st.ramWriteScope,registers:st.regs,bootSnapshot:st.boot,chipUID:st.uid?.hex||null,expertOutput:st.expertOutputPlan,AFE:st.afe,gains:st.staged,low:st.points.lo,high:st.points.hi,verification:st.verify,calibrationPoints:st.calpoints,plannedCalibrationPointCount:calibrationPointCount(),requestedSamplesPerPoint:Number($('calSampleCount').value),requestedDSPOutputLimit:Number($('calDspLimit').value),coefficientFit:st.calfit,calRamVerified:st.calVerified,lastDSP:st.dsp,chipDiagnostic:st.chipDiag,lastPlcReply:st.lastPlcReply,displayRange:getActiveDSPRange(),nvmState:{backupVerified:st.nvmBackupVerified,programmed:st.nvmDone},samples:st.history.slice(-1500),trace:st.log});
 
@@ -7383,15 +7383,17 @@ if(typeof document!=='undefined') (function UI(){
  $('tooltips').addEventListener('change',()=>{tipEnabled=$('tooltips').checked;lsSet('elmos7-tooltips',tipEnabled?'1':'0');tip.classList.remove('visible')});
  // Visual theme affects only presentation. Use persistent localStorage even in demo mode.
  const themeControl=$('settingsTheme');
- themeControl.value=document.documentElement.dataset.theme==='dark'?'dark':'light';
+ const themePresets=['light','dark','arctic-light','titanium-light','graphite-dark','midnight-blue'];
+ const themeRoot=document.documentElement.dataset;
+ themeControl.value=themePresets.includes(themeRoot.themePreset)?themeRoot.themePreset:(themeRoot.theme==='dark'?'dark':'light');
  themeControl.addEventListener('change',()=>{
-  const selected=themeControl.value==='dark'?'dark':'light';
-  document.documentElement.dataset.theme=selected;
+  const selected=themePresets.includes(themeControl.value)?themeControl.value:'light';
+  themeRoot.themePreset=selected;
+  themeRoot.theme=['dark','graphite-dark','midnight-blue'].includes(selected)?'dark':'light';
+  themeControl.value=selected;
   try{localStorage.setItem('elmos-ui-theme-v1',selected)}catch(_){}
-  draw(); // Repaint ADC chart axes/trace for the chosen palette.
-  $('settingsMsg').textContent=selected==='dark'?
-   'Darkmode aktiviert. Die Auswahl bleibt lokal gespeichert.':
-   'Heller Modus mit höherem Kontrast aktiviert. Die Auswahl bleibt lokal gespeichert.';
+  draw();
+  $('settingsMsg').textContent='';
  });
  // The classic sidebar and guided tile are the sole entry points.
  // Keep the legacy element hidden for modules that still register its click handler.
