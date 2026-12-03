@@ -1,3 +1,7 @@
+## v0.7.358 – Sensorvergleich: PDF-Kopf vereinfachen
+
+- PDF-Kopf zeigt nur Titel und Erstellungszeitpunkt neben dem Firmenlogo. PDF, XLSX und CSV enthalten weiterhin sämtliche Vergleichszeilen unabhängig vom Bildschirmfilter und den persönlichen Protokoll-Inhaltsfiltern. Logo und Logogrösse bleiben aus den persönlichen Einstellungen übernommen.
+
 ## v0.7.357 – Sensorvergleich: PDF-Logo und Dateifehler
 
 - PDF: Firmenlogo aus persönlichen Einstellungen oben rechts, konfigurierte Logo-Grösse übernommen. Überflüssige Abweichungsspalte entfernt, farbliche Hervorhebung bleibt erhalten. CSV und Excel unverändert.
