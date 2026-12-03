@@ -53,3 +53,17 @@ test('top photos follow report identity',()=>{
  const src=html.replace('</header>','</header>'+identity);
  assert.ok(layout.decorate(src,{photos:'top'}).includes('</header>'+identity+photo));
 });
+
+test('content preferences are independent, validated and keep false and zero',()=>{
+ const m=new Map(),s={getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v)};
+ layout.save({header:'compact'},s);
+ layout.saveContent({hidden:['chipUid','chipUid','bogus','reportId'],omitEmpty:true,columns:'3'},s);
+ const p=layout.readContent(s);assert.deepEqual(p,{hidden:['chipUid','reportId'],omitEmpty:true,columns:'3'});
+ assert.equal(layout.read(s).header,'compact');
+ for(const label of ['Chip-UID','Chip UID','Sensor UID','Report ID'])assert.equal(layout.visible(label,'ABC',p),false);
+ for(const value of [null,undefined,'',' – ',NaN])assert.equal(layout.visible('source',value,p),false);
+ for(const value of [0,false,'0','0000'])assert.equal(layout.visible('userId',value,p),true);
+ assert.equal(layout.dateRange('START','END',{hidden:['started'],omitEmpty:false}),'END');
+ assert.equal(layout.reportTitle('ID','Title',p),'Title');
+ assert.match(layout.css({},p),/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)!important/);
+});

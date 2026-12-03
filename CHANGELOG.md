@@ -1,3 +1,7 @@
+## v0.7.355 – Individuelle PDF-Feldauswahl
+
+- Einklappbarer Bereich «Angezeigte Informationen» in persönlichen Einstellungen, 34 schaltbare Metadaten, optionale Unterdrückung leerer Angaben und Informationsspalten automatisch/1/2/3. Sofortige Live-Vorschau, lokale Speicherung, separate Rücksetzung. Gemeinsame Angaben auch in Kalibrier- und Logging-PDFs. Keine Änderung an Messwerten, Ergebnissen, Warnungen, JSON, CSV, NVM oder Sensorlogik. Wiki v4.24 DE/EN.
+
 ## v0.7.354 – Prüfidentifikation in beiden CSV-Exportpfaden
 
 - Auch der kompakte Nachmessungs-CSV-Export übernimmt Prüfungsname, Produkt/Prüfling und DUT-Nr. Rohdaten und bestehende Exportspalten bleiben unverändert.

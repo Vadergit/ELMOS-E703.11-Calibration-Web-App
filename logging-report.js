@@ -23,7 +23,7 @@ const ELMOS_LOGGING_REPORT=(()=>{
   walk(object,prefix);
   return output;
  };
- const details=(obj)=>flat(obj).map(([key,val])=>
+ const details=(obj,visible=()=>true)=>flat(obj).filter(([key,val])=>visible(key,val)).map(([key,val])=>
   '<div class="datum"><small>'+esc(key)+'</small><strong>'+esc(val)+'</strong></div>').join('');
  const pointValue=(point,key)=>{
   const a=point.aggregated?.channels?.[key];
@@ -81,6 +81,8 @@ const ELMOS_LOGGING_REPORT=(()=>{
   if(!Array.isArray(rows))throw Error('Telemetrie-Daten fehlen');
   const meta=record.testConfiguration||{},telemetry=record.telemetry||{};
   const personal=record.personalProfile||{};
+  const layout=typeof window!=='undefined'?window.ELMOS_REPORT_LAYOUT:null,content=layout?.readContent?.();
+  const visible=(key,value)=>layout?.visible?.(key,value,content)??true;
   const info={
    ...(personal.company?{'Firma':personal.company}:{}),
    ...(personal.department?{'Abteilung':personal.department}:{}),
@@ -145,7 +147,7 @@ const ELMOS_LOGGING_REPORT=(()=>{
     table thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}
     .meta,.metrics,.plot{break-inside:avoid;page-break-inside:avoid}h2{break-after:avoid}}`;
   const markup='<!doctype html><html lang="de-CH"><head><meta charset="UTF-8"><title>'+
-   esc(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Logging_'+(meta.name||record.chipUID||record.id||'Test'))+
+   esc(layout?.reportTitle?.((typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Logging_'+(meta.name||record.chipUID||record.id||'Test')),meta.name||'Test / Logging',content)??(typeof ELMOS_ARCHIVE_CORE!=='undefined'?ELMOS_ARCHIVE_CORE.filename(record).replace(/\.json$/i,''):'E70311_Logging_'+(meta.name||record.chipUID||record.id||'Test')))+
    '</title><style>'+css+photosCss+'</style></head><body>'+ 
    '<div class="toolbar"><span>PDF-Bericht: Im Druckdialog «Als PDF speichern» auswählen.</span>'+
    '<button onclick="window.print()">Als PDF speichern / Drucken</button></div>'+
@@ -155,8 +157,8 @@ const ELMOS_LOGGING_REPORT=(()=>{
    '<div class="metrics">'+
     [['Messpunkte',rows.length],['Rohsamples',countSamples],['Fehler',errors],['Ausgefallene Intervalle',telemetry.missedSlots??0]]
     .map(([name,count])=>'<div class="metric"><b>'+esc(count)+'</b>'+esc(name)+'</div>').join('')+
-   '</div><div class="report-front"><section class="report-front-section"><h2>Gerät, Test und Zuordnung</h2><div class="meta">'+details(info)+'</div></section><section class="report-front-section">'+
-   '<h2>Aufnahmeeinstellungen</h2><div class="meta">'+details(settings)+details(otherSettings)+'</div></section></div>'+
+   '</div><div class="report-front"><section class="report-front-section"><h2>Gerät, Test und Zuordnung</h2><div class="meta">'+details(info,visible)+'</div></section><section class="report-front-section">'+
+   '<h2>Aufnahmeeinstellungen</h2><div class="meta">'+details(settings,visible)+details(otherSettings,visible)+'</div></section></div>'+
    '<h2>Verlauf ADC_S / DSP_S</h2><div class="plot">'+chart(rows)+'</div>'+
    '<h2>Alle aufgenommenen Messpunkte ('+rows.length+')</h2>'+
    '<p class="caption">Rohkanäle in Digits, Sensorwert in %. Bei aktiver Mittelung wird der Mittelwert/Median angezeigt, sonst der gespeicherte Messgruppen-Snapshot. AODO setzt 10–90 % VDD voraus. Rohsamples und vollständige Referenzen befinden sich in JSON/JSONL.</p>'+
@@ -165,7 +167,7 @@ const ELMOS_LOGGING_REPORT=(()=>{
    '<th>Ref. Druck</th><th>Ref. Temp.</th></tr></thead><tbody>'+tableRows+'</tbody></table>'+
    '<h2>Ereignisse und Marker ('+events.length+')</h2>'+
    '<table><thead><tr><th>#</th><th>Zeit</th><th>Ereignis</th><th>Details</th></tr></thead><tbody>'+
-   eventRows+'</tbody></table>'+photosHtml+'<div class="footer">Lokales Prüfprotokoll · '+esc(record.id||'')+
+   eventRows+'</tbody></table>'+photosHtml+'<div class="footer">Lokales Prüfprotokoll'+(visible('reportId',record.id)?' · '+esc(record.id||''):'')+
    ' · '+esc(date(new Date().toISOString()))+'</div></main></body></html>';
   return typeof window!=='undefined'&&window.ELMOS_REPORT_LAYOUT?window.ELMOS_REPORT_LAYOUT.decorate(markup):markup;
  }

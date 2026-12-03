@@ -2,7 +2,7 @@ name: Verification regression
 on:
   push:
     branches: [main]
-    paths: ['archive-export.js','archive.js','beta-runtime/archive.js','verification-report.js','beta-runtime/verification-report.js','archive-readable-csv.js','beta-runtime/archive-readable-csv.js','report-logo.js','report-layout.js','tests/verification-reference.test.cjs','tests/verification-csv.test.cjs','tests/report-logo.test.cjs','tests/report-layout.test.cjs','tests/personal-profile.test.cjs','.github/workflows/verification-regression.yml']
+    paths: ['archive-export.js','archive.js','beta-runtime/archive.js','verification-report.js','beta-runtime/verification-report.js','archive-readable-csv.js','beta-runtime/archive-readable-csv.js','report-logo.js','report-layout.js','tests/verification-reference.test.cjs','tests/verification-csv.test.cjs','tests/report-logo.test.cjs','tests/report-layout.test.cjs','tests/report-content.test.cjs','tests/personal-profile.test.cjs','.github/workflows/verification-regression.yml']
   pull_request:
     branches: [main]
 jobs:
@@ -32,4 +32,4 @@ jobs:
 
       - name: Report identity and logo regression
         if: always()
-        run: node --test tests/verification-reference.test.cjs tests/verification-csv.test.cjs tests/report-logo.test.cjs tests/report-layout.test.cjs tests/personal-profile.test.cjs
+        run: node --test tests/verification-reference.test.cjs tests/verification-csv.test.cjs tests/report-logo.test.cjs tests/report-layout.test.cjs tests/personal-profile.test.cjs tests/report-content.test.cjs
