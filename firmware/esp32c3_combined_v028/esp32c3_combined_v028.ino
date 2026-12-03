@@ -404,6 +404,30 @@ static const char *validateSinglePinStart(){
   }
   return nullptr;
 }
+// A pressure-blank device may answer with a CRC-valid zero AFE. This is
+// bus access, not a measurement-ready device or a firmware NVM permission.
+// Leave the existing host blank-init protocol intact; it independently
+// reads all 64 NVM words, checks UID and both CRCs before any RAM changes.
+static bool handoffBlankAfeToHost(unsigned requested){
+  if(requested!=100000||plcBaud!=requested||!plc::singlePin)return false;
+  constexpr uint8_t slave=0x6D;
+  uint16_t afe=0,again=0,cfg=0,pads=0,en=0,uid[3]{},repeat[3]{};
+  if(plc::readWord(0x1C,requested,afe,nullptr,slave)||afe!=0||
+     plc::readWord(0x06,requested,cfg,nullptr,slave)||!(cfg&4)||
+     plc::readWord(0x0A,requested,pads,nullptr,slave)||
+     (((cfg>>8)&0x7E)|((pads&0x1000)?0x80:0)|1)!=slave||
+     plc::readWord(0x04,requested,en,nullptr,slave)||(en&3)!=0||
+     !adaptiveReadUid(slave,requested,uid)||
+     !adaptiveReadUid(slave,requested,repeat)||memcmp(uid,repeat,sizeof(uid))||
+     plc::readWord(0x1C,requested,again,nullptr,slave)||again!=0)return false;
+  activeSlave=slave;disarmNvm();coldStartVerified=false;recoveryUsed=true;
+  Serial.printf("# PLC_BLANK_AFE CRC_OK UID=%04X%04X%04X BAUD=%u HOST_RAM_INIT_REQUIRED=1 NVM_ARMED=0 NVM_WRITES=0\r\n",unsigned(uid[0]),unsigned(uid[1]),unsigned(uid[2]),requested);
+  // Legacy host recognizes this final marker and performs its guarded
+  // blank-device RX and NVM validation. The distinct diagnostic above
+  // preserves the actual reason without falsely returning PLC ACCESS.
+  answer("!BRIDGE PLC_NO_VALID_FRAME");
+  return true;
+}
 static const char *labPromoteColdStart();
 static void establishAccess(bool powerCycle, bool recover = false) {
   const bool sync=powerCycle&&!recover&&plc::singlePin;
@@ -414,12 +438,14 @@ static void establishAccess(bool powerCycle, bool recover = false) {
   // same post-start sequence that passed the hardware Lab test.
   if(!error&&sync)error=validateSinglePinStart();
   if(sync&&error){
+    if(handoffBlankAfeToHost(requested))return;
     Serial.printf("# PLC_SYNC_STAGE FIRST_FAILED REQUESTED=%u ERROR=%s\r\n",requested,error+(*error=='!'?1:0));
     // Reuse the exact measured Lab path, including frame instrumentation
     // without GPIO3 polling. The Lab path proved successful with a single
     // 125 kBd / 1500 us / RAM-enable start, not just an adaptive chain.
     error=labPromoteColdStart();
     if(error){
+      if(handoffBlankAfeToHost(requested))return;
       prepareSinglePinColdStart();plcBaud=100000;
       error=openPlcAccess(true,false);
       if(!error)error=validateSinglePinStart();
