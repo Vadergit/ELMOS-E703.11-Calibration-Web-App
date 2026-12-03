@@ -315,7 +315,9 @@ static const char *adaptiveColdStart() {
   return "!BRIDGE PLC_NO_VALID_FRAME";
 }
 
-static const char *openPlcAccess(bool powerCycle, bool recover = false) {
+static bool handoffBlankAfeToHost(unsigned requested);
+static constexpr char BlankHostInit[]="!BRIDGE PLC_BLANK_HOST_INIT";
+static const char *openPlcAccess(bool powerCycle, bool recover = false, bool allowBlankHandoff = false) {
   disarmNvm();
   if (powerCycle) {
     coldStartVerified = false;
@@ -346,6 +348,9 @@ static const char *openPlcAccess(bool powerCycle, bool recover = false) {
     error = probe(0x6D);
   } else {
     if (powerCycle) plc::enableAccess(plcBaud, true, false);
+    // A verified blank device needs host RAM initialization, not more resets.
+    // Only the regular host cold-start caller opts into this early exit.
+    if(allowBlankHandoff&&powerCycle&&handoffBlankAfeToHost(plcBaud))return BlankHostInit;
     error = probeAddresses();
     if (error && strcmp(error, "!BRIDGE PLC_NO_VALID_FRAME") == 0) {
       plc::enableAccess(plcBaud, false, false, 0x6D);
@@ -425,7 +430,6 @@ static bool handoffBlankAfeToHost(unsigned requested){
   // Legacy host recognizes this final marker and performs its guarded
   // blank-device RX and NVM validation. The distinct diagnostic above
   // preserves the actual reason without falsely returning PLC ACCESS.
-  answer("!BRIDGE PLC_NO_VALID_FRAME");
   return true;
 }
 static const char *labPromoteColdStart();
@@ -433,19 +437,20 @@ static void establishAccess(bool powerCycle, bool recover = false) {
   const bool sync=powerCycle&&!recover&&plc::singlePin;
   const unsigned requested=plcBaud;
   if(sync)prepareSinglePinColdStart();
-  const char *error=openPlcAccess(powerCycle,recover);
+  const char *error=openPlcAccess(powerCycle,recover,sync);
+  if(error==BlankHostInit){answer("!BRIDGE PLC_NO_VALID_FRAME");return;}
   // A successful register-level initialization is not sufficient: verify the
   // same post-start sequence that passed the hardware Lab test.
   if(!error&&sync)error=validateSinglePinStart();
   if(sync&&error){
-    if(handoffBlankAfeToHost(requested))return;
+    if(handoffBlankAfeToHost(requested)){answer("!BRIDGE PLC_NO_VALID_FRAME");return;}
     Serial.printf("# PLC_SYNC_STAGE FIRST_FAILED REQUESTED=%u ERROR=%s\r\n",requested,error+(*error=='!'?1:0));
     // Reuse the exact measured Lab path, including frame instrumentation
     // without GPIO3 polling. The Lab path proved successful with a single
     // 125 kBd / 1500 us / RAM-enable start, not just an adaptive chain.
     error=labPromoteColdStart();
     if(error){
-      if(handoffBlankAfeToHost(requested))return;
+      if(handoffBlankAfeToHost(requested)){answer("!BRIDGE PLC_NO_VALID_FRAME");return;}
       prepareSinglePinColdStart();plcBaud=100000;
       error=openPlcAccess(true,false);
       if(!error)error=validateSinglePinStart();
