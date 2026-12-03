@@ -1,3 +1,8 @@
+## v0.7.363 – Ausgang ändern: Scaling prüfen und Alarme überspringen
+
+- Ausgangs- und Clipping-Ziele können ohne sofortiges Scaling-Popup bearbeitet werden. Empfehlungen erscheinen erst bei expliziter Berechnung oder Vormerkung (manuelle DSP-Referenz weiterhin separat verfügbar).
+- Auch bei einer reinen Ausgangsänderung kann nach bestätigtem, UID-gebundenem Ausgangsplan direkt zum NVM gewechselt werden, ohne bestehende Alarm- oder Fehlerwerte zu ändern. NVM-Schreibfreigabe und Sicherheitsprüfungen bleiben unverändert.
+
 ## v0.7.362 – Aufgabenauswahl: kompakt und ausführlich
 
 - Anordnung und vollständige Beschreibungstexte der ersten Dashboard-Version beibehalten (3/3/2+2 Kacheln). Icons links neben Titel und Beschreibung; Kacheln mit 76 px Mindesthöhe, 10/12 px Innenabstand und 8–9 px Zwischenraum. Gruppenüberschriften mit Untertiteln, responsive Umbrüche, unveränderte Farben und Funktionen. Keine Änderung an Kalibrierung, Kommunikation, RAM oder NVM.

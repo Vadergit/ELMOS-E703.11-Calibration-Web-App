@@ -564,12 +564,12 @@ const ELMOS_GUIDED=(()=>{
   page.classList.toggle('gw-output-no-reread',calibration&&s.nvmBackupVerified);
   const simpleAnalog=calibration&&!$('expertMode').checked&&['1','2','3'].includes($('expertOutputMode').value);
   page.classList.toggle('gw-output-auto-analog',simpleAnalog);
-  $('gwOutputSkipAlarm').hidden=stage!==7||!calibration||connectionOpen||!!nextSensorPending;
+  $('gwOutputSkipAlarm').hidden=stage!==7||!(calibration||task==='output')||connectionOpen||!!nextSensorPending;
   $('gwOutputSkipAlarm').disabled=!outputNavigationReady(s);
-  if(stage===7)$('gwNext').textContent=calibration?'Weiter zu Alarmen & Fehlern':'Weiter';
+  if(stage===7)$('gwNext').textContent='Weiter zu Alarmen & Fehlern';
  }
  function outputNavigationReady(s){
-  return !!(s.chip&&s.calVerified&&!s.connectionBusy&&!s.outputScalingRequired&&s.calibrationOutputConfirmed&&!fixedFitBusy);
+  return !!(s.chip&&!s.connectionBusy&&!s.nvmBusy&&!fixedFitBusy&&(task==='output'?s.outputReady:s.calVerified&&!s.outputScalingRequired&&s.calibrationOutputConfirmed));
  }
  // Move the original status element, not a copy. Its original classic-view
  // placeholder is retained by moveId, so restoring classic remains unchanged.
@@ -1067,7 +1067,7 @@ const ELMOS_GUIDED=(()=>{
   const autoAfe=window.ELMOS_GUIDED_AUTO_AFE;
   if(stage===3)autoAfe?.sync?.();
   if(autoAfe?.isBusy?.()){$('gwPrevious').disabled=true;$('gwConnectionToggle').disabled=true;for(const side of root.querySelectorAll('[data-gw-side]'))side.disabled=true;}
-  const ready=stage===3?(autoAfe?.ready?.()??true):stage===4?!!plan&&!s.capturePending&&s.calibrationReady!==false&&plan.points.every(p=>pointRecord(p)):stage===5?!!s.calStaged:stage===6?!!s.calVerified:stage===7&&task==='calibration'?outputNavigationReady(s):stage===9?!!s.nvmDone:true;
+  const ready=stage===3?(autoAfe?.ready?.()??true):stage===4?!!plan&&!s.capturePending&&s.calibrationReady!==false&&plan.points.every(p=>pointRecord(p)):stage===5?!!s.calStaged:stage===6?!!s.calVerified:stage===7&&(task==='calibration'||task==='output')?outputNavigationReady(s):stage===9?!!s.nvmDone:true;
   $('gwNext').disabled=fixedFitBusy||!!autoAfe?.isBusy?.()||!s.chip||(stage===10?nextSensorBusy||!s.nvmDone:!ready);
   if(stage===3)updateAfeTelemetry();
   if(stage===10)updateFinishTelemetry();
@@ -1245,8 +1245,11 @@ const ELMOS_GUIDED=(()=>{
     msg('Bitte zuerst «Ausgangskonfiguration prüfen und vormerken» erfolgreich abschliessen. Die Messpunkte bleiben erhalten.','warn');return false;
    }
   }
+  if(task==='output'&&(!s.outputReady||s.nvmBusy)){
+   msg('Bitte zuerst «Ausgangskonfiguration prüfen und vormerken» erfolgreich abschliessen.','warn');return false;
+  }
   if(skip){
-   if(task!=='calibration')return false;
+   if(task!=='calibration'&&task!=='output')return false;
    $('gwUseAlarms').checked=false;$('gwAlarmConfigArea').hidden=true;
    window.ELMOS_GUIDED_API.skipAlarms();
    goto(9);return true;

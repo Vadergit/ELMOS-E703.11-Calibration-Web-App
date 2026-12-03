@@ -535,7 +535,8 @@ const ELMOS_EXPERT=(()=>{
   }
   function renderOutputProposals(){
    const suggestion=currentAnalogProposal(),panel=$('outputAnalogProposal');
-   panel.hidden=!suggestion;
+   // Explicit calculation/staging modal owns recommendations.
+   panel.hidden=true;
    if(suggestion){
     const fmt=v=>Number(v.toFixed(6)).toString()+' V';
     $('outputAnalogProposalText').textContent='Ausgangszielwerte nicht korrekt darstellbar. Vorschlag: S0 '+fmt(suggestion.s0)+
@@ -643,7 +644,7 @@ const ELMOS_EXPERT=(()=>{
    outputPopupContext={choice,key:outputPopupKey(choice),port:st.port,resume,editReference};
    const fmt=v=>v.toLocaleString('de-CH'),volt=v=>Number(v.toFixed(6))+' V';
    const title=$('outputRiskTitle'),desc=$('outputRiskDescription'),advice=$('outputRiskAdvice'),apply=$('outputRiskApply'),dismiss=$('outputRiskDismiss');
-   apply.hidden=false;dismiss.textContent=choice.kind==='reference'?'Abbrechen':'Bisherige Werte beibehalten';
+   apply.hidden=false;dismiss.textContent=choice.kind==='reference'?'Abbrechen':'Nein, bisherige Werte beibehalten';
    $('outputRiskReferenceField').hidden=choice.kind!=='reference';
    const field=$('outputManualDspLimit');field.value=choice.kind==='reference'&&Number.isInteger(choice.limit)?String(choice.limit):'';
    field.setCustomValidity('');
@@ -656,7 +657,7 @@ const ELMOS_EXPERT=(()=>{
     title.textContent='Ausgangszielwerte nicht darstellbar';
     desc.textContent='Aktuelle Ziele: '+volt(Number($('psscS0').value))+' / '+volt(Number($('psscS1').value))+'.';
     advice.textContent='Vorschlag: '+volt(choice.s0)+' / '+volt(choice.s1)+'. Die Ausgangsskalierung wird neu berechnet; die DSP-Kalibrierung bleibt unverändert.';
-    apply.textContent='Vorschlag '+volt(choice.s0)+' / '+volt(choice.s1)+' übernehmen';
+    apply.textContent='Ja, Vorschlag übernehmen';
    }
    dialog.showModal();return true;
   }
@@ -905,10 +906,8 @@ const ELMOS_EXPERT=(()=>{
     show('expertOutputMsg','Vorgeschlagene S0/S1 übernommen und Ausgangsskalierung neu berechnet. Bitte prüfen und vormerken. Noch nichts am Sensor geändert.','success');
    }catch(e){invalidateOutputPlan();show('expertOutputMsg',e.message,'error');}
   });
-  // Prompt after a completed edit, not while the user is typing a number.
-  for(const id of ['psscVdd','psscS0','psscS1','outputClippingMode','outputClipLow','outputClipHigh']){
-   $(id).addEventListener('change',event=>{if(event.isTrusted)requestOutputPopup();});
-  }
+  // Editing targets and clipping only invalidates the plan; the modal is
+  // reserved for explicit calculation, staging or manual reference editing.
   $('outputTimedOneWire')?.addEventListener('change',invalidateOutputPlan);
   $('expertOutputMode').addEventListener('change',()=>{
    modeChoiceEdited=true;
@@ -933,7 +932,6 @@ const ELMOS_EXPERT=(()=>{
     invalidateOutputPlan();
     show('expertOutputMsg','Standard 10–90 % VDD eingesetzt: S0 '+(vdd*0.1).toFixed(3)+' V, S1 '+(vdd*0.9).toFixed(3)+' V. Keine Änderung am Chip.','success');
    }catch(e){show('expertOutputMsg',e.message,'error');invalidateOutputPlan()}
-   requestOutputPopup();
   });
   for(const id of ['psscVdd','psscS0','psscS1']){
    $(id).addEventListener('input',()=>{

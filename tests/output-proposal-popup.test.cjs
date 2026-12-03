@@ -23,5 +23,6 @@ test('output proposal has actual modal markup and both explicit triggers',()=>{
  assert.match(html,/<dialog id="outputRiskDialog"/);
  assert.ok(src.includes('requestOutputPopup(()=>preset(true))'));
  assert.ok(src.includes('requestOutputPopup(()=>propose(event,true))'));
- assert.ok(src.includes('if(event.isTrusted)requestOutputPopup()'));
+ assert.ok(!src.includes('if(event.isTrusted)requestOutputPopup()'));
+ assert.doesNotMatch(src,/\n\s+requestOutputPopup\(\);/);
 });
