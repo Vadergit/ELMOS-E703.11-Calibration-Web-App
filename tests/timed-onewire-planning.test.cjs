@@ -31,7 +31,8 @@ test('Staging and writing retain verified original NVM, explicit selection and f
  assert.match(writing,/timedOneWire&&\(alarmIntegrated\|\|!timedOneWireReady\(st\.nvmBackup\)/);
  assert.match(writing,/const actualRamInterface=await readReg\(0x06\)/);
  assert.match(writing,/actualRamInterface!==plannedRamInterface\|\|!timedOneWireReady\(st\.nvmBackup\)/);
- assert.match(writing,/CAL\.protectStartupCommunication\(initial,modified/);
+ assert.match(writing,/protectDevPtc\(initial,modified/);
+ assert.match(app,/function protectDevPtc\(before,after,options\)[\s\S]*?CAL\.protectStartupCommunication\(before,after,options\)/);
  assert.match(writing,/CAL\.crc16\(initial\)!==initial\[63\]/);
 });
 

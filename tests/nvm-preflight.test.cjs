@@ -79,7 +79,7 @@ function simulatePreflight({cookie=false,cold=false,first=false,temperature=fals
  const statuses=[];
  const $=id=>({value:fields[id]??'',checked:true});
  const section=(a,b)=>preflightApp.slice(preflightApp.indexOf(a),preflightApp.indexOf(b,preflightApp.indexOf(a)));
- const code=section('function selectedTemperatureSource(','function hardwareTemperature(')+
+ const code=section('function verifiedBlankRamStart(','function bridgeCombinedRecoveryReady(')+section('function selectedTemperatureSource(','function hardwareTemperature(')+
   section('function capturedReferenceMatches(','function calEndpointsReady(')+
   section('function retainedCalibrationReferencesMatch(','const checkpointKey=')+
   section('function activePreflight(','function confirmedOperatingProfile(')+

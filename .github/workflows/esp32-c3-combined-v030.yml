@@ -5,6 +5,9 @@ on:
     paths:
       - 'firmware/esp32c3_combined_v030/**'
       - 'firmware/libraries/**'
+      - 'tests/nvm-preflight.test.cjs'
+      - 'tests/timed-onewire-planning.test.cjs'
+      - 'tests/esp32-first-calibration.test.cjs'
       - '.github/workflows/esp32-c3-combined-v030.yml'
   workflow_dispatch:
 permissions:
