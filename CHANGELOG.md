@@ -1,3 +1,7 @@
+## v0.7.367 – Ausgang: neutraler Status bis zur Prüfung
+
+- Vor der bewussten Berechnung erscheint ein neutraler Bedienhinweis statt eines roten DSP-Endwert-Fehlers oder einer orangefarbenen Warnung bei Eingabeänderungen. Änderungen setzen den Prüfstatus zurück; tatsächliche Prüffehler und NVM-Sperren bleiben erhalten. Erfolgreich vorgemerkte Ausgangsänderungen werden als Erfolg angezeigt.
+
 ## v0.7.366 – Ausgang mit einer Aktion berechnen, prüfen und vormerken
 
 - Der normale geführte Ablauf (Abgleich und reine Ausgangsänderung) sowie die klassische Normalansicht benötigen nur noch den Hauptbutton. Analoge und PWM/FM-Skalierung werden dort automatisch berechnet. Der separate Scaling-Button bleibt ausschliesslich im Expertenmodus verfügbar.

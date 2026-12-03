@@ -56,3 +56,21 @@ test('clipping-only recalculation retains proven original AODO words without a m
  st.sessionIndex=1;words[58]=3580;assert.equal(f.reuse(),false);
  assert.match(src,/if\(!editReference&&resume\)reuseExistingAnalogReference\(\);/);
 });
+
+test('pending output preview is neutral while the real diagnostic remains available',()=>{
+ const src=read('expert.js');
+ const status=src.slice(src.indexOf('  const outputPendingText='),src.indexOf('  function invalidateOutputPlan('));
+ const preview=src.slice(src.indexOf('  function renderOutputPreview('),src.indexOf('  function calculateAnalogScaling('));
+ const fields=new Map(),$=id=>{if(!fields.has(id)){const classes=new Set();fields.set(id,{value:'',valueAsNumber:NaN,checked:true,textContent:'',classList:{add:(...a)=>a.forEach(x=>classes.add(x)),remove:(...a)=>a.forEach(x=>classes.delete(x)),toggle:(x,on)=>on?classes.add(x):classes.delete(x),contains:x=>classes.has(x)}})}return fields.get(id)};
+ $('expertOutputMode').value='1';$('psscVdd').valueAsNumber=5;$('psscS0').valueAsNumber=.5;$('psscS1').valueAsNumber=4.5;
+ const st={chip:true,port:{},uid:{hex:'A'},sessionIndex:1};let limit;
+ const run=new Function('$','st','currentLimit','isAnalog','syncClippingValidity','renderOutputReference','refreshOutputReadback','renderOutputProposals','manualReferenceCurrent',status+preview+'return {renderOutputPreview,markOutputCheck,reset:()=>{outputPreviewCheck=null;renderPendingOutput()}}')($,st,()=>limit,()=>true,()=>{},()=>{},()=>{},()=>{},()=>false);
+ const panel=$('psscScalingPreview');
+ assert.equal(run.renderOutputPreview().kind,'error');assert.ok(panel.classList.contains('pending'));assert.ok(!panel.classList.contains('invalid'));
+ run.markOutputCheck();assert.equal(run.renderOutputPreview().kind,'error');assert.ok(panel.classList.contains('invalid'));assert.ok(!panel.classList.contains('pending'));
+ limit=30000;$('expertScaleGain').valueAsNumber=.873779296875;$('expertScaleOffset').valueAsNumber=0;
+ assert.equal(run.renderOutputPreview().kind,'success');assert.ok(!panel.classList.contains('invalid'));
+ run.reset();run.renderOutputPreview();assert.ok(panel.classList.contains('pending'));
+ run.markOutputCheck();st.sessionIndex++;run.renderOutputPreview();assert.ok(panel.classList.contains('pending'));
+ assert.match(src,/function invalidateOutputPlan\(\)\{\s*outputEdited=true;\s*outputPreviewCheck=null;\s*renderPendingOutput\(\)/);
+});

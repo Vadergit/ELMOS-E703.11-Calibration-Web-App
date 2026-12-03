@@ -480,11 +480,27 @@ const ELMOS_EXPERT=(()=>{
     if(actual&&!d.endpoint&&d.mode>=1&&d.mode<=3)actual.textContent+=' · S0/S1-Eingaben sind Sollwerte, keine ausgelesenen Spannungen.';
    }
   }
+  const outputPendingText='Bitte «Ausgang berechnen, prüfen und vormerken» anklicken.';
+  let outputPreviewCheck=null;
+  function markOutputCheck(){
+   outputPreviewCheck={port:st.port,uid:st.uid?.hex,session:st.sessionIndex};
+  }
+  function outputCheckCurrent(){
+   return !!(outputPreviewCheck&&st.chip&&outputPreviewCheck.port===st.port&&outputPreviewCheck.uid===st.uid?.hex&&outputPreviewCheck.session===st.sessionIndex);
+  }
+  function renderPendingOutput(){
+   const panel=$('psscScalingPreview');
+   panel.textContent=outputPendingText;
+   panel.classList.remove('invalid','warning');
+   panel.classList.add('pending');
+  }
   function invalidateOutputPlan(){
    outputEdited=true;
+   outputPreviewCheck=null;
+   renderPendingOutput();
    // Any output edit invalidates ALL previously prepared NVM images, including normal calibration and restore plans.
    st.calImage=null;st.restorePlan=null;st.outputOnlyPlan=null;st.expertOutputPlan=null;
-   show('expertOutputMsg','Ausgangseinstellungen geändert. Bitte erneut prüfen und vormerken. Am Chip wurde nichts geändert.','warn');
+   show('expertOutputMsg','Noch keine Ausgangsänderung vorgemerkt.');
    renderFlowState();
   }
   function refreshOutputReadOnly(){
@@ -579,7 +595,7 @@ const ELMOS_EXPERT=(()=>{
    refreshOutputReadback();
    renderOutputProposals();
    const mode=$('expertOutputMode').value,limit=currentLimit();
-   $('psscOutputLimit').value=Number.isInteger(limit)?'±'+limit.toLocaleString('de-CH'):'Ungültig';
+   $('psscOutputLimit').value=Number.isInteger(limit)?'±'+limit.toLocaleString('de-CH'):'Noch nicht geprüft';
    const label=$('psscScalingSource');
    if(label){
     label.textContent=Number.isInteger(limit)?
@@ -603,7 +619,7 @@ const ELMOS_EXPERT=(()=>{
    }else if(!Number.isFinite(s0)||!Number.isFinite(s1)||s0<vdd*.1-1e-9||s1>vdd*.9+1e-9||s0>=s1){
     message='Ungültige S0/S1-Ziele: beide müssen aufsteigend zwischen '+v(vdd*.1)+' und '+v(vdd*.9)+' liegen.';kind='error';
    }else if(!Number.isFinite(gain)||!Number.isFinite(offset)){
-    message='Ungültiger AODO Gain/Offset: «Scaling berechnen und aktivieren» wählen.';kind='error';
+    message='Ungültiger AODO Gain/Offset: «Ausgang berechnen, prüfen und vormerken» wählen.';kind='error';
    }else{
     // Display exactly the Q3.12-quantised values that the NVM will use.
     const gainCode=enabled?Math.round(gain*4096):4096;
@@ -617,11 +633,11 @@ const ELMOS_EXPERT=(()=>{
      const actual=v(lowV)+' bis '+v(highV);
      if(!enabled){
       message='Ausgangsskalierung AUS: Bei DSP_S ±'+limit+' ergibt sich rechnerisch '+actual+'. Die eingegebenen S0/S1-Zielspannungen wirken nicht. '+
-       (valid?'Zum Erreichen von S0/S1 «Scaling berechnen und aktivieren» wählen.':
+       (valid?'Zum Erreichen von S0/S1 «Ausgang berechnen, prüfen und vormerken» wählen.':
         'Damit wird der lineare 10–90-%-VDD-Bereich überschritten. Lösung: «Scaling berechnen und aktivieren», nicht den Druckabgleich wiederholen.');
       kind=valid?'warning':'error';
      }else if(!valid){
-      message='Ausgangsskalierung ausserhalb des linearen Bereichs: Rechnerisch '+actual+', zulässig '+v(vdd*.1)+' bis '+v(vdd*.9)+'. «Scaling berechnen und aktivieren» wählen.';
+      message='Ausgangsskalierung ausserhalb des linearen Bereichs: Rechnerisch '+actual+', zulässig '+v(vdd*.1)+' bis '+v(vdd*.9)+'. «Ausgang berechnen, prüfen und vormerken» wählen.';
       kind='error';
      }else{
       message='Q3.12-Vorschau (nicht gemessen): S0 ≈ '+v(lowV)+' · S1 ≈ '+v(highV)+'. Ziele: '+v(s0)+' / '+v(s1)+'. Noch nichts am Chip geändert.';
@@ -633,9 +649,14 @@ const ELMOS_EXPERT=(()=>{
     }
    }
    const panel=$('psscScalingPreview');
-   panel.textContent=message;
-   panel.classList.toggle('invalid',kind==='error');
-   panel.classList.toggle('warning',kind==='warning');
+   if(!outputCheckCurrent())renderPendingOutput();
+   else{
+    panel.textContent=message;
+    panel.classList.remove('pending');
+    panel.classList.toggle('invalid',kind==='error');
+    panel.classList.toggle('warning',kind==='warning');
+   }
+   // Keep the real diagnostic for validation independently of the visual state.
    return {kind,message};
   }
   function calculateAnalogScaling(){
@@ -777,19 +798,21 @@ const ELMOS_EXPERT=(()=>{
    const clippingError=syncClippingValidity();
    if(clippingError)return;
    if(skipPopup!==true&&requestOutputPopup(()=>preset(true)))return;
+   markOutputCheck();
    try{
     const mode=Number($('expertOutputMode').value);
     if(isAnalog(mode)){
-     const result=calculateAnalogScaling();invalidateOutputPlan();
+     const result=calculateAnalogScaling();invalidateOutputPlan();markOutputCheck();renderOutputPreview();
      show('expertOutputMsg','Scaling: S0 = '+result.actualVolts[0].toFixed(5)+' V, S1 = '+result.actualVolts[1].toFixed(5)+' V. Bitte prüfen und vormerken.','success');return;
     }
     calculateDigitalScaling();invalidateOutputPlan();show('expertOutputMsg','Scaling für '+(mode===4?'PWM':'FM')+' vorgeschlagen. Bitte prüfen und vormerken.','warn');
-   }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}}
+   }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.remove('pending','warning');$('psscScalingPreview').classList.add('invalid')}}
   }
   function propose(event,skipPopup=false){
    const clippingError=syncClippingValidity();
    if(clippingError)return;
    if(!skipPopup&&requestOutputPopup(()=>propose(event)))return;
+   markOutputCheck();
    try{
     // One normal action always calculates the requested output. Only the
     // expert mode may deliberately preserve manually configured Gain/Offset.
@@ -846,7 +869,7 @@ const ELMOS_EXPERT=(()=>{
       'Ausgangsänderung rechnerisch vorbereitet ('+changes.length+' NVM-Wörter), aber derzeit NICHT schreibbar: '+
       (st.bridgeBoard||'DIY-Bridge')+' erlaubt bei temporärer One-Wire-RAM-Recovery keine AODO-NVM-Programmierung. '+
       'Kalibrierung und Original-NVM bleiben unverändert. Kein neuer Druckabgleich erforderlich, aber eine geeignete und geprüfte Adapter-/Firmware-Schreibfreigabe ist nötig.':
-      'Ausgangsänderung ohne neuen Druckabgleich vorbereitet: '+changes.length+' NVM-Wörter. Im NVM-Schritt die Chip-UID und die Schreibfreigabe kontrollieren. Noch nichts am Sensor geändert.','warn')
+      'Ausgangsänderung geprüft und vorgemerkt: '+changes.length+' NVM-Wörter. Noch nichts am Sensor geändert.',bridgeRecovered?'warn':'success')
     }else{
      st.outputOnlyPlan=null;st.restorePlan=null;st.calImage=null;st.expertOutputPlan=values;
      show('expertOutputMsg','Ausgangseinstellung geprüft und in den normalen finalen Kalibrier-NVM-Plan vorgemerkt. Noch nichts am Sensor geändert.','success')
@@ -986,10 +1009,7 @@ const ELMOS_EXPERT=(()=>{
    modeChoiceEdited=true;
    manualScaling=false;
    outputEdited=true;
-   if(isAnalog($('expertOutputMode').value)){
-    try{calculateAnalogScaling()}catch(e){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
-   }
-   renderOutputMode();invalidateOutputPlan();
+   invalidateOutputPlan();renderOutputMode();
   });
   $('psscDefaultScaling').addEventListener('click',()=>{
    const vdd=Number($('psscVdd').value);
@@ -1000,18 +1020,12 @@ const ELMOS_EXPERT=(()=>{
    $('psscS0').value=String(Number((vdd*0.1).toFixed(5)));
    $('psscS1').value=String(Number((vdd*0.9).toFixed(5)));
    manualScaling=false;
-   try{
-    const result=calculateAnalogScaling();
-    invalidateOutputPlan();
-    show('expertOutputMsg','Standard 10–90 % VDD eingesetzt: S0 '+(vdd*0.1).toFixed(3)+' V, S1 '+(vdd*0.9).toFixed(3)+' V. Keine Änderung am Chip.','success');
-   }catch(e){show('expertOutputMsg',e.message,'error');invalidateOutputPlan()}
+   invalidateOutputPlan();renderOutputPreview();
   });
   for(const id of ['psscVdd','psscS0','psscS1']){
    $(id).addEventListener('input',()=>{
     outputEdited=true;manualScaling=false;
-    syncClippingValidity();
-    try{calculateAnalogScaling()}catch(e){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
-    invalidateOutputPlan();
+    invalidateOutputPlan();renderOutputPreview();
    });
   }
   $('expertScaleEnable').addEventListener('change',()=>{outputEdited=true;manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
@@ -1020,11 +1034,6 @@ const ELMOS_EXPERT=(()=>{
    $(id).addEventListener('input',()=>{outputEdited=true;renderOutputMode();invalidateOutputPlan()});
   $('expertPwmPeriod').addEventListener('change',invalidateOutputPlan);
   renderOutputMode();
-  // Initialise the editable TARGET independently from existing chip values.
-  // 5 V -> S0 0.5 V (10% VDD), S1 4.5 V (90% VDD).
-  if(isAnalog($('expertOutputMode').value)){
-   try{calculateAnalogScaling()}catch(e){$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
-  }
   $('expertBackupSelect').addEventListener('change',()=>{
    if(st.restorePlan){
     if(st.calImage===st.restorePlan)st.calImage=null;
