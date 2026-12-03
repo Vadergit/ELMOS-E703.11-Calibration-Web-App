@@ -961,6 +961,165 @@ const ELMOS_EXPERT=(()=>{
   });
   $('expertIdentify').addEventListener('click',()=>withProgress('Chip-UID wird gelesen',identify).catch(e=>show('expertUidStatus',e.message,'error')));
   $('expertNvmRead').addEventListener('click',readNvm);
+
+  // Comparison snapshots deliberately outlive port/session changes. Never restore or write them.
+  function initSensorComparison(){
+   const host=$('eepromRead')?.parentElement;if(!host)return;
+   const el=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e};
+   const button=(txt,fn,cls)=>{const e=el('button',txt,cls);e.type='button';e.addEventListener('click',fn);return e};
+   const isWord=v=>Number.isInteger(v)&&v>=0&&v<=65535;
+   const hex=v=>'0x'+hx(v);
+   const slots=[null,null,null];let count=2,busy=false;
+   const dialog=el('dialog');dialog.id='sensorCompareDialog';dialog.setAttribute('aria-labelledby','sensorCompareTitle');
+   const style=el('style');style.textContent='#sensorCompareDialog{width:min(1180px,96vw);max-width:96vw;max-height:92vh;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);overflow:auto}#sensorCompareDialog::backdrop{background:#15233288}.sc-head,.sc-tools,.sc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sc-head{justify-content:space-between}.sc-head h2{margin:0}.sc-slots{display:grid;grid-template-columns:repeat(var(--sc-count),minmax(0,1fr));gap:10px;margin:12px 0}.sc-slot{border:1px solid var(--line);border-radius:9px;padding:12px;min-width:0}.sc-slot h3{margin:0 0 8px}.sc-slot p{overflow-wrap:anywhere;margin:8px 0;white-space:pre-line}.sc-slot .sc-actions{align-items:stretch}.sc-slot .sc-actions button{font-size:12px}.sc-scroll{overflow:auto;border:1px solid var(--line);border-radius:8px;margin:9px 0 16px}.sc-table{table-layout:fixed;min-width:520px;width:100%}.sc-table th:first-child{width:34%}.sc-table td{overflow-wrap:anywhere}.sc-section th{background:var(--panel-subtle,var(--paper));font-weight:750}.sc-raw{max-height:54vh}.sc-raw thead th{position:sticky;top:0;background:var(--paper);z-index:1}.sc-missing{color:var(--muted)}#sensorCompareDialog .sc-error{color:var(--red,#a1313f)}@media(max-width:700px){#sensorCompareDialog{padding:12px}.sc-slots{grid-template-columns:1fr}}';
+   dialog.append(style);
+   const head=el('div',undefined,'sc-head'),title=el('h2','Sensoren vergleichen');title.id='sensorCompareTitle';
+   const close=button('Zurück zum EEPROM Viewer',()=>{if(!busy)dialog.close()});
+   head.append(title,close);dialog.append(head,el('p','Zwei Sensoren direkt vergleichen, optional einen dritten hinzufügen. Daten bleiben beim Sensorwechsel und beim Schliessen dieses Fensters erhalten (bis zum Neuladen der App). Keine NVM-Programmierung oder Übernahme von Einstellungen.','muted small'));
+   const slotArea=el('div',undefined,'sc-slots'),tools=el('div',undefined,'sc-tools'),status=el('p','', 'callout');
+   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+   const only=el('input');only.type='checkbox';const filter=el('label');filter.append(only,document.createTextNode(' Nur Unterschiede anzeigen'));only.addEventListener('change',renderTables);
+   const add=button('+ Sensor 3',()=>{count=3;render()});
+   const remove=button('Sensor 3 ausblenden',()=>{count=2;render()});
+   const clear=button('Vergleich leeren',()=>{if(window.confirm('Alle geladenen Vergleichsdaten entfernen?')){slots.fill(null);status.textContent='Vergleich geleert.';render()}});
+   tools.append(add,remove,filter,clear);const tables=el('div');dialog.append(slotArea,tools,status,tables);document.body.append(dialog);
+   const open=button('Sensoren vergleichen',()=>{render();if(!dialog.open)dialog.showModal()});host.append(open);
+   dialog.addEventListener('cancel',ev=>{if(busy)ev.preventDefault()});
+   function checkedNvm(w,uid){
+    if(!ELMOS_EEPROM_OVERVIEW.validWords(w))throw Error('Kein vollständiges 64-Wort-NVM.');
+    if(CAL.crc16(w)!==w[63]||CAL.crc8(w)!==(w[15]>>>8))throw Error('NVM CRC8 oder CRC16 ungültig.');
+    if(uid&&(!/^[0-9a-f]{12}$/i.test(uid)||uid.toUpperCase().slice(4)!==hx(w[1])+hx(w[0])))throw Error('NVM und Chip-UID stimmen nicht überein.');
+    return w.slice();
+   }
+   function ramWords(regs){
+    const out={};if(!regs||typeof regs!=='object')return out;
+    for(let i=0;i<64;i++){const a=ELMOS_EEPROM_HELP.knownRam(i);if(a===null)continue;
+     const key=Object.keys(regs).find(k=>/^(?:0x[0-9a-f]+|\d+)$/i.test(k)&&Number(k)===a);
+     if(key!==undefined&&isWord(regs[key]))out[i]=regs[key];
+    }return out;
+   }
+   function parseFile(x){
+    if(!x||typeof x!=='object')throw Error('Keine unterstützte Sensordatei.');
+    const uid=x.uid?.hex||x.uid||x.chipUID||x.session?.uid||null;
+    const at=x.created||x.createdAt||x.exportedAt||x.at||x.endedAt||null;
+    const nvm=(w,kind,u=uid)=>({kind,uid:u,at,words:checkedNvm(w,u),nvm:true});
+    const ram=(r,kind,u=uid)=>{const words=ramWords(r);if(!Object.keys(words).length)throw Error('Keine dokumentierten RAM-Werte in der Datei.');return {kind,uid:u,at,words,nvm:false}};
+    if(x.format==='E70311-CM64-v2')return [nvm(x.words,'EEPROM-Backup')];
+    if(x.format==='E70311-CALIBRATION-COMPLETE-v1'){
+     const list=[];
+     if(x.nvm?.programmed?.words)list.push(nvm(x.nvm.programmed.words,'Kalibrierdatei · programmiertes NVM',x.nvm.programmed.uid||uid));
+     if(x.nvm?.original?.words)list.push(nvm(x.nvm.original.words,'Kalibrierdatei · Original-NVM',x.nvm.original.uid||uid));
+     const regs=x.finalSnapshot?.ram?.words||x.afe?.after?.words;if(Object.keys(ramWords(regs)).length)list.push(ram(regs,'Kalibrierdatei · RAM'));
+     if(list.length)return list;
+    }
+    if(x.format==='ELMOS-E70311-CONFIG'){
+     const cfg=ELMOS_CONFIG.validate(x,CAL);return [{kind:'Config-Vorlage · Sollwerte',uid:null,at,words:{},config:cfg,nvm:false}];
+    }
+    if(x.schema==='elmos-e70311-full-debug'){
+     const list=[];if(x.nvm?.backupVerified&&x.nvm.latestVerifiedBackup)list.push(nvm(x.nvm.latestVerifiedBackup,'Debug-Log · geprüftes NVM'));
+     if(Object.keys(ramWords(x.ram?.cachedRegisters)).length)list.push(ram(x.ram.cachedRegisters,'Debug-Log · RAM-Cache (evtl. veraltet)'));
+     if(list.length)return list;
+    }
+    if(x.schema==='elmos-e70311-record'||x.format==='elmos-e70311-record'||(x.type&&x.chipUID&&(x.initial||x.final))){
+     const list=[];for(const [key,label] of [['final','Endzustand'],['initial','Startzustand']]){
+      const v=x[key];if(v?.nvm?.words)list.push(nvm(v.nvm.words,'Archiv · '+label+' NVM',v.uid||uid));
+      if(Object.keys(ramWords(v?.ram?.words)).length)list.push(ram(v.ram.words,'Archiv · '+label+' RAM',v.uid||uid));
+     }if(list.length)return list;
+    }
+    if(x.tool==='ELMOS SSC Recovery'){
+     const list=[];if(ELMOS_EEPROM_OVERVIEW.validWords(x.originalNvm))list.push(nvm(x.originalNvm,'Recovery-Log · Original-NVM'));
+     if(x.success&&x.activity?.nvmVerified&&ELMOS_EEPROM_OVERVIEW.validWords(x.targetNvm))list.push(nvm(x.targetNvm,'Recovery-Log · Ziel-NVM'));
+     if(list.length)return list;
+    }
+    if(Array.isArray(x.words)&&x.words.length===64)return [nvm(x.words,'NVM-Abbild')];
+    if(x.ram?.words||x.ram?.cachedRegisters||x.registers)return [ram(x.ram?.words||x.ram?.cachedRegisters||x.registers,'RAM-/Abgleich-Export (Dateistand)')];
+    throw Error('Dateiformat nicht unterstützt oder keine vergleichbaren Sensorwerte vorhanden.');
+   }
+   function parseText(raw,name){
+    if(/\.(hex|xml)$/i.test(name)){
+     let words;
+     if(/\.hex$/i.test(name))words=raw.trim().split(/\r?\n/).map(l=>l.split('//')[0].trim()).filter(Boolean);
+     else{
+      if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('XML mit DTD/Entitäten wird nicht unterstützt.');
+      const d=new DOMParser().parseFromString(raw,'application/xml'),images=d.querySelectorAll('chipCollection > cfgTable > MultiCfgTableEntry memFile');
+      if(d.documentElement.localName!=='globalValues'||d.querySelector('parsererror')||images.length!==1)throw Error('Genau ein Elmos-PSSC-Sensorabbild erforderlich.');
+      words=Array.from(images[0].children,e=>e.localName==='hex'?e.textContent.trim():'');
+     }
+     if(![64,65].includes(words.length)||words.some(w=>!/^(?:0x)?[0-9a-f]{4}$/i.test(w)))throw Error('64 Hex-Wörter und optional Versionskennung erwartet.');
+     const w=words.map(v=>parseInt(v,16));if(w.length===65&&(w[64]&0xfff8)!==0x20)throw Error('Kein E703.11-Abbild.');
+     return [{kind:'Elmos-PSSC · NVM',uid:w.length===65?hx(w[64])+hx(w[1])+hx(w[0]):null,at:null,words:checkedNvm(w.slice(0,64)),nvm:true}];
+    }
+    return parseFile(JSON.parse(raw));
+   }
+   async function live(i){
+    if(busy)return;
+    if(!st.port||!st.chip||st.mode!=='usb'||st.calTask||st.writing||st.nvmWorking||st.calImage||st.afeWriteActive||st.closing||st.reinitRunning||st.powerCycleRunning){status.textContent='Echten Sensor verbinden und laufende Vorgänge bzw. vorgemerkte Änderungen zuerst abschliessen.';return;}
+    busy=true;status.textContent='Sensor '+(i+1)+': NVM wird frisch gelesen und geprüft …';render();
+    try{
+     const port=st.port,session=st.sessionIndex;
+     // Re-identify instead of trusting the previous sensor UID.
+     await identify();const uid=st.uid?.hex;
+     if(!uid||st.port!==port||st.sessionIndex!==session)throw Error('Sensorverbindung geändert.');
+     if(!await readNvm()||!overviewValid()||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid)throw Error('Keine bestätigte NVM-Lesung für diesen Sensor.');
+     const words=checkedNvm(st.nvmBackup,uid);
+     slots[i]={name:'Angeschlossener Sensor',variants:[{kind:'Live · NVM-Schnappschuss',uid,at:new Date().toISOString(),words,nvm:true}],selected:0};
+     status.textContent='Sensor '+(i+1)+' gespeichert. Zum Wechsel Fenster schliessen, anderen Sensor verbinden und erneut öffnen. Bisherige Vergleichsplätze bleiben erhalten.';
+    }catch(e){status.textContent='Lesen fehlgeschlagen: '+e.message+' · bisheriger Vergleichsplatz bleibt unverändert.';}
+    finally{busy=false;render();}
+   }
+   function render(){
+    slotArea.style.setProperty('--sc-count',String(count));slotArea.replaceChildren();
+    add.hidden=count===3;remove.hidden=count===2;for(const b of [close,add,remove,clear])b.disabled=busy;
+    for(let i=0;i<count;i++){
+     const card=el('section',undefined,'sc-slot'),v=slots[i],active=v?.variants[v.selected];card.append(el('h3','Sensor '+(i+1)));
+     const actions=el('div',undefined,'sc-actions'),input=el('input');input.type='file';input.accept='.json,.hex,.xml,.log,.txt';input.hidden=true;
+     const load=button('Datei laden',()=>input.click()),read=button('Aktuellen Sensor lesen (NVM)',()=>void live(i),'primary');
+     const del=button('Entfernen',()=>{slots[i]=null;render()});del.disabled=busy||!v;load.disabled=read.disabled=busy;
+     input.addEventListener('change',async()=>{if(busy||!input.files?.[0])return;const f=input.files[0];try{if(f.size>30*1024*1024)throw Error('Datei zu gross (max. 30 MB).');const variants=parseText(await f.text(),f.name);if(busy)return;slots[i]={name:f.name,variants,selected:0};status.textContent='Sensor '+(i+1)+': Datei geladen.';render()}catch(e){status.textContent='Datei nicht geladen: '+e.message}});
+     actions.append(read,load,del,input);card.append(actions);
+     if(v?.variants.length>1){const select=el('select');select.setAttribute('aria-label','Datenstand Sensor '+(i+1));v.variants.forEach((a,j)=>{const opt=el('option',a.kind);opt.value=String(j);select.append(opt)});select.value=String(v.selected);select.disabled=busy;select.addEventListener('change',()=>{v.selected=Number(select.value);render()});card.append(select);}
+     card.append(el('p',active?v.name+'\n'+active.kind+'\nUID: '+(active.uid||'nicht vorhanden')+(active.at?'\n'+active.at:'')+(active.nvm?'\nCRC8/CRC16 geprüft':''): 'Noch keine Daten geladen.','muted small'));
+     slotArea.append(card);
+    }renderTables();
+   }
+   function renderTables(){
+    tables.replaceChildren();const data=slots.slice(0,count).map(v=>v?.variants[v.selected]||null);
+    const loaded=data.filter(Boolean).length;if(loaded<2){tables.append(el('p','Mindestens zwei Vergleichsplätze laden.','muted'));return;}
+    let differences=0,comparable=0;
+    function table(title,groups,raw=false){
+     const wrap=el('div',undefined,'sc-scroll'+(raw?' sc-raw':'')),t=el('table',undefined,'eeprom-overview-table sc-table'),head=el('thead'),h=el('tr');
+     h.append(el('th',raw?'Wort / Register':'Einstellung'));for(let i=0;i<count;i++)h.append(el('th','Sensor '+(i+1)));head.append(h);t.append(head);const body=el('tbody');
+     for(const g of groups){const rows=[];for(const row of g.rows){
+       const known=row.values.filter(v=>v!==null&&v!==undefined),keys=new Set(known.map(v=>v.key??v.text)),different=keys.size>1;
+       if(!raw&&known.length>=2){comparable++;if(different)differences++;}
+       if(only.checked&&!different)continue;
+       const tr=el('tr'),th=el('th',row.label);th.scope='row';tr.append(th);
+       for(const v of row.values){const td=el('td');if(!v){td.textContent='—';td.className='sc-missing';td.title='Nicht vorhanden';}else{const mark=el('span',v.text,different?'eeprom-overview-value-diff':'');td.append(mark);if(v.raw)td.title=v.raw;}tr.append(td);}rows.push(tr);
+      }
+      if(rows.length){if(g.name){const line=el('tr',undefined,'sc-section'),th=el('th',g.name);th.colSpan=count+1;line.append(th);body.append(line);}body.append(...rows);}
+     }
+     if(!body.children.length){const tr=el('tr'),td=el('td','Keine '+(only.checked?'Unterschiede':'Werte')+' in diesem Bereich.');td.colSpan=count+1;tr.append(td);body.append(tr);}
+     t.append(body);wrap.append(t);tables.append(el('h3',title),wrap);
+    }
+    // Existing overview decoder accepts a sparse RAM map; its synthetic baseline
+    // is never displayed or compared. Only the actual "active" values are used.
+    const decoded=data.map(d=>d&&!d.config?ELMOS_EEPROM_OVERVIEW.summarize(Array(64).fill(0),Object.assign({},d.words),null):null);
+    const layout=ELMOS_EEPROM_OVERVIEW.summarize(Array(64).fill(0),null,null);
+    const groups=layout.map((g,gi)=>({name:g.name,rows:g.rows.map((row,ri)=>({label:row.label,values:decoded.map(sections=>{const v=sections?.[gi]?.rows[ri]?.active;if(!v)return null;return {...v,key:/koeffizienten/i.test(row.label)?v.raw:v.text};})}))}));
+    groups.push({name:'Einzelne DSP-Koeffizienten · Q0.15',rows:Array.from({length:20},(_,j)=>({label:j<16?'S'+j:'T'+(j-16),values:data.map(d=>{const v=d?.words?.[35+j];return isWord(v)?{text:String((v&0x8000?v-65536:v)/32768),key:v,raw:hex(v)}:null})}))});
+    table('Sensoreinstellungen im Überblick',groups);
+    if(data.some(d=>d?.config)){
+     const paths=[['PGA1 (Code)','afe.pga1'],['PGA2 (Code)','afe.pga2'],['Offset (Stufen)','afe.offset'],['SVDD (Code)','afe.bridgeSupply'],['Brückenpolarität (Code)','afe.bridgeInvert'],['Druck-Polynomgrad','dsp.sOrder'],['Temperatur-Polynomgrad','dsp.tOrder'],['DSP-Zielbereich','dsp.dspLimit'],['Ausgangsmodus','output.mode'],['Zielspannung S0','output.s0'],['Zielspannung S1','output.s1'],['VDD-Vorgabe','output.vdd'],['Referenz Min','reference.min'],['Referenz Max','reference.max'],['Einheit','reference.unit']];
+     table('Config-Vorgaben (keine ausgelesenen Istwerte)',[{rows:paths.map(([label,path])=>({label,values:data.map(d=>{const c=d?.config;if(!c)return null;const [a,b]=path.split('.');const v=(c[a]||(a==='dsp'?c.calibration:a==='reference'?c.calibration?.reference:null))?.[b];return v===undefined?null:{text:String(v)};})}))}]);
+    }
+    tables.prepend(el('p',differences+' Unterschiede in '+comparable+' vergleichbaren Einstellungszeilen · gelb = abweichende vorhandene Werte · — = nicht vorhanden.','callout'));
+    table('EEPROM / zugeordnete RAM-Rohwerte · 64 Wörter',[{rows:Array.from({length:64},(_,i)=>({label:hx(i).slice(-2)+' · '+ELMOS_EEPROM_HELP.namesFor(i),values:data.map(d=>isWord(d?.words?.[i])?{text:hex(d.words[i]),key:d.words[i]}:null)}))}],true);
+    tables.append(el('p','NVM-Wortindex 00–3F. RAM-Spalten zeigen nur dokumentierte Zuordnungen; Werkswörter und CRC fehlen im RAM. Config-Vorlagen enthalten keine Rohwörter.','muted small'));
+   }
+   render();
+  }
+  initSensorComparison();
+
   $('eepromRead').addEventListener('click',readNvm);
   $('eepromExport').addEventListener('click',exportCurrent);
   $('eepromSearch').addEventListener('input',refreshEEPROMViewer);
