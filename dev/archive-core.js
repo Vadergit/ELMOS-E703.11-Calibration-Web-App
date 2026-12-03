@@ -217,7 +217,44 @@ const ELMOS_ARCHIVE_CORE=(()=>{
   }
   return (fields[field]||[]).filter(x=>x!=null).some(x=>String(x).toLowerCase().includes(term));
  }
- return {FORMAT,VERSION,parseUserId,archiveUserIds,matchesArchiveSearch,points,direction,makePlan,valid,filename,safeFilenameLabel,lastAttempt,hysteresis,hasMeaningfulData,verificationCompletion,displayStatus,outcomes};
+
+ // Search only documented identity/metadata fields, never arbitrary register digits.
+ function comparisonFileMeta(x,variants,path,modified){
+  x=x&&typeof x==='object'?x:{};
+  const r=x.archiveRecord||x, v=r.verificationMetadata||{}, t=r.testConfiguration||{}, i=x.identification||{}, p=r.personalProfile||{};
+  const strings=(...values)=>[...new Set(values.flat(Infinity).filter(a=>typeof a==='string'||typeof a==='number').map(a=>String(a).trim()).filter(Boolean))];
+  const ids=[...new Set(variants.map(a=>parseUserId(a.words?.[30])).filter(n=>n!==null))];
+  const uids=strings(variants.map(a=>a.uid),x.chipUID,i.chipUID,r.chipUID);
+  const protocol=strings(x.recordId,r.id,x.uuid,r.uuid,x.protocolId);
+  const dut=strings(x.dutNumber,r.dutNumber,v.dutNumber,t.dutNumber,i.dutNumber,x.sensorNumber,r.sensorNumber,v.sensorNumber,t.sensorNumber,i.sensorNumber);
+  const name=strings(x.label,r.label,x.dutName,r.dutName,v.dutName,v.dut,t.dutName,t.name,i.dutName,v.project,x.sensorType,r.sensorType,i.sensorType);
+  const tags=strings(x.tags,r.tags,i.tags,v.tags,t.tags,x.tag,r.tag,v.tag,t.tag);
+  const addresses=strings(x.address,r.address,i.address,v.address,t.address,x.tagAddress,r.tagAddress,v.tagAddress,t.tagAddress);
+  const operator=strings(v.operator,t.operator,r.operator,p.operator,p.initials);
+  const version=strings(x.identification?.software?.version,r.software?.version);
+  const date=[x.nvmProgrammedAt,r.endedAt,x.endedAt,x.created,x.createdAt,x.exportedAt,x.at,r.startedAt,x.startedAt,...variants.map(a=>a.at)].find(a=>typeof a==='string'&&Number.isFinite(Date.parse(a)))||null;
+  const kind=x.format==='E70311-CALIBRATION-COMPLETE-v1'?'Kalibrierdatei komplett':r.format===FORMAT||r.schema===FORMAT?'Archiv · '+({calibration:'Abgleich',verification:'Nachmessung',output:'Ausgang',testlog:'Logging'}[r.type]||'Protokoll'):variants[0]?.kind||'Sensordatei';
+  return {path,ids,uids,protocol,dut,name,tags,addresses,operator,version,date,modified,kind,states:variants.map(a=>a.kind)};
+ }
+ function matchesComparisonFile(m,field,query){
+  const term=String(query??'').trim().toLowerCase();
+  if(!term)return true;
+  if(field==='userId'){const n=parseUserId(term);return n!==null&&m.ids.includes(n)}
+  const normalUid=s=>String(s).trim().toLowerCase().replace(/^0x/,'').replace(/[:\s-]/g,'');
+  if(field==='chipUid')return m.uids.some(a=>normalUid(a)===normalUid(term));
+  if(field==='protocolId')return m.protocol.some(a=>a.toLowerCase()===term);
+  if(field==='dut')return m.dut.some(a=>a.toLowerCase()===term);
+  const dates=m.date?[m.date,new Date(m.date).toLocaleDateString('de-CH')]:[];
+  const fields={name:[m.path,...m.name],tags:m.tags,addresses:m.addresses,date:dates,operator:m.operator,version:m.version};
+  const contains=a=>String(a).toLowerCase().includes(term);
+  if(field==='all'){
+   // A standalone number/hex word is an exact NVM ID or DUT number, not a substring.
+   if(/^(?:\d+|0x[0-9a-f]+)$/i.test(term))return (parseUserId(term)!==null&&m.ids.includes(parseUserId(term)))||m.dut.some(a=>a.toLowerCase()===term);
+   return [...Object.values(fields).flat(),...m.uids,...m.protocol,...m.dut,m.kind].some(contains);
+  }
+  return (fields[field]||[]).some(contains);
+ }
+ return {comparisonFileMeta,matchesComparisonFile,FORMAT,VERSION,parseUserId,archiveUserIds,matchesArchiveSearch,points,direction,makePlan,valid,filename,safeFilenameLabel,lastAttempt,hysteresis,hasMeaningfulData,verificationCompletion,displayStatus,outcomes};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_ARCHIVE_CORE;
 if(typeof window!=='undefined')window.ELMOS_ARCHIVE_CORE=ELMOS_ARCHIVE_CORE;

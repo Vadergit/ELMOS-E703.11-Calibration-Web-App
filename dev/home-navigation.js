@@ -58,6 +58,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
  }
  function requestTarget(target){
   if(navigating)return false;
+  if(window.ELMOS_MODULAR?.isOpen?.())return window.ELMOS_MODULAR.home(target);
   targetView=target;
   const s=situation(),dialog=$('guidedHomeConfirm');
   if(!s.critical&&!s.unfinished)return target==='classic'?classicNow():homeNow();
