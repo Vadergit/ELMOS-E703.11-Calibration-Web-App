@@ -2651,7 +2651,8 @@ if(typeof document!=='undefined') (function UI(){
  // SSC Recovery shares this page's physical Web Serial connection. A modal
  // owns an exclusive raw-stream lease; the existing reader is never replaced.
  let recoveryLease=null,recoveryAcquiring=false,recoveryNeedsRefresh=false,stabilityReconnectHold=false;
- let recoveryManualRequest=null;
+ let recoveryManualRequest=null,recoveryRetryProof=null;
+ const recoveryRetryAllowed=()=>!!($('sscRecoveryDialog')?.open&&recoveryRetryProof?.port===st.port&&recoveryRetryProof?.session===st.sessionIndex&&st.port&&!recoveryBlocked());
  const manualRecoveryAllowed=()=>!!($('sscRecoveryDialog')?.open&&recoveryManualRequest?.port===st.port&&recoveryManualRequest?.session===st.sessionIndex&&st.port);
  let programmerBusy=false;
  const recoveryBlocked=()=>recoveryLease||recoveryAcquiring;
@@ -2769,13 +2770,14 @@ if(typeof document!=='undefined') (function UI(){
   if(demoEnabled)return deny('demo','SSC Recovery ist im Demo-Modus nicht verfügbar.');
   if(!st.port||!st.readerAlive)return deny('no-usb','ESP32-C3 SuperMini zuerst mit dem Kalibrierassistenten verbinden.');
   if(st.adapterKind!=='bridge'||st.bridgeBoard==='Arduino Pro Micro')return deny('unsupported','SSC Recovery wird aktuell nur mit ESP32-C3 SuperMini unterstützt, nicht mit SSP3 oder Pro Micro.');
-  if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh)return deny('busy','Recovery bzw. erneute Sensorprüfung läuft bereits.');
+  if(programmerBusy||recoveryBlocked())return deny('busy','Recovery oder Programmer-Vorgang läuft bereits.');
+  if(recoveryNeedsRefresh&&!(recoveryRetryAllowed()))return deny('refresh','Recovery beendet. Zur Aufgabenauswahl zurückkehren, um den Sensor erneut zu identifizieren.');
   if((st.chip||st.readOnlySensor)&&!(manualRecoveryAllowed()))return deny('communicating','Sensor antwortet momentan. Bei instabiler Verbindung oben «Instabile Verbindung für Recovery freigeben» wählen.');
   if(autoReconnectBusy)return deny('auto-draining','Letzter Auto-Connect-Versuch wird abgeschlossen. Weitere Versuche sind pausiert.');
   if(recoveryBusy())return deny('busy','Laufender Sensorvorgang oder ungesicherte Abgleichdaten. Zuerst abschliessen.');
   if(st.adapterNoReply||st.bridgeBoard!=='ESP32-C3 SuperMini')return deny('adapter','ESP32-USB-Kommunikation noch nicht bestätigt. Programmer prüfen.');
   if(!debugTrace.bridgeInfo?.capabilities?.includes('RECOVERY_R5_EXPLICIT'))return deny('firmware','Kompatible Kombi-Firmware mit R5-Recovery auf dem ESP32 installieren.');
-  return {allowed:true,code:'ready',message:manualRecoveryAllowed()?'Manuelle Recovery freigegeben · Live-Abfragen pausiert. Zuerst wird ausschliesslich gesucht und gelesen.':'ESP32-C3 verbunden · SSC nicht erreichbar. Recovery kann gestartet werden.'};
+  return {allowed:true,code:'ready',message:(recoveryRetryAllowed())?'Vorherige Suche ohne Reparatur beendet. Erneute Suche möglich; Auto-Connect bleibt pausiert.':manualRecoveryAllowed()?'Manuelle Recovery freigegeben · Live-Abfragen pausiert. Zuerst wird ausschliesslich gesucht und gelesen.':'ESP32-C3 verbunden · SSC nicht erreichbar. Recovery kann gestartet werden.'};
  }
 
  async function acquireRecoveryPort(){
@@ -2798,7 +2800,7 @@ if(typeof document!=='undefined') (function UI(){
     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,liveUserIdProof:null,calibrationPreflight:null,plcAddressVerified:false,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,calImage:null,calStaged:false,calVerified:false,nvmDone:false});
     recoveryNeedsRefresh=true;cancelAutoReconnect();renderStatus();
    }
-   const lease={physical,controller:null,entered:false,exit:false,tail:'',released:false,rxError:false};
+   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false};
    const readable=new ReadableStream({start(controller){lease.controller=controller},cancel(){lease.controller=null}});
    const writable=new WritableStream({async write(bytes){
     if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
@@ -2806,8 +2808,9 @@ if(typeof document!=='undefined') (function UI(){
     if(!/^(VERSION|RECOVERY START|REPAIR PLAN|REPAIR [0-9A-F]{12} [0-9A-F]{4}|RECOVERY EXIT)$/.test(command))throw Error('Recovery-Befehl nicht freigegeben');
     if(command==='RECOVERY START'){
      if(st.chip||st.readOnlySensor)throw Error('Kommunikation bereits aufgebaut – keine Recovery nötig.');
-     lease.entered=true;
+     lease.entered=true;recoveryRetryProof=null;
     }
+    if(/^REPAIR [0-9A-F]{12} [0-9A-F]{4}$/.test(command)){lease.repairSent=true;recoveryRetryProof=null;}
     const writer=physical.writable.getWriter();try{await writer.write(bytes)}finally{writer.releaseLock()}
    }});
    recoveryLease=lease;recoveryAcquiring=false;
@@ -2817,6 +2820,7 @@ if(typeof document!=='undefined') (function UI(){
     if(recoveryLease!==lease)return;
     if(lease.entered&&!lease.exit)throw Error('Recovery-Modus nicht bestätigt beendet. USB bleibt gesperrt; Diagnose exportieren.');
     recoveryLease=null;lease.released=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;
+    if(lease.entered)recoveryRetryProof=lease.exit&&!lease.repairSent?{port:physical,session:st.sessionIndex}:null;
     // All prior chip data and write proofs are stale after experimental resets.
     if(lease.entered){
      recoveryNeedsRefresh=true;
@@ -2900,11 +2904,11 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main6" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main7" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
-    dialog.close();recoveryManualRequest=null;$('sscRecoveryOverride').disabled=false;$('sscRecoveryOverride').textContent='Instabile Verbindung für Recovery freigeben';
+    dialog.close();recoveryManualRequest=null;recoveryRetryProof=null;$('sscRecoveryOverride').disabled=false;$('sscRecoveryOverride').textContent='Instabile Verbindung für Recovery freigeben';
     if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive){st.iface='plc';$('iface').value='plc';lsSet('elmos8-iface','plc');await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}}
     if(st.chip&&!st.manualLivePause)startLive();else if(!st.chip||!st.uid?.hex)scheduleAutoReconnect();renderStatus();
    };

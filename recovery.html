@@ -80,7 +80,7 @@ function checkpointKey(id){return KEY+'.sensor.'+id;}
  function saveCheckpoint(state){const obj={schema:1,state,uid,started,firmware,original:validImage(base),target,plan,changes};const own=loadCheckpoint(checkpointKey(uid));if(previous&&previous.uid!==uid){archiveCheckpoint(previous);if(!loadCheckpoint(checkpointKey(previous.uid)))putVerified(checkpointKey(previous.uid),previous);}if(own&&(own.started!==started||own.state!==state))archiveCheckpoint(own);else if(!own&&previous?.uid===uid&&previous.started!==started)archiveCheckpoint(previous);putVerified(checkpointKey(uid),obj);putVerified(KEY,obj);previous=obj;}
 function setStatus(s,step){$('status').textContent=s;if(step!==undefined)$('progress').value=step;renderActivity();}
 function getEligibility(){if(!embedded||!hostBridge?.eligibility)return {allowed:false,code:'external',message:'SSC Recovery über die Aufgabenauswahl im Kalibrierassistenten öffnen.'};try{return hostBridge.eligibility()}catch(e){return {allowed:false,code:'unknown',message:'Verbindungsstatus nicht verfügbar.'};}}
-function sync(){const eligible=getEligibility();const check=phase==='idle'&&!port&&!unsafe;const availability=$('availability');availability.hidden=!check;if(check&&availability.textContent!==eligible.message)availability.textContent=eligible.message;$('start').disabled=!check||!eligible.allowed;$('download').disabled=!lines.length&&!previous&&!unsafe;$('start').textContent=['connecting','version','search','plan','review','repair','exiting','closing'].includes(phase)?'Recovery läuft …':'Sensor suchen & NVM prüfen';renderActivity();}
+function sync(){const eligible=getEligibility();const check=phase==='idle'&&!port&&!unsafe;const availability=$('availability');availability.hidden=!check;if(check&&availability.textContent!==eligible.message)availability.textContent=eligible.message;$('start').disabled=!check||!eligible.allowed;$('download').disabled=!lines.length&&!previous&&!unsafe;$('start').textContent=['connecting','version','search','plan','review','repair','exiting','closing'].includes(phase)?'Recovery läuft …':check&&confirmedExit&&!writeSent&&!success?'Erneut suchen & NVM prüfen':'Sensor suchen & NVM prüfen';renderActivity();}
 function elapsedText(ms){const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')+' s';}
 function renderActivity(now=Date.now()){
  const active=['connecting','version','search','plan','review','repair','exiting','closing'].includes(phase);
@@ -164,7 +164,7 @@ function finishWithoutWrite(msg){$('repairReview').hidden=true;reason=msg;phase=
     if(snapshotVerified()){snapshotProofAt=Date.now();setStatus('64 NVM-Wörter und CRC bestätigt · Abschluss der Suche',2);}
    }
   if(line.startsWith('END ')){
-   if(!uid||!initialCrc||!line.includes('result=UID_RECOVERED')){finishWithoutWrite('Keine verifizierte Sensoridentität bzw. kein gültiges NVM. Nichts geschrieben.');return;}
+   if(!uid||!initialCrc||!line.includes('result=UID_RECOVERED')){finishWithoutWrite((!uid?'Keine Sensor-UID empfangen.':Object.keys(first).length!==64?'Sensor-UID '+uid+' erkannt, aber nur '+Object.keys(first).length+'/64 NVM-Wörter empfangen.':!initialCrc?'Sensor-UID '+uid+' erkannt, 64 NVM-Wörter empfangen, CRC-/UID-Prüfung nicht bestätigt.':'Sensor-UID und NVM empfangen, Firmware-Abschluss nicht bestätigt.')+' Firmware: '+line+' Nichts geschrieben.');return;}
    try{validImage(first);}catch(e){finishWithoutWrite(e.message);return;}
    beginReadOnlyPlan('firmware END confirmed');
   }

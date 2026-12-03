@@ -1,3 +1,8 @@
+## v0.7.391 – Wiederholbare SSC-Recovery-Suche
+
+- Nach bestätigtem Recovery-Exit ohne Reparaturbefehl kann die Suche am gleichen Port/in derselben Sitzung erneut gestartet werden. Live/Auto-Connect bleiben pausiert. Nach Reparatur oder unbestätigtem Exit keine automatische Freigabe; Rückkehr und erneute Identifikation erforderlich.
+- Fehlermeldung unterscheidet UID, Anzahl NVM-Wörter, CRC-Prüfung und Firmware-Abschluss. Keine Änderung der Firmware oder Schreibschutzlogik. Hardwareprüfung ausstehend.
+
 ## v0.7.390 – SSC Recovery bei instabiler Verbindung
 
 - SSC-Recovery-Dialog pausiert Live-Messung und Auto-Connect. Explizite, port- und sitzungsgebundene Freigabe für instabile Verbindung; laufende Schreibvorgänge und ungesicherte Messpunkte bleiben geschützt. Vor Übernahme wird die Befehlswarteschlange geleert und die alte Sensoridentität verworfen. Separate NVM-Reparaturbestätigung unverändert.
