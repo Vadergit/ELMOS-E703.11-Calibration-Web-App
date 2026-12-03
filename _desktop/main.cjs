@@ -77,7 +77,7 @@ async function presentUpdate(){
   if(!await updateSafe()||!updatePending)return;
   const p=updatePending;updatePending=null;
   if(p.kind==='available'){
-   if(p.release.beta&&!updatePrefs.includeBeta)return;
+   if((!p.manual&&!updatePrefs.automatic)||(p.release.beta&&!updatePrefs.includeBeta))return;
    const r=p.release;
    const choice=await dialog.showMessageBox(main,{type:'info',title:'ELMOS Desktop · Software-Update',message:'Neue Desktop-Version verfügbar'+(r.beta?' (BETA)':''),
     detail:'Installiert: v'+info.webVersion+' · Build-ID '+(info.runId||'lokal')+'\nNeu: v'+r.version+' · Build-ID '+r.runId+'\n\nWas ist neu?\n'+updates.notesText(r.notes)+'\n\nDie Installation erfolgt nur manuell. Vorher Abgleich beenden und Programm schliessen.',
@@ -92,7 +92,7 @@ async function checkUpdates(manual=false){
  updateBusy=true;updatePrefs.lastCheck=Date.now();saveUpdatePrefs();
  try{
   const r=await updates.check(info,{platform:process.platform,arch:process.arch,includeBeta:updatePrefs.includeBeta});
-  if(r&&(!r.beta||updatePrefs.includeBeta))updatePending={kind:'available',release:r,manual};
+  if(r&&(manual||updatePrefs.automatic)&&(!r.beta||updatePrefs.includeBeta))updatePending={kind:'available',release:r,manual};
   else if(manual)updatePending={kind:'current',manual:true};
  }catch(e){if(manual)updatePending={kind:'error',manual:true};console.warn('Desktop update check:',e.message);}
  finally{updateBusy=false;void presentUpdate();}

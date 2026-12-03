@@ -97,15 +97,15 @@ jobs:
           missing=[n for n in required if checks.get(n)!='success']
           if missing: raise SystemExit('Draft release blocked; checks not successful: '+', '.join(missing))
           PY
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: installers-*
-          path: installers
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: installers
       - name: Create separate draft prerelease, never replace firmware or existing releases
         env:
           GH_TOKEN: ${{ github.token }}
