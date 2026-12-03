@@ -8324,7 +8324,91 @@ if(typeof document!=='undefined') (function UI(){
   if(!$('calRamStageMsg').classList.contains('success')||$('dspRiskDialog')?.open)return result('stopped','RAM-Status prüfen, bevor es weitergeht.');
   return result('ready','RAM erfolgreich rückgelesen.');
  }
+ // Recovery phase 1: export a UID-bound snapshot; never replay raw registers.
+ function recoveryContext(){
+  const rec=window.ELMOS_ARCHIVE?.current;
+  if(rec?.type!=='calibration'||st.nvmDone||demoEnabled||!rec.chipUID)return null;
+  if(st.uid?.hex&&st.uid.hex!==rec.chipUID)return null;
+  const checkpoint=storedCalibrationCheckpoint(rec.chipUID);
+  return {rec,uid:rec.chipUID,checkpoint};
+ }
+ async function saveRecoverySnapshot(guided){
+  const context=recoveryContext(),R=window.ELMOS_CALIBRATION_RECOVERY;
+  if(!context||!R)throw Error('Kein eindeutig zugeordneter, unvollständiger Abgleich verfügbar.');
+  if(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting)throw Error('Sensorvorgang noch aktiv.');
+  const {rec,uid,checkpoint}=context;
+  const proof=activePreflight();
+  const points=st.uid?.hex===uid&&st.calpoints.length?structuredClone(st.calpoints):structuredClone(checkpoint?.points||[]);
+  const draft=proof&&points.length?{version:1,uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points,at:new Date().toISOString()}:checkpoint;
+  const online=!!(st.chip&&st.port&&st.uid?.hex===uid&&!st.closing);
+  let ram=null,ramStatus='nicht verfügbar',identityMismatch=false;
+  if(online){
+   const port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
+   stopLive();st.calTask=true;
+   try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+    if(await readCalibrationUid()!==uid){identityMismatch=true;throw Error('Hardware-UID gewechselt.');}
+    const words=await readCalibrationProfile();
+    for(const addr of [...CAL_REGS,0xA0,0xA2])words[addr]=await readReg(addr);
+    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||await readCalibrationUid()!==uid){identityMismatch=true;throw Error('Sensor während Sicherung gewechselt.');}
+    ram=words;ramStatus='rückgelesen';
+   }catch(error){
+    if(identityMismatch||st.port!==port||st.sessionIndex!==session||(st.uid?.hex&&st.uid.hex!==uid))throw error;
+    ramStatus='Lesefehler: '+String(error.message||error);
+   }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
+  }
+  const current=recoveryContext();
+  if(!current||current.rec!==rec)throw Error('Abgleich während Sicherung gewechselt.');
+  const snapshot=debugValue({guided,draft,points,ram,ramStatus,
+   cachedMeasurementRam:draft?.ram||null,originalNvm:draft?.words||rec.initial?.nvm?.words||null,
+   targetNvm:online?st.calImage?.after||null:null,
+   coefficientFit:online?st.calfit:null,verification:online?st.calValidation:null,
+   equipment:rec.equipment,archiveId:rec.id,events:rec.events,
+   nvmState:{done:false,requiresFreshRead:true},settings:calibrationReferenceSnapshot()});
+  const raw=await R.seal({hardwareUid:uid,calibrationUuid:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rec.id)?rec.id:crypto.randomUUID(),appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,snapshot});
+  const saved=await R.store(localStorage,raw,{hardwareUid:uid,demo:false});
+  download(saved.filename,raw);
+  return saved.body;
+ }
+ async function findRecoverySnapshots(){
+  const R=window.ELMOS_CALIBRATION_RECOVERY;
+  if(!R||demoEnabled||!st.chip||!st.port||!st.uid?.hex)return {found:[],invalid:[]};
+  const uid=st.uid.hex,port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
+  const indexed=await R.list(localStorage,{hardwareUid:uid,demo:false});
+  if(!indexed.found.length&&!indexed.invalid.length)return indexed;
+  if(newCalibrationBlocker())throw Error('Sensorvorgang aktiv. Recovery-Suche erneut versuchen.');
+  stopLive();st.calTask=true;
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Hardware-UID nicht bestätigt.');
+   return indexed;
+  }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
+ }
+ async function restoreRecoveryPoints(raw){
+  const R=window.ELMOS_CALIBRATION_RECOVERY,uid=st.uid?.hex;
+  if(!R||!uid||demoEnabled||!st.chip||!st.port||st.calpoints.length||window.ELMOS_ARCHIVE?.active)throw Error('Für Recovery ist ein freier, verbundener Sensor ohne aktiven Abgleich erforderlich.');
+  if(newCalibrationBlocker())throw Error('Sensorvorgang aktiv.');
+  const body=await R.open(raw,{hardwareUid:uid,demo:false});
+  const draft=body.snapshot.draft;
+  if(!draft||!Array.isArray(draft.points)||!draft.points.length)throw Error('Keine bestätigten Messpunkte in dieser Sicherung. Datei bleibt erhalten.');
+  const port=st.port,session=st.sessionIndex;
+  if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Sensor gewechselt.');
+  if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup()||!CAL.sameNvmImage(draft.words,st.nvmBackup))throw Error('Aktuelles Original-NVM stimmt nicht mit der Sicherung überein. Keine automatische Wiederherstellung.');
+  const proof=await calibrationPreflight({restoringDraft:true});
+  if(!proof||!CAL.checkpointMatches(draft,{uid,words:proof.words,ram:proof.ram,gains:st.staged,reference:proof.reference})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()&&JSON.stringify(p.gains)===JSON.stringify(st.staged)))throw Error('RAM-Messprofil, AFE oder Referenzen stimmen nicht überein. Sicherung bleibt erhalten. Automatische RAM-Wiederherstellung noch nicht freigegeben.');
+  if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
+  await window.ELMOS_ARCHIVE.ensureCalibration();
+  if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor während Archivierung gewechselt.');
+  st.points={lo:null,hi:null};
+  for(const p of draft.points)if(p.kind==='lo'||p.kind==='hi')st.points[p.kind]={v:p.adc_s,pressure:p.pressure,unit:p.unit,name:p.name,gains:{...p.gains},at:p.at};
+  st.calpoints=structuredClone(draft.points);
+  invalidateCalculation('Recovery: DSP und NVM-Freigabe erneut prüfen.');
+  refreshPoints();
+  await window.ELMOS_ARCHIVE.event('calibration_points_restored',{points:st.calpoints,uid,recoveryUuid:body.calibrationUuid});
+  return true;
+ }
  window.ELMOS_GUIDED_API=Object.freeze({
+  recoveryAvailable:()=>!!recoveryContext(),saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
   runGuidedFixedFit,
   autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
   autoSetSupply:async(expected,code)=>{
