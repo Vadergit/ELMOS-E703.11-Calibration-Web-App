@@ -42,7 +42,7 @@ const ELMOS_SENSOR_COMPARE_EXPORT=(()=>{
   document.getElementById('scPrintReport')?.remove();
   const root=el('article');root.id='scPrintReport';
   const header=el('header',undefined,'sc-print-header'),heading=el('div');
-  heading.append(el('h1','ELMOS E703.11 · Sensorvergleich'),el('p','Erstellt: '+new Date().toLocaleString('de-CH')+' · Alle Werte, unabhängig vom Bildschirmfilter.'));
+  heading.append(el('h1','ELMOS E703.11 · Sensorvergleich'),el('p','Erstellt: '+new Date().toLocaleString('de-CH')));
   header.append(heading);
   const logoSrc=window.ELMOS_REPORT_LOGO?.read?.();let logo=null;
   if(logoSrc){logo=el('img',undefined,'sc-print-logo');logo.alt='Firmenlogo';const height=window.ELMOS_REPORT_LAYOUT?.read?.()?.logoHeight;logo.style.maxHeight=['8','12','18','24','30'].includes(height)?height+'mm':'18mm';logo.src=logoSrc;header.append(logo);}
