@@ -1,0 +1,2 @@
+# DEV NVM matrix 1
+ESP32 v0.30 only; test sensor; 4/12/60 profiles. Regular start at 100 kBd, automatic R5 repair only after explicit no-answer diagnosis; exact original restore and cold-start verification after each profile. If the UID, CRC, R5 terminal state or restore is unconfirmed, stop without additional writes. No physical VDD measurement. No hardware validation yet. Use settings → expert mode → One-Wire lab. Separate local lab checkpoint, not the normal calibration app.
