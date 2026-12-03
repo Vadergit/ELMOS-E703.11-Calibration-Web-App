@@ -19,3 +19,11 @@ for(const r of rows){
 }
 const bad=w.slice();bad[30]=3;bad[63]=C.crc16(bad);assert.throws(()=>M.plan(C,w,w,bad,uid));
 console.log('60 valid variants, recovery plans and exact restore passed');
+
+const banner='ELMOS ESP32-C3 Recovery Lab 0.19-R5 NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY TROUBLESHOOTING_ONLY COMBINED=0.21';
+assert.equal(M.recoveryBanner(banner),'0.21');
+assert.equal(M.recoveryBanner('ELMOS ESP32-C3 Recovery Lab 0.19-R5 COMBINED=0.30 TROUBLESHOOTING_ONLY NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY'),'0.30');
+assert.equal(M.recoveryBanner(banner.replace('EXPLICIT_REPAIR_ONLY','AUTO')),null);
+assert.equal(M.recoveryBanner(banner.replace('0.21','0.99')),null);
+assert.equal(M.recoveryBanner(banner+' COMBINED=0.30'),null);
+console.log('R5 actual banner and rejection cases passed');

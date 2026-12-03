@@ -39,6 +39,14 @@ const ELMOS_MATRIX=(()=>{
   if(ready.targetCrc!==hex(target[63])||diff.length!==changes.length||diff.some(d=>!changes.some(c=>c.index===d.index&&c.before===d.before&&c.after===d.after)))throw Error('Recovery-Plan weicht von erwarteter Reparatur ab.');
   return target;
  }
- return {same,plan,variants,repairTarget,verifyRecovery};
+ // The R5 banner reports its own integration version, not the normal
+ // bridge version. Require the exact capability tokens independently of order.
+ function recoveryBanner(line){
+  if(typeof line!=='string'||!/^ELMOS ESP32-C3 Recovery Lab 0\.19-R5\b/.test(line))return null;
+  const tokens=line.trim().split(/\s+/),versions=tokens.filter(t=>/^COMBINED=/.test(t));
+  if(versions.length!==1||!/^COMBINED=0\.(?:2[0-9]|30)$/.test(versions[0])||!tokens.includes('NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY')||!tokens.includes('TROUBLESHOOTING_ONLY'))return null;
+  return versions[0].slice(9);
+ }
+ return {same,plan,variants,repairTarget,verifyRecovery,recoveryBanner};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_MATRIX;

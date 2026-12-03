@@ -8899,6 +8899,7 @@ if(typeof document!=='undefined') (function UI(){
   $('owLabClose').disabled=owLabBusy;
   if(r?.combinationMode){$('owLabContinue').hidden=true;$('owLabFinish').hidden=true;$('owLabCompare').hidden=true;$('owLabManual').hidden=true;$('owLabMatrixResults').textContent=(r.combinations||[]).map(x=>x.id+' / '+x.result+' / Recovery '+(x.recovery||'–')+' / Original '+(x.restored?'OK':'–')).join('\n');}
   if($('owLabCombinationStop'))$('owLabCombinationStop').disabled=!owLabBusy;
+  if($('owLabCombinationResume')){$('owLabCombinationResume').hidden=!(r?.combinationMode&&phase==='write-uncertain');$('owLabCombinationResume').disabled=owLabBusy||!owLabLoaded;}
   $('owLabExport').disabled=!r||!owLabLoaded;
   $('owLabExport').textContent='Vollständiges Testprotokoll exportieren ('+owLabJournal.length+' Einträge)';
  }
@@ -9388,7 +9389,7 @@ if(typeof document!=='undefined') (function UI(){
   const r=owLabRecord,uid=r.uid;
   if(!owLabNoAnswer('bridge')||st.chip||st.readOnlySensor)throw Error('Kein eindeutiger PLC-Ausfall für automatische R5-Recovery.');
   r.phase='write-uncertain';entry.recovery='running';await owLabCheckpoint('R5-Recovery: erwartetes NVM und UID gesichert.');
-  const p=await acquireRecoveryPort(true);let reader=null,writer=null,buf='',queue=[],exited=false;
+  const p=await acquireRecoveryPort(true);let reader=null,writer=null,buf='',queue=[],exited=false,searchSent=false;
   const lines=entry.recoveryLines=[];
   const hex=v=>h(v,2);
   const readLine=async(deadline)=>{
@@ -9404,9 +9405,10 @@ if(typeof document!=='undefined') (function UI(){
   const until=async(fn,ms)=>{const end=Date.now()+ms;while(true){const line=await readLine(end);if(/^(RECOVERY_BLOCKED|REPAIR_BLOCKED|REPAIR_UNCERTAIN|REPAIR_POSTBOOT_UNVERIFIED|RECOVERY_EXIT_BLOCKED)/.test(line))throw Error(line);const result=fn(line);if(result)return result;}};
   try{
    await p.open();reader=p.readable.getReader();writer=p.writable.getWriter();
-   await send('VERSION');await until(line=>/ELMOS ESP32-C3 Recovery Lab.*COMBINED=0\.30\b.*NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY/.test(line),10000);
+   await send('VERSION');entry.recoveryFirmware=await until(line=>{if(line.startsWith('ELMOS ESP32-C3 Recovery Lab')){const version=ELMOS_MATRIX.recoveryBanner(line);if(!version)throw Error('R5-Banner nicht unterstützt: '+line);return version;}return null;},10000);
+   await owLabCheckpoint('R5-Protokoll bestätigt: COMBINED='+entry.recoveryFirmware);
    const first=Array(64).fill(null),base=Array(64).fill(null),changes=[];let detected=null,crcOk=false;
-   await send('RECOVERY START');
+   searchSent=true;await send('RECOVERY START');
    await until(line=>{
     let m;if((m=line.match(/^RECOVERED UID=([0-9A-F]{12}) /))){detected=m[1];if(detected!==uid)throw Error('R5 hat eine andere UID erkannt. Kein Reparaturbefehl.');}
     if((m=line.match(/^NVM index=(\d+) word=([0-9A-F]{4})$/))&&+m[1]<64)first[+m[1]]=parseInt(m[2],16);
@@ -9431,7 +9433,7 @@ if(typeof document!=='undefined') (function UI(){
    exited=true;entry.recovery='verified';return target;
   }finally{
    try{writer?.releaseLock()}catch{}
-   if(exited){try{await reader?.cancel();reader?.releaseLock();}catch{}await p.close();recoveryNeedsRefresh=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;}
+   if(exited||!searchSent){try{await reader?.cancel();reader?.releaseLock();}catch{}await p.close();recoveryNeedsRefresh=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;}
    else{entry.recovery='unconfirmed';await owLabCheckpoint('R5 nicht vollständig beendet. USB bleibt gesperrt; keine Wiederholung.');}
   }
  }
@@ -9447,27 +9449,36 @@ if(typeof document!=='undefined') (function UI(){
   if(plan.changes.length){await owLabWrite(plan);r.writeCount=(r.writeCount||0)+plan.changes.length;}
   else{r.programmed=before.slice();r.verified=true;r.phase='written';}
  }
- async function owLabCombinationRun(){
+ async function owLabCombinationRun(resume=false){
   const oldAuto=autoReconnectEnabled;let message='',port;
   try{
    owLabAssertIdle();
-   if(!owLabLoaded||owLabPending())throw Error('Offener Test oder unklarer Schreibzustand: zuerst Protokoll exportieren.');
+   if(!owLabLoaded||(!resume&&owLabPending()))throw Error('Offener Test oder unklarer Schreibzustand: zuerst Protokoll exportieren.');
+   if(resume&&(!owLabRecord?.combinationMode||owLabRecord.phase!=='write-uncertain'||owLabRecord.uid!==st.uid?.hex||!Array.isArray(owLabRecord.original)||!Array.isArray(owLabRecord.selected)))throw Error('Kein passender unterbrochener Matrixtest für diese UID.');
    if(!st.port||!st.chip||!st.uid?.hex||!owLabFwMatches('bridge',['0.30'])||!factoryResetBridgeReady()||!debugTrace.bridgeInfo?.capabilities?.includes('RECOVERY_R5_EXPLICIT'))throw Error('ESP32-C3 v0.30 mit R5 und bestätigtem GPIO10-Kaltstart verbinden.');
-   const limit=Number($('owLabCombinationLimit').value);
+   const limit=resume?owLabRecord.selected.length:Number($('owLabCombinationLimit').value);
    if(![4,12,60].includes(limit))throw Error('Ungültiges Testlimit.');
-   if(!window.confirm('Entbehrlicher Sensor '+st.uid.hex+'? Bis zu '+limit+' NVM-Kombinationen, automatische Kaltstarts und UID-/CRC-geprüfte R5-Reparatur bei bestätigtem PLC-Ausfall. Original wird nach jedem Test wiederhergestellt. Bei unklarem Zustand bleibt der Test stehen. Versorgung sicherstellen.'))return;
+   if(!window.confirm((resume?'Fortsetzung nach manueller Recovery: Original wird vollständig gelesen und vor jedem weiteren Schreiben geprüft. ':'')+'Entbehrlicher Sensor '+st.uid.hex+'? Bis zu '+limit+' NVM-Kombinationen, automatische Kaltstarts und UID-/CRC-geprüfte R5-Reparatur bei bestätigtem PLC-Ausfall. Original wird nach jedem Test wiederhergestellt. Bei unklarem Zustand bleibt der Test stehen. Versorgung sicherstellen.'))return;
    port=st.port;const uid=st.uid.hex;
    owLabBusy=true;combinationStop=false;autoReconnectEnabled=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;cancelAutoReconnect();
-   owLabRecord={schema:1,runId:'nvm-matrix-'+Date.now(),uid,appVersion:document.body.dataset.appVersion,combinationMode:true,phase:'preparing',original:null,programmed:null,combinations:[],events:[],snapshots:[],attempts:[],createdAt:new Date().toISOString(),writeCount:0};
-   owLabJournal=[];owLabStorageError='';
+   if(!resume){owLabRecord={schema:1,runId:'nvm-matrix-'+Date.now(),uid,appVersion:document.body.dataset.appVersion,combinationMode:true,phase:'preparing',original:null,programmed:null,combinations:[],events:[],snapshots:[],attempts:[],createdAt:new Date().toISOString(),writeCount:0};owLabJournal=[];owLabStorageError='';}
    const r=owLabRecord;await owLabCheckpoint('Original und Hardwareverbindung prüfen.');
-   const original=await owLabRead();r.original=original.slice();r.programmed=original.slice();
-   const variants=ELMOS_MATRIX.variants(CAL,original,uid);
-   r.total=variants.length;r.selected=variants.slice(0,limit);await owLabCheckpoint('Original-NVM und alle ausgewählten Testkombinationen gesichert.');
+   const original=await owLabRead();
+   if(resume){
+    if(!ELMOS_MATRIX.same(original,r.original))throw Error('Original-NVM nicht exakt wiederhergestellt. Kein weiterer Matrix-Schreibvorgang.');
+    const fresh=ELMOS_MATRIX.variants(CAL,original,uid).slice(0,limit);
+    if(fresh.length!==r.selected.length||fresh.some((x,i)=>x.id!==r.selected[i].id||!ELMOS_MATRIX.same(x.words,r.selected[i].words)))throw Error('Gespeicherte Matrix weicht vom aktuellen Plan ab.');
+    r.resumedWith=document.body.dataset.appVersion;r.phase='prepared';
+    await owLabCheckpoint('Manuelle Wiederherstellung bestätigt. Unvollständige Kombination wird wiederholt.');
+   }else{
+    r.original=original.slice();const variants=ELMOS_MATRIX.variants(CAL,original,uid);r.total=variants.length;r.selected=variants.slice(0,limit);
+   }
+   r.programmed=original.slice();await owLabCheckpoint('Original-NVM und alle ausgewählten Testkombinationen gesichert.');
    await combinationReopen(port,'Original: regulärer Referenzstart');
    if(!st.chip||!factoryResetBridgeReady()||!ELMOS_MATRIX.same(await owLabRead(),original))throw Error('Original-NVM nicht regulär wiederverbindbar. Keine Matrixprogrammierung.');
    for(const variant of r.selected){
     if(combinationStop)break;
+    if(resume&&r.combinations.some(x=>x.id===variant.id&&x.restored))continue;
     const entry={...variant,result:'pending',recovery:null,restored:false};r.combinations.push(entry);
     owLabSetStage('program','Kombination '+variant.id+'/'+r.selected.length+' · NVM programmieren');r.phase='prepared';
     const current=await owLabRead();if(!ELMOS_MATRIX.same(current,original))throw Error('Original vor Test nicht bestätigt.');
@@ -9588,6 +9599,7 @@ if(typeof document!=='undefined') (function UI(){
  $('owLabClose').addEventListener('click',()=>{if(!owLabBusy)$('owLabDialog').close()});
  $('owLabDialog').addEventListener('cancel',e=>{if(owLabBusy)e.preventDefault()});
  $('owLabStart').addEventListener('click',()=>owLabRun('start'));
+ $('owLabCombinationResume').addEventListener('click',()=>owLabCombinationRun(true));
  $('owLabCombinationStop').addEventListener('click',()=>{combinationStop=true;owLabDetail='Stopp nach vollständiger Wiederherstellung des Originals angefordert.';owLabRender();});
  $('owLabContinue').addEventListener('click',()=>owLabRun('continue'));
  $('owLabManual').addEventListener('click',()=>{if(window.confirm('Sensorversorgung sicher trennen und wieder anschliessen; ESP32 v0.14 unverändert lassen. Danach wird der Start erneut geprüft.'))owLabRun('manual')});
