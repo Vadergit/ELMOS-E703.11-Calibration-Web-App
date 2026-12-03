@@ -11,13 +11,14 @@
   if(p.thermal.some(t=>!t||t.uid!==p.uid||!stages.includes(t.stage)||!Number.isFinite(t.temperature)||t.temperature< -40||t.temperature>125||!Number.isFinite(t.adc_t)||!validProfile(t.profile)||!Array.isArray(t.samples)||t.samples.length<3||t.samples.some(x=>!Number.isFinite(x)||x<=-32768||x>=32767)))throw Error('Temperaturreferenz ungültig.');
   return p;
  }
- function create(snapshot,id,stage='raw'){return validate({schema,id,uid:snapshot.uid,demo:snapshot.demo,userId:snapshot.userId,baseline:clone(snapshot.words),stage,revision:0,created:new Date().toISOString(),updated:new Date().toISOString(),draft:null,thermal:[],history:[]});}
+ function create(snapshot,id,stage='raw'){return validate({schema,id,uid:snapshot.uid,demo:snapshot.demo,userId:snapshot.userId,baseline:clone(snapshot.words),stage,revision:0,created:new Date().toISOString(),updated:new Date().toISOString(),draft:null,plan:null,thermal:[],history:[]});}
  function assertSensor(p,s){validate(p);if(p.uid!==s.uid||p.demo!==s.demo)throw Error('Falscher Sensor oder Demo-/Hardware-Modus.');if(!eq(p.baseline,s.words)||p.userId!==s.userId)throw Error('NVM oder gespeicherte User-ID wurde verändert. Projekt bleibt erhalten; neuen Abgleich anlegen.');return true;}
  function touch(p){p.revision++;p.updated=new Date().toISOString();return validate(p);}
- function saveDraft(p,s,d){assertSensor(p,s);if(d){if(p.draft&&!eq(p.draft,d))p.history.push({type:'draft',stage:p.stage,at:new Date().toISOString(),draft:clone(p.draft)});p.draft=clone(d);}return touch(p);}
+ function saveDraft(p,s,d){assertSensor(p,s);if(d){p.plan=clone(d.reference);if(p.draft&&!eq(p.draft,d))p.history.push({type:'draft',stage:p.stage,at:new Date().toISOString(),draft:clone(p.draft)});p.draft=clone(d);}return touch(p);}
  function stage(p,next){validate(p);if(!stages.includes(next))throw Error('Fertigungszustand ungültig.');if(next===p.stage)return p;if(p.draft)p.history.push({type:'mechanical-change',stage:p.stage,at:new Date().toISOString(),draft:clone(p.draft)});p.draft=null;p.stage=next;return touch(p);}
+ function setPlan(p,s,plan){assertSensor(p,s);if(p.draft)throw Error('Gesicherte Messpunkte vorhanden.');if(!plan||typeof plan!=='object'||Object.values(plan).some(v=>typeof v!=='string'))throw Error('Messplan ungültig.');p.plan=clone(plan);return touch(p);}
  function thermal(p,s,t){assertSensor(p,s);p.thermal.push({...clone(t),uid:p.uid,stage:p.stage});return touch(p);}
  function thermalStatus(t,s,stage){if(!s||t.uid!==s.uid)return 'nicht geprüft';if(t.stage!==stage)return 'Montage geändert – erneut prüfen';return eq(t.profile.ram,s.ram)?'Messprofil identisch':'Messprofil verändert – erneut prüfen';}
  function filename(p){validate(p);return 'ELMOS_UserID-'+String(p.userId).padStart(5,'0')+'_UID-'+p.uid+'_Projekt-'+p.id+'.json';}
- return {schema,validate,create,assertSensor,saveDraft,stage,thermal,thermalStatus,filename,key,clone,eq};
+ return {schema,validate,create,assertSensor,saveDraft,stage,setPlan,thermal,thermalStatus,filename,key,clone,eq};
 });

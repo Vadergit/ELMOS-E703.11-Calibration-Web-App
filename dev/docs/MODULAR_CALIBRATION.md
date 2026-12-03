@@ -1,4 +1,4 @@
-# Modularer Abgleich – DEV v0.7.368-M1
+# Modularer Abgleich – DEV v0.7.368-M2
 1. Sensor verbinden, Neues Projekt anlegen (physische Chip-UID + NVM-User-ID + UUID).
 2. Temperaturreferenzen auf der Heizplatte aufnehmen. Dies sind dokumentierte ADC_T-Rohreferenzen, keine eigenständige Temperaturkalibrierung.
 3. Fertigungszustand beim Einbau ändern. Druck/TK-Daten bleiben in Historie; Temperaturreferenzen sind prüfpflichtig.
@@ -7,3 +7,5 @@
 6. Berechnen und im bestehenden DSP-/NVM-Abgleich weiterarbeiten; keine zusätzliche Schreibfreigabe oder Zwischenprogrammierung.
 ## Grenzen M1
 Separate ADC_T-Referenzen werden nicht in einen neuen Temperaturkoeffizienten-Fit eingespeist. Mechanisch veränderte TK-Daten werden nicht automatisch übernommen. Bei geänderter NVM-Version wird das Projekt nicht wiederverwendet; nach bereits erfolgter NVM-Programmierung ist ein neues Projekt erforderlich. Reale Hardwareprüfung erforderlich.
+
+Messplan wird schon vor der ersten Aufnahme gespeichert. Eine optionale gewünschte User-ID kann für den normalen NVM-Schreibpfad vorgemerkt werden; die gespeicherte ID und physische UID bleiben unverändert bis zum bestätigten NVM-Schreiben.
