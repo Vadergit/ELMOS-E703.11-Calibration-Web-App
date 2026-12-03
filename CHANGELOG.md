@@ -1,3 +1,11 @@
+## v0.7.379 – Sensorbezogenes One-Wire-Recovery und Clipping-Standardwerte
+
+- Offene Recovery-Schreibzustände werden pro Chip-UID gespeichert; alte Sicherungen bleiben erhalten. Ein offener Vorgang eines anderen Sensors blockiert die neue Sensorsuche nicht.
+- Sensorsuche und vollständige UID-/CRC-/NVM-Prüfung erfolgen ohne NVM-Schreibbefehl. Bei einem offenen Vorgang desselben Sensors wird das NVM mit dem gespeicherten Original und Ziel verglichen; abweichende Abbilder bleiben gesperrt.
+- Reparaturplan und separate ausdrückliche Schreibfreigabe vor einer dauerhaften Kommunikationsreparatur. Hinweise zur R5-kompatiblen ESP32-Firmware aktualisiert; keine Firmware-Änderung.
+- Beim Aktivieren zuvor inaktiven analogen Clippings werden 5–95 % VDD eingesetzt (0.25/4.75 V bei 5 V). Aktive individuelle Grenzwerte bleiben erhalten.
+- Acht simulierte Recovery-Prüffälle bestanden; Hardwareprüfung und vollständige Regression ausstehend. Der Kommunikationsverlust nach der Umstellung auf den 4-ms-Startmodus ist noch nicht behoben.
+
 ## v0.7.371 – RAM-Funktionstest klar vor Abgleichbeginn kennzeichnen
 
 - Uninitialisierte ESP32-Sensoren ohne regulären Firmware-Kaltstartnachweis vor Abgleichbeginn ausdrücklich als RAM-Funktionstest bestätigen; Abbruch ohne neue Messungen möglich.
