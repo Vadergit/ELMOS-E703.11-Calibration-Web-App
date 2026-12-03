@@ -6241,13 +6241,14 @@ if(typeof document!=='undefined') (function UI(){
    if(uid!==st.uid.hex||request.session!==session||request.port!==port||
       !Array.isArray(before)||!before.every((v,i)=>v===original[i])||before.length!==64)
     throw Error('Vorschau gehört nicht zum aktuellen Sensor / NVM.');
-   const plan=restore?ELMOS_EXPERT.fullRestorePreview(CAL,original,request.backup,uid):ELMOS_EXPERT.factoryResetPreview(CAL,original,profile);
+   const communicationOnly=restore&&request.communicationOnly===true;
+   const plan=restore?(communicationOnly?ELMOS_EXPERT.communicationRestorePreview(CAL,original,request.backup,uid):ELMOS_EXPERT.fullRestorePreview(CAL,original,request.backup,uid)):ELMOS_EXPERT.factoryResetPreview(CAL,original,profile);
    if(!Array.isArray(after)||after.length!==64||!after.every((v,i)=>v===plan.after[i]))
     throw Error('Zielbild stimmt nicht mit dem erneut geprüften '+(restore?'Backup':'Reset-Profil')+' überein.');
    if(!plan.changes.length)return {unchanged:true};
    if(!expert.archiveCurrentNvm('Vor '+operation+' · '+(bridge?'ESP32-C3':'Original-SSP3')))throw Error('Original-Backup fehlt. Kein Schreiben.');
    expert.exportCurrent();
-   const record={schema:restore?'elmos-full-restore-v1':'elmos-factory-reset-v1',uid,profile,adapter,firmware:st.firmware,before:original.slice(),after:plan.after.slice(),
+   const record={schema:restore?'elmos-full-restore-v1':'elmos-factory-reset-v1',uid,profile,communicationOnly,adapter,firmware:st.firmware,before:original.slice(),after:plan.after.slice(),
     startedAt:new Date().toISOString(),state:'prepared',written:[]};
    persistFactoryReset(record);
    const same=()=>st.port===port&&st.sessionIndex===session&&st.adapterKind===adapter&&st.iface==='plc'&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
@@ -6317,8 +6318,15 @@ if(typeof document!=='undefined') (function UI(){
      st.calibrationPreflight=null;st.programmedSnapshot=null;st.liveUserIdProof=null;
      st.calibrationRamWorkspace=null;st.temperatureBaseline=null;st.calImage=null;
      standardDisplayRange=null;sensorDisplayRange=null;
-     lsSet(checkpointKey(uid),'');lsSet(displayProfileKey(uid),'');lsSet('elmos8-last-program','');
-     writeTemperatureRecord('profile',uid,null);writeTemperatureRecord('reference',uid,null);
+     lsSet(checkpointKey(uid),'');lsSet('elmos8-last-program','');
+     if(communicationOnly&&verified){
+      carryCalibrationDisplayProfile(record.before,record.after,uid);
+      const prior=readTemperatureRecord('profile',uid);
+      if(prior?.words&&CAL.sameNvmImage(prior.words,record.before))writeTemperatureRecord('profile',uid,{...prior,words:record.after.slice()});
+     }else{
+      lsSet(displayProfileKey(uid),'');
+      writeTemperatureRecord('profile',uid,null);writeTemperatureRecord('reference',uid,null);
+     }
      st.manualLivePause=true;
     }
     renderStatus();expert.refreshEEPROMViewer();
@@ -6363,7 +6371,7 @@ if(typeof document!=='undefined') (function UI(){
     for(const [i,a] of [[16,4],[17,6],[18,8],[19,10],[20,12],[22,16]]){
      const match=a===6&&record.profile==='dfn14'?
       (boot[a]&~3)===(record.after[i]&~3)&&[1,3].includes(boot[a]&3):
-      boot[a]===record.after[i];
+      a===6&&record.profile==='preserve'?CAL.oneWireBootRegisterMatches(record.after,boot[a],a,{startupAccess:true}):boot[a]===record.after[i];
      if(!match)throw Error('RAM-Bootregister 0x'+h(a)+' stimmt nicht mit dem Reset-Ziel überein.');
     }
     for(const [i,a] of [[21,14],[23,18],[24,20],[25,22],[26,24],[27,26],[28,28],[29,30],[30,0x6A],

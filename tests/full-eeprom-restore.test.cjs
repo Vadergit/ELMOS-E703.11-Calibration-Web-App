@@ -23,3 +23,6 @@ test('viewer uses independent guarded transaction with full readback and no cali
  assert.match(body,/fullRestorePreview\(CAL,original,request.backup,uid\)/);assert.match(body,/factoryResetEligible\(\)/);
  assert.match(body,/i<16\|\|i>63/);assert.match(body,/for\(let i=0;i<64;i\+\+\)/);assert.match(body,/NVM DISARM/);assert.doesNotMatch(body,/verificationComplete\(/);
 });
+
+test('default reset keeps SPI/I2C mode, address and startup_com; sets 4 ms',()=>{const w=backup();w[17]=0x7C01;w[18]=0x6123;w[63]=CAL.crc16(w);const p=E.factoryResetPreview(CAL,w);assert.equal(p.after[17],0x7C05);assert.equal(p.after[18],0x4123);assert.equal(p.after[63],CAL.crc16(p.after));});
+test('communication restore changes only startup fields and CRC, preserves calibration',()=>{const w=backup(),current=w.slice();current[17]=0x6C06;current[18]=0xE000;current[33]=777;current[63]=CAL.crc16(current);const p=E.communicationRestorePreview(CAL,current,{uid,words:w},uid);assert.deepEqual(p.changes.map(c=>c.index),[17,18,63]);assert.equal(p.after[17],0x6C02);assert.equal(p.after[18],0x4000);assert.equal(p.after[33],777);assert.equal(p.after[63],CAL.crc16(p.after));assert.throws(()=>E.communicationRestorePreview(CAL,current,{uid:'002000FDF6F6',words:w},uid),/UID/);});

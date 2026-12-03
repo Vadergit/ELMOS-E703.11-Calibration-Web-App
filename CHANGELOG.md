@@ -1,3 +1,9 @@
+## v0.7.383 – SPI-/I²C-Startkonfiguration erhalten
+
+- Factory Reset erhält standardmässig den vorhandenen SPI-/I²C-Modus, Adresse und startup_com; permanentes PLC wird für den Reset aktiviert und startup_plc bleibt 4 ms. Explizite Herstellerprofile bleiben verfügbar.
+- EEPROM Viewer bietet gezielte Wiederherstellung der ursprünglichen SPI-/I²C-Startkonfiguration aus einem UID-/CRC-geprüften Backup, mit Analogausgang und 4-ms-Startfenster. Nur NVM 17, 18 und CRC16 dürfen sich ändern; AFE/DSP und Factory-Daten bleiben unverändert. Bestehender Schreibschutz und Rückleseprüfung bleiben erhalten.
+- Kein Firmwarewechsel. Hardwaretest und vollständige Regression ausstehend; Ursache des Kommunikationsverlusts noch nicht bewiesen.
+
 ## v0.7.382 – Abgleich-Zwischensicherungen nach Abschluss deaktivieren
 
 - Nach vollständig bestätigtem NVM-Schreiben eines Abgleichs werden ältere Zwischensicherungen derselben Hardware-UID deaktiviert, auch wenn die spätere Neustartprüfung fehlschlägt. Das ist keine Hardwarefreigabe. Ein erfolgreich vorbereiteter neuer Abgleich deaktiviert ebenfalls ältere Entwürfe dieser UID. JSON-Dateien und lokale Sicherungen bleiben unverändert erhalten.

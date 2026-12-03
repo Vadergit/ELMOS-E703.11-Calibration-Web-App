@@ -47,14 +47,21 @@ const ELMOS_EXPERT=(()=>{
    return {s0:lo,s1:hi,fit};
   }catch(_){return null;}
  }
- function factoryResetPreview(CAL,before,profile='dual'){
+ function factoryResetPreview(CAL,before,profile='preserve'){
  const word=v=>Number.isInteger(v)&&v>=0&&v<=65535;
  if(!Array.isArray(before)||before.length!==64||!before.every(word)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('Original-NVM oder CRC ungültig');
- if(!['dfn14','bare','dual'].includes(profile))throw Error('Unbekanntes Reset-Profil');
+ if(!['preserve','dfn14','bare','dual'].includes(profile))throw Error('Unbekanntes Reset-Profil');
  // Elmos DS 25DS0170E.04, Table 6.6.1-1, pp. 81-83. Index = CM byte address / 2.
  const after=before.slice(0,16).concat(Array(48).fill(0));
  const defaults={16:0x1214,17:0x6C06,18:profile==='dfn14'?0x4000:0xC000,19:0x099F,20:0x100F,22:0x0880,24:0x48A0,25:0x2E56,26:0x04B4,27:0x0C80,28:0x0800,29:0x1154,32:0x1000,51:0x0F4D,52:0xBC8E,53:0xFC54};
  for(const [i,value] of Object.entries(defaults))after[Number(i)]=value;
+ // Default reset keeps interface/address/pin selection; only PLC prerequisites
+ // are intentionally enabled and the finite startup setting stays 4 ms.
+ if(profile==='preserve'){
+  after[17]=before[17]|4;
+  after[18]=before[18]&~0x3000;
+  after[19]=before[19]|0x0980;
+ }
  after[63]=CAL.crc16(after);
  if(!after.every(word)||before.slice(0,16).some((v,i)=>after[i]!==v)||CAL.crc8(after)!==(before[15]>>>8)||!CAL.oneWireStartupStatus(after).ok)throw Error('Factory-Schutz oder Schnittstellenprüfung fehlgeschlagen');
  return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
@@ -75,6 +82,23 @@ const ELMOS_EXPERT=(()=>{
   const address=(((after[17]>>8)&0x7E)|((after[19]&0x1000)?0x80:0));
   if(![0x6C,0x7C].includes(address))throw Error('Backup enthält eine nicht unterstützte PLC-Adresse.');
   return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
+ }
+ // Only restore the SPI/I2C mode and its boot selection from a same-chip
+ // backup. Release AODO for analog operation and retain the 4 ms standard.
+ function communicationRestorePreview(CAL,before,backup,uid){
+  const valid=w=>Array.isArray(w)&&w.length===64&&w.every(v=>Number.isInteger(v)&&v>=0&&v<=65535)&&CAL.crc8(w)===(w[15]>>>8)&&CAL.crc16(w)===w[63];
+  const identity=w=>w.slice(0,2).reverse().map(v=>v.toString(16).toUpperCase().padStart(4,'0')).join('');
+  if(!valid(before)||!valid(backup?.words))throw Error('Original-NVM oder Backup: 64 Wörter / CRC ungültig.');
+  if(!/^002[0-7][0-9A-F]{8}$/.test(uid)||backup.uid!==uid||identity(before)!==uid.slice(4)||identity(backup.words)!==uid.slice(4))throw Error('Backup gehört nicht zur Chip-UID.');
+  if(before.slice(0,16).some((v,i)=>v!==backup.words[i]))throw Error('Factory-Wörter weichen ab.');
+  if(![1,2,3].includes((before[16]>>>9)&7))throw Error('Nur bei vorhandenem Analogausgang verfügbar.');
+  const words=before.slice();
+  words[17]=(before[17]&~7)|(backup.words[17]&3);
+  words[18]=(before[18]&~0xF000)|(backup.words[18]&0xC000);
+  words[63]=CAL.crc16(words);
+  const result=fullRestorePreview(CAL,before,{uid,words},uid);
+  if(result.changes.some(x=>![17,18,63].includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
+  return result;
  }
  function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
@@ -1416,12 +1440,12 @@ const ELMOS_EXPERT=(()=>{
    const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
    const panel=make('section');panel.className='eeprom-overview';
    const heading=make('h3','Factory Reset · Hardwaretest');
-   const description=make('p','Setzt den gesamten Benutzerbereich auf die dokumentierten Elmos-Auslieferungswerte zurück. Druckabgleich und User-ID gehen verloren. UID, Werkstrimmung und Factory-CRC8 bleiben erhalten. Dauerhaftes One-Wire belegt AODO. Original-SSP3 oder ESP32-C3 über One-Wire am entbehrlichen Prüfsensor. ESP32: Firmware mit User-NVM und bestätigter Kaltstart über GPIO10 erforderlich. Kein automatischer Neustart.');
+   const description=make('p','Setzt die Kalibrierung auf die dokumentierten Reset-Werte zurück. Standard: vorhandene SPI-/I²C-Konfiguration erhalten, One-Wire dauerhaft aktivieren, 4-ms-Startfenster. Druckabgleich und User-ID gehen verloren. UID, Werkstrimmung und Factory-CRC8 bleiben erhalten. Dauerhaftes One-Wire belegt AODO. Original-SSP3 oder ESP32-C3 über One-Wire am entbehrlichen Prüfsensor. ESP32: Firmware mit User-NVM und bestätigter Kaltstart über GPIO10 erforderlich. Kein automatischer Neustart.');
    description.className='muted small';
    const controls=make('div');controls.className='flex';
    const label=make('label','Reset-Profil ');
    const select=make('select');select.setAttribute('aria-label','Factory-Reset-Profil');
-   for(const [value,title] of [['dual','One-Wire dauerhaft + I²C fest'],['dfn14','DFN14 · Hersteller-Default (SPI/I²C per Pin)'],['bare','Bare die · Hersteller-Default']]){
+   for(const [value,title] of [['preserve','Standard · SPI/I²C und Startauswahl erhalten'],['dual','Explizit · One-Wire dauerhaft + I²C fest'],['dfn14','Explizit · DFN14 (SPI/I²C per Pin)'],['bare','Explizit · Bare die']]){
     const option=make('option',title);option.value=value;select.append(option);
    }
    label.append(select);
@@ -1485,7 +1509,9 @@ const ELMOS_EXPERT=(()=>{
    const controls=make('div');controls.className='fieldrow';
    const localLabel=make('label','Gespeichertes Backup');const select=make('select');select.id='fullRestoreSelect';localLabel.append(select);
    const fileLabel=make('label','Oder Backup-JSON importieren');const file=make('input');file.type='file';file.accept='.json,application/json';file.id='fullRestoreImport';fileLabel.append(file);
-   controls.append(localLabel,fileLabel);
+   const modeLabel=make('label','Umfang der Wiederherstellung');const restoreMode=make('select');restoreMode.id='fullRestoreMode';
+   for(const [value,title] of [['full','Gesamter Benutzerbereich'],['communication','Nur SPI/I²C-Startkonfiguration · Analog + 4 ms']]){const opt=make('option',title);opt.value=value;restoreMode.append(opt);}
+   modeLabel.append(restoreMode);controls.append(localLabel,fileLabel,modeLabel);
    const actions=make('div');actions.className='flex';
    const button=(id,txt)=>{const b=make('button',txt);b.id=id;b.type='button';return b;};
    const preview=button('fullRestorePreview','Backup vergleichen'),write=button('fullRestoreWrite','EEPROM wiederherstellen'),verify=button('fullRestoreVerify','Nach Neustart prüfen');
@@ -1497,7 +1523,7 @@ const ELMOS_EXPERT=(()=>{
    const invalidate=()=>{proof=null;write.disabled=true;diff.hidden=true;diff.textContent='';};
    const trusted=()=>st.mode==='usb'&&st.port&&st.chip&&st.uid&&st.nvmBackupVerified&&st.nvmBackupProof?.port===st.port&&st.nvmBackupProof?.session===st.sessionIndex&&st.nvmBackupProof?.uid===st.uid.hex&&st.nvmBackupProof?.words===st.nvmBackup;
    const current=()=>trusted()&&proof&&proof.uid===st.uid.hex&&proof.session===st.sessionIndex&&proof.port===st.port&&proof.words===st.nvmBackup;
-   const lock=on=>{busy=on;preview.disabled=select.disabled=file.disabled=verify.disabled=on;write.disabled=on||!current()||!proof?.plan.changes.length||!factoryResetEligible()||!fullRestoreWrite;};
+   const lock=on=>{busy=on;preview.disabled=select.disabled=file.disabled=verify.disabled=restoreMode.disabled=on;write.disabled=on||!current()||!proof?.plan.changes.length||!factoryResetEligible()||!fullRestoreWrite;};
    refreshFullRestoreBackups=()=>{
     const chosen=select.value,previous=candidates.find(x=>x.key===chosen);
     candidates=forChip().map((entry,i)=>({entry,key:'local:'+entry.created+':'+entry.words[63]+':'+i,label:new Date(entry.created).toLocaleString('de-CH')+' · '+(entry.source||'NVM')}));
@@ -1514,6 +1540,7 @@ const ELMOS_EXPERT=(()=>{
     if(imported){const opt=make('option','Import · '+imported.name+' · '+imported.entry.uid);opt.value='import';select.append(opt);if(chosen==='import')select.value='import';}
    };
    select.addEventListener('change',()=>{invalidate();msg('Backup ausgewählt. Vor dem Schreiben vergleichen.');});
+   restoreMode.addEventListener('change',()=>{invalidate();msg(restoreMode.value==='communication'?'Nur NVM 17/18 und CRC16 können sich ändern. Aktuelle Kalibrierung bleibt erhalten.':'Gesamter Benutzerbereich wird verglichen.');});
    file.addEventListener('change',async()=>{
     invalidate();imported=null;select.value='';const chosen=file.files?.[0];if(!chosen){refreshFullRestoreBackups();return;}
     lock(true);
@@ -1534,9 +1561,9 @@ const ELMOS_EXPERT=(()=>{
      if(!factoryResetEligible(false))throw Error('Original-SSP3 oder ESP32-C3 über PLC verbinden; Sensorregister müssen lesbar sein. Laufende Abgleiche und Protokolle zuerst beenden.');
      if(chosen.uid!==st.uid?.hex)throw Error('Backup-UID entspricht nicht dem verbundenen Sensor.');
      if(!await readNvm()||!trusted()||!factoryResetEligible(false))throw Error('Aktuelles NVM konnte nicht vollständig geprüft werden.');
-     const before=st.nvmBackup.slice(),plan=fullRestorePreview(CAL,before,chosen,st.uid.hex);
-     proof={uid:st.uid.hex,port:st.port,session:st.sessionIndex,words:st.nvmBackup,before,backup:{uid:chosen.uid,words:chosen.words.slice()},plan};
-     diff.textContent=['Chip-UID: '+proof.uid,'Factory 0–15: identisch · CRC8/16: OK','CM-Adresse · Ist → Backup',...plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after))].join('\n');
+     const before=st.nvmBackup.slice(),communicationOnly=restoreMode.value==='communication',plan=communicationOnly?communicationRestorePreview(CAL,before,chosen,st.uid.hex):fullRestorePreview(CAL,before,chosen,st.uid.hex);
+     proof={uid:st.uid.hex,port:st.port,session:st.sessionIndex,words:st.nvmBackup,before,backup:{uid:chosen.uid,words:chosen.words.slice()},communicationOnly,plan};
+     diff.textContent=['Chip-UID: '+proof.uid,'Factory 0–15: identisch · CRC8/16: OK',(communicationOnly?'Nur Kommunikation · Ist → Ziel (Kalibrierdaten bleiben erhalten)':'CM-Adresse · Ist → Backup'),...plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after))].join('\n');
      diff.hidden=false;
      msg(plan.changes.length?plan.changes.length+' abweichende Benutzerwörter. '+(factoryResetEligible()?'Wiederherstellung nach Bestätigung möglich.':'Schreibfreigabe fehlt: ESP32-Kaltstart über GPIO10 bestätigen und erneut vergleichen.'):'EEPROM entspricht bereits dem Backup.',plan.changes.length?'warn':'success');
     }catch(e){msg('Vergleich fehlgeschlagen: '+e.message,'error');}
@@ -1545,10 +1572,10 @@ const ELMOS_EXPERT=(()=>{
    write.addEventListener('click',async()=>{
     if(busy)return;
     if(!current()||!factoryResetEligible()||!fullRestoreWrite){invalidate();msg('Sensor oder Schreibfreigabe geändert. Erneut vergleichen.','error');return;}
-    if(!window.confirm('EEPROM aus Backup dauerhaft wiederherstellen?\nChip-UID: '+proof.uid+'\n'+proof.plan.changes.length+' Benutzerwörter. Factory-Daten bleiben unverändert. Versorgung stabil halten.'))return;
+    if(!window.confirm((proof.communicationOnly?'Nur SPI/I²C-Startkonfiguration wiederherstellen und Analogausgang mit 4 ms freigeben? Kalibrierung bleibt erhalten.':'EEPROM aus Backup dauerhaft wiederherstellen?')+'\nChip-UID: '+proof.uid+'\n'+proof.plan.changes.length+' Benutzerwörter. Factory-Daten bleiben unverändert. Versorgung stabil halten.'))return;
     const p=proof;lock(true);invalidate();
     try{
-     const result=await fullRestoreWrite({uid:p.uid,port:p.port,session:p.session,before:p.before,backup:p.backup,after:p.plan.after});
+     const result=await fullRestoreWrite({uid:p.uid,port:p.port,session:p.session,before:p.before,backup:p.backup,communicationOnly:p.communicationOnly,after:p.plan.after});
      msg(result.unchanged?'EEPROM ist bereits identisch.':result.written+' Wörter wiederhergestellt und 64/64 rückgelesen. CRC8/16 bestätigt. Sensor kontrolliert neu starten, erneut verbinden und «Nach Neustart prüfen» wählen.','success');
     }catch(e){msg('Wiederherstellung fehlgeschlagen: '+e.message,'error');}
     finally{lock(false);}
@@ -1580,6 +1607,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview}
+ return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;
