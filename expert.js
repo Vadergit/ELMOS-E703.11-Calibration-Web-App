@@ -1109,8 +1109,13 @@ const ELMOS_EXPERT=(()=>{
     groups.push({name:'Einzelne DSP-Koeffizienten · Q0.15',rows:Array.from({length:20},(_,j)=>({label:j<16?'S'+j:'T'+(j-16),values:data.map(d=>{const v=d?.words?.[35+j];return isWord(v)?{text:String((v&0x8000?v-65536:v)/32768),key:v,raw:hex(v)}:null})}))});
     table('Sensoreinstellungen im Überblick',groups);
     if(data.some(d=>d?.config)){
-     const paths=[['PGA1 (Code)','afe.pga1'],['PGA2 (Code)','afe.pga2'],['Offset (Stufen)','afe.offset'],['SVDD (Code)','afe.bridgeSupply'],['Brückenpolarität (Code)','afe.bridgeInvert'],['Druck-Polynomgrad','dsp.sOrder'],['Temperatur-Polynomgrad','dsp.tOrder'],['DSP-Zielbereich','dsp.dspLimit'],['Ausgangsmodus','output.mode'],['Zielspannung S0','output.s0'],['Zielspannung S1','output.s1'],['VDD-Vorgabe','output.vdd'],['Referenz Min','reference.min'],['Referenz Max','reference.max'],['Einheit','reference.unit']];
-     table('Config-Vorgaben (keine ausgelesenen Istwerte)',[{rows:paths.map(([label,path])=>({label,values:data.map(d=>{const c=d?.config;if(!c)return null;const [a,b]=path.split('.');const v=(c[a]||(a==='dsp'?c.calibration:a==='reference'?c.calibration?.reference:null))?.[b];return v===undefined?null:{text:String(v)};})}))}]);
+     const paths=[['PGA1 (Code)','afe.pga1',w=>isWord(w[28])?w[28]&3:undefined],['PGA2 (Code)','afe.pga2',w=>isWord(w[28])?(w[28]>>>7)&15:undefined],['Offset (Stufen)','afe.offset',w=>{if(!isWord(w[28]))return;const c=(w[28]>>>2)&31;return c<=8?c:c>=17&&c<=24?16-c:undefined;}],['SVDD (Code)','afe.bridgeSupply',w=>isWord(w[27])?w[27]&3:undefined],['Brückenpolarität (Code)','afe.bridgeInvert',w=>isWord(w[28])?(w[28]&0x1000?1:0):undefined],['DSP-Skalierung','output.scaleEnabled',w=>isWord(w[16])?!!(w[16]&64):undefined],['Druck-Polynomgrad','dsp.sOrder'],['Temperatur-Polynomgrad','dsp.tOrder'],['DSP-Zielbereich','dsp.dspLimit'],['Ausgangsmodus (Vorgabe)','output.mode'],['Zielspannung S0','output.s0'],['Zielspannung S1','output.s1'],['VDD-Vorgabe','output.vdd'],['Referenz Min','reference.min'],['Referenz Max','reference.max'],['Einheit','reference.unit']];
+     table('Config-Vorgaben / direkt vergleichbare Istwerte',[{rows:paths.map(([label,path,decode])=>({label,values:data.map(d=>{
+      if(!d)return null;let v;
+      if(d.config){const c=d.config,[a,b]=path.split('.');v=(c[a]||(a==='dsp'?c.calibration:a==='reference'?c.calibration?.reference:null))?.[b];}
+      else if(decode)v=decode(d.words);
+      return v===undefined?null:{text:String(v),key:String(v),raw:d.config?'Config-Sollwert':'Ausgelesener bzw. exportierter Registerwert'};
+     })}))}]);
     }
     tables.prepend(el('p',differences+' Unterschiede in '+comparable+' vergleichbaren Einstellungszeilen · gelb = abweichende vorhandene Werte · — = nicht vorhanden.','callout'));
     table('EEPROM / zugeordnete RAM-Rohwerte · 64 Wörter',[{rows:Array.from({length:64},(_,i)=>({label:hx(i).slice(-2)+' · '+ELMOS_EEPROM_HELP.namesFor(i),values:data.map(d=>isWord(d?.words?.[i])?{text:hex(d.words[i]),key:d.words[i]}:null)}))}],true);
