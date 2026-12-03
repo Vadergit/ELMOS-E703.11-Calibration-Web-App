@@ -1,0 +1,7 @@
+# Factory Reset – Original-SSP3 (Hardwaretest)
+
+Nur am entbehrlichen Testchip, stabile Versorgung. Im EEPROM Viewer über Original-SSP3 / One-Wire verbinden. Laufende Kalibrierungen und Archive beenden. Reset-Profil wählen, Vorschau erzeugen, Original-Backup exportieren und explizit NVM-Schreiben bestätigen. Benutzerbereich CM 0x20–0x7E wird auf dokumentierte Werte zurückgesetzt; Factory CM 0x00–0x1E inklusive individueller Werkstrimmung und CRC8 bleibt unverändert. Quelle: E703.11 25DS0170E.04, Tabelle 6.6.1-1, S. 81–83. Die Temperaturkoeffizienten sind Hersteller-Beispielwerte, keine garantierte absolute Temperaturkalibrierung.
+
+Default One-Wire + I²C fest: CFG_SPI_I2C=0x6C06, CFG_PADS0=0xC000; DFN14-Original: CFG_PADS0=0x4000 (SPI/I²C durch Pin). Bare die ist identisch zum Dual-Profil. AODO ist bei permanentem One-Wire belegt. Keine zufälligen Werte. Druckkalibrierung und USER-ID werden zurückgesetzt.
+
+64 Wörter und CRC vor und nach Schreibvorgang prüfen, Schnittstellen zuletzt, CRC16 zuletzt. Schreibfreigabe beenden. Nach erfolgreichem Rücklesen kontrolliert VDD aus/ein und erneut verbinden. «Nach Neustart prüfen» liest das NVM erneut und prüft RAM. I²C separat elektrisch prüfen. Bei unklarem Schreibzustand nicht unkontrolliert neu starten. Original-NVM und Reset-Protokoll aufbewahren. Keine globale Freigabe der Bootregister im normalen Kalibrierablauf. Hardwarevalidierung ausstehend.

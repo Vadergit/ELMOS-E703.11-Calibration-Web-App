@@ -59,7 +59,7 @@ const ELMOS_EXPERT=(()=>{
  if(!after.every(word)||before.slice(0,16).some((v,i)=>after[i]!==v)||CAL.crc8(after)!==(before[15]>>>8)||!CAL.oneWireStartupStatus(after).ok)throw Error('Factory-Schutz oder Schnittstellenprüfung fehlgeschlagen');
  return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
 }
- function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null}){
+ function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -1387,13 +1387,13 @@ const ELMOS_EXPERT=(()=>{
   }
   initSensorComparison();
 
-  // Deliberately read-only: this plan is never assigned to st.calImage or sent to a programmer.
+  // Separate reset tool: never stages arbitrary data in the calibration path.
   function initFactoryResetPreview(){
    const host=$('eepromStatus');if(!host)return;
    const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
    const panel=make('section');panel.className='eeprom-overview';
-   const heading=make('h3','Factory Reset · Vorbereitung');
-   const description=make('p','Setzt in der Vorschau ausschliesslich den Benutzerbereich auf die dokumentierten Elmos-Auslieferungswerte. Chip-UID, Werkstrimmung und Factory-CRC8 bleiben unverändert. Dauerhaftes One-Wire belegt AODO. Die NVM-Schreibfunktion ist bis zur Prüfung am realen Chip gesperrt.');
+   const heading=make('h3','Factory Reset · Hardwaretest');
+   const description=make('p','Setzt den gesamten Benutzerbereich auf die dokumentierten Elmos-Auslieferungswerte zurück. Druckabgleich und User-ID gehen verloren. UID, Werkstrimmung und Factory-CRC8 bleiben erhalten. Dauerhaftes One-Wire belegt AODO. Nur Original-SSP3 über One-Wire am entbehrlichen Prüfsensor. Kein automatischer Neustart.');
    description.className='muted small';
    const controls=make('div');controls.className='flex';
    const label=make('label','Reset-Profil ');
@@ -1404,30 +1404,54 @@ const ELMOS_EXPERT=(()=>{
    label.append(select);
    const preview=make('button','Factory Reset vorbereiten');preview.type='button';
    const saveBackup=make('button','Original-Backup exportieren');saveBackup.type='button';saveBackup.disabled=true;
-   const status=make('div','Nur Vorschau · noch kein NVM geschrieben.');status.className='callout';status.setAttribute('role','status');
+   const write=make('button','Factory Reset ins NVM schreiben');write.type='button';write.className='danger';write.disabled=true;
+   const verify=make('button','Nach Neustart prüfen');verify.type='button';
+   const status=make('div','Original-SSP3 verbinden und Reset vorbereiten.');status.className='callout';status.setAttribute('role','status');
    const diff=make('pre');diff.className='monoarea';diff.hidden=true;
-   const invalidate=()=>{diff.hidden=true;diff.textContent='';saveBackup.disabled=true;status.textContent='Neue Vorschau erforderlich. Kein NVM geschrieben.';};
-   select.addEventListener('change',invalidate);
-   let proof=null;
+   let proof=null,busy=false;
+   const message=(txt,kind='')=>{status.textContent=txt;status.className='callout '+kind;};
+   const invalidate=()=>{proof=null;diff.hidden=true;diff.textContent='';saveBackup.disabled=true;write.disabled=true;};
    const trusted=()=>st.mode==='usb'&&st.port&&st.chip&&st.uid&&st.nvmBackupVerified&&st.nvmBackupProof?.port===st.port&&st.nvmBackupProof?.session===st.sessionIndex&&st.nvmBackupProof?.uid===st.uid.hex&&st.nvmBackupProof?.words===st.nvmBackup&&st.uid.ser0===st.nvmBackup[0]&&st.uid.ser1===st.nvmBackup[1];
+   const current=()=>trusted()&&proof&&proof.uid===st.uid.hex&&proof.session===st.sessionIndex&&proof.port===st.port&&proof.words===st.nvmBackup&&proof.profile===select.value;
+   function lock(on){busy=on;preview.disabled=select.disabled=verify.disabled=on;saveBackup.disabled=on||!current();write.disabled=on||!current()||!proof?.plan.changes.length||!factoryResetEligible()||!factoryResetWrite;}
+   select.addEventListener('change',()=>{invalidate();message('Neue Vorschau erforderlich.');});
    preview.addEventListener('click',async()=>{
-    preview.disabled=true;select.disabled=true;invalidate();proof=null;
+    if(busy)return;
+    invalidate();lock(true);
     try{
-     if(!await readNvm()||!trusted())throw Error('Aktuelles Chip-Backup mit UID und CRC fehlt.');
+     if(!factoryResetEligible())throw Error('Original-SSP3 über One-Wire verbinden. Laufende Abgleiche/Protokolle zuerst beenden.');
+     if(!await readNvm()||!trusted()||!factoryResetEligible())throw Error('Aktuelles Chip-Backup oder Schreibvoraussetzungen fehlen.');
      const before=st.nvmBackup.slice(),plan=factoryResetPreview(CAL,before,select.value);
      if(!archiveCurrentNvm('Vor Factory-Reset-Vorschau'))throw Error('Original-Backup konnte nicht gesichert werden.');
-     proof={uid:st.uid.hex,session:st.sessionIndex,words:st.nvmBackup};
+     proof={uid:st.uid.hex,session:st.sessionIndex,port:st.port,words:st.nvmBackup,profile:select.value,before,plan};
      diff.textContent=['CM-Adresse · Original → Ziel',...plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after))].join('\n');
-     diff.hidden=false;saveBackup.disabled=false;
-     status.textContent=plan.changes.length+' abweichende Wörter inklusive CRC16. 16 Factory-Wörter unverändert. Nur Vorschau; Schreiben gesperrt.';
-    }catch(e){status.textContent='Vorschau nicht möglich: '+e.message;}
-    finally{preview.disabled=false;select.disabled=false;}
+     diff.hidden=false;
+     message(plan.changes.length?plan.changes.length+' abweichende Wörter. 16 Factory-Wörter unverändert. NVM-Schreiben nach ausdrücklicher Bestätigung möglich.':'Sensor entspricht bereits diesem Reset-Profil.',plan.changes.length?'warn':'success');
+    }catch(e){message('Vorschau nicht möglich: '+e.message,'error');}
+    finally{lock(false);}
    });
-   saveBackup.addEventListener('click',()=>{if(!trusted()||!proof||proof.uid!==st.uid.hex||proof.session!==st.sessionIndex||proof.words!==st.nvmBackup){invalidate();return;}exportCurrent();});
-   controls.append(label,preview,saveBackup);panel.append(heading,description,controls,status,diff);host.after(panel);
+   saveBackup.addEventListener('click',()=>{if(!current()){invalidate();message('Sensor geändert. Neue Vorschau erstellen.','warn');return;}exportCurrent();});
+   write.addEventListener('click',async()=>{
+    if(busy||!current()||!factoryResetEligible()||!factoryResetWrite){invalidate();message('Schreibfreigabe fehlt. Neue Vorschau erstellen.','error');return;}
+    if(!window.confirm('Factory Reset dauerhaft schreiben?\nChip-UID: '+proof.uid+'\n'+select.selectedOptions[0].textContent+'\nDruckkalibrierung und User-ID werden gelöscht. Bei einem Fehler kann der Sensor nicht mehr erreichbar sein. Nur entbehrlichen Testsensor verwenden und Versorgung stabil halten.'))return;
+    const p=proof;lock(true);invalidate();
+    try{
+     const result=await factoryResetWrite({profile:p.profile,uid:p.uid,port:p.port,session:p.session,before:p.before,after:p.plan.after});
+     message(result.unchanged?'Keine Änderung erforderlich.':result.written+' NVM-Wörter geschrieben und 64/64 rückgelesen; CRC8/16 und Werksdaten bestätigt. Sensor jetzt kontrolliert aus- und einschalten, erneut verbinden und «Nach Neustart prüfen» wählen.','success');
+    }catch(e){message('Factory Reset fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   verify.addEventListener('click',async()=>{
+    if(busy||!factoryResetVerify)return;
+    if(!window.confirm('Wurde der Testsensor tatsächlich vollständig aus- und wieder eingeschaltet und erneut verbunden?'))return;
+    invalidate();lock(true);
+    try{await factoryResetVerify();message('Reset nach bestätigtem Neustart: UID, alle 64 NVM-Wörter, CRC8/16 und RAM-Register geprüft. I²C separat elektrisch testen.','success');}
+    catch(e){message('Neustartprüfung fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   controls.append(label,preview,saveBackup,write,verify);panel.append(heading,description,controls,status,diff);host.after(panel);
   }
   initFactoryResetPreview();
-
 
   $('eepromRead').addEventListener('click',readNvm);
   $('eepromExport').addEventListener('click',exportCurrent);
@@ -1444,6 +1468,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,decodeOutputReadback,suggestAnalogTargets}
+ return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;

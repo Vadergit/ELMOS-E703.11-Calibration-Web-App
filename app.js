@@ -6117,6 +6117,146 @@ if(typeof document!=='undefined') (function UI(){
   }
   return result;
  }
+
+ // Independent, explicitly confirmed factory-reset transaction. Only USER CM
+ // addresses 0x20..0x7E are writable. Normal calibration/restore guards remain.
+ function factoryResetEligible(){
+  return !demoEnabled&&st.mode==='usb'&&st.adapterKind==='ssp3'&&st.iface==='plc'&&
+   st.programmerConfirmed&&st.plcAddressVerified&&st.port&&st.chip&&!st.closing&&!st.sensorLost&&
+   !st.calTask&&!st.writing&&!st.nvmWorking&&!st.reinitRunning&&!st.powerCycleRunning&&
+   !st.afeWriteActive&&!st.nvmAttempting&&!st.nvmRechecking&&!st.startupRunning&&
+   !st.testLogging&&!st.calStaged&&!st.calImage&&!st.restorePlan&&!st.outputOnlyPlan&&
+   !st.expertOutputPlan&&!st.alarmOnlyPlan&&!st.calibrationRamWorkspace&&
+   !st.calpoints?.length&&!window.ELMOS_ARCHIVE?.active;
+ }
+ const factoryResetKey=uid=>'elmos-factory-reset-v1:'+uid;
+ function persistFactoryReset(record){
+  const key=factoryResetKey(record.uid),raw=JSON.stringify(record);
+  lsSet(key,raw);
+  if(lsGet(key)!==raw)throw Error('Factory-Reset-Protokoll konnte nicht dauerhaft gespeichert werden.');
+ }
+ async function factoryResetWrite(request){
+  return withProgress('Factory Reset · Original-SSP3',async progress=>{
+   if(!factoryResetEligible()||!hasCurrentNvmBackup())throw Error('Original-SSP3 über One-Wire verbinden. Laufende Abgleiche/Protokolle zuerst beenden und aktuelle Vorschau erstellen.');
+   const {profile,uid,before,after}=request;
+   const port=st.port,session=st.sessionIndex,original=st.nvmBackup;
+   if(uid!==st.uid.hex||request.session!==session||request.port!==port||
+      !Array.isArray(before)||!before.every((v,i)=>v===original[i])||before.length!==64)
+    throw Error('Vorschau gehört nicht zum aktuellen Sensor / NVM.');
+   const plan=ELMOS_EXPERT.factoryResetPreview(CAL,original,profile);
+   if(!Array.isArray(after)||after.length!==64||!after.every((v,i)=>v===plan.after[i]))
+    throw Error('Zielbild entspricht nicht den dokumentierten Auslieferungswerten.');
+   if(!plan.changes.length)return {unchanged:true};
+   if(!expert.archiveCurrentNvm('Vor Factory Reset · Original-SSP3'))throw Error('Original-Backup fehlt. Kein Schreiben.');
+   expert.exportCurrent();
+   const record={schema:'elmos-factory-reset-v1',uid,profile,before:original.slice(),after:plan.after.slice(),
+    startedAt:new Date().toISOString(),state:'prepared',written:[]};
+   persistFactoryReset(record);
+   const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
+   const guard=()=>{if(!same())throw Error('Sensor / USB-Sitzung geändert.');};
+   const resume=st.live&&!st.manualLivePause;
+   let attempted=false,verified=false,problem=null;
+   st.calTask=true;st.writing=true;st.nvmWorking=true;st.ramWriteScope='nvm';stopLive();renderStatus();
+   try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+    guard();
+    if(await readCalibrationUid()!==uid)throw Error('Chip-UID abweichend.');
+    const boot=await bootSnapshot();
+    await ramGrant();
+    for(let i=0;i<64;i++){
+     guard();if(await nvmReadWord(i*2)!==record.before[i])throw Error('Original-NVM verändert: Wort '+i);
+     progress.update('Original-NVM erneut prüfen',i+1,64);
+    }
+    guard();
+    if(await readCalibrationUid()!==uid)throw Error('Chip-UID abweichend.');
+    for(const cmd of [0x98BD,0x25BF,0x36D8])await maintWrite(0x4E,cmd);
+    if(!((await readReg(0x46))&8))throw Error('CM_STATUS.ep_en=0: Benutzer-NVM nicht freigegeben.');
+    // Change communications last, and CRC16 absolutely last. No RAM boot
+    // writes are sent; the new persistent settings take effect at restart.
+    const order=i=>i===63?100:i===17?99:i===18?98:i===19?97:i;
+    const changes=plan.changes.slice().sort((a,b)=>order(a.index)-order(b.index));
+    for(let n=0;n<changes.length;n++){
+     const c=changes[n],i=c.index;
+     guard();
+     if(!Number.isInteger(i)||i<16||i>63||c.after!==record.after[i])throw Error('Unerlaubtes Reset-Wort.');
+     record.state='writing';record.nextWord=i;persistFactoryReset(record);
+     await maintWrite(0x4A,c.after);guard();attempted=true;
+     await maintWrite(0x4E,0xA300|(i*2));
+     if((await nvmWaitIdle(18000))&64)throw Error('CM CRC-Fehler während Programmierung.');
+     if(await nvmReadWord(i*2)!==c.after)throw Error('Rücklesen fehlgeschlagen: Wort '+i);
+     record.written.push(i);delete record.nextWord;persistFactoryReset(record);
+     progress.update('Factory Reset · NVM schreiben und prüfen',n+1,changes.length);
+    }
+    await maintWrite(0x4E,0);await maintWrite(0x4E,0x8800);await nvmWaitIdle(15000);
+    const actual=[];
+    for(let i=0;i<64;i++){guard();actual.push(await nvmReadWord(i*2));progress.update('NVM vollständig zurücklesen',i+1,64);}
+    if(!actual.every((v,i)=>v===record.after[i])||CAL.crc8(actual)!==(actual[15]>>>8)||
+       CAL.crc16(actual)!==actual[63]||((await readReg(0x46))&64)||!sameBoot(boot,await bootSnapshot())||
+       await readCalibrationUid()!==uid)throw Error('NVM-Gesamtvergleich, CRC oder unverändertes RAM-Bootprofil nicht bestätigt.');
+    verified=true;
+   }catch(e){problem=e;}
+   finally{
+    try{if(same()){await maintWrite(0x4E,0);await ramLock();}
+     else throw Error('Schreibfreigabe konnte nach Verbindungsverlust nicht aufgehoben werden.');
+    }catch(e){verified=false;problem=problem||e;}
+    st.ramWriteScope=null;st.nvmWorking=false;st.writing=false;st.calTask=false;
+    if(attempted){
+     st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;st.nvmDone=false;st.postBootProof=null;
+     st.calibrationPreflight=null;st.programmedSnapshot=null;st.liveUserIdProof=null;
+     st.calibrationRamWorkspace=null;st.temperatureBaseline=null;st.calImage=null;
+     standardDisplayRange=null;sensorDisplayRange=null;
+     lsSet(checkpointKey(uid),'');lsSet(displayProfileKey(uid),'');lsSet('elmos8-last-program','');
+     writeTemperatureRecord('profile',uid,null);writeTemperatureRecord('reference',uid,null);
+     st.manualLivePause=true;
+    }
+    renderStatus();expert.refreshEEPROMViewer();
+    if(!attempted&&resume&&same())startLive();
+   }
+   record.state=verified?'written':attempted?'uncertain':'failed-before-write';
+   record.finishedAt=new Date().toISOString();record.error=problem?.message||null;
+   try{persistFactoryReset(record);}catch(e){problem=problem||e;verified=false;}
+   download('ELMOS_FACTORY_RESET_'+uid+'_'+Date.now()+'.json',JSON.stringify(record,null,2));
+   if(!verified)throw Error((problem?.message||'Schreibvorgang nicht vollständig bestätigt.')+
+    (attempted?' Schreibversuch begonnen: Versorgung nicht unkontrolliert unterbrechen. Original und Reset-Protokoll sichern.':' Kein NVM-Programmierbefehl gestartet.'));
+   return {written:record.written.length};
+  },true);
+ }
+ async function factoryResetVerify(){
+  if(!factoryResetEligible())throw Error('Original-SSP3 über One-Wire verbinden und laufende Vorgänge beenden.');
+  const uid=st.uid?.hex;
+  if(!uid)throw Error('Chip-UID fehlt.');
+  const record=JSON.parse(lsGet(factoryResetKey(uid))||'null');
+  if(!record||record.uid!==uid||!['written','verified'].includes(record.state))throw Error('Kein vollständig geschriebener Reset für diese UID gespeichert.');
+  const plan=ELMOS_EXPERT.factoryResetPreview(CAL,record.before,record.profile);
+  if(!record.after?.every((w,i)=>w===plan.after[i])||record.after.length!==64)throw Error('Reset-Protokoll ungültig.');
+  if(!await nvmScan({postBoot:true})||!hasCurrentNvmBackup()||st.uid?.hex!==uid||
+     !st.nvmBackup.every((w,i)=>w===record.after[i]))throw Error('NVM nach Neustart weicht vom Reset-Zielbild ab.');
+  return withProgress('Factory Reset · Bootregister prüfen',async()=>{
+   if(!factoryResetEligible())throw Error('Sensor nicht mehr verfügbar.');
+   const port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
+   st.calTask=true;stopLive();
+   try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+    if(await readCalibrationUid()!==uid)throw Error('Chip-UID geändert.');
+    const boot=await bootSnapshot();
+    for(const [i,a] of [[16,4],[17,6],[18,8],[19,10],[20,12],[22,16]]){
+     const match=a===6&&record.profile==='dfn14'?
+      (boot[a]&~3)===(record.after[i]&~3)&&[1,3].includes(boot[a]&3):
+      boot[a]===record.after[i];
+     if(!match)throw Error('RAM-Bootregister 0x'+h(a)+' stimmt nicht mit dem Reset-Ziel überein.');
+    }
+    for(const [i,a] of [[21,14],[23,18],[24,20],[25,22],[26,24],[27,26],[28,28],[29,30],
+     ...Array.from({length:32},(_,k)=>[31+k,0x6c+2*k])]){
+     if(await readReg(a)!==record.after[i])throw Error('RAM-Register 0x'+h(a)+' stimmt nicht mit dem Reset-Ziel überein.');
+    }
+    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
+    record.state='verified';record.postBootAt=new Date().toISOString();persistFactoryReset(record);
+    download('ELMOS_FACTORY_RESET_VERIFIED_'+uid+'_'+Date.now()+'.json',JSON.stringify(record,null,2));
+    return true;
+   }finally{st.calTask=false;renderStatus();if(resume&&st.chip&&!st.closing)startLive();}
+  },true);
+ }
+
  async function nvmProgramOperation(progress){
   if(st.nvmWorking||st.writing)return;
   let chipProgrammingStarted=false;
@@ -7667,7 +7807,7 @@ if(typeof document!=='undefined') (function UI(){
   });
  }
  try{
-  expert=ELMOS_EXPERT.init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
+  expert=ELMOS_EXPERT.init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
   ELMOS_ALARM_EDITOR.init({st,CAL,hasCurrentNvmBackup,applyAlarmRam,renderFlowState,show,nvmTransportSupported,getActiveDSPRange});
  }catch(error){
   show('connMsg','Softwareinitialisierung fehlgeschlagen: '+error.message+' · Bitte Seite vollständig neu laden (Ctrl+F5). USB wurde nicht geöffnet.','error');
