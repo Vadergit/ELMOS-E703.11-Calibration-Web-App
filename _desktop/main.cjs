@@ -2,6 +2,7 @@
 const {app,BrowserWindow,session,dialog,shell,Menu,powerSaveBlocker}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
 const {start,ORIGIN}=require('./server.cjs');
+const updates=require('./updates.cjs');
 const ONLINE='https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/';
 const smoke=process.argv.includes('--desktop-smoke');
 if(smoke)setTimeout(()=>{console.error('Desktop smoke timed out');app.exit(1);},45000).unref();
@@ -51,8 +52,58 @@ function awake(enabled){
  if(enabled&&blocker===undefined)blocker=powerSaveBlocker.start('prevent-app-suspension');
  if(!enabled&&blocker!==undefined){powerSaveBlocker.stop(blocker);blocker=undefined;}
 }
+
+// Native notification is deliberately deferred until the main application is idle,
+// disconnected, visible, and no auxiliary diagnostic or firmware window is open.
+let updatePrefs={automatic:true,includeBeta:true,lastCheck:0},updateFile,updatePending,updateBusy=false,updateDialog=false,updateTimer;
+function loadUpdatePrefs(){
+ updateFile=path.join(app.getPath('userData'),'desktop-update-settings.json');
+ updatePrefs.includeBeta=info.channel==='beta';
+ try{const x=JSON.parse(fs.readFileSync(updateFile,'utf8'));if(typeof x.automatic==='boolean')updatePrefs.automatic=x.automatic;if(typeof x.includeBeta==='boolean')updatePrefs.includeBeta=x.includeBeta;if(Number.isFinite(x.lastCheck))updatePrefs.lastCheck=x.lastCheck;}catch{}
+}
+function saveUpdatePrefs(){try{const tmp=updateFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(updatePrefs));fs.renameSync(tmp,updateFile);}catch(e){console.warn('Desktop update preference could not be saved:',e.message);}}
+async function updateSafe(){
+ if(!main||main.isDestroyed()||main.isMinimized()||!main.isVisible()||!main.isFocused()||BrowserWindow.getAllWindows().length!==1)return false;
+ const wc=main.webContents;if(wc.isLoading()||!trusted(wc.getURL())||new URL(wc.getURL()).pathname!=='/index.html')return false;
+ try{
+  const state=await wc.executeJavaScript("(()=>{const a=window.ELMOS_GUIDED_API;if(!a?.state||!a?.navigationSafety)return null;const s=a.state(),n=a.navigationSafety();return {usbConnected:s.usbConnected,connectionBusy:s.connectionBusy,critical:n.critical,measuring:n.measuring,unfinished:!!(n.points||n.calStaged&&!n.nvmDone||s.activeArchive||window.ELMOS_ARCHIVE?.active||window.ELMOS_GUIDED?.hasUnfinishedTask?.()||window.ELMOS_TEST_LOGGER?.isBusy?.()||window.ELMOS_AUTO_RUN?.isBusy?.()||window.ELMOS_AUTO_TEST?.isBusy?.()||window.ELMOS_CLIMATE?.isBusy?.()),dialog:!!document.querySelector('dialog[open]')}})()");
+  return !!main&&!main.isDestroyed()&&main.isFocused()&&BrowserWindow.getAllWindows().length===1&&updates.idle(state);
+ }catch{return false;}
+}
+async function presentUpdate(){
+ if(updateDialog||!updatePending)return;
+ updateDialog=true;
+ try{
+  if(!await updateSafe()||!updatePending)return;
+  const p=updatePending;updatePending=null;
+  if(p.kind==='available'){
+   if(p.release.beta&&!updatePrefs.includeBeta)return;
+   const r=p.release;
+   const choice=await dialog.showMessageBox(main,{type:'info',title:'ELMOS Desktop · Software-Update',message:'Neue Desktop-Version verfügbar'+(r.beta?' (BETA)':''),
+    detail:'Installiert: v'+info.webVersion+' · Build-ID '+(info.runId||'lokal')+'\nNeu: v'+r.version+' · Build-ID '+r.runId+'\n\nWas ist neu?\n'+updates.notesText(r.notes)+'\n\nDie Installation erfolgt nur manuell. Vorher Abgleich beenden und Programm schliessen.',
+    buttons:['Später','Installationsdatei herunterladen','Änderungen auf GitHub'],defaultId:0,cancelId:0,noLink:true});
+   if(choice.response===1)await shell.openExternal(r.download);
+   if(choice.response===2)await shell.openExternal(r.page);
+  }else await dialog.showMessageBox(main,{type:'info',title:'ELMOS Desktop · Software-Update',message:p.kind==='current'?'Keine neuere passende Desktop-Version verfügbar.':'Update-Prüfung nicht möglich.',detail:p.kind==='current'?'Nur bewusst veröffentlichte Desktop-Releases werden berücksichtigt.':'Keine Verbindung zu GitHub oder Release-Daten nicht verfügbar. Du kannst das Programm offline weiterverwenden.',buttons:['OK']});
+ }catch(e){console.warn('Desktop update notification:',e.message);}finally{updateDialog=false;}
+}
+async function checkUpdates(manual=false){
+ if(updateBusy||updateDialog||(!manual&&(!updatePrefs.automatic||!updates.due(updatePrefs.lastCheck))))return;
+ updateBusy=true;updatePrefs.lastCheck=Date.now();saveUpdatePrefs();
+ try{
+  const r=await updates.check(info,{platform:process.platform,arch:process.arch,includeBeta:updatePrefs.includeBeta});
+  if(r&&(!r.beta||updatePrefs.includeBeta))updatePending={kind:'available',release:r,manual};
+  else if(manual)updatePending={kind:'current',manual:true};
+ }catch(e){if(manual)updatePending={kind:'error',manual:true};console.warn('Desktop update check:',e.message);}
+ finally{updateBusy=false;void presentUpdate();}
+}
+function startUpdateChecks(){
+ void checkUpdates();
+ updateTimer=setInterval(()=>{void checkUpdates();void presentUpdate();},15000);
+}
+
 function buildMenu(){
- Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'ELMOS',submenu:[{label:'Über diese Version',click:()=>dialog.showMessageBox(main,{type:'info',message:'ELMOS Desktop BETA '+info.webVersion,detail:'Main-Commit: '+info.sourceCommit+'\nBuild: '+info.desktopBuild+'\nElectron: '+process.versions.electron+'\nLaborversion – Hardwarefreigabe separat erforderlich.'})},{label:'Automatischen Standby verhindern',type:'checkbox',checked:true,click:item=>awake(item.checked)},{label:'Beenden',role:'quit'}]},{label:'Bearbeiten',submenu:[{role:'undo'},{role:'redo'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'Fenster',submenu:[{role:'minimize'},{role:'togglefullscreen'}]}]));
+ Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'ELMOS',submenu:[{label:'Über diese Version',click:()=>dialog.showMessageBox(main,{type:'info',message:'ELMOS Desktop BETA '+info.webVersion,detail:'Main-Commit: '+info.sourceCommit+'\nBuild: '+info.desktopBuild+'\nElectron: '+process.versions.electron+'\nLaborversion – Hardwarefreigabe separat erforderlich.'})},{label:'Nach Updates suchen',click:()=>void checkUpdates(true)},{label:'Automatisch nach Updates suchen',type:'checkbox',checked:updatePrefs.automatic,click:item=>{updatePrefs.automatic=item.checked;if(!item.checked&&!updatePending?.manual)updatePending=null;saveUpdatePrefs();if(item.checked)void checkUpdates();}},{label:'BETA-Updates anzeigen',type:'checkbox',checked:updatePrefs.includeBeta,click:item=>{updatePrefs.includeBeta=item.checked;updatePrefs.lastCheck=0;if(!item.checked&&updatePending?.release?.beta)updatePending=null;saveUpdatePrefs();if(updatePrefs.automatic)void checkUpdates();}},{type:'separator'},{label:'Automatischen Standby verhindern',type:'checkbox',checked:true,click:item=>awake(item.checked)},{label:'Beenden',role:'quit'}]},{label:'Bearbeiten',submenu:[{role:'undo'},{role:'redo'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'Fenster',submenu:[{role:'minimize'},{role:'togglefullscreen'}]}]));
 }
 async function runSmoke(win){
  const deadline=Date.now()+20000;let result;
@@ -78,10 +129,10 @@ else{
   main=new BrowserWindow({width:1350,height:900,minWidth:760,minHeight:540,show:!smoke,title:'ELMOS Calibration Studio · BETA',webPreferences:{...webPreferences,session:s}});
   main.on('page-title-updated',(event,title)=>{event.preventDefault();if(main&&!main.isDestroyed())main.setTitle(title.replace(/ · BETA$/,'')+' · BETA');});
   main.on('closed',()=>{main=null;app.quit();});
-  if(!smoke){awake(true);buildMenu();}
+  if(!smoke){awake(true);loadUpdatePrefs();buildMenu();}
   await main.loadURL(ORIGIN+'/index.html');
-  if(smoke)await runSmoke(main);
+  if(smoke)await runSmoke(main);else startUpdateChecks();
  }).catch(e=>{console.error(e);if(!smoke)dialog.showErrorBox('ELMOS konnte nicht gestartet werden',String(e.message||e)+'\nBei belegtem lokalem Port andere ELMOS-Instanzen schliessen.');app.exit(1);});
  app.on('window-all-closed',()=>app.quit());
- app.on('will-quit',()=>{awake(false);server?.close();});
+ app.on('will-quit',()=>{clearInterval(updateTimer);awake(false);server?.close();});
 }

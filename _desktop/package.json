@@ -8,7 +8,7 @@
   "main": "main.cjs",
   "scripts": {
     "stage": "node stage.cjs",
-    "test": "node --test server.test.cjs",
+    "test": "node --test server.test.cjs updates.test.cjs",
     "smoke": "electron . --desktop-smoke",
     "dist": "electron-builder --publish never"
   },
@@ -26,6 +26,7 @@
     "files": [
       "main.cjs",
       "server.cjs",
+      "updates.cjs",
       "package.json"
     ],
     "extraResources": [

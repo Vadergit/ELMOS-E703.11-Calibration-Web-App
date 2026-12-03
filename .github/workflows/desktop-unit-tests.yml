@@ -1,0 +1,22 @@
+name: Desktop wrapper unit tests
+on:
+  push:
+    branches: [main]
+    paths: ['_desktop/**', '.github/workflows/desktop-unit-tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: _desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check main.cjs && node --check updates.cjs && npm test
