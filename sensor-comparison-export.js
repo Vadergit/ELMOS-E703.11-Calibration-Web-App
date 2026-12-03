@@ -37,19 +37,27 @@ const ELMOS_SENSOR_COMPARE_EXPORT=(()=>{
    'xl/styles.xml':styles,'xl/worksheets/sheet1.xml':sheet([header,...meta,...toRows(report.sections.filter(s=>!s.raw))]),'xl/worksheets/sheet2.xml':sheet([header,...meta,...toRows(report.sections.filter(s=>s.raw))])
   });
  }
- function print(report){
+ async function print(report){
   const el=(tag,value,cls)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e;};
   document.getElementById('scPrintReport')?.remove();
   const root=el('article');root.id='scPrintReport';
-  root.append(el('h1','ELMOS E703.11 · Sensorvergleich'),el('p','Erstellt: '+new Date().toLocaleString('de-CH')+' · Alle Werte, unabhängig vom Bildschirmfilter.'));
+  const header=el('header',undefined,'sc-print-header'),heading=el('div');
+  heading.append(el('h1','ELMOS E703.11 · Sensorvergleich'),el('p','Erstellt: '+new Date().toLocaleString('de-CH')+' · Alle Werte, unabhängig vom Bildschirmfilter.'));
+  header.append(heading);
+  const logoSrc=window.ELMOS_REPORT_LOGO?.read?.();let logo=null;
+  if(logoSrc){logo=el('img',undefined,'sc-print-logo');logo.alt='Firmenlogo';const height=window.ELMOS_REPORT_LAYOUT?.read?.()?.logoHeight;logo.style.maxHeight=['8','12','18','24','30'].includes(height)?height+'mm':'18mm';logo.src=logoSrc;header.append(logo);}
+  root.append(header);
+  const headers=report.headers.slice(0,-1);
   function printTable(rows){
-   const t=el('table'),head=el('thead'),h=el('tr');report.headers.forEach(v=>h.append(el('th',v)));head.append(h);t.append(head);
-   const body=el('tbody');for(const row of rows){const tr=el('tr');if(row.group){const td=el('td',row.label,'sc-group');td.colSpan=report.headers.length;tr.append(td);}else{tr.append(el('th',row.label));row.values.forEach(v=>tr.append(el('td',v,row.diff&&v!=='—'?'sc-diff':'')));tr.append(el('td',row.diff?'Ja':'—'));}body.append(tr);}t.append(body);root.append(t);
+   const t=el('table'),head=el('thead'),h=el('tr');headers.forEach(v=>h.append(el('th',v)));head.append(h);t.append(head);
+   const body=el('tbody');for(const row of rows){const tr=el('tr');if(row.group){const td=el('td',row.label,'sc-group');td.colSpan=headers.length;tr.append(td);}else{tr.append(el('th',row.label));row.values.forEach(v=>tr.append(el('td',v,row.diff&&v!=='—'?'sc-diff':'')));}body.append(tr);}t.append(body);root.append(t);
   }
   printTable(report.meta.map(([label,...values])=>({label,values})));
   for(const section of report.sections){root.append(el('h2',section.title));printTable(section.rows);}
-  root.append(el('p','— = nicht vorhanden. Abweichungen beziehen sich auf vorhandene Werte. Nur lesender Vergleich.'));
-  document.body.append(root);document.body.classList.add('sc-print');
+  root.append(el('p','Gelb = unterschiedliche vorhandene Werte. — = nicht vorhanden. Nur lesender Vergleich.'));
+  document.body.append(root);
+  if(logo){try{await logo.decode();}catch{logo.remove();}}
+  document.body.classList.add('sc-print');
   const cleanup=()=>{document.body.classList.remove('sc-print');root.remove();};
   window.addEventListener('afterprint',cleanup,{once:true});
   try{window.print();}catch(e){window.removeEventListener('afterprint',cleanup);cleanup();throw e;}
