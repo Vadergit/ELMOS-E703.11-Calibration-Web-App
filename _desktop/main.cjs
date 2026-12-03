@@ -52,7 +52,7 @@ function awake(enabled){
  if(!enabled&&blocker!==undefined){powerSaveBlocker.stop(blocker);blocker=undefined;}
 }
 function buildMenu(){
- Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'ELMOS',submenu:[{label:'Über diese Version',click:()=>dialog.showMessageBox(main,{type:'info',message:'ELMOS Desktop '+info.webVersion,detail:'Main-Commit: '+info.sourceCommit+'\nBuild: '+info.desktopBuild+'\nElectron: '+process.versions.electron+'\nLaborversion – Hardwarefreigabe separat erforderlich.'})},{label:'Automatischen Standby verhindern',type:'checkbox',checked:true,click:item=>awake(item.checked)},{label:'Beenden',role:'quit'}]},{label:'Bearbeiten',submenu:[{role:'undo'},{role:'redo'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'Fenster',submenu:[{role:'minimize'},{role:'togglefullscreen'}]}]));
+ Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'ELMOS',submenu:[{label:'Über diese Version',click:()=>dialog.showMessageBox(main,{type:'info',message:'ELMOS Desktop BETA '+info.webVersion,detail:'Main-Commit: '+info.sourceCommit+'\nBuild: '+info.desktopBuild+'\nElectron: '+process.versions.electron+'\nLaborversion – Hardwarefreigabe separat erforderlich.'})},{label:'Automatischen Standby verhindern',type:'checkbox',checked:true,click:item=>awake(item.checked)},{label:'Beenden',role:'quit'}]},{label:'Bearbeiten',submenu:[{role:'undo'},{role:'redo'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'Fenster',submenu:[{role:'minimize'},{role:'togglefullscreen'}]}]));
 }
 async function runSmoke(win){
  const deadline=Date.now()+20000;let result;
@@ -75,7 +75,8 @@ else{
   server=await start(root);
   const s=session.fromPartition('persist:elmos-desktop-v1');configureSession(s);
   app.on('web-contents-created',(_,wc)=>configureContents(wc));
-  main=new BrowserWindow({width:1350,height:900,minWidth:760,minHeight:540,show:!smoke,title:'ELMOS Calibration Studio',webPreferences:{...webPreferences,session:s}});
+  main=new BrowserWindow({width:1350,height:900,minWidth:760,minHeight:540,show:!smoke,title:'ELMOS Calibration Studio · BETA',webPreferences:{...webPreferences,session:s}});
+  main.on('page-title-updated',(event,title)=>{event.preventDefault();if(main&&!main.isDestroyed())main.setTitle(title.replace(/ · BETA$/,'')+' · BETA');});
   main.on('closed',()=>{main=null;app.quit();});
   if(!smoke){awake(true);buildMenu();}
   await main.loadURL(ORIGIN+'/index.html');

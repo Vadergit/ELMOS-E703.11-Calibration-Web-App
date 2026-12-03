@@ -5,7 +5,8 @@ const git=(...args)=>cp.execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim
 const dirs=['assets/','docs/','examples/','beta-runtime/','temperature-beta/','firmware/releases/'];
 const selected=p=>!p.startsWith('.')&&(!p.includes('/')?/\.(html|css|js|mjs|json|md|txt|svg|png|ico|wasm)$/i.test(p)&&!['package.json','package-lock.json'].includes(p):dirs.some(d=>p.startsWith(d)));
 const sha=git('rev-parse','HEAD');
-if(process.env.GITHUB_SHA&&sha!==process.env.GITHUB_SHA)throw Error('Source commit mismatch');
+const expectedSha=process.env.DESKTOP_SOURCE_SHA||process.env.GITHUB_SHA;
+if(expectedSha&&sha!==expectedSha)throw Error('Source commit mismatch');
 fs.rmSync(out,{recursive:true,force:true});fs.mkdirSync(out,{recursive:true});
 const tracked=git('ls-files','-z').split('\0').filter(Boolean).filter(selected);
 for(const name of tracked){
@@ -41,6 +42,6 @@ patch('firmware-update.html',[
 for(const f of ['index.html','wiki.html','app.js','programmer-integrated.js','firmware/releases/esp32-c3/v0.29-combined/manifest.json']){
  if(!fs.existsSync(path.join(out,f)))throw Error('Required asset missing: '+f);
 }
-const manifest={webVersion:version,sourceCommit:sha,desktopBuild:process.env.GITHUB_RUN_NUMBER||'local',runId:process.env.GITHUB_RUN_ID||null,electron:pkg.devDependencies.electron,builder:pkg.devDependencies['electron-builder'],files:tracked.length,stagedPatches:['programmer-integrated.js','firmware-update.html']};
+const manifest={channel:'beta',webVersion:version,sourceCommit:sha,desktopBuild:process.env.GITHUB_RUN_NUMBER||'local',runId:process.env.GITHUB_RUN_ID||null,electron:pkg.devDependencies.electron,builder:pkg.devDependencies['electron-builder'],files:tracked.length,stagedPatches:['programmer-integrated.js','firmware-update.html']};
 fs.writeFileSync(path.join(out,'desktop-build-info.json'),JSON.stringify(manifest,null,2)+'\n');
 console.log(JSON.stringify(manifest));

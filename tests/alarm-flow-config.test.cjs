@@ -68,7 +68,11 @@ test('Combined NVM preflight and no-recalibration alarm-only path stay guarded',
  assert.ok(app.includes('ELMOS_ALARM_EDITOR.pendingForCalibration()'));
  assert.ok(app.includes('const alarmIntegrated=!restoring&&!alarmOnly&&!outputOnly'));
  assert.ok(app.includes('ELMOS_ALARM_CONFIG.validateDiff(image.after,normalized.after,CAL.crc16)'));
- assert.ok(app.includes('CAL.protectStartupCommunication(image.before,normalized.after,{allowSvdd:true,allowAlarmMask:true,allowPressureCorrection:activatePressureCorrection,operatingProfile,interfaceMode:st.iface})'));
+ for(const source of [app,read('beta-runtime/app.js')]){
+  assert.ok(source.includes('protectDevPtc(image.before,normalized.after,{allowSvdd:true,allowAlarmMask:true,allowPressureCorrection:activatePressureCorrection,operatingProfile,interfaceMode:st.iface})'));
+  assert.ok(source.includes('if(!devPtcFit()||!options?.allowSvdd)return CAL.protectStartupCommunication(before,after,options);'));
+  assert.ok(source.includes('return CAL.protectStartupCommunication(before,normalizeDevTemperature(before,after),options);'));
+ }
  assert.ok(app.includes('outputOnly||[22,57,58,59,60].some'));
  assert.ok(editor.includes('duringCalibration'));
  assert.ok(editor.includes('skipForCalibration'));

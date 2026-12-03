@@ -37,7 +37,7 @@
     "directories": {
       "output": "dist"
     },
-    "artifactName": "ELMOS-Desktop-${version}-${os}-${arch}.${ext}",
+    "artifactName": "ELMOS-Desktop-BETA-${version}-${os}-${arch}.${ext}",
     "win": {
       "target": [
         "nsis"
