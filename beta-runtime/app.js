@@ -7929,7 +7929,7 @@ if(typeof document!=='undefined') (function UI(){
    }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
   }
   // Before the first measurement there may be no preflight yet. Keep the verified original image and the read-only profile for a guarded restart at AFE.
-  if(!points.length&&online&&ram&&hasCurrentNvmBackup())draft={version:1,uid,words:st.nvmBackup.slice(),ram:{...ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points:[],at:new Date().toISOString()};
+  if(!points.length&&online&&ram&&hasCurrentNvmBackup())draft={version:1,uid,words:st.nvmBackup.slice(),ram:{...ram},gains:decodeSafeAFE(ram[R_AFE]),reference:calibrationReferenceSnapshot(),points:[],at:new Date().toISOString()};
   if(!points.length&&draft?.points?.length)draft=null;
   const current=recoveryContext();
   if(!current||current.rec!==rec)throw Error('Abgleich während Sicherung gewechselt.');
@@ -7938,7 +7938,7 @@ if(typeof document!=='undefined') (function UI(){
    targetNvm:online?st.calImage?.after||null:null,
    coefficientFit:online?st.calfit:null,verification:online?st.calValidation:null,
    equipment:rec.equipment,archiveId:rec.id,events:rec.events,
-   nvmState:{done:false,requiresFreshRead:true},settings:calibrationReferenceSnapshot()});
+   nvmState:{done:false,requiresFreshRead:true},settings:calibrationReferenceSnapshot(),uiSettings:recoveryUiSettings()});
   const raw=await R.seal({hardwareUid:uid,calibrationUuid:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rec.id)?rec.id:crypto.randomUUID(),appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,snapshot});
   const saved=await R.store(localStorage,raw,{hardwareUid:uid,demo:false});
   download(saved.filename,raw);
@@ -7958,6 +7958,42 @@ if(typeof document!=='undefined') (function UI(){
    return indexed;
   }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
  }
+ // Reuse existing RAM write guards; never replay raw EEPROM/boot registers.
+ async function restoreRecoveryFrontEnd(draft,port,session,uid,onProgress){
+  const R=window.ELMOS_CALIBRATION_RECOVERY;
+  if(!R?.restoreFrontEnd)throw Error('Recovery-Modul nicht aktuell. Bitte Seite neu laden.');
+  const sameChip=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost&&hasCurrentNvmBackup()&&CAL.sameNvmImage(draft.words,st.nvmBackup);
+  const guard=async()=>{if(!sameChip()||newCalibrationBlocker()||await readCalibrationUid()!==uid||!sameChip())throw Error('Recovery: Sensor, Verbindung oder Original-NVM geändert bzw. Vorgang aktiv.');};
+  const resume=st.live&&!st.manualLivePause;stopLive();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   const actual=await R.restoreFrontEnd({saved:draft.ram,gains:draft.gains,decodeGain:decodeSafeAFE,encodeGain:P.encAFE,
+    filterCatalog:filterProfiles.map(f=>f[1]),guard,readProfile:readCalibrationProfile,onProgress,
+    writeGain:target=>commitGain(target),
+    writeSupply:async(code,current)=>{st.afe0=current[R_BRIDGE];return commitBridgeSupply(code);},
+    writeFilter:async(index,current)=>{st.filterWords=filterRegisters.map(addr=>current[addr]);renderFilterProfile();if($('afeFilterProfile').disabled)throw Error('ADC-Filter mit diesem Programmer nicht automatisch beschreibbar.');await applyFilterProfile(index);}});
+   st.afe=actual[R_AFE];st.staged=decodeSafeAFE(st.afe);st.afe0=actual[R_BRIDGE];
+   st.filterWords=filterRegisters.map(addr=>actual[addr]);st.regs[0x1E]=actual[0x1E];
+   gainSummary();renderBridgeSupplyState();renderFilterProfile();return actual;
+  }finally{if(resume&&sameChip()&&!st.manualLivePause)startLive();renderStatus();}
+ }
+ function recoveryUiSettings(){
+  let output=null,alarm=null,userId=null;
+  try{output=configFromUi(['output']).output}catch(_){}
+  try{alarm=ELMOS_ALARM_EDITOR.profileFromUi()}catch(_){}
+  try{userId={format:$('nvmUserId').dataset.format||'decimal',value:requestedNvmUserId()??null}}catch(_){}
+  return {output,alarm,userId,timedOneWire:!!$('outputTimedOneWire')?.checked};
+ }
+ function restoreRecoveryUiSettings(saved){
+  if(!saved)return;
+  // Browser-side proposals only. Existing output/alarm verification and NVM confirmation remain mandatory.
+  if(saved.output){const p=ELMOS_CONFIG.validate({format:'ELMOS-E70311-CONFIG',version:2,label:'Recovery',createdAt:new Date().toISOString(),include:['output'],output:saved.output},CAL);expert.applyOutputProfile(p.output,{deferAnalogScaling:true});}
+  if(saved.alarm){const p=ELMOS_CONFIG.validate({format:'ELMOS-E70311-CONFIG',version:2,label:'Recovery',createdAt:new Date().toISOString(),include:['alarm'],alarm:saved.alarm},CAL);ELMOS_ALARM_EDITOR.applyProfile(p.alarm);}
+  if(saved.userId&&['decimal','hex'].includes(saved.userId.format)&&(saved.userId.value===null||Number.isInteger(saved.userId.value)&&saved.userId.value>=0&&saved.userId.value<=65535)){
+   setNvmUserIdFormat(saved.userId.format,saved.userId.value??undefined);$('nvmUserId').dataset.userEdited='1';
+  }
+  // Timed One-Wire confirmation is deliberately not restored as a write authorization.
+ }
  async function restoreRecoveryPoints(raw,onProgress=()=>{}){
   const R=window.ELMOS_CALIBRATION_RECOVERY,uid=st.uid?.hex;
   if(!R||!uid||demoEnabled||!st.chip||!st.port||st.calpoints.length||window.ELMOS_ARCHIVE?.active)throw Error('Für Recovery ist ein freier, verbundener Sensor ohne aktiven Abgleich erforderlich.');
@@ -7971,17 +8007,33 @@ if(typeof document!=='undefined') (function UI(){
   if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Sensor gewechselt.');
   onProgress('Original-NVM wird vollständig gelesen und mit CRC geprüft …');
   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup()||!CAL.sameNvmImage(draft.words,st.nvmBackup))throw Error('Aktuelles Original-NVM stimmt nicht mit der Sicherung überein. Keine automatische Wiederherstellung.');
+  const savedStage=Number(body.snapshot.guided?.stage??3);
+  let actualProfile=null;
+  if(savedStage>=3||draft.points.length){
+   onProgress('Gespeichertes AFE- und Filterprofil wird wiederhergestellt …');
+   actualProfile=await restoreRecoveryFrontEnd(draft,port,session,uid,onProgress);
+  }
+  restoreRecoveryUiSettings(body.snapshot.uiSettings);
   if(!draft.points.length){
+   let nextStep='plan-only';
+   if(savedStage>=4&&CAL.sameMeasurementProfile(draft.ram,actualProfile)&&(pressureOnlyCalibration()||selectedTemperatureSource()==='internal')){
+    try{
+     onProgress('AFE bestätigt. Messprofil wird neu geprüft …');
+     await ensureInternalTemperatureProfile();
+     const proof=await calibrationPreflight({restoringDraft:true});
+     if(proof&&CAL.sameMeasurementProfile(draft.ram,proof.ram))nextStep='afe-restored';
+    }catch(error){logging('Recovery: AFE bestätigt, Vorabprüfung erneut nötig: '+error.message);}
+   }
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
    await window.ELMOS_ARCHIVE.ensureCalibration();
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor während Archivierung gewechselt.');
-   return 'plan-only';
+   return nextStep;
   }
   onProgress('Gespeicherte Messpunkte und RAM-Messprofil werden verglichen …');
   const proof=await calibrationPreflight({restoringDraft:true});
   // Recovery JSON sorts keys. First verify exact values independent of key order,
   // then normalize key order for the legacy checkpoint and endpoint checks.
-  if(!proof||!R.sameValue(draft.gains,st.staged)||!R.sameValue(draft.reference,proof.reference)||!CAL.checkpointMatches({...draft,gains:{...st.staged},reference:{...proof.reference}},{uid,words:proof.words,ram:proof.ram,gains:st.staged,reference:proof.reference})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()&&R.sameValue(p.gains,st.staged)))throw Error('RAM-Messprofil, AFE oder Referenzen stimmen nicht überein. Sicherung bleibt erhalten. Automatische RAM-Wiederherstellung noch nicht freigegeben.');
+  if(!proof||!R.sameValue(draft.gains,st.staged)||!R.sameValue(draft.reference,proof.reference)||!CAL.checkpointMatches({...draft,gains:{...st.staged},reference:{...proof.reference}},{uid,words:proof.words,ram:proof.ram,gains:st.staged,reference:proof.reference})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()&&R.sameValue(p.gains,st.staged)))throw Error('RAM-Messprofil, AFE oder Referenzen stimmen nicht überein. Sicherung bleibt erhalten. Nicht freigegebene RAM-/Temperaturabweichungen werden nicht automatisch überschrieben.');
   if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
   await window.ELMOS_ARCHIVE.ensureCalibration();
   if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor während Archivierung gewechselt.');

@@ -35,3 +35,18 @@ test('invalid identity, corrupt JSON and storage failures stop recovery',async()
 });
 
 test('recovery equality ignores object-key order but rejects changed data',()=>{const R=require('../calibration-recovery.js');assert.equal(R.sameValue({pga1:1,pga2:2,offset:3},{offset:3,pga2:2,pga1:1}),true);assert.equal(R.sameValue([{slot:'lo',pressure:0}],[{pressure:1,slot:'lo'}]),false);assert.equal(R.sameValue({x:[1,2]},{x:[2,1]}),false);assert.equal(R.sameValue({x:1},{x:1,y:2}),false);});
+
+// Actual frontend restore orchestration, with deterministic fake register I/O.
+ const Protocol=require('../app.js');
+ function frontendFixture(){
+  const R=require('../calibration-recovery.js'),gains={pga1:2,pga2:5,offset:-3,bridgeInvert:1};
+  const initial={20:1,22:2,24:3,26:0x0c00,28:0x0800},saved={20:4,22:5,24:6,26:0x0c02,28:Protocol.encAFE(0x0800,gains)};
+  let current={...initial},writes=[],connected=true;
+  const args={saved,gains,decodeGain:w=>{if(!(w&0x800))throw Error('invalid AFE');const g=Protocol.decAFE(w);if(!Protocol.goodG(g))throw Error('invalid gain');return g;},encodeGain:Protocol.encAFE,filterCatalog:[[4,5,6]],guard:async()=>{if(!connected)throw Error('UID changed')},readProfile:async()=>({...current}),writeSupply:async code=>{writes.push('supply');current[26]=(current[26]&0xfffc)|code;},writeFilter:async()=>{writes.push('filter');[current[20],current[22],current[24]]=[4,5,6];},writeGain:async g=>{writes.push('gain');current[28]=Protocol.encAFE(current[28],g);}};
+  return {R,args,saved,writes,disconnect:()=>{connected=false},current:()=>current};
+ }
+ test('restore AFE from factory defaults with zero measurements; all fields read back',async()=>{const f=frontendFixture();assert.deepEqual(await f.R.restoreFrontEnd(f.args),f.saved);assert.deepEqual(f.writes,['supply','filter','gain']);await f.R.restoreFrontEnd(f.args);assert.equal(f.writes.length,3);});
+ test('changed UID blocks all writes',async()=>{const f=frontendFixture();f.disconnect();await assert.rejects(f.R.restoreFrontEnd(f.args),/UID changed/);assert.deepEqual(f.writes,[]);});
+ test('unverified or unknown filter blocks before writes',async()=>{const f=frontendFixture();f.args.filterCatalog=[];await assert.rejects(f.R.restoreFrontEnd(f.args),/Individueller/);assert.deepEqual(f.writes,[]);});
+ test('write without matching readback must not continue',async()=>{const f=frontendFixture();f.args.writeSupply=async()=>{};await assert.rejects(f.R.restoreFrontEnd(f.args),/Rücklesen/);assert.deepEqual(f.writes,[]);});
+ test('protected register differences block before writes',async()=>{const f=frontendFixture();f.args.saved[28]|=0x2000;await assert.rejects(f.R.restoreFrontEnd(f.args),/nicht freigegebene/);assert.deepEqual(f.writes,[]);});

@@ -100,5 +100,29 @@
  }
  // Compare validated JSON values, not insertion order of object properties.
  function sameValue(a,b){try{checkJson(a);checkJson(b);return canonical(a)===canonical(b)}catch(_){return false}}
- return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue});
+ // Only documented frontend controls, through existing guarded RAM methods.
+ async function restoreFrontEnd({saved,gains,decodeGain,encodeGain,filterCatalog,guard,readProfile,writeGain,writeSupply,writeFilter,onProgress=()=>{}}){
+  const word=v=>Number.isInteger(v)&&v>=0&&v<=65535;
+  const addresses=[0x14,0x16,0x18,0x1A,0x1C];
+  if(!saved||!addresses.every(a=>word(saved[a])))throw Error('Gesicherte AFE-/Filterregister fehlen oder sind ungültig.');
+  const targetGain=decodeGain(saved[0x1C]),targetSupply=saved[0x1A]&3,targetFilter=addresses.slice(0,3).map(a=>saved[a]);
+  if(!sameValue(targetGain,gains))throw Error('Gesicherte AFE-Stufen stimmen nicht mit dem rückgelesenen Register überein.');
+  if((saved[0x1A]&0x0C00)!==0x0C00||targetSupply>2)throw Error('Gesicherte Brückenspannung ungültig.');
+  const read=async()=>{await guard();const p=await readProfile();await guard();if(!addresses.every(a=>word(p?.[a])))throw Error('AFE-Rücklesung unvollständig.');return p;};
+  let current=await read();decodeGain(current[0x1C]);
+  if((current[0x1A]&0x0C00)!==0x0C00)throw Error('Aktuelle Brückenkonfiguration ungültig.');
+  if(current[0x1C]!==saved[0x1C]&&encodeGain(current[0x1C],targetGain)!==saved[0x1C])throw Error('Gesicherte AFE-Konfiguration enthält nicht freigegebene Änderungen.');
+  if(((current[0x1A]^saved[0x1A])&0xFFFC)!==0)throw Error('Gesicherte Brückenkonfiguration enthält nicht freigegebene Änderungen.');
+  const filterSame=p=>targetFilter.every((v,i)=>v===p[addresses[i]]);
+  const filterIndex=filterCatalog.findIndex(words=>sameValue(words,targetFilter));
+  if(!filterSame(current)&&filterIndex<0)throw Error('Individueller gespeicherter ADC-Filter kann nicht automatisch übernommen werden.');
+  const step=async(label,write,verify)=>{onProgress(label);await guard();if(await write()===false)throw Error(label+' fehlgeschlagen.');current=await read();if(!verify(current))throw Error(label+' nicht durch Rücklesen bestätigt.');};
+  if((current[0x1A]&3)!==targetSupply)await step('Brückenspannung wiederherstellen',()=>writeSupply(targetSupply,current),p=>p[0x1A]===saved[0x1A]);
+  if(!filterSame(current))await step('ADC-Filter wiederherstellen',()=>writeFilter(filterIndex,current),filterSame);
+  if(current[0x1C]!==saved[0x1C])await step('AFE (PGA1, PGA2, Offset, Polarität) wiederherstellen',()=>writeGain(targetGain),p=>p[0x1C]===saved[0x1C]);
+  current=await read();
+  if(!addresses.every(a=>current[a]===saved[a]))throw Error('Gesamtes AFE-/Filterprofil nicht bestätigt.');
+  return current;
+ }
+ return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd});
 });

@@ -148,5 +148,6 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
   if(run&&!profileMatches(identity())){phase=0;run=null;error='Sensor oder AFE-Einstellung geändert. Auto-AFE neu starten.';}
   render();
  }
- return {mount,reset,sync,isBusy,ready,chartTarget,requireComplete,completedAtLow:()=>mode==='auto'&&phase===3&&ready(),completedAtHigh:()=>false};
+ function useRestoredManual(){if(busy)return;mode='manual';phase=0;run=null;error='';render();}
+ return {mount,reset,sync,isBusy,ready,chartTarget,requireComplete,useRestoredManual,completedAtLow:()=>mode==='auto'&&phase===3&&ready(),completedAtHigh:()=>false};
 })();

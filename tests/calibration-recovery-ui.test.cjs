@@ -24,6 +24,8 @@ test('Recovery path checks current NVM and measurement profile before restoring 
  assert.doesNotMatch(part,/maintWrite\(|nvmProgram\(/);
 });
 
-test('empty recovery is routed to AFE instead of bypassing checks',()=>{const s=read('guided.js');assert.match(s,/restored==='plan-only'/);assert.match(s,/goto\(3\);msg\('Messplan wiederhergestellt/);assert.match(read('app.js'),/if\(!draft\.points\.length\)/);});
+test('empty recovery is routed to AFE instead of bypassing checks',()=>{const s=read('guided.js');assert.match(s,/restored==='plan-only'/);assert.match(s,/goto\(target\);msg\(target===3/);assert.match(read('app.js'),/if\(!draft\.points\.length\)/);});
 
 test('Recovery uses explicit click handler and keeps errors visible',()=>{const s=read('guided.js');assert.match(s,/resume\.addEventListener\('click',attempt\)/);assert.match(s,/report\('Wiederaufnahme nicht möglich:/);assert.match(s,/R\.sameValue\(bySlot\(checked\.points\),bySlot\(p\.points\)\)/);});
+
+test('both runtimes use guarded frontend recovery before restoring measurement points',()=>{for(const path of ['app.js','beta-runtime/app.js']){const s=read(path),part=s.slice(s.indexOf('async function restoreRecoveryPoints'),s.indexOf('window.ELMOS_GUIDED_API=Object.freeze'));assert.ok(part.indexOf('CAL.sameNvmImage')<part.indexOf('await restoreRecoveryFrontEnd'));assert.ok(part.indexOf('await restoreRecoveryFrontEnd')<part.indexOf('st.calpoints=structuredClone'));assert.match(part,/nextStep='afe-restored'/);}});
