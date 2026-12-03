@@ -1,3 +1,9 @@
+## v0.7.381 – Recovery: verifiziertes NVM trotz fehlender END-Meldung weiterprüfen
+
+- Wenn die Firmware alle 64 Wörter, UID und CRC8/CRC16 bestätigt und die lokale Abbildprüfung erfolgreich ist, kann nach ausbleibender END-Zeile eine erneute reine Leseprüfung (REPAIR PLAN) gestartet werden. Keine automatische Reparatur oder NVM-Schreibfreigabe.
+- Doppelte Plananforderungen, unvollständige Abbilder, CRC-Fehler und unklare Schreibzustände bleiben gesperrt.
+- Acht simulierte Prüffälle bestanden. Hardwaretest ausstehend; Ursache möglicher verlorener USB-Protokollzeilen nicht abschliessend geklärt. ESP32-Firmware unverändert.
+
 ## v0.7.380 – Recovery: Auto-Connect während des geöffneten Fensters pausieren
 
 - Beim Öffnen des SSC-Recovery-Fensters werden geplante Auto-Connect-Versuche abgebrochen. Ein bereits laufender Versuch darf kontrolliert abschliessen; danach werden keine neuen Versuche gestartet, solange das Fenster geöffnet ist.

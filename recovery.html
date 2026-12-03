@@ -135,7 +135,22 @@ async function send(cmd){if(!port?.writable)throw Error('USB-Verbindung fehlt');
 function error(e){$('repairReview').hidden=true;reason=String(e?.message||e);lines.push({at:new Date().toISOString(),line:'HOST_ERROR '+reason});if(writeSent&&!success)unsafe=true;phase='failed';setStatus(unsafe?'Schreibzustand unklar. Sensor eingeschaltet lassen.':'Recovery nicht vollständig bestätigt.');summary('Recovery nicht abgeschlossen',reason);sync();}
 function issue(cmd){void send(cmd).catch(error);}
 function finishWithoutWrite(msg){$('repairReview').hidden=true;reason=msg;phase='exiting';setStatus(msg+' · USB freigeben');summary('Recovery nicht abgeschlossen',msg);issue('RECOVERY EXIT');}
-function onLine(line){
+// A complete snapshot is independently verifiable even if the terminal END
+ // line was dropped by USB CDC. Only a read-only REPAIR PLAN can follow.
+ let snapshotProofAt=0;
+ function snapshotVerified(){if(!uid||!initialCrc)return false;try{validImage(first);return true}catch(e){return false}}
+ function beginReadOnlyPlan(source){
+  if(phase!=='search'||!port||writeSent||unsafe||!snapshotVerified())return false;
+  snapshotProofAt=0;phase='plan';base={};changes=[];plan=null;
+  lines.push({at:new Date().toISOString(),line:'HOST_PLAN_READ_ONLY '+source});
+  setStatus('Original-NVM verifiziert · Kommunikationsregister erneut lesen',2);issue('REPAIR PLAN');return true;
+ }
+ function resumeVerifiedSnapshot(now=Date.now()){
+  if(phase==='search'&&snapshotProofAt&&now-snapshotProofAt>=1500&&now-lastRxAt>=1000)
+   return beginReadOnlyPlan('verified snapshot; END not received');
+  return false;
+ }
+ function onLine(line){
  lastLineAt=Date.now();rxLines++;lines.push({at:new Date().toISOString(),line});scheduleLog();let m;
  if(phase==='version'&&line.startsWith('ELMOS ESP32-C3 Recovery Lab')&&/COMBINED=0\.(?:2[0-9]|30)\b/.test(line)&&line.includes('TROUBLESHOOTING_ONLY')&&line.includes('NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY')){firmware=line.match(/COMBINED=(0\.(?:2[0-9]|30))\b/)[1]+'-COMBINED/R5';waitVersion?.(true);waitVersion=null;}
  if(phase==='search'){
@@ -144,11 +159,14 @@ function onLine(line){
   if((m=line.match(/^RECOVERED UID=([0-9A-F]{12}) .*?afe=([0-9A-F]{4})/))){uid=m[1];afe=parseInt(m[2],16);if(!trial)successfulTrial='Direkter Zugriff ohne Startversuch';setStatus('Sensor erkannt · Original-NVM lesen',2);}
   if((m=line.match(/^NVM index=(\d+) word=([0-9A-F]{4})$/))&&+m[1]<64)first[+m[1]]=parseInt(m[2],16);
   if((m=line.match(/^READ trial=\d+ rate=\d+ addr=[0-9A-F]+ reg=(06|08|0A|1C) result=CRC_OK word=([0-9A-F]{4})/))&&uid)ram[m[1]]=parseInt(m[2],16);
-  if(line.startsWith('NVM_RESULT '))initialCrc=line.includes('crc16_ok=1')&&line.includes('crc8_ok=1')&&line.includes('uid_match=1');
+  if(line.startsWith('NVM_RESULT ')){
+    initialCrc=/^NVM_RESULT words=64 crc16=([0-9A-F]{4}) stored=\1 crc16_ok=1 crc8_ok=1 uid_match=1$/.test(line)&&line.includes('stored='+hex(first[63]));
+    if(snapshotVerified()){snapshotProofAt=Date.now();setStatus('64 NVM-Wörter und CRC bestätigt · Abschluss der Suche',2);}
+   }
   if(line.startsWith('END ')){
    if(!uid||!initialCrc||!line.includes('result=UID_RECOVERED')){finishWithoutWrite('Keine verifizierte Sensoridentität bzw. kein gültiges NVM. Nichts geschrieben.');return;}
    try{validImage(first);}catch(e){finishWithoutWrite(e.message);return;}
-   phase='plan';setStatus('Kommunikationsregister und NVM erneut prüfen',2);issue('REPAIR PLAN');
+   beginReadOnlyPlan('firmware END confirmed');
   }
  }
  else if(phase==='plan'){
@@ -208,7 +226,7 @@ async function startRecovery(){
  if(port||unsafe||phase!=='idle')return;
  const eligible=getEligibility();if(!eligible.allowed){sync();return;}
  if(!isSecureContext||(!embedded&&!navigator.serial)){setStatus('Chrome oder Edge über HTTPS verwenden.');return;}
- lastRxAt=lastLineAt=rxLines=rxBytes=repairWords=finishedAt=0;nvmVerified=false;phaseAt=Date.now();observedPhase='connecting';started=null;phase='connecting';sync();lines=[];pending='';uid=null;trial=0;first={};base={};changes=[];plan=null;target=null;success=false;writeSent=false;unsafe=false;confirmedExit=false;initialCrc=false;successfulTrial=null;afe=null;ram={};reason='';firmware=null;started=new Date().toISOString();$('result').hidden=true;$('outputReconfigure').hidden=true;$('progress').value=0;$('tail').textContent='USB-Verbindung wird vorbereitet …';renderActivity();
+ snapshotProofAt=0;lastRxAt=lastLineAt=rxLines=rxBytes=repairWords=finishedAt=0;nvmVerified=false;phaseAt=Date.now();observedPhase='connecting';started=null;phase='connecting';sync();lines=[];pending='';uid=null;trial=0;first={};base={};changes=[];plan=null;target=null;success=false;writeSent=false;unsafe=false;confirmedExit=false;initialCrc=false;successfulTrial=null;afe=null;ram={};reason='';firmware=null;started=new Date().toISOString();$('result').hidden=true;$('outputReconfigure').hidden=true;$('progress').value=0;$('tail').textContent='USB-Verbindung wird vorbereitet …';renderActivity();
  try{
   // Ensure storage is available before allowing even the search to begin.
   localStorage.setItem(KEY+'.probe','ok');if(localStorage.getItem(KEY+'.probe')!=='ok')throw Error('Interne Sicherung nicht verfügbar');localStorage.removeItem(KEY+'.probe');
@@ -220,5 +238,5 @@ async function startRecovery(){
 }
 $('download').onclick=()=>{const data={schema:1,tool:'ELMOS SSC Recovery',started,exported:new Date().toISOString(),firmware,uid,trial,successfulTrial,phase,success,writeSent,unsafe,reason,originalNvm:base,targetNvm:target,initialNvm:first,plan,changes,ram,previousCheckpoint:previous,storedCheckpoints:(()=>{try{return checkpoints()}catch(e){return {error:e.message}}})(),activity:{lastRxAt,lastLineAt,rxLines,rxBytes,phaseAt,repairWords,nvmVerified},rawLines:lines,limitations:['VDD nicht physikalisch gemessen','Rate ist Firmware-Timingparameter','AFE und Kalibrierkoeffizienten werden nicht repariert','Ursache nicht allein anhand eines Registerbefunds bewiesen']};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='ELMOS_SSC_Recovery_'+(uid||previous?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{previous=loadCheckpoint(KEY);if(previous?.state==='write-pending'){reason='Offener Recovery-Vorgang für Sensor '+previous.uid+'. Neue Sensorsuche ohne NVM-Schreiben möglich.';setStatus(reason);summary('Offener Recovery-Schreibzustand',reason);}}catch(e){unsafe=true;setStatus('Interne Sicherung nicht lesbar. Recovery gesperrt.');}
-window.addEventListener('beforeunload',e=>{if(port||unsafe){e.preventDefault();e.returnValue='';}});setInterval(()=>sync(),1000);sync();
+window.addEventListener('beforeunload',e=>{if(port||unsafe){e.preventDefault();e.returnValue='';}});setInterval(()=>{resumeVerifiedSnapshot();sync()},1000);sync();
 </script></body></html>
