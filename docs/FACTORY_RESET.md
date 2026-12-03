@@ -17,3 +17,7 @@ Im EEPROM Viewer «EEPROM aus Backup wiederherstellen» wählen, ursprüngliches
 ## Direkter Analog-Kommunikationstest (ab v0.7.385)
 
 Im EEPROM Viewer den Button «I²C/SPI deaktivieren · Analog + 4 ms ins NVM schreiben» verwenden. Ohne Backup-Auswahl oder Download wird das aktuelle NVM gelesen und geprüft, NVM 17 Bits 2:0 werden gelöscht und NVM 18 Bits 15:12 auf 1100 gesetzt. Damit bleibt die Schnittstellenauswahl fest und das One-Wire-Fenster 4 ms. CRC16 neu berechnen. Nur geänderte Wörter 17/18/63 werden geschrieben; internes Transaktionsjournal, UID, Adapterfreigabe, GPIO10-Kaltstart und vollständiges Rücklesen bleiben Pflicht. Nach kontrolliertem Neustart erneut verbinden und prüfen; kein automatischer Neustart. Nur entbehrliche Testhardware, da der Kommunikationsverlust noch nicht geklärt ist.
+
+## I²C-Fehlerreproduktion (ab v0.7.386)
+
+«I²C aktivieren · 0x6C02 ins NVM schreiben» setzt an einem analogen Testsensor mit NVM 17 = 0x6C00 und NVM 18 = 0xC000 ausschliesslich Bit 1 in NVM 17 und berechnet CRC16 neu. Alle anderen NVM-Wörter bleiben unverändert. Bei abweichender Startkonfiguration erfolgt kein Schreibzugriff. Nach erfolgreichem Rücklesen kontrolliert kalt starten und Kommunikation prüfen. Der bisherige Deaktivierungsbutton bleibt verfügbar; bei verlorenem Zugriff zuerst SSC-Recovery. Keine automatische Freigabe für Produktion.

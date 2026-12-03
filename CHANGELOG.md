@@ -1,3 +1,9 @@
+## v0.7.386 – I²C-Fehler gezielt reproduzieren
+
+- Neuer direkter Schreibbutton im EEPROM Viewer: I²C aktivieren, NVM 17 von 0x6C00 auf 0x6C02 setzen. Voraussetzung NVM 18 = 0xC000. Nur NVM 17 und CRC16 dürfen sich ändern; 4 ms, AFE/DSP, Ausgang und alle übrigen Daten bleiben unverändert.
+- Kein manueller Backup-Import/Export. Bestehender UID-/CRC-Schutz, ESP32-Schreibfreigabe, internes Transaktionsjournal und Rückleseprüfung bleiben aktiv. Kein automatischer Neustart. Bereits gesetzter Zielwert wird nicht erneut geschrieben.
+- Bestehender Deaktivierungsbutton bleibt erhalten. Nur entbehrliche Testhardware; Kommunikationsverlust nach Neustart möglich. Hardwaretest ausstehend.
+
 ## v0.7.385 – Direkter Analog-Kommunikationstest ohne Backup-Auswahl
 
 - EEPROM Viewer: einzelner expliziter Schreibbutton für SPI/I²C aus, permanentes PLC aus, startup_com=11 und startup_plc=00 (4 ms). Nur NVM 17, 18 und CRC16 können sich ändern; Adresse, übrige Bits, AFE/DSP, Ausgangsskalierung und Factory-Wörter bleiben erhalten.

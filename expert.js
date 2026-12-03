@@ -102,15 +102,21 @@ const ELMOS_EXPERT=(()=>{
  }
  // Explicit analog-only diagnostic: no imported backup, fixed 4 ms and
  // no pin-based interface selection. All unrelated bits remain unchanged.
- function directAnalogCommunicationPreview(CAL,before,uid){
+ function directAnalogCommunicationPreview(CAL,before,uid,enableI2c=false){
   if(!Array.isArray(before)||before.length!==64||!before.every(w=>Number.isInteger(w)&&w>=0&&w<=65535)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('Aktuelles NVM oder CRC ungültig.');
   if(![1,2,3].includes((before[16]>>>9)&7))throw Error('Vorhandener Analogausgang erforderlich; keine Ausgangsskalierung wird geändert.');
   const words=before.slice();
-  words[17]&=~7; // spi_i2c=00, plc_en=0
-  words[18]=(words[18]&~0xF000)|0xC000; // startup_com=11, startup_plc=00
+  if(enableI2c===true){
+   // Isolated reproduction: change only bit 1, never adjust the startup register.
+   if(![0x6C00,0x6C02].includes(before[17])||before[18]!==0xC000)throw Error('I²C-Reproduktion benötigt NVM 17 = 0x6C00 (oder bereits 0x6C02) und NVM 18 = 0xC000. Keine Änderung geschrieben.');
+   words[17]|=2;
+  }else{
+   words[17]&=~7; // spi_i2c=00, plc_en=0
+   words[18]=(words[18]&~0xF000)|0xC000; // startup_com=11, startup_plc=00
+  }
   words[63]=CAL.crc16(words);
   const result=fullRestorePreview(CAL,before,{uid,words},uid);
-  if(result.changes.some(x=>![17,18,63].includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
+  if(result.changes.some(x=>!(enableI2c===true?[17,63]:[17,18,63]).includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
   return result;
  }
  // Backup provenance is the actual connected adapter at capture, not the selected UI preference.
@@ -1637,16 +1643,17 @@ const ELMOS_EXPERT=(()=>{
    const make=(tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;return n;};
    const panel=make('section','');panel.id='directAnalogCommunication';panel.className='eeprom-overview';
    const heading=make('h3','Kommunikation · direkter Hardwaretest');
-   const description=make('p','Nur für Testsensoren mit bereits konfiguriertem Analogausgang. Deaktiviert SPI/I²C und permanentes One-Wire, setzt startup_com fest auf 11 und das One-Wire-Startfenster auf 4 ms. Kalibrierung und Skalierung bleiben erhalten. Der Button schreibt direkt ins NVM; die Kommunikation kann nach Neustart verloren gehen. Kein Backup-Import oder Datei-Export nötig.');
+   const description=make('p','Nur für entbehrliche Testsensoren mit Analogausgang. I²C aktivieren reproduziert gezielt 0x6C00 → 0x6C02 bei unverändertem NVM 18 = 0xC000 (4 ms). I²C/SPI deaktivieren stellt Analog + 4 ms wieder her. Kalibrierung und Skalierung bleiben erhalten. Beide Buttons schreiben direkt ins NVM; Kommunikation kann nach Neustart verloren gehen. Kein Backup-Import oder Datei-Export nötig.');
    description.className='muted small';
    const actions=make('div','');actions.className='flex';
    const write=make('button','I²C/SPI deaktivieren · Analog + 4 ms ins NVM schreiben');write.id='directAnalogWrite';write.type='button';write.className='danger';
+   const enable=make('button','I²C aktivieren · 0x6C02 ins NVM schreiben');enable.id='directAnalogEnableI2c';enable.type='button';enable.className='danger';
    const verify=make('button','Nach Neustart prüfen');verify.type='button';
    const status=make('div','Sensor über One-Wire verbinden. Kein automatischer Neustart.');status.className='callout';status.setAttribute('role','status');
    let busy=false;
    const message=(s,k='')=>{status.textContent=s;status.className='callout '+k;};
-   const lock=on=>{busy=on;write.disabled=verify.disabled=on;};
-   write.addEventListener('click',async()=>{
+   const lock=on=>{busy=on;write.disabled=enable.disabled=verify.disabled=on;};
+   async function runDirect(enableI2c){
     if(busy||!directAnalogWrite)return;lock(true);
     try{
      if(!factoryResetEligible())throw Error('Schreibfreigabe fehlt: One-Wire-Verbindung, keine laufende Kalibrierung und beim ESP32 bestätigter GPIO10-Kaltstart erforderlich.');
@@ -1654,22 +1661,24 @@ const ELMOS_EXPERT=(()=>{
      if(!uid)throw Error('Chip-UID fehlt.');
      message('Aktuelles NVM wird gelesen und geprüft …','warn');
      if(!await nvmScan({expertRead:true,preview:true})||!st.nvmBackupVerified||st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session)throw Error('NVM oder aktuelle Chip-UID nicht bestätigt.');
-     const before=st.nvmBackup.slice(),plan=directAnalogCommunicationPreview(CAL,before,uid);
+     const before=st.nvmBackup.slice(),plan=directAnalogCommunicationPreview(CAL,before,uid,enableI2c);
      const values=[17,18,63].map(i=>'NVM '+i+': 0x'+hx(before[i])+' → 0x'+hx(plan.after[i])).join(' · ');
      if(!plan.changes.length){message('Sensor '+uid+' · Bereits korrekt eingestellt. Kein Schreiben erforderlich. '+values,'success');return;}
      message('Sensor '+uid+' · NVM wird geschrieben: '+values,'warn');
-     const result=await directAnalogWrite({uid,port,session,before,after:plan.after});
+     const result=await directAnalogWrite({uid,port,session,before,after:plan.after,enableI2c});
      message('Sensor '+uid+' · '+result.written+' Wörter geschrieben; 64/64 und CRC bestätigt. '+values+' · Jetzt kontrolliert neu starten, verbinden und prüfen.','success');
     }catch(error){message('Direktänderung fehlgeschlagen: '+error.message,'error');}
     finally{lock(false);}
-   });
+   }
+   enable.addEventListener('click',()=>runDirect(true));
+   write.addEventListener('click',()=>runDirect(false));
    verify.addEventListener('click',async()=>{
     if(busy||!fullRestoreVerify)return;lock(true);
     try{await fullRestoreVerify(true);message('Direktänderung nach Neustart bestätigt: UID, 64 NVM-Wörter und CRC. Analogausgang separat messen.','success');}
     catch(error){message('Neustartprüfung fehlgeschlagen: '+error.message,'error');}
     finally{lock(false);}
    });
-   actions.append(write,verify);panel.append(heading,description,actions,status);host.after(panel);
+   actions.append(enable,write,verify);panel.append(heading,description,actions,status);host.after(panel);
   }
   initDirectAnalogCommunication();
 
