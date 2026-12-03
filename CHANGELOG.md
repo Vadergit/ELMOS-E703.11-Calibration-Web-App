@@ -1,3 +1,8 @@
+## v0.7.390 – SSC Recovery bei instabiler Verbindung
+
+- SSC-Recovery-Dialog pausiert Live-Messung und Auto-Connect. Explizite, port- und sitzungsgebundene Freigabe für instabile Verbindung; laufende Schreibvorgänge und ungesicherte Messpunkte bleiben geschützt. Vor Übernahme wird die Befehlswarteschlange geleert und die alte Sensoridentität verworfen. Separate NVM-Reparaturbestätigung unverändert.
+- Auch in separater DEV MATRIX3 verfügbar; Hardwareprüfung ausstehend.
+
 ## v0.7.389 – Einzeltests entfernt und EEPROM-Identität abgesichert
 
 - Manuelle I²C-/SPI- und Filter-Testbuttons im EEPROM Viewer entfernt. Bestehender PLC-Labortest und R5-Recovery bleiben verfügbar.
