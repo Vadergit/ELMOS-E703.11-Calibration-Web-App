@@ -3010,14 +3010,16 @@ if(typeof document!=='undefined') (function UI(){
   const command=recover?'PLC RECOVER'+(power?' START':''):power?'PLC START':'PLC ACCESS';
   const adaptive=debugTrace.bridgeInfo?.capabilities?.includes('PLC_ADAPTIVE_START_V1');
   const field=debugTrace.bridgeInfo?.capabilities?.includes('PLC_FIELD_START_V1');
-  const response=await exchange(command,power&&recover&&field?30000:power&&adaptive?18000:power&&!recover&&st.bridgeStartupTiming?12000:3500);
-  for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_FIELD_TRIAL ')||l.startsWith('# PLC_START_TIMING ')||l.startsWith('# PLC_ADAPTIVE_START ')))logging(row);
+  const sync=debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_SYNC_V1');
+  const response=await exchange(command,power&&sync?40000:power&&recover&&field?30000:power&&adaptive?18000:power&&!recover&&st.bridgeStartupTiming?12000:3500);
+  debugAppend('events',{kind:'plcAccessReply',command,raw:response,io:st.bridgeSinglePin?'GPIO4':'SPLIT'});
+  for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_FIELD_TRIAL ')||l.startsWith('# PLC_START_TIMING ')||l.startsWith('# PLC_ADAPTIVE_START ')||l.startsWith('# PLC_ADAPTIVE_EARLY ')||l.startsWith('# PLC_SYNC_STAGE ')))logging(row);
   if(!st.bridgePsscRam)return;
   const status=response.match(/PLC ACCESS ADDR=(6C|7C) RAM_RECOVERY=([01])/);
   if(!status)throw Error((st.bridgeBoard||'DIY-Programmer')+' hat die One-Wire-Adresse nicht bestätigt');
   st.plcAddress=parseInt(status[1],16);
   if(status[2]==='1')st.psscRamRecovery=true;
-  const rate=response.match(/\bBAUD=(\d+)\b/);
+  const rate=response.match(/^# PLC ACCESS ADDR=(?:6C|7C) RAM_RECOVERY=[01] BAUD=(\d+)/m);
   st.bridgeEffectiveBaud=rate?Number(rate[1]):null;
   return status[2]==='1';
  }
@@ -3187,7 +3189,8 @@ if(typeof document!=='undefined') (function UI(){
     return true;
    }catch(e){
     attempt.result='failed';attempt.error=e.message;
-    if(attempt.command==='PLC START'&&typeof e.adapterReply==='string')attempt.startReply=e.adapterReply;
+    if(typeof e.adapterReply==='string'){attempt.startReply=e.adapterReply;logging('PLC-Startantwort vollständig: '+e.adapterReply);}
+    debugAppend('events',{kind:'plcAccessError',command:attempt.command,error:e.message,raw:e.adapterReply||null});
     if(!(retryable(e)||retryable({message:e.adapterReply||''}))||st.closing||st.port!==port)throw e;
     await noteBridgeRx(attempt);
     return false;
@@ -3236,7 +3239,14 @@ if(typeof document!=='undefined') (function UI(){
    try{st.measurementPeriod=await readReg(0x0E,1600)}
    catch(e){logging('ESP32: CFG_PERIOD nicht lesbar: '+e.message)}
   }
-  await detect({requireUid:autoProbe||st.bridgeBoard==='ESP32-C3 SuperMini'});
+  try{
+   logging('PLC-Firmwarezugriff bestätigt; Browser-Registererkennung startet. Adresse 0x'+h(st.plcAddress)+' · Baud '+(st.bridgeEffectiveBaud||'unbekannt'));
+   await detect({requireUid:autoProbe||st.bridgeBoard==='ESP32-C3 SuperMini'});
+  }catch(e){
+   const detail={kind:'plcHostDetectionFailed',error:e.message,raw:e.adapterReply||null,lastPlcReply:st.lastPlcReply,baud:st.bridgeEffectiveBaud,address:st.plcAddress};
+   debugAppend('events',detail);logging('PLC-Firmwarezugriff OK, Browser-Erkennung fehlgeschlagen: '+JSON.stringify(detail));
+   throw e;
+  }
   if(st.bridgeCalibrationNvm&&power&&st.chip&&st.uid?.hex&&st.port===port&&st.sessionIndex===session){
    st.bridgeColdStart={port,session,uid:st.uid.hex};
    renderStatus();
