@@ -14,7 +14,8 @@ test('UI has modal, three decisions and compact wrapping styles',()=>{
  const s=read('index.html');
  for(const id of ['guidedHomeSave','guidedRecoveryOffer','guidedRecoveryUid','guidedRecoveryDate','guidedRecoveryProgress','guidedRecoveryResume'])assert.match(s,new RegExp('id="'+id+'"'));
  assert.match(s,/overflow-wrap:anywhere/);
- assert.match(s,/method="dialog"/);
+ assert.match(s,/id="guidedRecoveryStatus"[^>]*role="status"/);
+ assert.match(s,/type="button" id="guidedRecoveryResume"/);
 });
 test('Recovery path checks current NVM and measurement profile before restoring points',()=>{
  const s=read('app.js'),part=s.slice(s.indexOf('async function restoreRecoveryPoints'),s.indexOf('window.ELMOS_GUIDED_API=Object.freeze'));
@@ -24,3 +25,5 @@ test('Recovery path checks current NVM and measurement profile before restoring 
 });
 
 test('empty recovery is routed to AFE instead of bypassing checks',()=>{const s=read('guided.js');assert.match(s,/restored==='plan-only'/);assert.match(s,/goto\(3\);msg\('Messplan wiederhergestellt/);assert.match(read('app.js'),/if\(!draft\.points\.length\)/);});
+
+test('Recovery uses explicit click handler and keeps errors visible',()=>{const s=read('guided.js');assert.match(s,/resume\.addEventListener\('click',attempt\)/);assert.match(s,/report\('Wiederaufnahme nicht möglich:/);assert.match(s,/R\.sameValue\(bySlot\(checked\.points\),bySlot\(p\.points\)\)/);});

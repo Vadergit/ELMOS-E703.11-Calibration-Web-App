@@ -1246,25 +1246,58 @@ const ELMOS_GUIDED=(()=>{
   $('guidedRecoveryDate').textContent=new Date(latest.body.savedAt).toLocaleString('de-CH');
   $('guidedRecoveryProgress').textContent=(draft?.points?.length||0)+' / '+(p?.total??'–');
   $('guidedRecoveryResume').disabled=!p||!Array.isArray(draft?.points);
+  const status=$('guidedRecoveryStatus'),resume=$('guidedRecoveryResume'),fresh=$('guidedRecoveryNew'),cancel=$('guidedRecoveryCancel');
+  const available=!resume.disabled;
+  status.hidden=true;status.textContent='';status.className='gw-alert';
+  resume.disabled=!available;fresh.disabled=false;cancel.disabled=false;
+  let busy=false;
+  function report(text,kind=''){status.hidden=false;status.textContent=text;status.className='gw-alert'+(kind?' '+kind:'');}
   const decision=await new Promise(resolve=>{
-   const close=()=>resolve(dialog.returnValue);
-   dialog.addEventListener('close',close,{once:true});dialog.returnValue='cancel';dialog.showModal();
+   const cleanup=()=>{
+    resume.removeEventListener('click',attempt);fresh.removeEventListener('click',startNew);cancel.removeEventListener('click',dismiss);
+    dialog.removeEventListener('cancel',esc);dialog.removeEventListener('close',closed);
+   };
+   const finish=value=>{cleanup();if(dialog.open)dialog.close(value);resolve(value);};
+   const startNew=()=>{if(!busy)finish('new')};
+   const dismiss=()=>{if(!busy)finish('cancel')};
+   const esc=event=>{event.preventDefault();dismiss()};
+   const closed=()=>{cleanup();resolve('cancel')};
+   const attempt=async()=>{
+    if(busy||!available)return;
+    busy=true;resume.disabled=fresh.disabled=cancel.disabled=true;
+    report('Gespeicherter Abgleich wird geprüft und wiederhergestellt …');
+    try{await resumeSavedRecovery();finish('restored');}
+    catch(error){report('Wiederaufnahme nicht möglich: '+String(error.message||error)+' Die Sicherung bleibt erhalten.','error');}
+    finally{busy=false;resume.disabled=!available;fresh.disabled=cancel.disabled=false;}
+   };
+   resume.addEventListener('click',attempt);fresh.addEventListener('click',startNew);cancel.addEventListener('click',dismiss);
+   dialog.addEventListener('cancel',esc);dialog.addEventListener('close',closed);
+   dialog.returnValue='cancel';dialog.showModal();
+   if(!available)report('Diese Sicherung enthält keinen vollständigen Messplan. Die Datei bleibt erhalten.','warn');
   });
-  if(decision==='new')return false;
-  if(decision!=='resume')return true;
+  return decision!=='new';
+  async function resumeSavedRecovery(){
   if(!p||!draft?.reference)throw Error('Sicherung enthält keinen wiederherstellbaren Messplan.');
   if(snapshot.guided.source!==$('calTempSource').value)throw Error('Temperaturquelle zuerst auf '+snapshot.guided.source+' einstellen. Sicherung bleibt erhalten.');
   // Restore UI-only fields; existing hardware preflight is still authoritative.
-  const checked=ELMOS_GUIDED_PLAN.create(p);
-  if(JSON.stringify(checked.points)!==JSON.stringify(p.points))throw Error('Messplan benötigt eine separate Wiederherstellung.');
+  const checked=ELMOS_GUIDED_PLAN.create(p),R=window.ELMOS_CALIBRATION_RECOVERY;
+  if(!R?.sameValue)throw Error('Recovery-Modul nicht aktuell. Bitte Seite neu laden.');
+  // Compare slot identities and physical references, not JSON key or display order.
+  const bySlot=points=>points.map(({slot,pressure,temperature,pressureIndex,temperatureIndex})=>({slot,pressure,temperature,pressureIndex,temperatureIndex})).sort((a,b)=>a.slot.localeCompare(b.slot));
+  if(!R.sameValue(bySlot(checked.points),bySlot(p.points)))throw Error('Messplan benötigt eine separate Wiederherstellung.');
   for(const [id,value] of Object.entries({gwPressureCount:p.pCount,gwTemperatureCount:p.tCount,gwComplexity:'advanced',gwSOrder:p.orderS,gwTOrder:p.orderT,gwThermalFit:p.fitMode,pmin:p.pmin,pmax:p.pmax,calUnit:p.unit,calUnitOther:draft.reference.calUnitOther,calSampleCount:p.samples,calDspLimit:p.outputLimit})){
    if($(id))$(id).value=String(value??'');
   }
   setTemperatureInputs(p.tCount,p.temperatures);signature=null;seriesPointFields=null;plan=applyPlan();
+  const savedFields=snapshot.guided?.pointFields;
+  if(Array.isArray(savedFields))for(const entry of savedFields){
+   if(Array.isArray(entry)&&entry.length===2&&/^(?:point(?:Lo|Hi)Name|cal(?:LoTemp|HiTemp|Extra[1-8](?:Name|Pressure|Temp)))$/.test(entry[0]))fieldValue(entry[0],entry[1]);
+  }
   for(const [id,value] of Object.entries(draft.reference)){
    if(/^cal(?:LoTemp|HiTemp|Extra[1-8](?:Pressure|Temp))$/.test(id)&&$(id))fieldValue(id,value);
   }
-  const restored=await api.restoreRecoveryPoints(latest.raw);
+  report('Sensor-UID, Original-NVM und Messprofil werden geprüft …');
+  const restored=await api.restoreRecoveryPoints(latest.raw,report);
   if(restored==='plan-only'){
    visited=new Set([0,1,2,3]);selectedPoint=0;captureHighFirst=false;
    goto(3);msg('Messplan wiederhergestellt. AFE und Temperaturquelle erneut prüfen, bevor du Messpunkte aufnimmst.','success');return true;
@@ -1272,6 +1305,7 @@ const ELMOS_GUIDED=(()=>{
   visited=new Set([0,1,2,3,4]);selectedPoint=Math.max(0,plan.points.findIndex(point=>!pointRecord(point)));
   goto(4);msg('Messpunkte wiederhergestellt. Druck und Temperatur kontrollieren; DSP und NVM-Freigabe werden neu geprüft.','success');
   return true;
+  }
  }
  function goto(n){
   if(window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;

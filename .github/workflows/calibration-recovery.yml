@@ -1,7 +1,7 @@
 name: Calibration recovery draft checks
 on:
   push:
-    branches: ['feature/calibration-recovery-snapshot']
+    branches: ['feature/calibration-recovery-snapshot', 'fix/calibration-recovery-resume-click', main]
   pull_request:
     branches: [main]
 jobs:

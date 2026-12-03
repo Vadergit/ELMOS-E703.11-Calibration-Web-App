@@ -33,3 +33,5 @@ test('invalid identity, corrupt JSON and storage failures stop recovery',async()
  const raw=await R.seal(input,digest);
  await assert.rejects(R.store({...memory(),setItem(){throw Error('quota')}},raw,context,digest),/quota/);
 });
+
+test('recovery equality ignores object-key order but rejects changed data',()=>{const R=require('../calibration-recovery.js');assert.equal(R.sameValue({pga1:1,pga2:2,offset:3},{offset:3,pga2:2,pga1:1}),true);assert.equal(R.sameValue([{slot:'lo',pressure:0}],[{pressure:1,slot:'lo'}]),false);assert.equal(R.sameValue({x:[1,2]},{x:[2,1]}),false);assert.equal(R.sameValue({x:1},{x:1,y:2}),false);});

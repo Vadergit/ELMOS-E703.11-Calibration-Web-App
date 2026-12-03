@@ -98,5 +98,7 @@
   found.sort((a,b)=>b.body.savedAt.localeCompare(a.body.savedAt));
   return {found,invalid};
  }
- return Object.freeze({SCHEMA,seal,open,store,list,filename});
+ // Compare validated JSON values, not insertion order of object properties.
+ function sameValue(a,b){try{checkJson(a);checkJson(b);return canonical(a)===canonical(b)}catch(_){return false}}
+ return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue});
 });
