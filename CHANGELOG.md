@@ -1,3 +1,9 @@
+## v0.7.385 – Direkter Analog-Kommunikationstest ohne Backup-Auswahl
+
+- EEPROM Viewer: einzelner expliziter Schreibbutton für SPI/I²C aus, permanentes PLC aus, startup_com=11 und startup_plc=00 (4 ms). Nur NVM 17, 18 und CRC16 können sich ändern; Adresse, übrige Bits, AFE/DSP, Ausgangsskalierung und Factory-Wörter bleiben erhalten.
+- Kein manuelles Backup, Import oder Datei-Download. Intern bleiben das UID-/CRC-geprüfte aktuelle Abbild, der lokale Transaktionsjournal und vollständiges Rücklesen verpflichtend. Bestehende ESP32-Kaltstart- und Schreibfreigaben unverändert. Keine automatische Wiederholung oder Neustart.
+- Nur für Testhardware mit bereits konfiguriertem Analogausgang. Hardwaretest ausstehend. Firmware unverändert.
+
 ## v0.7.384 – EEPROM-Backup-Auswahl und Programmer-Herkunft korrigiert
 
 - Neue EEPROM-Lesungen und manuelle Exporte enthalten den tatsächlich erkannten Programmer und die Schnittstelle. Alte pauschale SSP3-Angaben ohne Programmer-Metadaten werden als nicht verifiziert gekennzeichnet.

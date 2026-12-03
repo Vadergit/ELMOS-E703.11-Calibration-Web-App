@@ -13,3 +13,7 @@ Die Firmware v0.28 und v0.29 besitzt bereits `BRIDGE_USER_NVM_V1` und `NVM ARM H
 ## Gezielte Wiederherstellung ohne Druckabgleich
 
 Im EEPROM Viewer «EEPROM aus Backup wiederherstellen» wählen, ursprüngliches Backup derselben UID importieren (z.B. vor Factory Reset) und Umfang «Nur SPI/I²C-Startkonfiguration · Analog + 4 ms» auswählen. Die Vorschau übernimmt nur Bits 1:0 von NVM 17 und Bits 15:14 von NVM 18 aus dem Backup, löscht plc_en und setzt startup_plc=0. CRC16 wird neu berechnet. Nur Wörter 17, 18, 63 dürfen sich ändern; bestehende AFE-, DSP-, Ausgangs- und Factory-Daten bleiben unverändert. Alle bestehenden Schreibfreigaben, UID-/CRC-Prüfungen, vollständiges Rücklesen und explizite Bestätigung bleiben Pflicht. Hardwaretest ausstehend.
+
+## Direkter Analog-Kommunikationstest (ab v0.7.385)
+
+Im EEPROM Viewer den Button «I²C/SPI deaktivieren · Analog + 4 ms ins NVM schreiben» verwenden. Ohne Backup-Auswahl oder Download wird das aktuelle NVM gelesen und geprüft, NVM 17 Bits 2:0 werden gelöscht und NVM 18 Bits 15:12 auf 1100 gesetzt. Damit bleibt die Schnittstellenauswahl fest und das One-Wire-Fenster 4 ms. CRC16 neu berechnen. Nur geänderte Wörter 17/18/63 werden geschrieben; internes Transaktionsjournal, UID, Adapterfreigabe, GPIO10-Kaltstart und vollständiges Rücklesen bleiben Pflicht. Nach kontrolliertem Neustart erneut verbinden und prüfen; kein automatischer Neustart. Nur entbehrliche Testhardware, da der Kommunikationsverlust noch nicht geklärt ist.

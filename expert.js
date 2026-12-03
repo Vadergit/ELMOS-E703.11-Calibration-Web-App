@@ -100,6 +100,19 @@ const ELMOS_EXPERT=(()=>{
   if(result.changes.some(x=>![17,18,63].includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
   return result;
  }
+ // Explicit analog-only diagnostic: no imported backup, fixed 4 ms and
+ // no pin-based interface selection. All unrelated bits remain unchanged.
+ function directAnalogCommunicationPreview(CAL,before,uid){
+  if(!Array.isArray(before)||before.length!==64||!before.every(w=>Number.isInteger(w)&&w>=0&&w<=65535)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('Aktuelles NVM oder CRC ungültig.');
+  if(![1,2,3].includes((before[16]>>>9)&7))throw Error('Vorhandener Analogausgang erforderlich; keine Ausgangsskalierung wird geändert.');
+  const words=before.slice();
+  words[17]&=~7; // spi_i2c=00, plc_en=0
+  words[18]=(words[18]&~0xF000)|0xC000; // startup_com=11, startup_plc=00
+  words[63]=CAL.crc16(words);
+  const result=fullRestorePreview(CAL,before,{uid,words},uid);
+  if(result.changes.some(x=>![17,18,63].includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
+  return result;
+ }
  // Backup provenance is the actual connected adapter at capture, not the selected UI preference.
  function backupProgrammer(st){
   if(st.mode!=='usb')return 'Programmer unbekannt';
@@ -123,7 +136,7 @@ const ELMOS_EXPERT=(()=>{
   return candidates.find(x=>sameBackupImage(x.entry,previous.entry)&&x.entry.created===previous.entry.created)
    ||candidates.find(x=>sameBackupImage(x.entry,previous.entry))||null;
  }
- function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null}){
+ function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -1618,6 +1631,47 @@ const ELMOS_EXPERT=(()=>{
    actions.append(preview,write,verify);panel.append(heading,desc,controls,actions,status,diff);host.after(panel);refreshFullRestoreBackups();
   }
   initFullRestore();
+  // One explicit action; no backup selection, file export or calibration.
+  function initDirectAnalogCommunication(){
+   const host=$('eepromStatus');if(!host)return;
+   const make=(tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;return n;};
+   const panel=make('section','');panel.id='directAnalogCommunication';panel.className='eeprom-overview';
+   const heading=make('h3','Kommunikation · direkter Hardwaretest');
+   const description=make('p','Nur für Testsensoren mit bereits konfiguriertem Analogausgang. Deaktiviert SPI/I²C und permanentes One-Wire, setzt startup_com fest auf 11 und das One-Wire-Startfenster auf 4 ms. Kalibrierung und Skalierung bleiben erhalten. Der Button schreibt direkt ins NVM; die Kommunikation kann nach Neustart verloren gehen. Kein Backup-Import oder Datei-Export nötig.');
+   description.className='muted small';
+   const actions=make('div','');actions.className='flex';
+   const write=make('button','I²C/SPI deaktivieren · Analog + 4 ms ins NVM schreiben');write.id='directAnalogWrite';write.type='button';write.className='danger';
+   const verify=make('button','Nach Neustart prüfen');verify.type='button';
+   const status=make('div','Sensor über One-Wire verbinden. Kein automatischer Neustart.');status.className='callout';status.setAttribute('role','status');
+   let busy=false;
+   const message=(s,k='')=>{status.textContent=s;status.className='callout '+k;};
+   const lock=on=>{busy=on;write.disabled=verify.disabled=on;};
+   write.addEventListener('click',async()=>{
+    if(busy||!directAnalogWrite)return;lock(true);
+    try{
+     if(!factoryResetEligible())throw Error('Schreibfreigabe fehlt: One-Wire-Verbindung, keine laufende Kalibrierung und beim ESP32 bestätigter GPIO10-Kaltstart erforderlich.');
+     const uid=st.uid?.hex,port=st.port,session=st.sessionIndex;
+     if(!uid)throw Error('Chip-UID fehlt.');
+     message('Aktuelles NVM wird gelesen und geprüft …','warn');
+     if(!await nvmScan({expertRead:true,preview:true})||!st.nvmBackupVerified||st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session)throw Error('NVM oder aktuelle Chip-UID nicht bestätigt.');
+     const before=st.nvmBackup.slice(),plan=directAnalogCommunicationPreview(CAL,before,uid);
+     const values=[17,18,63].map(i=>'NVM '+i+': 0x'+hx(before[i])+' → 0x'+hx(plan.after[i])).join(' · ');
+     if(!plan.changes.length){message('Sensor '+uid+' · Bereits korrekt eingestellt. Kein Schreiben erforderlich. '+values,'success');return;}
+     message('Sensor '+uid+' · NVM wird geschrieben: '+values,'warn');
+     const result=await directAnalogWrite({uid,port,session,before,after:plan.after});
+     message('Sensor '+uid+' · '+result.written+' Wörter geschrieben; 64/64 und CRC bestätigt. '+values+' · Jetzt kontrolliert neu starten, verbinden und prüfen.','success');
+    }catch(error){message('Direktänderung fehlgeschlagen: '+error.message,'error');}
+    finally{lock(false);}
+   });
+   verify.addEventListener('click',async()=>{
+    if(busy||!fullRestoreVerify)return;lock(true);
+    try{await fullRestoreVerify(true);message('Direktänderung nach Neustart bestätigt: UID, 64 NVM-Wörter und CRC. Analogausgang separat messen.','success');}
+    catch(error){message('Neustartprüfung fehlgeschlagen: '+error.message,'error');}
+    finally{lock(false);}
+   });
+   actions.append(write,verify);panel.append(heading,description,actions,status);host.after(panel);
+  }
+  initDirectAnalogCommunication();
 
   $('eepromRead').addEventListener('click',readNvm);
   $('eepromExport').addEventListener('click',exportCurrent);
@@ -1634,6 +1688,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection}
+ return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection,directAnalogCommunicationPreview}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;

@@ -6231,8 +6231,10 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function factoryResetWrite(request){return userNvmImageWrite(request,false);}
  async function fullRestoreWrite(request){return userNvmImageWrite(request,true);}
+ async function directAnalogWrite(request){return userNvmImageWrite({...request,directAnalog:true},true);}
  async function userNvmImageWrite(request,restore){
-  const operation=restore?'EEPROM-Wiederherstellung':'Factory Reset';
+  const directAnalog=restore&&request.directAnalog===true;
+  const operation=directAnalog?'I²C/SPI deaktivieren · Analog + 4 ms':restore?'EEPROM-Wiederherstellung':'Factory Reset';
   return withProgress(operation+' · '+(st.adapterKind==='bridge'?'ESP32-C3':'Original-SSP3'),async progress=>{
    if(!factoryResetEligible()||!hasCurrentNvmBackup())throw Error('Original-SSP3 oder ESP32-C3 über One-Wire verbinden. ESP32 benötigt User-NVM-Firmware und bestätigten Kaltstart über GPIO10. Laufende Vorgänge zuerst beenden und aktuelle Vorschau erstellen.');
    const {profile,uid,before,after}=request;
@@ -6241,14 +6243,16 @@ if(typeof document!=='undefined') (function UI(){
    if(uid!==st.uid.hex||request.session!==session||request.port!==port||
       !Array.isArray(before)||!before.every((v,i)=>v===original[i])||before.length!==64)
     throw Error('Vorschau gehört nicht zum aktuellen Sensor / NVM.');
-   const communicationOnly=restore&&request.communicationOnly===true;
-   const plan=restore?(communicationOnly?ELMOS_EXPERT.communicationRestorePreview(CAL,original,request.backup,uid):ELMOS_EXPERT.fullRestorePreview(CAL,original,request.backup,uid)):ELMOS_EXPERT.factoryResetPreview(CAL,original,profile);
+   const communicationOnly=directAnalog||(restore&&request.communicationOnly===true);
+   const plan=directAnalog?ELMOS_EXPERT.directAnalogCommunicationPreview(CAL,original,uid):restore?(communicationOnly?ELMOS_EXPERT.communicationRestorePreview(CAL,original,request.backup,uid):ELMOS_EXPERT.fullRestorePreview(CAL,original,request.backup,uid)):ELMOS_EXPERT.factoryResetPreview(CAL,original,profile);
    if(!Array.isArray(after)||after.length!==64||!after.every((v,i)=>v===plan.after[i]))
     throw Error('Zielbild stimmt nicht mit dem erneut geprüften '+(restore?'Backup':'Reset-Profil')+' überein.');
    if(!plan.changes.length)return {unchanged:true};
-   if(!expert.archiveCurrentNvm('Vor '+operation+' · '+(bridge?'ESP32-C3':'Original-SSP3')))throw Error('Original-Backup fehlt. Kein Schreiben.');
-   expert.exportCurrent();
-   const record={schema:restore?'elmos-full-restore-v1':'elmos-factory-reset-v1',uid,profile,communicationOnly,adapter,firmware:st.firmware,before:original.slice(),after:plan.after.slice(),
+   if(!directAnalog){
+    if(!expert.archiveCurrentNvm('Vor '+operation+' · '+(bridge?'ESP32-C3':'Original-SSP3')))throw Error('Original-Backup fehlt. Kein Schreiben.');
+    expert.exportCurrent();
+   }
+   const record={schema:restore?'elmos-full-restore-v1':'elmos-factory-reset-v1',uid,profile,communicationOnly,directAnalog,adapter,firmware:st.firmware,before:original.slice(),after:plan.after.slice(),
     startedAt:new Date().toISOString(),state:'prepared',written:[]};
    persistFactoryReset(record);
    const same=()=>st.port===port&&st.sessionIndex===session&&st.adapterKind===adapter&&st.iface==='plc'&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
@@ -6283,7 +6287,7 @@ if(typeof document!=='undefined') (function UI(){
     for(let n=0;n<changes.length;n++){
      const c=changes[n],i=c.index;
      guard();
-     if(!Number.isInteger(i)||i<16||i>63||c.after!==record.after[i])throw Error('Unerlaubtes Benutzer-NVM-Wort.');
+     if(!Number.isInteger(i)||i<16||i>63||c.after!==record.after[i]||(directAnalog&&![17,18,63].includes(i)))throw Error('Unerlaubtes Benutzer-NVM-Wort.');
      record.state='writing';record.nextWord=i;persistFactoryReset(record);
      await maintWrite(0x4A,c.after);guard();attempted=true;
      await maintWrite(0x4E,0xA300|(i*2));
@@ -6335,20 +6339,22 @@ if(typeof document!=='undefined') (function UI(){
    record.state=verified?'written':attempted?'uncertain':'failed-before-write';
    record.finishedAt=new Date().toISOString();record.error=problem?.message||null;
    try{persistFactoryReset(record);}catch(e){problem=problem||e;verified=false;}
-   download((restore?'ELMOS_EEPROM_RESTORE_':'ELMOS_FACTORY_RESET_')+uid+'_'+Date.now()+'.json',JSON.stringify(record,null,2));
+   if(!directAnalog)download((restore?'ELMOS_EEPROM_RESTORE_':'ELMOS_FACTORY_RESET_')+uid+'_'+Date.now()+'.json',JSON.stringify(record,null,2));
    if(!verified)throw Error((problem?.message||'Schreibvorgang nicht vollständig bestätigt.')+
     (attempted?' Schreibversuch begonnen: Versorgung nicht unkontrolliert unterbrechen. Original und Reset-Protokoll sichern.':' Kein NVM-Programmierbefehl gestartet.'));
    return {written:record.written.length};
   },true);
  }
- async function fullRestoreVerify(){
+ async function fullRestoreVerify(directOnly=false){
   if(!factoryResetEligible(false))throw Error('Sensor über PLC verbinden und laufende Vorgänge beenden.');
   const uid=st.uid?.hex,record=JSON.parse(lsGet('elmos-full-restore-v1:'+uid)||'null');
   if(!uid||record?.uid!==uid||record.schema!=='elmos-full-restore-v1'||!['written','verified'].includes(record.state))throw Error('Keine bestätigte Wiederherstellung für diese UID gespeichert.');
-  const plan=ELMOS_EXPERT.fullRestorePreview(CAL,record.before,{uid,words:record.after},uid);
-  if(!await nvmScan({postBoot:true})||!hasCurrentNvmBackup()||st.uid?.hex!==uid||!CAL.sameNvmImage(st.nvmBackup,plan.after))throw Error('NVM nach Neustart weicht vom Backup ab.');
+  if(directOnly&&!record.directAnalog)throw Error('Keine direkte Kommunikationsänderung für diese UID gespeichert.');
+  const plan=record.directAnalog?ELMOS_EXPERT.directAnalogCommunicationPreview(CAL,record.before,uid):ELMOS_EXPERT.fullRestorePreview(CAL,record.before,{uid,words:record.after},uid);
+  if(!CAL.sameNvmImage(record.after,plan.after))throw Error('Gespeichertes Zielbild weicht vom geprüften Plan ab.');
+  if(!await nvmScan({postBoot:true,preview:!!record.directAnalog})||!hasCurrentNvmBackup()||st.uid?.hex!==uid||!CAL.sameNvmImage(st.nvmBackup,plan.after))throw Error('NVM nach Neustart weicht vom Backup ab.');
   record.state='verified';record.postBootAt=new Date().toISOString();persistFactoryReset(record);
-  download('ELMOS_EEPROM_RESTORE_VERIFIED_'+uid+'_'+Date.now()+'.json',JSON.stringify(record,null,2));return true;
+  if(!record.directAnalog)download('ELMOS_EEPROM_RESTORE_VERIFIED_'+uid+'_'+Date.now()+'.json',JSON.stringify(record,null,2));return true;
  }
  async function factoryResetVerify(){
   if(!factoryResetEligible(false))throw Error('Original-SSP3 oder kompatiblen ESP32-C3 über One-Wire verbinden und laufende Vorgänge beenden.');
@@ -7945,7 +7951,7 @@ if(typeof document!=='undefined') (function UI(){
   });
  }
  try{
-  expert=ELMOS_EXPERT.init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,fullRestoreWrite,fullRestoreVerify,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
+  expert=ELMOS_EXPERT.init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,fullRestoreWrite,fullRestoreVerify,directAnalogWrite,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
   ELMOS_ALARM_EDITOR.init({st,CAL,hasCurrentNvmBackup,applyAlarmRam,renderFlowState,show,nvmTransportSupported,getActiveDSPRange});
  }catch(error){
   show('connMsg','Softwareinitialisierung fehlgeschlagen: '+error.message+' · Bitte Seite vollständig neu laden (Ctrl+F5). USB wurde nicht geöffnet.','error');
