@@ -6,7 +6,7 @@
 const ELMOS_GUIDED=(()=>{
  const $=id=>document.getElementById(id);
  const steps=[
-  ['Aufgabe','Was möchtest du machen?','Wähle dein Ziel. Danach stelle ich nur die dafür benötigten Fragen.'],
+  ['Aufgabe','Was möchtest du machen?','Wähle die gewünschte Aufgabe.'],
   ['Abgleich planen','Wie genau möchtest du abgleichen?','Lege zuerst fest, wie viele Druckpunkte und Temperaturstufen du benötigst.'],
   ['Sensor vorbereiten','Sensor und Referenzen definieren','Druckbereich, Referenzbedingungen und DSP-Endwert festlegen.'],
   ['Frontend einstellen','AFE optimal einstellen','Brückenpolarität, PGA1, Offset und PGA2 einstellen. Änderungen gehen nur ins RAM und werden rückgelesen.'],
@@ -90,19 +90,26 @@ const ELMOS_GUIDED=(()=>{
  function UI(){
   const sides=steps.map((v,i)=>'<button type="button" class="gw-sideitem" data-gw-side="'+i+'"><span class="gw-no">'+(i+1)+'</span><span>'+v[0]+'</span></button>').join('');
   return '<div class="gw-shell"><aside class="gw-sidebar"><div class="gw-backlogo"><span>◆</span> E703.11 · Geführter Abgleich</div><nav class="gw-sideitems">'+sides+'</nav><div class="gw-sidebar-footer">Die Originalsoftware bleibt jederzeit über «Klassisch» erreichbar.<div style="margin-top:9px">Laborversion · keine Hardwarefreigabe für NVM</div></div></aside><main class="gw-main"><div class="gw-topline"><span id="gwKicker" class="gw-kicker">Schritt 1</span><div class="gw-connection-top-actions"><span id="gwChipStatus" class="gw-chipstatus"></span><button type="button" id="gwConnectionToggle" class="gw-connection-link">Verbindung &amp; Diagnose</button></div></div><div class="gw-progressbar"><span id="gwProgress"></span></div><div class="gw-heading-row"><div><h2 class="gw-title" id="gwTitle"></h2><p class="gw-desc" id="gwDesc"></p></div><div class="gw-heading-actions"><button class="gw-preset gw-preset-launch" id="gwPresetLaunch" type="button" aria-haspopup="dialog" aria-controls="gwPresetDialog" hidden><strong>Preset laden</strong></button><button type="button" class="guided-home-top workspace-home" id="gwWorkspaceHome" data-workspace-home hidden title="Zur Aufgabenauswahl">↩ Aufgabenauswahl</button></div></div>'+
-   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span>Schnittstelle wählen, USB-Port öffnen. Der Programmer wird automatisch erkannt und bestätigt.</span></div><div class="gw-quick-actions"><label>Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-columns gw-six">'+
-    '<button class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Von der Messung über die DSP-Prüfung bis zur sicheren NVM-Programmierung.</small></button>'+
-    '<button class="gw-choice" data-gw-task="alarms"><span class="gw-choice-icon">⚑</span><strong>Alarme und Fehler ändern</strong><small>Bestehenden Sensor auslesen, Fehlerreaktionen einzeln anpassen und separat speichern.</small></button>'+
-    '<button class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Bereits kalibrierten Sensor prüfen und AODO-Ausgang neu konfigurieren.</small></button>'+
-    '<button type="button" class="gw-choice" data-gw-task="nvm"><span class="gw-choice-icon">▣</span><strong>Sensorbrücken-Rechner</strong><small>NVM-Daten importieren und Brückennullpunkt, Spanne, TK0 und TKR analysieren.</small></button>'+
-    '<button class="gw-choice" data-gw-task="inspect"><span class="gw-choice-icon">▤</span><strong>EEPROM / Diagnose</strong><small>Die bestehende Register- und EEPROM-Ansicht ohne geführten Abgleich öffnen.</small></button>'+
-    '<button type="button" class="gw-choice" data-sensor-compare><span class="gw-choice-icon">⇄</span><strong>Sensoren vergleichen</strong><small>Bis zu drei Sensoren oder Dateien vergleichen und als Excel, CSV oder PDF exportieren.</small></button>'+
-    '<button class="gw-choice" data-gw-task="testlog"><span class="gw-choice-icon">◷</span><strong>Test / Logging</strong><small>Beliebige Sensortests durchführen, alle Telemetriedaten samt Notizen speichern.</small></button>'+
-    '<button class="gw-choice" data-gw-task="verification"><span class="gw-choice-icon">↕</span><strong>Nachmessung</strong><small>Druck- und Temperaturprüfungen mit Hysterese und frei wählbaren Prüfpunkten.</small></button>'+
-    '<button type="button" class="gw-choice" data-ssc-recovery><span class="gw-choice-icon">↻</span><strong>SSC Recovery</strong><small>One-Wire-Kommunikation wiederherstellen · ESP32-C3.</small></button>'+
-    '<button class="gw-choice" data-gw-task="archive"><span class="gw-choice-icon">▥</span><strong>Archiv</strong><small>Frühere Abgleiche und Tests suchen, Ergebnisse prüfen und vergleichen.</small></button></div>'+
+   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span>Schnittstelle wählen, USB-Port öffnen. Der Programmer wird automatisch erkannt und bestätigt.</span></div><div class="gw-quick-actions"><label>Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-task-groups">'+
+    '<section class="gw-task-group gw-task-configuration" aria-labelledby="gwTaskHeading-configuration"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">☷</span><div><h3 id="gwTaskHeading-configuration">Sensorabgleich &amp; Konfiguration</h3><p>Sensoren kalibrieren und Einstellungen verändern.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
+     '<button type="button" class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Geführte Kalibrierung von AFE bis NVM.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Ausgangssignal neu konfigurieren.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="alarms"><span class="gw-choice-icon">⚑</span><strong>Alarme und Fehler ändern</strong><small>Fehlerreaktionen und Alarme einstellen.</small></button>'+
+    '</div></section>'+
+    '<section class="gw-task-group gw-task-verification" aria-labelledby="gwTaskHeading-verification"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">↗</span><div><h3 id="gwTaskHeading-verification">Prüfung &amp; Dokumentation</h3><p>Sensoren vermessen, überprüfen und Ergebnisse dokumentieren.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
+     '<button type="button" class="gw-choice" data-gw-task="verification"><span class="gw-choice-icon">↕</span><strong>Nachmessung</strong><small>Druck- und Temperaturprüfungen.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="testlog"><span class="gw-choice-icon">◷</span><strong>Test / Logging</strong><small>Messwerte erfassen und speichern.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="archive"><span class="gw-choice-icon">▥</span><strong>Archiv</strong><small>Frühere Abgleiche und Tests öffnen.</small></button>'+
+    '</div></section>'+
+    '<section class="gw-task-group gw-task-diagnostics" aria-labelledby="gwTaskHeading-diagnostics"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">⚙</span><div><h3 id="gwTaskHeading-diagnostics">Diagnose &amp; Service</h3><p>Sensorzustand analysieren, Fehler suchen und beheben.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
+     '<button type="button" class="gw-choice" data-gw-task="nvm"><span class="gw-choice-icon">▣</span><strong>Sensorbrücken-Rechner</strong><small>Impedanz, Nullpunkt, Hub und Temperaturkoeffizienten.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="inspect"><span class="gw-choice-icon">▤</span><strong>EEPROM / Diagnose</strong><small>Register und NVM-Daten analysieren.</small></button>'+
+     '<button type="button" class="gw-choice" data-sensor-compare><span class="gw-choice-icon">⇄</span><strong>Sensoren vergleichen</strong><small>Sensoren und gespeicherte Datensätze vergleichen.</small></button>'+
+     '<button type="button" class="gw-choice" data-ssc-recovery><span class="gw-choice-icon">↻</span><strong>SSC Recovery</strong><small>One-Wire-Kommunikation wiederherstellen · ESP32-C3.</small></button>'+
+    '</div></section>'+
+    '</div>'+
     '<div class="gw-alert">Für den Sensorbrücken-Rechner und das Archiv ist keine Sensorverbindung erforderlich. Für den geführten Sensorabgleich muss zuerst der Chip über USB erkannt werden.</div></div>'+
-   '<div id="gwPage1" class="gw-page" hidden><div class="gw-preset-grid">'+
+    '<div id="gwPage1" class="gw-page" hidden><div class="gw-preset-grid">'+
     '<button class="gw-preset" data-gw-preset="quick"><strong>Schnell</strong><small>0–100 % · 2 Druckpunkte, ohne Temperaturkorrektur.</small></button>'+
     '<button class="gw-preset" data-gw-preset="tk0"><strong>TK0 · 3 Punkte</strong><small>Nullpunkt-Temperaturgang und Druckspanne · ohne TKE.</small></button>'+
      '<button class="gw-preset" data-gw-preset="tke"><strong>TK0 + TKE · 4 Punkte</strong><small>Nullpunkt und Empfindlichkeit temperaturabhängig kalibrieren.</small></button>'+
@@ -1085,6 +1092,8 @@ const ELMOS_GUIDED=(()=>{
   if($('gwPresetLaunch').hidden&&$('gwPresetDialog').open)$('gwPresetDialog').close();
   root.querySelector('.gw-footer').hidden=swapping||connectionOpen;
   root.classList.toggle('gw-logger-mode',loggerPage&&!connectionOpen);
+  const homePage=stage===0&&!connectionOpen&&!swapping;
+  root.classList.toggle('gw-home-mode',homePage);
   $('gwLogPage').hidden=connectionOpen||!loggerPage;
   for(let i=0;i<steps.length;i++){
    $('gwPage'+i).hidden=connectionOpen||swapping||i!==stage;
@@ -1094,7 +1103,7 @@ const ELMOS_GUIDED=(()=>{
    side.classList.toggle('is-done',visited.has(i)&&i!==stage);
    side.setAttribute('aria-current',i===stage?'step':'false');
   }
-  $('gwKicker').textContent=connectionOpen?'Verbindung / Diagnose':loggerPage?'Sensor-Testprotokoll':'Schritt '+(stage+1)+' von '+steps.length;
+  $('gwKicker').textContent=connectionOpen?'Verbindung / Diagnose':loggerPage?'Sensor-Testprotokoll':homePage?'Aufgabenauswahl':'Schritt '+(stage+1)+' von '+steps.length;
   $('gwTitle').textContent=connectionOpen?'Sensor verbinden und Protokoll prüfen':swapping?'Nächsten Sensor anschliessen':loggerPage?'Test / Logging':steps[stage][1];
   $('gwDesc').textContent=connectionOpen?'USB-Adapter, Chip-Schnittstelle und Diagnose direkt im geführten Modus bedienen.':swapping?'Wechsle den Sensor, um den Serienabgleich fortzusetzen.':loggerPage?
    'Sensorwerte in frei wählbaren Intervallen aufzeichnen, mitteln und mit Notizen archivieren.':
@@ -1115,7 +1124,7 @@ const ELMOS_GUIDED=(()=>{
    void refreshSwapPort();
    return;
   }
-  setText('gwFooterHint','E703.11 · Kalibrierassistent');
+  setText('gwFooterHint',homePage?'E703.11 · Kalibrierassistent · Laborversion · keine Hardwarefreigabe für NVM':'E703.11 · Kalibrierassistent');
   if(stage===0)document.querySelectorAll('[data-gw-task]').forEach(x=>{
    x.setAttribute('aria-pressed',String(x.dataset.gwTask===task));
   });

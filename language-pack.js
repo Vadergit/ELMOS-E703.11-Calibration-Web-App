@@ -2129,3 +2129,25 @@ window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {
 });
 
 window.ELMOS_TRANSLATIONS_EN=Object.assign(window.ELMOS_TRANSLATIONS_EN||{}, {"Angezeigte Informationen":"Displayed information","Nur die PDF-Darstellung ändert sich. Alle erfassten Daten bleiben im Archiv und CSV erhalten. Messwerte, Ergebnisse und Warnungen bleiben sichtbar.":"Only the PDF presentation changes. All recorded data remains in the archive and CSV. Measurements, results and warnings stay visible.","Nicht definierte Angaben ausblenden":"Hide undefined information","Spalten für Informationen":"Information columns","Automatisch (Layout)":"Automatic (layout)","1 Spalte":"1 column","2 Spalten":"2 columns","3 Spalten":"3 columns","Anzeige zurücksetzen":"Reset display","Identifikation":"Identification","Auftrag / Projekt":"Order / Project","Produkt / Prüfling":"Product / DUT","DUT-Nr.":"DUT No.","Chip-UID":"Chip UID","USER-ID":"User ID","Protokoll-ID":"Report ID","Beginn":"Started","Ende":"Ended","Technische Informationen":"Technical information","Kalibrierwerkzeug":"Calibration tool","Verwendeter Adapter":"Adapter used","Adapter-Version":"Adapter version","Kommunikation":"Interface","Web-App-Version":"Web app version","Dauer":"Duration","Prüfdokumentation":"Test documentation","Firma":"Company","Abteilung":"Department","Prüfer":"Examiner","Kürzel":"Initials","Prüfort / Prüfstand":"Test location / bench","Prüfmittel":"Test equipment","Kalibrierzertifikat / Referenz":"Calibration certificate / reference","Zusätzliche Informationen":"Additional information","Prüfbedingungen · Nachmessung":"Test conditions · verification","Prüfart":"Test type","Kalibrierter Druckbereich":"Calibrated pressure range","Messspanne":"Full scale","Prüfpunkte eingegeben als":"Verification points entered as","Ursprüngliche Prüfreihe":"Original setpoint series","Digitale Messwertquelle":"Digital measurement source","Max. Druckabweichung":"Max. pressure deviation","Temperaturtoleranz":"Temperature tolerance","Drucksensortyp":"Pressure sensor type","Referenzdruckart":"Pressure reference type","Umgebungsdruck":"Ambient pressure","Umgebungstemperatur":"Ambient temperature"});
+
+/* Task dashboard translations. */
+Object.assign(window.ELMOS_TRANSLATIONS_EN,{
+  "Wähle die gewünschte Aufgabe.": "Select the desired task.",
+  "E703.11 · Kalibrierassistent · Laborversion · keine Hardwarefreigabe für NVM": "E703.11 · Calibration assistant · Laboratory version · NVM operation not hardware-qualified",
+  "Sensorabgleich & Konfiguration": "Calibration & configuration",
+  "Sensoren kalibrieren und Einstellungen verändern.": "Calibrate sensors and change settings.",
+  "Geführte Kalibrierung von AFE bis NVM.": "Guided calibration from AFE to NVM.",
+  "Ausgangssignal neu konfigurieren.": "Reconfigure the output signal.",
+  "Fehlerreaktionen und Alarme einstellen.": "Configure alarms and fault responses.",
+  "Prüfung & Dokumentation": "Verification & documentation",
+  "Sensoren vermessen, überprüfen und Ergebnisse dokumentieren.": "Measure and verify sensors and document results.",
+  "Druck- und Temperaturprüfungen.": "Pressure and temperature verification.",
+  "Messwerte erfassen und speichern.": "Record and save measurements.",
+  "Frühere Abgleiche und Tests öffnen.": "Open previous calibrations and tests.",
+  "Diagnose & Service": "Diagnostics & service",
+  "Sensorzustand analysieren, Fehler suchen und beheben.": "Analyse sensor condition, identify and resolve faults.",
+  "Impedanz, Nullpunkt, Hub und Temperaturkoeffizienten.": "Impedance, offset, span and temperature coefficients.",
+  "Register und NVM-Daten analysieren.": "Analyse registers and NVM data.",
+  "Sensoren und gespeicherte Datensätze vergleichen.": "Compare sensors and saved data sets.",
+  "One-Wire-Kommunikation wiederherstellen · ESP32-C3.": "Restore One-Wire communication · ESP32-C3."
+});

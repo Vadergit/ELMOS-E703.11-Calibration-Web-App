@@ -643,3 +643,31 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedNvmWorkspace .guided-tool-toolbar{flex-wrap:wrap}
 #guidedNvmWorkspace #guidedNvmBack{margin-left:0}
 #guidedNvmWorkspace .guided-tool-toolbar button.workspace-home{margin-left:auto}
+
+/* Task dashboard: isolated from active calibration and connection pages. */
+#guidedWorkspace.gw-home-mode .gw-shell{grid-template-columns:minmax(0,1fr)}
+#guidedWorkspace.gw-home-mode .gw-sidebar,#guidedWorkspace.gw-home-mode .gw-progressbar{display:none}
+#guidedWorkspace.gw-home-mode .gw-topline{margin-bottom:12px}
+#guidedWorkspace .gw-task-groups{display:grid;gap:12px}
+#guidedWorkspace .gw-task-group{--task-bg:#eaf2f8;--task-border:#96b7cf;--task-ink:#173e5b;--task-accent:#21618c;--task-icon:#dbeaf5;--task-card:#fff;--task-hover:#dcebf8;--task-primary:#d8eaf8;min-width:0;border:1px solid var(--task-border);border-radius:13px;background:var(--task-bg);padding:12px}
+#guidedWorkspace .gw-task-verification{--task-bg:#edf5f3;--task-border:#a4c2bf;--task-ink:#245b53;--task-accent:#34766c;--task-icon:#dcece8;--task-hover:#dcece8}
+#guidedWorkspace .gw-task-diagnostics{--task-bg:#f0f2f6;--task-border:#bac4d0;--task-ink:#394d68;--task-accent:#576a85;--task-icon:#e2e7ef;--task-hover:#e2e7ef}
+#guidedWorkspace .gw-task-group-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#guidedWorkspace .gw-task-group-head h3{font-size:16px;line-height:1.25;color:var(--task-ink);margin:0 0 3px}
+#guidedWorkspace .gw-task-group-head p{font-size:12px;line-height:1.4;color:var(--muted);margin:0}
+#guidedWorkspace .gw-task-group-icon{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:var(--task-icon);color:var(--task-accent);font-size:20px;font-weight:700}
+#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#guidedWorkspace .gw-task-diagnostics .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#guidedWorkspace .gw-task-group .gw-choice{min-width:0;min-height:90px;border-color:var(--task-border);background:var(--task-card);padding:11px 13px;gap:6px}
+#guidedWorkspace .gw-task-group .gw-choice strong{color:var(--task-ink);font-size:14px}
+#guidedWorkspace .gw-task-group .gw-choice small{color:var(--muted);font-size:12px}
+#guidedWorkspace .gw-task-group .gw-choice .gw-choice-icon{color:var(--task-accent);background:var(--task-icon)}
+#guidedWorkspace .gw-task-group .gw-choice[data-gw-task="calibration"]{background:var(--task-primary)}
+#guidedWorkspace .gw-task-group .gw-choice:hover,#guidedWorkspace .gw-task-group .gw-choice[aria-pressed="true"]{border-color:var(--task-accent);background:var(--task-hover)}
+#guidedWorkspace .gw-task-group .gw-choice:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+#guidedWorkspace .gw-task-group .gw-choice[hidden]{display:none!important}
+html[data-theme="dark"] #guidedWorkspace .gw-task-group{--task-bg:#1c3041;--task-border:#54788f;--task-ink:#d4eaff;--task-accent:#9cd9ff;--task-icon:#31516c;--task-card:#203446;--task-hover:#2d536e;--task-primary:#294b64}
+html[data-theme="dark"] #guidedWorkspace .gw-task-verification{--task-bg:#1b3535;--task-border:#4b8279;--task-ink:#d4f5ed;--task-accent:#9bdac9;--task-icon:#294a46;--task-hover:#31564f}
+html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;--task-border:#64788f;--task-ink:#e0e9f4;--task-accent:#b8cee8;--task-icon:#3b4c60;--task-hover:#3a4d62}
+@media(max-width:1000px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:minmax(0,1fr)}#guidedWorkspace .gw-task-group{padding:9px}#guidedWorkspace .gw-task-group .gw-choice{min-height:74px}}

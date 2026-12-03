@@ -1,3 +1,7 @@
+## v0.7.360 – Aufgabenauswahl als Dashboard
+
+- Drei eingerahmte und farblich getrennte Bereiche: Sensorabgleich & Konfiguration, Prüfung & Dokumentation und Diagnose & Service. Alle zehn Aufgaben bleiben direkt erreichbar; Schrittleiste und Fortschrittsbalken werden auf der Startseite ausgeblendet. Responsive Darstellung, Dark Mode, englische Übersetzungen. Optionale Automatisierungskarten bleiben verfügbar. Keine Änderung an Sensor-, RAM- oder NVM-Logik.
+
 ## v0.7.359 – Wiki: Sensorvergleich und Dateiformate
 
 - Wiki v4.24 (DE/EN): neuer Artikel über Dateinamenslogik, vollständige Abgleichdateien, NVM-/RAM-Daten, UID/CRC-Prüfung, Vorher-/Nachher-Vergleich und Export. Verlinkt aus EEPROM-/Config- und Archiv-Artikeln, über Wiki-Suche erreichbar. Reines Dokumentationsupdate; keine Änderung der Kalibrier- oder Programmierlogik.
