@@ -1719,6 +1719,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   const recovery=!!(st.coldStartAfeRestored||st.psscRamRecovery||(st.regs[0x06]===0x6C04&&words[17]!==0x6C04));
   const blankRamOnly=verifiedBlankRamStart();
+  if(blankRamOnly&&!confirmBlankRamTest())throw Error(blankRamOnlyReason());
   const allowOperatingChanges=(st.adapterKind==='ssp3'&&st.iface==='plc')||blankRamOnly;
   const mode=(words[16]>>9)&7;
   // The final NVM gate also demands a verified cold start when a cookie is
@@ -2008,6 +2009,16 @@ if(typeof document!=='undefined') (function UI(){
  // generic user-NVM transport, an actual switched sensor VDD cold-start and
  // a UID/session-bound bridge proof. Firmware NVM ARM HOST independently
  // checks its own coldStartVerified latch immediately before programming.
+ function blankRamOnlyReason(){
+  return st.adapterKind==='bridge'&&!demoEnabled&&(verifiedBlankRamStart()||st.calibrationPreflight?.blankRamOnly===true)?
+   'Nur RAM-Funktionstest: Firmware-Kaltstartnachweis für Erstabgleich fehlt. Dauerhaftes NVM-Speichern ist nicht möglich. Messpunkte können gesichert werden.':'';
+ }
+ function confirmBlankRamTest(){
+  const uid=st.uid?.hex,proof=st.blankRamTestConsent;
+  if(proof?.port===st.port&&proof.session===st.sessionIndex&&proof.uid===uid)return true;
+  if(!window.confirm(blankRamOnlyReason()+'\n\nTrotzdem ausdrücklich als RAM-Funktionstest fortfahren? Kein NVM-Schreiben.'))return false;
+  st.blankRamTestConsent={port:st.port,session:st.sessionIndex,uid};return true;
+ }
  function verifiedBlankRamStart(){
   return !bridgeColdStartVerified()&&st.coldStartAfeRestored===true&&st.bridgeGenericRam===true&&
    bridgeV2BlankStartVerified()&&hasCurrentNvmBackup()&&CAL.uncalibratedPressureBlank(st.nvmBackup);
@@ -2203,8 +2214,7 @@ if(typeof document!=='undefined') (function UI(){
   }
  }
  function psscNvmBlock(initial,modified,restoring=false,outputOnly=false,alarmOnly=false,allowCombinedRecovery=false){
-  if(st.adapterKind==='bridge'&&(st.calibrationPreflight?.blankRamOnly||verifiedBlankRamStart()))
-   return 'Erstabgleich im RAM: NVM bleibt gesperrt, bis ein regulärer Firmware-Kaltstart bestätigt ist.';
+  if(blankRamOnlyReason())return blankRamOnlyReason();
   // Unified low-level bridge: no firmware feature-specific NVM address list.
   // Same sensor/boot/UID/CRC checks as SSP3 are performed later in the UI.
   if(st.adapterKind==='bridge'&&st.bridgeUserNvm){
@@ -2377,7 +2387,7 @@ if(typeof document!=='undefined') (function UI(){
   $('nvmBackupRead').disabled=!verificationComplete()||!st.port||!st.chip||st.nvmWorking||st.writing||st.calTask;
   $('nvmBackupDownload').disabled=!st.nvmBackupVerified||!st.nvmBackup;
   $('nvmAutoBackup').disabled=st.nvmWorking||st.writing||st.calTask;
-  $('nvmPrepare').disabled=!verificationComplete()||!st.port||!st.chip||st.writing||st.calTask||st.nvmWorking||st.nvmRechecking||!!st.restorePlan||!!st.outputOnlyPlan||!!(st.alarmOnlyPlan&&!st.alarmOnlyPlan.duringCalibration);
+  $('nvmPrepare').disabled=!!blankRamOnlyReason()||!verificationComplete()||!st.port||!st.chip||st.writing||st.calTask||st.nvmWorking||st.nvmRechecking||!!st.restorePlan||!!st.outputOnlyPlan||!!(st.alarmOnlyPlan&&!st.alarmOnlyPlan.duringCalibration);
   $('nvmRecheck').disabled=!verificationComplete()||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported()||
    st.writing||st.calTask||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.closing||
    st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||
@@ -5758,6 +5768,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function prepareNvmOperation(){
   try{
+   if(blankRamOnlyReason())throw Error(blankRamOnlyReason());
    if(st.calTask||st.writing||st.nvmWorking)throw Error('Anderer Chipvorgang läuft');
    if(!coefficientSettingsCurrent()||!verificationComplete()||!st.calStaged)throw Error('Zuerst DSP-RAM-Kalibrierung mit allen gewählten Prüfpunkten erfolgreich abschliessen');
    if(!hasCurrentNvmBackup())await nvmScan({preview:true});
@@ -7932,6 +7943,7 @@ if(typeof document!=='undefined') (function UI(){
     return;
    }
    if(!priorUid)throw Error('Sensor-UID fehlt.');
+   if(verifiedBlankRamStart()&&!confirmBlankRamTest())throw Error(blankRamOnlyReason());
    const archive=window.ELMOS_ARCHIVE;
    if(archive?.active){
     if(archive.current?.type!=='calibration'||archive.current?.chipUID!==priorUid)throw Error('Offenes Prüfprotokoll zuerst abschliessen.');
@@ -7954,6 +7966,7 @@ if(typeof document!=='undefined') (function UI(){
    await reinitializeSensor({newCalibrationStart:path});
    if(st.port!==port||st.sessionIndex!==session||!st.chip||st.uid?.hex!==priorUid)throw Error('Sensor nach Neustart nicht mit derselben UID bestätigt. Verbindung prüfen.');
    const blankRamOnly=path==='bridge-power'&&verifiedBlankRamStart();
+   if(blankRamOnly&&!confirmBlankRamTest())throw Error(blankRamOnlyReason());
    if(!blankRamOnly&&!newCalibrationRestartProven(path,{port,session,uid:priorUid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart,manualConfirmed}))throw Error('Sensorneustart nicht bestätigt. Keine neue Kalibrierung gestartet.');
    st.calibrationRamWorkspace=null;
    if(!blankRamOnly){
@@ -8202,7 +8215,7 @@ if(typeof document!=='undefined') (function UI(){
    calStaged:!!st.calStaged,calVerified:verificationComplete(),nvmDone:!!st.nvmDone,
    capturePending:!!st.calCapturePending,calibrationReady:calEndpointsReady(),calibrationReadinessMessage:calEndpointsReady()?'':calibrationReadinessReason(),
    postBootVerified:!!(st.nvmDone&&st.chip&&st.postBootProof&&st.postBootProof.port===st.port&&st.postBootProof.session===st.sessionIndex&&st.postBootProof.uid===st.uid?.hex),
-   nvmBackupVerified:!!st.nvmBackupVerified,currentNvmBackup:hasCurrentNvmBackup(),nvmPlanPrepared:!!st.calImage,nvmBusy:!!(st.nvmWorking||st.nvmAttempting||st.nvmRechecking),outputReady:expert.outputReady(),
+   nvmBackupVerified:!!st.nvmBackupVerified,currentNvmBackup:hasCurrentNvmBackup(),nvmPlanPrepared:!!st.calImage,blankRamOnlyReason:blankRamOnlyReason(),nvmBusy:!!(st.nvmWorking||st.nvmAttempting||st.nvmRechecking),outputReady:expert.outputReady(),
    calibrationOutputConfirmed:verificationComplete()&&$('expertOutputMsg').classList.contains('success')&&($('expertOutputMode').value==='keep'||!!st.expertOutputPlan&&String(st.expertOutputPlan.mode)===$('expertOutputMode').value),
    outputScalingRequired:outputScalingPreflight().required
   }),

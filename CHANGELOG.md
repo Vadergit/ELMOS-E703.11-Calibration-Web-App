@@ -1,3 +1,9 @@
+## v0.7.371 – RAM-Funktionstest klar vor Abgleichbeginn kennzeichnen
+
+- Uninitialisierte ESP32-Sensoren ohne regulären Firmware-Kaltstartnachweis vor Abgleichbeginn ausdrücklich als RAM-Funktionstest bestätigen; Abbruch ohne neue Messungen möglich.
+- NVM-Vorbereitung zeigt den tatsächlichen Kaltstartblock statt einer nachgelagerten AFE-Fehlermeldung; Speichern bleibt gesperrt. Vorhandene NVM-Sicherheitsprüfungen unverändert.
+- Vollständiger ESP32-Erstabgleich mit permanentem Speichern benötigt einen separaten geprüften Firmware-Nachweis; noch nicht freigegeben.
+
 ## v0.7.370 – ESP32 v0.29 Standard nach Bereitstellung
 
 - Eigenständiger v0.29-Quellstand und Build-Workflow im Main, v0.28 unverändert.

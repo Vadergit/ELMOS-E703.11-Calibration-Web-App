@@ -1013,14 +1013,15 @@ const ELMOS_GUIDED=(()=>{
   page.classList.toggle('gw-nvm-combined',combined);
   const combinedButton=$('gwNvmCombined');
   combinedButton.hidden=!combined||!!s.nvmDone;
-  combinedButton.disabled=busy||!!s.nvmDone||!s.chip||$('nvmPrepare').disabled;
+  combinedButton.disabled=busy||!!s.nvmDone||!s.chip||!!s.blankRamOnlyReason||$('nvmPrepare').disabled;
+  combinedButton.textContent=s.blankRamOnlyReason?'NVM gesperrt – nur RAM-Funktionstest':'Kalibrierung prüfen und dauerhaft ins NVM schreiben';
   page.classList.toggle('gw-nvm-ready',ready);
   page.classList.toggle('gw-nvm-busy',busy);
    $('gwNvmIdentification').hidden=$('nvmUserIdField').hidden;
    $('nvmUserId').disabled=busy||!!s.nvmDone;
    $('nvmUserIdSwitch').disabled=$('nvmUserId').disabled||$('nvmUserId').getAttribute('aria-invalid')==='true';
   const summary=$('gwNvmSummary');
-  const text=busy?'Sensorvorgang läuft …':s.nvmDone?'NVM erfolgreich verifiziert':ready?'Änderungen geprüft · bereit zum Speichern':s.nvmPlanPrepared?'Schreibfreigabe prüfen':combined?'Änderungen werden beim Speichern automatisch geprüft.':'Änderungen prüfen, danach dauerhaft speichern.';
+  const text=busy?'Sensorvorgang läuft …':s.blankRamOnlyReason|| (s.nvmDone?'NVM erfolgreich verifiziert':ready?'Änderungen geprüft · bereit zum Speichern':s.nvmPlanPrepared?'Schreibfreigabe prüfen':combined?'Änderungen werden beim Speichern automatisch geprüft.':'Änderungen prüfen, danach dauerhaft speichern.');
   if(summary.textContent!==text)summary.textContent=text;
   summary.classList.toggle('is-ready',!busy&&(ready||s.nvmDone));
   page.classList.toggle('gw-nvm-done',!!s.nvmDone&&!busy);
