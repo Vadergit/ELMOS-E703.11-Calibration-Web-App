@@ -1,3 +1,7 @@
+## v0.7.354 – Prüfidentifikation in beiden CSV-Exportpfaden
+
+- Auch der kompakte Nachmessungs-CSV-Export übernimmt Prüfungsname, Produkt/Prüfling und DUT-Nr. Rohdaten und bestehende Exportspalten bleiben unverändert.
+
 ## v0.7.353 – Aussagekräftige Prüfprotokolle und einmaliges Beispiellogo
 
 - Name der Nachmessung als PDF-Titel, Dokumenttyp darunter; Projekt, Produkt/Prüfling und externe DUT-Nr. direkt unter dem Kopf. Ohne Titel gilt die Prüfart. Leere Identifikationsfelder entfallen. Manuelle und automatische Nachmessung, Archivsuche, Abschluss-/Archivbearbeitung und CSV ergänzt; keine Änderungen an Messwerten oder bestehenden Dateinamen.

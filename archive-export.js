@@ -115,6 +115,7 @@ const ELMOS_ARCHIVE_EXPORT=(()=>{
   const metadata=[
    ['Sensor-UID',record.chipUID],['Protokoll-ID',record.id],
    ['Prüfart',typeLabel[record.plan?.mode]||record.plan?.mode],
+   ['Testname',record.label],['Produkt / DUT',Object.hasOwn(meta,'dutName')?meta.dutName:meta.dut],['DUT-Nr.',meta.dutNumber],
    ['Prüfer',meta.operator],['Auftrag / Projekt',meta.project],
    ['Prüfstand',meta.location],['Prüfmittel / Zertifikatsreferenz',meta.instrumentCertificate],
    ['Beginn',localTime(record.startedAt)],['Ende',localTime(record.endedAt)],
