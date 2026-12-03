@@ -1,3 +1,10 @@
+## v0.7.380 – Recovery: Auto-Connect während des geöffneten Fensters pausieren
+
+- Beim Öffnen des SSC-Recovery-Fensters werden geplante Auto-Connect-Versuche abgebrochen. Ein bereits laufender Versuch darf kontrolliert abschliessen; danach werden keine neuen Versuche gestartet, solange das Fenster geöffnet ist.
+- USB-Reconnect-Ereignisse starten während des Recovery-Fensters keine zusätzliche Initialisierung. Status zeigt die Pause und gegebenenfalls den noch laufenden letzten Versuch an.
+- Nach Schliessen wird Auto-Connect gemäss persönlicher Einstellung wieder freigegeben. Bestehende USB-, NVM- und Abgleichdatenschutz-Sperren bleiben unverändert.
+- ESP32-Firmware unverändert; Hardwareprüfung ausstehend.
+
 ## v0.7.379 – Sensorbezogenes One-Wire-Recovery und Clipping-Standardwerte
 
 - Offene Recovery-Schreibzustände werden pro Chip-UID gespeichert; alte Sicherungen bleiben erhalten. Ein offener Vorgang eines anderen Sensors blockiert die neue Sensorsuche nicht.

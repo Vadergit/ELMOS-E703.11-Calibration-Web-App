@@ -208,7 +208,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -417,10 +417,11 @@ if(typeof document!=='undefined') (function UI(){
   banner.hidden=!visible;
   if(!visible)return;
   if(autoInfo){
-   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold&&!programmerAwaitingFirmware();
+   const recoveryOpen=!!$('sscRecoveryDialog')?.open;
+   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold&&!programmerAwaitingFirmware()&&!recoveryOpen;
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
-   const autoText=stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+   const autoText=recoveryOpen?'Auto-Connect pausiert · SSC Recovery geöffnet.':stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
     'Auto-Connect: Aktiv · Sensorerkennung läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
@@ -2768,6 +2769,7 @@ if(typeof document!=='undefined') (function UI(){
   if(st.adapterKind!=='bridge'||st.bridgeBoard==='Arduino Pro Micro')return deny('unsupported','SSC Recovery wird aktuell nur mit ESP32-C3 SuperMini unterstützt, nicht mit SSP3 oder Pro Micro.');
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh)return deny('busy','Recovery bzw. erneute Sensorprüfung läuft bereits.');
   if(st.chip||st.readOnlySensor)return deny('communicating','Kommunikation bereits aufgebaut – keine Recovery nötig.');
+  if(autoReconnectBusy)return deny('auto-draining','Letzter Auto-Connect-Versuch wird abgeschlossen. Weitere Versuche sind pausiert.');
   if(recoveryBusy())return deny('busy','Laufender Sensorvorgang oder ungesicherte Abgleichdaten. Zuerst abschliessen.');
   if(st.adapterNoReply||st.bridgeBoard!=='ESP32-C3 SuperMini')return deny('adapter','ESP32-USB-Kommunikation noch nicht bestätigt. Programmer prüfen.');
   if(!debugTrace.bridgeInfo?.capabilities?.includes('RECOVERY_R5_EXPLICIT'))return deny('firmware','Kompatible Kombi-Firmware mit R5-Recovery auf dem ESP32 installieren.');
@@ -2889,17 +2891,21 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main4" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryClose">Zur Aufgabenauswahl</button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main5" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
     dialog.close();
     if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive){st.iface='plc';$('iface').value='plc';lsSet('elmos8-iface','plc');await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}}
+    if(!st.chip||!st.uid?.hex)scheduleAutoReconnect();renderStatus();
    };
    $('sscRecoveryClose').addEventListener('click',()=>void close());
    dialog.addEventListener('cancel',e=>{e.preventDefault();void close()});
   }
   if(!dialog.open)dialog.showModal();
+  // Reserve the UI for recovery before a user clicks Start. Let any existing
+  // probe finish normally; its finally block cannot schedule another one.
+  cancelAutoReconnect();renderStatus();
  }
  window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ssc-recovery]');if(b){e.preventDefault();openSscRecovery();}});
@@ -7913,7 +7919,7 @@ if(typeof document!=='undefined') (function UI(){
    scheduleAutoReconnect(1600);
   });
   navigator.serial.addEventListener('connect',async event=>{
-   if(programmerBusy||programmerViewOpen)return;
+   if(programmerBusy||programmerViewOpen||$('sscRecoveryDialog')?.open)return;
    if(autoReconnectEnabled&&!autoReconnectSuppressed){
     scheduleAutoReconnect(750);
     return;
