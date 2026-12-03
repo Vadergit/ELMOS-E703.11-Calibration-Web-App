@@ -1,3 +1,7 @@
+## v0.7.359 – Wiki: Sensorvergleich und Dateiformate
+
+- Wiki v4.24 (DE/EN): neuer Artikel über Dateinamenslogik, vollständige Abgleichdateien, NVM-/RAM-Daten, UID/CRC-Prüfung, Vorher-/Nachher-Vergleich und Export. Verlinkt aus EEPROM-/Config- und Archiv-Artikeln, über Wiki-Suche erreichbar. Reines Dokumentationsupdate; keine Änderung der Kalibrier- oder Programmierlogik.
+
 ## v0.7.358 – Sensorvergleich: PDF-Kopf vereinfachen
 
 - PDF-Kopf zeigt nur Titel und Erstellungszeitpunkt neben dem Firmenlogo. PDF, XLSX und CSV enthalten weiterhin sämtliche Vergleichszeilen unabhängig vom Bildschirmfilter und den persönlichen Protokoll-Inhaltsfiltern. Logo und Logogrösse bleiben aus den persönlichen Einstellungen übernommen.
