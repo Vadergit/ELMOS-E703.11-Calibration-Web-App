@@ -7383,13 +7383,13 @@ if(typeof document!=='undefined') (function UI(){
  $('tooltips').addEventListener('change',()=>{tipEnabled=$('tooltips').checked;lsSet('elmos7-tooltips',tipEnabled?'1':'0');tip.classList.remove('visible')});
  // Visual theme affects only presentation. Use persistent localStorage even in demo mode.
  const themeControl=$('settingsTheme');
- const themePresets=['light','dark','arctic-light','titanium-light','graphite-dark','midnight-blue'];
+ const themePresets=['light','dark','arctic-light','titanium-light','graphite-dark','midnight-blue','sandstone-light','lavender-light','deep-ocean-dark','obsidian-violet'];
  const themeRoot=document.documentElement.dataset;
  themeControl.value=themePresets.includes(themeRoot.themePreset)?themeRoot.themePreset:(themeRoot.theme==='dark'?'dark':'light');
  themeControl.addEventListener('change',()=>{
   const selected=themePresets.includes(themeControl.value)?themeControl.value:'light';
   themeRoot.themePreset=selected;
-  themeRoot.theme=['dark','graphite-dark','midnight-blue'].includes(selected)?'dark':'light';
+  themeRoot.theme=['dark','graphite-dark','midnight-blue','deep-ocean-dark','obsidian-violet'].includes(selected)?'dark':'light';
   themeControl.value=selected;
   try{localStorage.setItem('elmos-ui-theme-v1',selected)}catch(_){}
   draw();

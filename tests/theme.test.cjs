@@ -16,17 +16,17 @@ function initialTheme(value,shouldThrow=false){
   return value;
  }};
  new Function('document','localStorage','window',head)(root,storage,{addEventListener(){}});
- return root.documentElement.dataset.theme;
+ return root.documentElement.dataset;
 }
 test('theme is applied synchronously in head before styles paint',()=>{
  assert.ok(page.indexOf("localStorage.getItem('elmos-ui-theme-v1')")<page.indexOf('<style>'));
- assert.equal(initialTheme('dark'),'dark');
- for(const preset of ['graphite-dark','midnight-blue'])assert.equal(initialTheme(preset),'dark');
- for(const preset of ['arctic-light','titanium-light'])assert.equal(initialTheme(preset),'light');
- assert.equal(initialTheme('light'),'light');
- assert.equal(initialTheme(null),'light');
- assert.equal(initialTheme('something-invalid'),'light');
- assert.equal(initialTheme(null,true),'light');
+ assert.equal(initialTheme('dark').theme,'dark');
+ for(const preset of ['graphite-dark','midnight-blue','deep-ocean-dark','obsidian-violet'])assert.equal(initialTheme(preset).theme,'dark');
+ for(const preset of ['arctic-light','titanium-light','sandstone-light','lavender-light'])assert.equal(initialTheme(preset).theme,'light');
+ assert.equal(initialTheme('light').theme,'light');
+ assert.equal(initialTheme(null).theme,'light');
+ assert.equal(initialTheme('something-invalid').theme,'light');
+ assert.equal(initialTheme(null,true).theme,'light');
 });
 test('theme selector in Settings applies immediately, stores preference and redraws ADC',()=>{
  const a=app.indexOf(" const themeControl=$('settingsTheme');");
@@ -53,7 +53,7 @@ test('theme selector in Settings applies immediately, stores preference and redr
  get('settingsTheme').listeners.change();
  assert.equal(root.documentElement.dataset.theme,'dark');
  assert.equal(stored['elmos-ui-theme-v1'],'dark');
- for(const preset of ['arctic-light','titanium-light','graphite-dark','midnight-blue']){
+ for(const preset of ['arctic-light','titanium-light','graphite-dark','midnight-blue','sandstone-light','lavender-light','deep-ocean-dark','obsidian-violet']){
   get('settingsTheme').value=preset;
   get('settingsTheme').listeners.change();
   assert.equal(root.documentElement.dataset.themePreset,preset);
@@ -62,7 +62,7 @@ test('theme selector in Settings applies immediately, stores preference and redr
  }
  get('settingsTheme').value='invalid';get('settingsTheme').listeners.change();
  assert.equal(root.documentElement.dataset.theme,'light');
- assert.deepEqual(draws,['light','dark','light','light','dark','dark','light']);
+ assert.deepEqual(draws,['light','dark','light','light','dark','dark','light','light','dark','dark','light']);
 });
 test('theme CSS loads after core styles',()=>{
  const links=[...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(x=>x[1]);
@@ -111,11 +111,20 @@ test('canvas renders light/dark axis colours without changing sensor values',()=
 });
 
 test('additional palettes are selectable and core contrast is at least 4.5:1',()=>{
- for(const preset of ['arctic-light','titanium-light','graphite-dark','midnight-blue']){
+ for(const preset of ['arctic-light','titanium-light','graphite-dark','midnight-blue','sandstone-light','lavender-light','deep-ocean-dark','obsidian-violet']){
   assert.ok(page.includes('value="'+preset+'"'));
   const rule=theme.split(':root[data-theme-preset="'+preset+'"] { ')[1].split(' }')[0];
   const color=name=>rule.match(new RegExp('--'+name+':(#[0-9a-f]{6})')).at(1);
   for(const [fg,bg] of [['ink','bg'],['ink','paper'],['muted','paper'],['muted','panel-subtle'],['blue','paper']])assert.ok(contrast(color(fg),color(bg))>=4.5,preset+' '+fg+' '+bg);
   assert.ok(contrast('#ffffff',color('preset-action'))>=4.5,preset+' primary button');
  }
+});
+
+test('all ten settings choices restore their exact saved preset before first paint',()=>{
+ const options=[...page.match(/<select id="settingsTheme"[\s\S]*?<\/select>/)[0].matchAll(/<option value="([^"]+)"/g)].map(x=>x[1]);
+ assert.equal(options.length,10);
+ assert.equal(new Set(options).size,10);
+ for(const preset of options)assert.equal(initialTheme(preset).themePreset,preset);
+ assert.equal(initialTheme('invalid').themePreset,'light');
+ assert.equal(initialTheme(null,true).themePreset,'light');
 });
