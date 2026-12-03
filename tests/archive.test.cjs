@@ -94,3 +94,30 @@ test('NVM and initial state provenance and safety are not silently changed',()=>
  assert.match(html,/archive-core\.js\?v=0\.7\.82/);
  assert.match(html,/archive\.js\?v=[0-9.]+/);
 });
+
+test('archive field search matches NVM USER exactly, including decimal, hex, zero and ID changes',()=>{
+ for(const core of [C,require('../beta-runtime/archive-core.js')]){
+  const r={customUID:'0x0006',chipUID:'0020018B39FA',id:'abc-1234-6',label:'Charge 16',software:{version:'0.7.366'},initial:{configuredUserId:'0x0001'},final:{configuredUserId:'0x0006'}};
+  for(const q of ['6','0x0006','0006','1','0x0001'])assert.equal(core.matchesArchiveSearch(r,'userId',q),true);
+  for(const q of ['16','60','366','0','-1','65536','6.5','0xGG'])assert.equal(core.matchesArchiveSearch(r,'userId',q),false);
+  assert.equal(core.matchesArchiveSearch({customUID:'0x0010'},'userId','16'),true);
+  assert.equal(core.matchesArchiveSearch({customUID:'0x0010'},'userId','10'),false);
+  assert.equal(core.matchesArchiveSearch({customUID:0},'userId','0'),true);
+  assert.equal(core.matchesArchiveSearch({},'userId','0'),false);
+  const words=Array(64).fill(0);words[30]=65535;
+  assert.equal(core.matchesArchiveSearch({initial:{nvm:{words}}},'userId','0xFFFF'),true);
+  assert.equal(core.matchesArchiveSearch(r,'chipUid','18b39fa'),true);
+  assert.equal(core.matchesArchiveSearch(r,'chipUid','charge'),false);
+  assert.equal(core.matchesArchiveSearch(r,'protocolId','abc-1234'),true);
+  assert.equal(core.matchesArchiveSearch(r,'version','0.7.366'),true);
+  assert.equal(core.matchesArchiveSearch(r,'name','Charge'),true);
+  assert.equal(core.matchesArchiveSearch(r,'all','6','Charge 16'),true);
+  assert.equal(core.matchesArchiveSearch(r,'userId',''),true);
+ }
+ for(const p of ['archive.js','beta-runtime/archive.js']){
+  const source=read(p);
+  assert.match(source,/id="archiveSearchField"/);
+  assert.match(source,/C\.matchesArchiveSearch\(r,field,term/);
+  assert.match(source,/C\.archiveUserIds\(record\)/);
+ }
+});

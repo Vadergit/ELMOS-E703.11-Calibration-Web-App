@@ -1,3 +1,8 @@
+## v0.7.368 – Kalibrierarchiv: gezielte Suche nach User-ID, Chip-UID und Metadaten
+
+- Suchfeld-Auswahl für alle Felder, exakte NVM-User-ID (dezimal oder 0x-Hex), Chip-UID, Protokoll-ID, Name/Produkt/Datei, Datum, Adapter, Softwareversion und Prüfer. Bei dokumentierten User-ID-Wechseln werden beide IDs berücksichtigt; vorhandene Protokolle bleiben unverändert.
+- User-ID in der Dateiliste anzeigen; Protokolltyp und Ergebnisfilter bleiben kombinierbar. Gleiche Funktion im Main- und Beta-Archiv.
+
 ## v0.7.367 – Ausgang: neutraler Status bis zur Prüfung
 
 - Vor der bewussten Berechnung erscheint ein neutraler Bedienhinweis statt eines roten DSP-Endwert-Fehlers oder einer orangefarbenen Warnung bei Eingabeänderungen. Änderungen setzen den Prüfstatus zurück; tatsächliche Prüffehler und NVM-Sperren bleiben erhalten. Erfolgreich vorgemerkte Ausgangsänderungen werden als Erfolg angezeigt.

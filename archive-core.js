@@ -166,7 +166,58 @@ const ELMOS_ARCHIVE_CORE=(()=>{
    measured:latest.filter(Boolean).length,planned:latest.length,
    status:record.status||'running'};
  }
- return {FORMAT,VERSION,points,direction,makePlan,valid,filename,safeFilenameLabel,lastAttempt,hysteresis,hasMeaningfulData,verificationCompletion,displayStatus,outcomes};
+ // USER is a 16-bit NVM word, not a substring of the report text.
+ function parseUserId(value){
+  if(typeof value!=='number'&&typeof value!=='string')return null;
+  const s=String(value).trim();
+  if(!/^(?:\d+|0x[0-9a-f]+)$/i.test(s))return null;
+  const n=Number(s);
+  return Number.isInteger(n)&&n>=0&&n<=65535?n:null;
+ }
+ function archiveUserIds(record){
+  const fromSnapshot=s=>{
+   const id=parseUserId(s?.configuredUserId);
+   if(id!==null)return id;
+   const words=s?.nvm?.words;
+   return Array.isArray(words)&&words.length===64&&s.nvm.crc8Validated!==false&&s.nvm.crc16Validated!==false?parseUserId(words[30]):null;
+  };
+  const initial=fromSnapshot(record.initial),final=fromSnapshot(record.final);
+  const saved=parseUserId(record.customUID);
+  const after=(record.events||[]).filter(e=>e.kind==='nvm_after').at(-1);
+  const words=(after?.data||after)?.words;
+  const programmed=Array.isArray(words)&&words.length===64?parseUserId(words[30]):null;
+  // Keep both documented ends of an ID change. Legacy customUID is a fallback,
+  // not an additional unverified value when explicit NVM snapshots exist.
+  const end=final??programmed;
+  const ids=[initial,end].filter(v=>v!==null);
+  if(!ids.length&&saved!==null)ids.push(saved);
+  else if(end===null&&saved!==null&&saved!==initial)ids.push(saved);
+  return [...new Set(ids)];
+ }
+ function matchesArchiveSearch(record,field,query,allText=''){
+  const term=String(query??'').trim().toLowerCase();
+  if(!term)return true;
+  if(field==='userId'){
+   const n=parseUserId(term);
+   return n!==null&&archiveUserIds(record).includes(n);
+  }
+  const v=record.verificationMetadata||{},t=record.testConfiguration||{},e=record.equipment||{};
+  const fields={
+   chipUid:[record.chipUID],protocolId:[record.id],
+   name:[record.label,record._archiveName,t.name,t.dutName,record.dutName,v.dutName,v.dutNumber,v.dut,v.project],
+   date:[record.startedAt,record.endedAt,...[record.startedAt,record.endedAt].filter(Boolean).map(x=>{const date=new Date(x);return Number.isFinite(date.getTime())?date.toLocaleDateString('de-CH'):''})],
+   board:[e.adapter,e.adapterFirmware,e.firmware,record.calibrationTool?.communicationAdapter],
+   version:[record.software?.version],
+   operator:[v.operator,t.operator]
+  };
+  if(field==='all'){
+   const userIds=archiveUserIds(record);
+   const ids=userIds.flatMap(n=>[String(n),'0x'+n.toString(16).padStart(4,'0')]);
+   return [allText,...ids].join(' ').toLowerCase().includes(term);
+  }
+  return (fields[field]||[]).filter(x=>x!=null).some(x=>String(x).toLowerCase().includes(term));
+ }
+ return {FORMAT,VERSION,parseUserId,archiveUserIds,matchesArchiveSearch,points,direction,makePlan,valid,filename,safeFilenameLabel,lastAttempt,hysteresis,hasMeaningfulData,verificationCompletion,displayStatus,outcomes};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_ARCHIVE_CORE;
 if(typeof window!=='undefined')window.ELMOS_ARCHIVE_CORE=ELMOS_ARCHIVE_CORE;
