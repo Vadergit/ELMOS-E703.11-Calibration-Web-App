@@ -84,21 +84,41 @@
   if(storage.getItem(key)!==raw)throw Error('Recovery konnte nicht lokal verifiziert werden.');
   return {key,filename:filename(body),body};
  }
+ // Lifecycle metadata is separate from immutable, checksum-protected backups.
+ function retiredKey(expected){return 'elmos-recovery-retired-v1:'+prefix(expected);}
+ function retiredThrough(storage,expected){
+  const raw=storage.getItem(retiredKey(expected));if(raw===null)return '';
+  const meta=JSON.parse(raw);
+  if(!object(meta)||typeof meta.at!=='string'||!Number.isFinite(Date.parse(meta.at))||new Date(meta.at).toISOString()!==meta.at)throw Error('Recovery-Lebenszyklus ungültig.');
+  return meta.at;
+ }
+ function retire(storage,expected,{at=new Date().toISOString(),reason}={}){
+  if(!['nvm-verified','new-calibration'].includes(reason)||typeof at!=='string'||!Number.isFinite(Date.parse(at))||new Date(at).toISOString()!==at)throw Error('Ungültiger Recovery-Abschluss.');
+  const previous=retiredThrough(storage,expected);
+  if(previous>=at)return;
+  const key=retiredKey(expected),raw=JSON.stringify({at,reason});
+  storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('Recovery-Abschluss konnte nicht gespeichert werden.');
+ }
  async function list(storage,expected,digest=sha256){
-  const start=prefix(expected),found=[],invalid=[];
+  const start=prefix(expected),found=[],invalid=[],inactive=[],cutoff=retiredThrough(storage,expected);
   for(let i=0;i<storage.length;i++){
    const key=storage.key(i);
    if(!key||!key.startsWith(start))continue;
    try{
     const raw=storage.getItem(key),body=await open(raw,expected,digest);
     if(key!==start+body.calibrationUuid+':'+body.savedAt)throw Error('Recovery-Index stimmt nicht.');
-    found.push({key,raw,body});
+    (cutoff&&body.savedAt<=cutoff?inactive:found).push({key,raw,body});
    }catch(error){invalid.push({key,error:String(error.message||error)});}
   }
   found.sort((a,b)=>b.body.savedAt.localeCompare(a.body.savedAt));
-  return {found,invalid};
+  return {found,invalid,inactive};
  }
  // Compare validated JSON values, not insertion order of object properties.
+ function matchingOriginal(entries,words){
+  const valid=w=>Array.isArray(w)&&w.length===64&&w.every(v=>Number.isInteger(v)&&v>=0&&v<=65535);
+  if(!valid(words))throw Error('Aktuelles NVM nicht vollständig bestätigt.');
+  const found=[],stale=[];for(const entry of entries){const original=entry.body.snapshot.draft?.words;(valid(original)&&original.every((v,i)=>v===words[i])?found:stale).push(entry);}return {found,stale};
+ }
  function sameValue(a,b){try{checkJson(a);checkJson(b);return canonical(a)===canonical(b)}catch(_){return false}}
  // Only documented frontend controls, through existing guarded RAM methods.
  async function restoreFrontEnd({saved,gains,decodeGain,encodeGain,filterCatalog,guard,readProfile,writeGain,writeSupply,writeFilter,onProgress=()=>{}}){
@@ -124,5 +144,5 @@
   if(!addresses.every(a=>current[a]===saved[a]))throw Error('Gesamtes AFE-/Filterprofil nicht bestätigt.');
   return current;
  }
- return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd});
+ return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd,retire,matchingOriginal});
 });

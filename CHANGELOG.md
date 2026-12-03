@@ -1,3 +1,9 @@
+## v0.7.382 – Abgleich-Zwischensicherungen nach Abschluss deaktivieren
+
+- Nach vollständig bestätigtem NVM-Schreiben eines Abgleichs werden ältere Zwischensicherungen derselben Hardware-UID deaktiviert, auch wenn die spätere Neustartprüfung fehlschlägt. Das ist keine Hardwarefreigabe. Ein erfolgreich vorbereiteter neuer Abgleich deaktiviert ebenfalls ältere Entwürfe dieser UID. JSON-Dateien und lokale Sicherungen bleiben unverändert erhalten.
+- Vor dem Wiederaufnahmeangebot wird das aktuelle NVM mit UID und CRC geprüft. Entwürfe mit abweichendem Original-NVM werden nicht angeboten; andere Sensoren bleiben unberührt. Bei nicht bestätigter Lesung ist die Wiederaufnahme gesperrt.
+- Keine Änderung an NVM-Schreibfreigaben, Startup-Registern oder Firmware. Hardwaretest ausstehend.
+
 ## v0.7.381 – Recovery: verifiziertes NVM trotz fehlender END-Meldung weiterprüfen
 
 - Wenn die Firmware alle 64 Wörter, UID und CRC8/CRC16 bestätigt und die lokale Abbildprüfung erfolgreich ist, kann nach ausbleibender END-Zeile eine erneute reine Leseprüfung (REPAIR PLAN) gestartet werden. Keine automatische Reparatur oder NVM-Schreibfreigabe.

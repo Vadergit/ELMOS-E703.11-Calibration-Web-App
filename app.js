@@ -6620,7 +6620,7 @@ if(typeof document!=='undefined') (function UI(){
    // Display only: do not grant NVM write permission or change the backup proof.
    st.liveUserIdProof={port:st.port,session:st.sessionIndex,uid:id,value:after[30]};
    renderLiveUserId();
-    if(!restoring&&!outputOnly&&!alarmOnly){lsSet(checkpointKey(id),'');st.calibrationPreflight=null;}
+    if(!restoring&&!outputOnly&&!alarmOnly){lsSet(checkpointKey(id),'');st.calibrationPreflight=null;retireCalibrationRecovery(id,'nvm-verified');}
    if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit&&saveCalibrationDisplayProfile(after,id))
     logging('Druckeinheit und Messbereich lokal mit Chip-UID/NVM-CRC gespeichert (nicht im Sensor).');
    if(outputOnly||alarmOnly)carryCalibrationDisplayProfile(initial,after,id);
@@ -8261,6 +8261,7 @@ if(typeof document!=='undefined') (function UI(){
    logging('Neuer Abgleich: '+path+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
    show('connMsg',blankRamOnly?'Erstabgleich im RAM bereit: Sensor-UID und Original-NVM geprüft; NVM-Schreiben bleibt gesperrt.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.',blankRamOnly?'warn':'success');
    calibrationReady=true;
+   retireCalibrationRecovery(priorUid,'new-calibration');
   }finally{
    newCalibrationBusy=false;
    if(priorPause!==null){
@@ -8494,6 +8495,11 @@ if(typeof document!=='undefined') (function UI(){
   download(saved.filename,raw);
   return saved.body;
  }
+ function retireCalibrationRecovery(uid,reason){
+  if(demoEnabled||!uid)return;
+  try{window.ELMOS_CALIBRATION_RECOVERY?.retire(localStorage,{hardwareUid:uid,demo:false},{reason});}
+  catch(error){logging('Recovery-Zwischensicherungen nicht deaktiviert: '+error.message);}
+ }
  async function findRecoverySnapshots(){
   const R=window.ELMOS_CALIBRATION_RECOVERY;
   if(!R||demoEnabled||!st.chip||!st.port||!st.uid?.hex)return {found:[],invalid:[]};
@@ -8505,8 +8511,16 @@ if(typeof document!=='undefined') (function UI(){
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Hardware-UID nicht bestätigt.');
-   return indexed;
-  }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
+  }catch(error){if(resume&&st.chip&&!st.closing)startLive();throw error;}
+  finally{st.calTask=false;}
+  try{
+   // Before offering a draft, read the actual NVM. No EEPROM programming.
+   if(!await nvmScan({expertRead:true,preview:true})||!hasCurrentNvmBackup()||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||await readCalibrationUid()!==uid)
+    return {...indexed,unverified:true};
+   const matches=R.matchingOriginal(indexed.found,st.nvmBackup);
+   if(matches.stale.length)logging('Recovery: '+matches.stale.length+' alte Zwischensicherung(en) wegen abweichendem Original-NVM nicht angeboten. Dateien bleiben erhalten.');
+   return {...indexed,...matches};
+  }finally{if(resume&&st.chip&&!st.closing)startLive();}
  }
  // Reuse existing RAM write guards; never replay raw EEPROM/boot registers.
  async function restoreRecoveryFrontEnd(draft,port,session,uid,onProgress){

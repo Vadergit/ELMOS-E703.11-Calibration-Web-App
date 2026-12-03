@@ -1238,7 +1238,7 @@ const ELMOS_GUIDED=(()=>{
   const s=state();
   // Never replace an active set of measurements or an active protocol.
   if(s.demo||s.activeArchive||s.points.length)return false;
-  const {found,invalid}=await api.findRecoverySnapshots();
+  const {found,invalid,unverified}=await api.findRecoverySnapshots();
   if(!found.length){if(invalid.length)throw Error('Eine Recovery-Datei dieser UID ist beschädigt. Sie wurde nicht gelöscht.');return false;}
   const latest=found[0],snapshot=latest.body.snapshot,draft=snapshot.draft,p=snapshot.guided?.plan;
   const dialog=$('guidedRecoveryOffer');
@@ -1246,12 +1246,12 @@ const ELMOS_GUIDED=(()=>{
   $('guidedRecoveryUid').textContent=latest.body.hardwareUid;
   $('guidedRecoveryDate').textContent=new Date(latest.body.savedAt).toLocaleString('de-CH');
   $('guidedRecoveryProgress').textContent=(draft?.points?.length||0)+' / '+(p?.total??'–');
-  $('guidedRecoveryResume').disabled=!p||!Array.isArray(draft?.points);
+  $('guidedRecoveryResume').disabled=!!unverified||!p||!Array.isArray(draft?.points);
   const status=$('guidedRecoveryStatus'),resume=$('guidedRecoveryResume'),fresh=$('guidedRecoveryNew'),cancel=$('guidedRecoveryCancel');
   const available=!resume.disabled;
   status.hidden=true;status.textContent='';status.className='gw-alert';
   resume.disabled=!available;fresh.disabled=false;cancel.disabled=false;
-  let busy=false;
+  let busy=false,resumeRejected=false;
   function report(text,kind=''){status.hidden=false;status.textContent=text;status.className='gw-alert'+(kind?' '+kind:'');}
   const decision=await new Promise(resolve=>{
    const cleanup=()=>{
@@ -1268,13 +1268,13 @@ const ELMOS_GUIDED=(()=>{
     busy=true;resume.disabled=fresh.disabled=cancel.disabled=true;
     report('Gespeicherter Abgleich wird geprüft und wiederhergestellt …');
     try{await resumeSavedRecovery();finish('restored');}
-    catch(error){report('Wiederaufnahme nicht möglich: '+String(error.message||error)+' Die Sicherung bleibt erhalten.','error');}
-    finally{busy=false;resume.disabled=!available;fresh.disabled=cancel.disabled=false;}
+    catch(error){const detail=String(error.message||error);resumeRejected=/Aktuelles Original-NVM stimmt nicht|Sensor gewechselt|Hardware-UID/.test(detail);report('Wiederaufnahme nicht möglich: '+detail+' Die Sicherung bleibt erhalten.','error');}
+    finally{busy=false;resume.disabled=!available||resumeRejected;fresh.disabled=cancel.disabled=false;}
    };
    resume.addEventListener('click',attempt);fresh.addEventListener('click',startNew);cancel.addEventListener('click',dismiss);
    dialog.addEventListener('cancel',esc);dialog.addEventListener('close',closed);
    dialog.returnValue='cancel';dialog.showModal();
-   if(!available)report('Diese Sicherung enthält keinen vollständigen Messplan. Die Datei bleibt erhalten.','warn');
+   if(!available)report(unverified?'Aktuelles NVM nicht verifiziert. Wiederaufnahme gesperrt; neuer Abgleich möglich. Sicherung bleibt erhalten.':'Diese Sicherung enthält keinen vollständigen Messplan. Die Datei bleibt erhalten.','warn');
   });
   return decision!=='new';
   async function resumeSavedRecovery(){

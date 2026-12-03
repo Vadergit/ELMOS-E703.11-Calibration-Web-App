@@ -50,3 +50,21 @@ test('recovery equality ignores object-key order but rejects changed data',()=>{
  test('unverified or unknown filter blocks before writes',async()=>{const f=frontendFixture();f.args.filterCatalog=[];await assert.rejects(f.R.restoreFrontEnd(f.args),/Individueller/);assert.deepEqual(f.writes,[]);});
  test('write without matching readback must not continue',async()=>{const f=frontendFixture();f.args.writeSupply=async()=>{};await assert.rejects(f.R.restoreFrontEnd(f.args),/Rücklesen/);assert.deepEqual(f.writes,[]);});
  test('protected register differences block before writes',async()=>{const f=frontendFixture();f.args.saved[28]|=0x2000;await assert.rejects(f.R.restoreFrontEnd(f.args),/nicht freigegebene/);assert.deepEqual(f.writes,[]);});
+
+test('retirement is UID-specific, preserves backups and permits later drafts',async()=>{
+ const s=memory(),other={hardwareUid:'001122334456',demo:false};
+ const old=await R.store(s,await R.seal(input,digest),context,digest);
+ await R.store(s,await R.seal({...input,...other},digest),other,digest);
+ R.retire(s,context,{at:'2026-12-03T18:00:00.000Z',reason:'nvm-verified'});
+ let result=await R.list(s,context,digest);
+ assert.equal(result.found.length,0);assert.equal(result.inactive.length,1);assert.ok(s.getItem(old.key));
+ assert.equal((await R.list(s,other,digest)).found.length,1);
+ await R.store(s,await R.seal({...input,savedAt:'2026-12-03T19:00:00.000Z'},digest),context,digest);
+ result=await R.list(s,context,digest);assert.equal(result.found.length,1);assert.equal(result.inactive.length,1);
+});
+test('original NVM mismatch is never offered; exact original is eligible',()=>{
+ const words=Array(64).fill(0),changed=words.slice();changed[17]=4;
+ const entries=[{body:{snapshot:{draft:{words}}}},{body:{snapshot:{draft:{words:changed}}}}];
+ const result=R.matchingOriginal(entries,words);assert.deepEqual(result.found,[entries[0]]);assert.deepEqual(result.stale,[entries[1]]);
+ assert.throws(()=>R.matchingOriginal(entries,[]),/nicht vollständig/);
+});
