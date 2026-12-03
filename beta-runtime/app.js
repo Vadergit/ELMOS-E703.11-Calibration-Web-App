@@ -7958,15 +7958,18 @@ if(typeof document!=='undefined') (function UI(){
    return indexed;
   }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
  }
- async function restoreRecoveryPoints(raw){
+ async function restoreRecoveryPoints(raw,onProgress=()=>{}){
   const R=window.ELMOS_CALIBRATION_RECOVERY,uid=st.uid?.hex;
   if(!R||!uid||demoEnabled||!st.chip||!st.port||st.calpoints.length||window.ELMOS_ARCHIVE?.active)throw Error('Für Recovery ist ein freier, verbundener Sensor ohne aktiven Abgleich erforderlich.');
-  if(newCalibrationBlocker())throw Error('Sensorvorgang aktiv.');
+  const pendingPort=st.port,pendingSession=st.sessionIndex;
+  await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:()=>st.port===pendingPort&&st.sessionIndex===pendingSession&&st.chip&&st.uid?.hex===uid&&!st.closing,onWait:label=>onProgress('Warte auf '+label+' …')});
   const body=await R.open(raw,{hardwareUid:uid,demo:false});
   const draft=body.snapshot.draft;
   if(!draft||!Array.isArray(draft.points))throw Error('Kein bestätigter Messplan in dieser Sicherung. Datei bleibt erhalten.');
   const port=st.port,session=st.sessionIndex;
+  onProgress('Hardware-UID wird geprüft …');
   if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Sensor gewechselt.');
+  onProgress('Original-NVM wird vollständig gelesen und mit CRC geprüft …');
   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup()||!CAL.sameNvmImage(draft.words,st.nvmBackup))throw Error('Aktuelles Original-NVM stimmt nicht mit der Sicherung überein. Keine automatische Wiederherstellung.');
   if(!draft.points.length){
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
@@ -7974,14 +7977,18 @@ if(typeof document!=='undefined') (function UI(){
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor während Archivierung gewechselt.');
    return 'plan-only';
   }
+  onProgress('Gespeicherte Messpunkte und RAM-Messprofil werden verglichen …');
   const proof=await calibrationPreflight({restoringDraft:true});
-  if(!proof||!CAL.checkpointMatches(draft,{uid,words:proof.words,ram:proof.ram,gains:st.staged,reference:proof.reference})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()&&JSON.stringify(p.gains)===JSON.stringify(st.staged)))throw Error('RAM-Messprofil, AFE oder Referenzen stimmen nicht überein. Sicherung bleibt erhalten. Automatische RAM-Wiederherstellung noch nicht freigegeben.');
+  // Recovery JSON sorts keys. First verify exact values independent of key order,
+  // then normalize key order for the legacy checkpoint and endpoint checks.
+  if(!proof||!R.sameValue(draft.gains,st.staged)||!R.sameValue(draft.reference,proof.reference)||!CAL.checkpointMatches({...draft,gains:{...st.staged},reference:{...proof.reference}},{uid,words:proof.words,ram:proof.ram,gains:st.staged,reference:proof.reference})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()&&R.sameValue(p.gains,st.staged)))throw Error('RAM-Messprofil, AFE oder Referenzen stimmen nicht überein. Sicherung bleibt erhalten. Automatische RAM-Wiederherstellung noch nicht freigegeben.');
   if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
   await window.ELMOS_ARCHIVE.ensureCalibration();
   if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor während Archivierung gewechselt.');
   st.points={lo:null,hi:null};
   for(const p of draft.points)if(p.kind==='lo'||p.kind==='hi')st.points[p.kind]={v:p.adc_s,pressure:p.pressure,unit:p.unit,name:p.name,gains:{...p.gains},at:p.at};
-  st.calpoints=structuredClone(draft.points);
+  st.calpoints=structuredClone(draft.points).map(p=>({...p,gains:{...st.staged}}));
+  for(const kind of ['lo','hi'])if(st.points[kind])st.points[kind].gains={...st.staged};
   invalidateCalculation('Recovery: DSP und NVM-Freigabe erneut prüfen.');
   refreshPoints();
   await window.ELMOS_ARCHIVE.event('calibration_points_restored',{points:st.calpoints,uid,recoveryUuid:body.calibrationUuid});

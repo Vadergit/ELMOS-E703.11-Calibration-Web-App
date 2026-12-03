@@ -41,6 +41,24 @@ const {chromium}=require('playwright');
      await dialog.evaluate(d=>d.close());
     }
    }
+   // Exercise the real task click and modal with a sorted snapshot; stub only physical I/O.
+   if(width===1280){
+    await page.evaluate(()=>{
+     const actual=window.ELMOS_GUIDED_API,plan=ELMOS_GUIDED_PLAN.create({pCount:2,tCount:1,pmin:0,pmax:100,unit:'%',temperatures:[25],samples:12,outputLimit:30000});
+     const reference={calUnitOther:'',calLoTemp:'25',calHiTemp:'25'};
+     const body={hardwareUid:'AABBCCDDEEFF',savedAt:new Date().toISOString(),snapshot:{guided:{plan:JSON.parse(JSON.stringify(plan,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v)),source:document.getElementById('calTempSource').value},draft:{points:[],reference}}};
+     window.__recoveryTest={attempts:0};
+     window.ELMOS_GUIDED_API={...actual,state:()=>({...actual.state(),chip:true,uid:'AABBCCDDEEFF',demo:false,activeArchive:false,points:[]}),findRecoverySnapshots:async()=>({found:[{body,raw:'fixture'}],invalid:[]}),restoreRecoveryPoints:async()=>{window.__recoveryTest.attempts++;if(window.__recoveryTest.attempts===1)throw Error('Test: NVM-Prüfung fehlgeschlagen');return 'plan-only'}};
+     if(!window.ELMOS_GUIDED.isOpen())window.ELMOS_GUIDED.open();window.ELMOS_GUIDED.resetForHome();
+    });
+    await page.locator('[data-gw-task="calibration"]').click();
+    await page.locator('#guidedRecoveryResume').click();
+    await page.waitForFunction(()=>document.getElementById('guidedRecoveryStatus').textContent.includes('Test: NVM-Prüfung fehlgeschlagen'));
+    assert.equal(await page.locator('#guidedRecoveryOffer').isVisible(),true);
+    await page.locator('#guidedRecoveryResume').click();
+    await page.waitForFunction(()=>!document.getElementById('guidedRecoveryOffer').open&&!document.getElementById('gwPage3').hidden);
+    assert.equal(await page.evaluate(()=>window.__recoveryTest.attempts),2);
+   }
    assert.deepEqual(errors,[]);
    await page.close();
   }
