@@ -4,6 +4,7 @@ const path=require('node:path'),fs=require('node:fs');
 const {start,ORIGIN}=require('./server.cjs');
 const ONLINE='https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/';
 const smoke=process.argv.includes('--desktop-smoke');
+if(smoke)setTimeout(()=>{console.error('Desktop smoke timed out');app.exit(1);},45000).unref();
 let main,server,blocker,info;
 const trusted=url=>{try{return new URL(url).origin===ORIGIN;}catch{return false;}};
 const webPreferences={contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false,spellcheck:false};
@@ -31,10 +32,10 @@ function configureContents(wc){
 }
 function configureSession(s){
  const localRequest=(wc,origin,d)=>!!wc&&!wc.isDestroyed()&&trusted(wc.getURL())&&trusted(origin||d?.requestingUrl||d?.securityOrigin||wc.getURL());
- s.setPermissionCheckHandler((wc,p,origin,d)=>localRequest(wc,origin,d)&&['serial','clipboard-sanitized-write'].includes(p));
+ s.setPermissionCheckHandler((wc,p,origin,d)=>localRequest(wc,origin,d)&&((p==='serial'&&d?.isMainFrame!==false)||p==='clipboard-sanitized-write'));
  s.setPermissionRequestHandler((wc,p,callback,d)=>{
   if(!localRequest(wc,d?.requestingUrl||d?.securityOrigin,d))return callback(false);
-  if(p==='serial'||p==='clipboard-sanitized-write')return callback(true);
+  if(p==='serial'||p==='clipboard-sanitized-write')return callback(p!=='serial'||d?.isMainFrame!==false);
   if(p==='fileSystem')return dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',buttons:['Ablehnen','Erlauben'],defaultId:0,cancelId:0,message:'Zugriff auf die ausgewählte Datei oder den Ordner erlauben?',detail:d?.filePath||'Lokaler Datei- oder Ordnerzugriff'}).then(r=>callback(r.response===1),()=>callback(false));
   callback(false);
  });

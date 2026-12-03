@@ -19,6 +19,7 @@ const pkgPath=path.join(__dirname,'package.json'),pkg=JSON.parse(fs.readFileSync
 const version=fs.readFileSync(path.join(out,'index.html'),'utf8').match(/data-app-version="(\d+\.\d+\.\d+)"/)?.[1];
 if(!version)throw Error('Cannot determine web version');
 pkg.version=version;fs.writeFileSync(pkgPath,JSON.stringify(pkg,null,2)+'\n');
+const lockPath=path.join(__dirname,'package-lock.json');if(fs.existsSync(lockPath)){const lock=JSON.parse(fs.readFileSync(lockPath,'utf8'));lock.version=version;if(lock.packages?.[''])lock.packages[''].version=version;fs.writeFileSync(lockPath,JSON.stringify(lock,null,2)+'\n');}
 const vendor=path.join(out,'desktop-vendor');fs.mkdirSync(vendor,{recursive:true});
 const esbuild=require('esbuild');
 const bundle=(name,contents)=>esbuild.buildSync({stdin:{contents,resolveDir:__dirname,sourcefile:name+'.js'},bundle:true,format:'esm',platform:'browser',target:'es2022',outfile:path.join(vendor,name+'.js'),legalComments:'eof'});

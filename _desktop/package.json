@@ -58,11 +58,15 @@
     },
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        "AppImage"
       ],
       "category": "Utility"
     },
     "publish": null
+  },
+  "homepage": "https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App.git"
   }
 }
