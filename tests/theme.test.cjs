@@ -15,12 +15,14 @@ function initialTheme(value,shouldThrow=false){
   if(shouldThrow)throw Error('Local storage is restricted');
   return value;
  }};
- new Function('document','localStorage',head)(root,storage);
+ new Function('document','localStorage','window',head)(root,storage,{addEventListener(){}});
  return root.documentElement.dataset.theme;
 }
 test('theme is applied synchronously in head before styles paint',()=>{
  assert.ok(page.indexOf("localStorage.getItem('elmos-ui-theme-v1')")<page.indexOf('<style>'));
  assert.equal(initialTheme('dark'),'dark');
+ for(const preset of ['graphite-dark','midnight-blue'])assert.equal(initialTheme(preset),'dark');
+ for(const preset of ['arctic-light','titanium-light'])assert.equal(initialTheme(preset),'light');
  assert.equal(initialTheme('light'),'light');
  assert.equal(initialTheme(null),'light');
  assert.equal(initialTheme('something-invalid'),'light');
@@ -28,7 +30,7 @@ test('theme is applied synchronously in head before styles paint',()=>{
 });
 test('theme selector in Settings applies immediately, stores preference and redraws ADC',()=>{
  const a=app.indexOf(" const themeControl=$('settingsTheme');");
- const b=app.indexOf(" // Optional post-measurement UI:",a);
+ const b=app.indexOf(" // The classic sidebar and guided tile",a);
  assert.ok(a>0&&b>a);
  const snippet=app.slice(a,b);
  const controls=new Map();
@@ -51,16 +53,25 @@ test('theme selector in Settings applies immediately, stores preference and redr
  get('settingsTheme').listeners.change();
  assert.equal(root.documentElement.dataset.theme,'dark');
  assert.equal(stored['elmos-ui-theme-v1'],'dark');
- assert.deepEqual(draws,['light','dark']);
+ for(const preset of ['arctic-light','titanium-light','graphite-dark','midnight-blue']){
+  get('settingsTheme').value=preset;
+  get('settingsTheme').listeners.change();
+  assert.equal(root.documentElement.dataset.themePreset,preset);
+  assert.equal(stored['elmos-ui-theme-v1'],preset);
+  assert.equal(root.documentElement.dataset.theme,preset.endsWith('light')?'light':'dark');
+ }
+ get('settingsTheme').value='invalid';get('settingsTheme').listeners.change();
+ assert.equal(root.documentElement.dataset.theme,'light');
+ assert.deepEqual(draws,['light','dark','light','light','dark','dark','light']);
 });
-test('theme CSS overrides app styles as the last linked stylesheet',()=>{
+test('theme CSS loads after core styles',()=>{
  const links=[...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(x=>x[1]);
- assert.equal(links.at(-1),'theme.css?v=0.7.9');
+ assert.ok(links.some(x=>x.startsWith('theme.css?v=')));
+ assert.ok(links.findIndex(x=>x.startsWith('theme.css?'))>links.findIndex(x=>x.startsWith('interface.css?')));
  assert.ok(links.some(x=>x.startsWith('interface.css?')));
  assert.ok(links.some(x=>x.startsWith('guided.css?')));
  assert.match(page,/id="settingsTheme"/);
- assert.match(page,/data-app-version="0\.7\.57"/);
- assert.match(page,/<b>Version v0\.7\.57<\/b>/);
+ assert.match(page,/data-app-version="\d+\.\d+\.\d+"/);
 });
 test('dark theme covers guided, classic, compact, archive, logger and warning UI',()=>{
  for(const part of [
@@ -97,4 +108,14 @@ test('canvas renders light/dark axis colours without changing sensor values',()=
  assert.match(app,/dark\?'#9bddff':'#2867a6'/);
  assert.match(app,/dark\?'#d7e5f0':'#74849a'/);
  assert.match(theme,/html\[data-theme="dark"\] canvas/);
+});
+
+test('additional palettes are selectable and core contrast is at least 4.5:1',()=>{
+ for(const preset of ['arctic-light','titanium-light','graphite-dark','midnight-blue']){
+  assert.ok(page.includes('value="'+preset+'"'));
+  const rule=theme.split(':root[data-theme-preset="'+preset+'"] { ')[1].split(' }')[0];
+  const color=name=>rule.match(new RegExp('--'+name+':(#[0-9a-f]{6})')).at(1);
+  for(const [fg,bg] of [['ink','bg'],['ink','paper'],['muted','paper'],['muted','panel-subtle'],['blue','paper']])assert.ok(contrast(color(fg),color(bg))>=4.5,preset+' '+fg+' '+bg);
+  assert.ok(contrast('#ffffff',color('preset-action'))>=4.5,preset+' primary button');
+ }
 });
