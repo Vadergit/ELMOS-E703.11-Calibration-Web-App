@@ -55,7 +55,11 @@
         "dmg"
       ],
       "category": "public.app-category.developer-tools",
-      "identity": null
+      "identity": "-",
+      "hardenedRuntime": true,
+      "entitlements": "entitlements.beta.mac.plist",
+      "entitlementsInherit": "entitlements.beta.mac.plist",
+      "notarize": false
     },
     "linux": {
       "target": [

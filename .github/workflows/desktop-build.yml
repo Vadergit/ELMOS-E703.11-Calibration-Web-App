@@ -64,6 +64,22 @@ jobs:
         run: npm run smoke
       - name: Package without publishing
         run: npm run dist -- --${{ matrix.platform }} --${{ matrix.arch }}
+      - name: Verify and smoke test the actual macOS DMG package
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          dmg="$(find dist -maxdepth 1 -name '*.dmg' -print -quit)"
+          test -n "$dmg"
+          hdiutil verify "$dmg"
+          mount="$(mktemp -d)"
+          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount" 2>/dev/null || true' EXIT
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount"
+          bundle="$mount/ELMOS Calibration Studio.app"
+          test -d "$bundle"
+          codesign --verify --deep --strict --verbose=2 "$bundle"
+          codesign -dv --verbose=4 "$bundle" 2>&1 | tee mac-signature.txt
+          grep -q 'Signature=adhoc' mac-signature.txt
+          "$bundle/Contents/MacOS/ELMOS Calibration Studio" --desktop-smoke
       - name: Collect versioned installers and provenance
         run: |
           mkdir -p release-files
