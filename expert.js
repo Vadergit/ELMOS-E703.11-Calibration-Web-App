@@ -506,12 +506,37 @@ const ELMOS_EXPERT=(()=>{
   function outputProposalBusy(){
    return !st.chip||!st.port||!st.uid?.hex||st.closing||st.sensorLost||st.writing||st.nvmWorking||st.calTask;
   }
+  // Clipping must encompass the configured output span, not narrow it.
+  // Existing stored limits may explicitly be kept without modification.
+  function clippingInputError(vdd,s0,s1,low,high){
+   if(![vdd,s0,s1,low,high].every(Number.isFinite)||vdd<2.7||vdd>5.5||s0<0||s1>vdd||s0>=s1)
+    return 'Bitte gültige Ausgangs- und Clipping-Grenzen eingeben.';
+   if(low<0||high>vdd||low>=high||low>s0+1e-9||high<s1-1e-9)
+    return 'Clipping muss den gesamten Ausgangsbereich umfassen: Untergrenze ≤ '+Number(s0.toFixed(6))+' V, Obergrenze ≥ '+Number(s1.toFixed(6))+' V (0–'+vdd+' V).';
+   return '';
+  }
+  function syncClippingValidity(){
+   const low=$('outputClipLow'),high=$('outputClipHigh'),warning=$('outputClippingWarning');
+   const vdd=$('psscVdd').valueAsNumber,s0=$('psscS0').valueAsNumber,s1=$('psscS1').valueAsNumber;
+   const enabled=isAnalog($('expertOutputMode').value)&&$('outputClippingMode').value==='on';
+   low.max=Number.isFinite(s0)?String(s0):'';
+   high.min=Number.isFinite(s1)?String(s1):'0';
+   high.max=Number.isFinite(vdd)?String(vdd):'';
+   const error=enabled?clippingInputError(vdd,s0,s1,low.valueAsNumber,high.valueAsNumber):'';
+   for(const field of [low,high]){
+    const bad=!!error&&(field===low?(!Number.isFinite(low.valueAsNumber)||low.valueAsNumber<0||low.valueAsNumber>s0||low.valueAsNumber>=high.valueAsNumber):(!Number.isFinite(high.valueAsNumber)||high.valueAsNumber>vdd||high.valueAsNumber<s1||high.valueAsNumber<=low.valueAsNumber));
+    field.setCustomValidity(bad?error:'');
+    field.setAttribute('aria-invalid',String(bad));
+   }
+   if(warning){warning.hidden=!error;warning.textContent=error;}
+   return error;
+  }
   function proposalClipping(vdd){
    const mode=$('outputClippingMode').value;
    if(mode==='off')return null;
    if(mode==='on'){
     const lo=$('outputClipLow').valueAsNumber,hi=$('outputClipHigh').valueAsNumber;
-    return Number.isFinite(lo)&&Number.isFinite(hi)&&lo>=0&&hi<=vdd&&hi>lo?[lo,hi]:null;
+    return !clippingInputError(vdd,$('psscS0').valueAsNumber,$('psscS1').valueAsNumber,lo,hi)?[lo,hi]:null;
    }
    const words=st.nvmBackup;
    if(st.nvmBackupVerified&&words?.length===64&&st.uid&&words[0]===st.uid.ser0&&words[1]===st.uid.ser1){
@@ -545,6 +570,7 @@ const ELMOS_EXPERT=(()=>{
    }
   }
   function renderOutputPreview(){
+   syncClippingValidity();
    renderOutputReference();
    refreshOutputReadback();
    renderOutputProposals();
@@ -648,11 +674,13 @@ const ELMOS_EXPERT=(()=>{
    $('outputRiskReferenceField').hidden=choice.kind!=='reference';
    const field=$('outputManualDspLimit');field.value=choice.kind==='reference'&&Number.isInteger(choice.limit)?String(choice.limit):'';
    field.setCustomValidity('');
+   const existingReference=choice.kind==='reference'&&!editReference&&Number.isInteger(choice.limit);
+   dialog.classList?.toggle('output-reference-neutral',existingReference);
    if(choice.kind==='reference'){
-    title.textContent=editReference?'DSP-Referenz ändern':'DSP-Referenz bestätigen';
-    desc.textContent=Number.isInteger(choice.limit)?(editReference?'Aktuelle bzw. vorgeschlagene Referenz: ±':'Vorschlag aus bisheriger 10–90-%-Skalierung: ±')+fmt(choice.limit)+' Digits.':'DSP-Endwert des bestehenden Abgleichs eingeben.';
-    advice.textContent='Nur den tatsächlichen DSP-Endwert übernehmen. Die Druckkalibrierung bleibt unverändert.';
-    apply.textContent='Übernehmen und neu berechnen';
+    title.textContent=editReference?'DSP-Referenz ändern':existingReference?'Scaling neu berechnen':'DSP-Endwert eingeben';
+    desc.textContent=Number.isInteger(choice.limit)?(editReference?'Aktuelle Referenz: ±':'Bestehende, aus der AODO-Skalierung abgeleitete Referenz: ±')+fmt(choice.limit)+' Digits.':'DSP-Endwert des bestehenden Abgleichs eingeben.';
+    advice.textContent=existingReference?'Mit der bisherigen DSP-Referenz neu berechnen. Nur korrigieren, falls der tatsächliche DSP-Endwert davon abweicht. Die Druckkalibrierung bleibt unverändert.':'Nur den tatsächlichen DSP-Endwert übernehmen. Die Druckkalibrierung bleibt unverändert.';
+    apply.textContent=existingReference?'Neu berechnen und weiter':'Übernehmen und neu berechnen';
    }else{
     title.textContent='Ausgangszielwerte nicht darstellbar';
     desc.textContent='Aktuelle Ziele: '+volt(Number($('psscS0').value))+' / '+volt(Number($('psscS1').value))+'.';
@@ -695,6 +723,8 @@ const ELMOS_EXPERT=(()=>{
    }
   }
   function preset(skipPopup=false){
+   const clippingError=syncClippingValidity();
+   if(clippingError)return;
    if(skipPopup!==true&&requestOutputPopup(()=>preset(true)))return;
    try{
     const mode=Number($('expertOutputMode').value),lim=currentLimit(),period=Number($('expertPwmPeriod').value);
@@ -712,6 +742,8 @@ const ELMOS_EXPERT=(()=>{
    }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}}
   }
   function propose(event,skipPopup=false){
+   const clippingError=syncClippingValidity();
+   if(clippingError)return;
    if(!skipPopup&&requestOutputPopup(()=>propose(event,true)))return;
    try{
     // In the normal guided analogue workflow the single confirmation also
@@ -867,21 +899,14 @@ const ELMOS_EXPERT=(()=>{
     for(const [id,ratio,placeholder] of [['outputClipLow',.1,.5],['outputClipHigh',.9,4.5]]){
      const field=$(id);
      if(field.value.trim()===''){
-      const reference=Number.isFinite(vdd)&&vdd>0?vdd*ratio:placeholder;
+      const target=$(id==='outputClipLow'?'psscS0':'psscS1').valueAsNumber;
+      const reference=Number.isFinite(target)?target:Number.isFinite(vdd)&&vdd>0?vdd*ratio:placeholder;
       field.value=String(Number(reference.toFixed(5)));
      }
     }
    }
    $('outputClipLow').disabled=$('outputClipHigh').disabled=!clippingEnabled;
-   const clipWarning=$('outputClippingWarning');
-   if(clipWarning){
-    const vdd=Number($('psscVdd').value),low=$('outputClipLow').valueAsNumber,high=$('outputClipHigh').valueAsNumber;
-    const valid=[vdd,low,high].every(Number.isFinite)&&vdd>=2.7&&vdd<=5.5&&low>=0&&high<=vdd&&low<high;
-    const beyondLinear=valid&&(low<vdd*.1-1e-9||high>vdd*.9+1e-9);
-    clipWarning.hidden=!clippingEnabled||!beyondLinear;
-    clipWarning.textContent=beyondLinear?
-     'Hinweis: Clipping ausserhalb 10–90 % VDD ist im LIMIT_LO/HI-Register möglich. Die tatsächliche Analogspannung ist dort nicht linearitätsgarantiert. Am Ausgang nach Kaltstart mit einem Messgerät prüfen. S0/S1 bleiben unverändert.':'';
-   }
+   syncClippingValidity();
    $('expertPwmPeriodField').hidden=mode!=='4';
    $('psscAnalogFields').hidden=!isAnalog(mode);
    $('psscScalingSection').hidden=mode==='onewire';
@@ -936,6 +961,7 @@ const ELMOS_EXPERT=(()=>{
   for(const id of ['psscVdd','psscS0','psscS1']){
    $(id).addEventListener('input',()=>{
     outputEdited=true;manualScaling=false;
+    syncClippingValidity();
     try{calculateAnalogScaling()}catch(e){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.add('invalid')}
     invalidateOutputPlan();
    });

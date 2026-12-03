@@ -1,3 +1,8 @@
+## v0.7.364 – Clipping-Grenzen und neutrale DSP-Neuberechnung
+
+- Aktive Clipping-Grenzen müssen S0/S1 vollständig umfassen. Eingabegrenzen folgen S0/S1 und VDD; ungültige Werte werden vor Berechnung und Vormerkung mit einem kurzen Inline-Hinweis abgewiesen. Grössere Bereiche bleiben zulässig; die Linearität ausserhalb 10–90 % VDD ist weiterhin nicht garantiert.
+- Bereits bekannte DSP-Referenzen bleiben unverändert. Eine aus der bisherigen AODO-Skalierung abgeleitete Referenz wird neutral als bestehender Wert angezeigt, mit «Neu berechnen und weiter» statt einer vermeintlichen Anpassung. Bei fehlendem Nachweis bleibt die ausdrückliche Bestätigung erforderlich.
+
 ## v0.7.363 – Ausgang ändern: Scaling prüfen und Alarme überspringen
 
 - Ausgangs- und Clipping-Ziele können ohne sofortiges Scaling-Popup bearbeitet werden. Empfehlungen erscheinen erst bei expliziter Berechnung oder Vormerkung (manuelle DSP-Referenz weiterhin separat verfügbar).
