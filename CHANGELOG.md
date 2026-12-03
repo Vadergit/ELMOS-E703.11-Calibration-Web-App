@@ -1,3 +1,7 @@
+## v0.7.361 – Kompakte Aufgabenauswahl
+
+- Diagnose & Service am Desktop mit vier Kacheln in einer Reihe. Alle Aufgabenkacheln mit seitlichen Icons, kompakten Abständen und weiterhin gut lesbaren Texten. Gruppenbeschreibungen neben den Überschriften, weniger vertikaler Platzbedarf im Startbereich. Responsive Umbrüche für kleinere Bildschirme; keine Änderung der Sensor-, Kalibrier- oder NVM-Logik.
+
 ## v0.7.360 – Aufgabenauswahl als Dashboard
 
 - Drei eingerahmte und farblich getrennte Bereiche: Sensorabgleich & Konfiguration, Prüfung & Dokumentation und Diagnose & Service. Alle zehn Aufgaben bleiben direkt erreichbar; Schrittleiste und Fortschrittsbalken werden auf der Startseite ausgeblendet. Responsive Darstellung, Dark Mode, englische Übersetzungen. Optionale Automatisierungskarten bleiben verfügbar. Keine Änderung an Sensor-, RAM- oder NVM-Logik.
