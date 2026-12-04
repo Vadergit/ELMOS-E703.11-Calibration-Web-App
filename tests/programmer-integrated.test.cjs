@@ -268,3 +268,17 @@ test('ESP32 v0.31 is preferred in both installers, with older releases as fallba
  assert.match(html,/v0\.31 · Aktuelle Standardversion/);
  assert.match(html,/espStandardVersion'\)\.textContent='v'\+standard/);
 });
+
+
+test('optional ESP32 advanced tap wiring is documented in both installers',()=>{
+ const js=read('programmer-integrated.js'),html=read('firmware-update.html');
+ for(const source of [js,html]){
+  assert.equal((source.match(/class="advanced-programmer-switch"/g)||[]).length,1);
+  assert.match(source,/type="checkbox" role="switch" aria-label="Advanced Programmer/);
+  assert.doesNotMatch(source,/role="switch"[^>]*\bchecked\b/);
+  assert.match(source,/GPIO3<\/th><td>Über 1 kΩ an GPIO4/);
+  assert.match(source,/\.advanced-programmer-only\{display:none\}/);
+  assert.match(source,/input:checked\) tr\.advanced-programmer-only\{display:table-row\}/);
+  assert.match(source,/plc-diagnostic-lab-advanced\.html/);
+ }
+});
