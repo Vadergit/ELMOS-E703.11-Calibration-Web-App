@@ -493,6 +493,11 @@ if(typeof document!=='undefined') (function UI(){
   const panel=$('operationProgress'),bar=$('operationProgressBar');
   const dialog=$('operationProgressDialog');
   const dock=$('operationProgressDock');
+  const preparation=$('gwStartPreparation');
+  if(preparation&&!preparation.hidden&&preparation.getClientRects().length){
+   if(dialog.open){dialog.close();dock.append(panel);}
+   panel.hidden=true;return;
+  }
   if(blocking&&!dialog.open){
    dialog.append(panel);
    panel.hidden=false;
@@ -642,11 +647,7 @@ if(typeof document!=='undefined') (function UI(){
    needsFirmware;
   if(select.disabled!==disabled)select.disabled=disabled;
  }
- async function readFilterProfile(){
-  const words=[];
-  for(const addr of filterRegisters)words.push(await readReg(addr));
-  return words;
- }
+ async function readFilterProfile(){return readRegisterList(filterRegisters);}
  async function applyFilterProfile(index){
   const profile=filterProfiles[index];
   if(!profile||$('afeFilterProfile').disabled)return;
@@ -1716,14 +1717,47 @@ if(typeof document!=='undefined') (function UI(){
   lsSet(checkpointKey(proof.uid),serialized);
   if(lsGet(checkpointKey(proof.uid))!==serialized)throw Error('Messpunkte nicht lokal gesichert (Browser-Speicher prüfen). Aktive Messpunkte bleiben erhalten.');
  }
+ // Read-only BLE batching during calibration preparation.
+ function fastBleRamAvailable(archive=false){
+  return (newCalibrationBusy||archive)&&st.port?.transport==='ble'&&st.chip&&!!st.uid?.hex&&st.readerAlive&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&!st.nvmWorking&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('RAM_READ_BATCH_V1');
+ }
+ async function readRegisterList(addresses,read=readReg,archive=false){
+  if(read!==readReg||!fastBleRamAvailable(archive)||addresses.length<2){
+   const values=[];for(const addr of addresses)values.push(await read(addr));return values;
+  }
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,slave=st.plcAddress;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.plcAddress===slave&&st.readerAlive&&!st.closing&&!st.sensorLost&&st.chip;
+  const values=[];
+  for(let i=0;i<addresses.length;i+=12){
+   const chunk=addresses.slice(i,i+12);
+   if(!current()||chunk.some(a=>!Number.isInteger(a)||a<0||a>0xFE||a%2))throw Error('RAM-Blocklesung: Sitzung oder Adresse ungültig');
+   const cmd='RAMR '+h(slave|1)+' '+chunk.map(a=>h(a)).join('');
+   const reply=await exchange(cmd,8000);
+   if(!current())throw Error('RAM-Blocklesung: Sensorverbindung geändert');
+   const m=reply.match(/^# RAMR ([0-9A-F]{8}(?:,[0-9A-F]{8})*)\r?$/m);
+   if(!m)throw Error('RAM-Blocklesung: ungültige Antwort');
+   const frames=m[1].split(',');
+   if(frames.length!==chunk.length)throw Error('RAM-Blocklesung: Antwort unvollständig');
+   const parsed=frames.map((f,j)=>{
+    const a=parseInt(f.slice(0,2),16),word=parseInt(f.slice(2,6),16),crc=parseInt(f.slice(6),16);
+    const expected=P.crc8PLC([a,P.crc4([slave|1,a,0],20),0x02,word>>>8,word&255]);
+    if(a!==chunk[j]||crc!==expected)throw Error('RAM-Blocklesung: Adresse oder CRC8 ungültig');
+    return {a,word,crc,expected};
+   });
+   for(const {a,word,crc,expected} of parsed){
+    st.lastPlcReply={at:new Date().toISOString(),address:a,command:cmd,rawReply:reply.slice(0,1000),status:'parsed',word,bytes:[word>>>8,word&255,crc],crc8Rx:crc,crc8Expected:expected,crc8IndependentCheck:'valid'};
+    st.regs[a]=word;debugRead('ramReads',a,word);values.push(word);
+   }
+  }
+  return values;
+ }
  async function readCalibrationUid(read=readReg){
-  const v=await read(0x38),lo=await read(0x50),hi=await read(0x52);
+  const [v,lo,hi]=await readRegisterList([0x38,0x50,0x52],read);
   return h(v,2)+h(hi,2)+h(lo,2);
  }
  async function readCalibrationProfile(read=readReg){
-  const ram={};
-  for(const [addr] of CAL.PROFILE_REGS)ram[addr]=await read(addr);
-  return ram;
+  const addresses=CAL.PROFILE_REGS.map(([addr])=>addr),values=await readRegisterList(addresses,read);
+  return Object.fromEntries(addresses.map((addr,i)=>[addr,values[i]]));
  }
  function activePreflight(){
   const proof=st.calibrationPreflight;
@@ -4389,8 +4423,8 @@ if(typeof document!=='undefined') (function UI(){
  let hideBlePinReply=false;
  async function bleConfiguration(config=null){
   if(demoEnabled||usbConnectBusy||st.closing||st.writing||st.nvmWorking||st.calTask||st.powerCycleRunning||st.reinitRunning||st.magicRunning||st.diagRunning||st.startupRunning||window.ELMOS_TEST_LOGGER?.isBusy())throw Error('Laufenden Vorgang zuerst beenden.');
-  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.(36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 oder neuer über USB oder Bluetooth verbinden (V0.35 nur USB).');
-  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.(36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
+  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.(36|37|38|39)\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 oder neuer über USB oder Bluetooth verbinden (V0.35 nur USB).');
+  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.(36|37|38|39)\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
   try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('Programmer-Verbindung nicht bereit.');
     hideBlePinReply=true;
@@ -4403,7 +4437,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.port)throw Error('Zuerst ESP32 über USB verbinden.');
   if(st.port.transport==='ble'||st.adapterKind!=='bridge'||!st.programmerConfirmed||st.bridgeBoard!=='ESP32-C3 SuperMini')throw Error('ESP32-C3 mit V0.32 über USB verbinden.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
-  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36|37|38)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
+  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36|37|38|39)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36|37|38|39)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
   finally{hideBlePinReply=false;if(resume&&st.port===port&&st.chip&&!st.closing)startLive();}
  }
  async function readBlePin(){
@@ -4618,7 +4652,7 @@ if(typeof document!=='undefined') (function UI(){
   })()
  }
  function stopLive(){liveLoopGeneration++;st.live=false;clearTimeout(st.timeout);st.timeout=null;renderStatus()}
- async function bootSnapshot(read=readReg){if(!st.chip)throw Error('Chip nicht verbunden');const out={};for(const a of LOCKED)out[a]=await read(a);return out}
+ async function bootSnapshot(read=readReg){if(!st.chip)throw Error('Chip nicht verbunden');const values=await readRegisterList(LOCKED,read);return Object.fromEntries(LOCKED.map((a,i)=>[a,values[i]]))}
  function bootString(b){return LOCKED.map(a=>`${REG_NAMES[a]} 0x${h(a)} = 0x${h(b[a],2)} · gesperrt`).join('\n')}
  async function readBoot(){
   return withProgress('Bootregister werden gelesen',()=>readBootOperation());
@@ -7677,7 +7711,10 @@ if(typeof document!=='undefined') (function UI(){
    // All documented configuration, calibration and diagnostic RAM locations.
    const addresses=[...new Set([...LOCKED,0x0E,0x14,0x16,0x18,0x1A,0x1C,0x1E,
     0x26,0x28,0x2A,0x2E,0x30,0x32,0x36,0x38,0x50,0x52,...CAL_REGS])];
-   for(const address of addresses){
+   if(fastBleRamAvailable(true)){
+    const values=await readRegisterList(addresses,readReg,true);
+    addresses.forEach((address,i)=>{words['0x'+h(address)]=values[i]});
+   }else for(const address of addresses){
     try{words['0x'+h(address)]=await readReg(address)}
     catch(e){errors.push({register:'0x'+h(address),error:e.message})}
    }

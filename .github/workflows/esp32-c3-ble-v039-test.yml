@@ -1,0 +1,54 @@
+name: Build ESP32-C3 BLE v0.39 test
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/esp32c3_combined_v039_ble/**'
+      - '.github/workflows/esp32-c3-ble-v039-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Build firmware test candidate
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "NimBLE-Arduino@2.6.0"
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app --libraries firmware/libraries --output-dir build/ble firmware/esp32c3_combined_v039_ble
+      - name: Verify and package
+        run: |
+          set -euo pipefail
+          mkdir -p build/flash
+          cp build/ble/esp32c3_combined_v039_ble.ino.bin build/flash/application.bin
+          cp build/ble/esp32c3_combined_v039_ble.ino.bootloader.bin build/flash/bootloader.bin
+          cp build/ble/esp32c3_combined_v039_ble.ino.partitions.bin build/flash/partitions.bin
+          cp firmware/releases/esp32-c3/v0.10/boot_app0.bin build/flash/boot_app0.bin
+          strings build/flash/application.bin | grep -F 'bridge v0.39 BLE TEST'
+          echo '{"name":"ELMOS ESP32-C3 USB + Bluetooth TEST","version":"0.39","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}' > build/flash/manifest.json
+          (cd build/flash && sha256sum *.bin manifest.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-c3-v039-ble-test
+          path: build/flash/
+      - name: Publish verified test binaries
+        run: |
+          set -euo pipefail
+          for prefix in . dev dev/ble; do
+            dest="$prefix/firmware/releases/esp32-c3/v0.39-ble-test"
+            mkdir -p "$dest"
+            cp build/flash/{application.bin,bootloader.bin,partitions.bin,boot_app0.bin,manifest.json,SHA256SUMS.txt} "$dest/"
+            (cd "$dest" && sha256sum -c SHA256SUMS.txt)
+            git add -f "$dest"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "release: publish verified ESP32-C3 v0.39 BLE test"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

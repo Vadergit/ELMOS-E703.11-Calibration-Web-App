@@ -1,3 +1,9 @@
+## v0.7.407 – BLE-Performance v0.39 TEST
+
+- UID-, Boot-, RAM-Profil-, Filter- und Archivregister werden bei bestätigter RAM_READ_BATCH_V1-Capability gebündelt. Reihenfolge, einzelne PLC-CRC8, Sitzungsprüfungen und alle NVM-Schreibsperren bleiben erhalten. Kein automatischer Retry bei ungültiger Blockantwort.
+- Firmware v0.39 fordert 15–30 ms BLE-Verbindungsintervall an; Host entscheidet. USB, ältere Firmware und Lab-Lesefunktionen behalten Einzelabfragen. Fortschrittsdialog während sichtbarer Abgleichvorbereitung unterdrückt.
+- Firmware-Testbuild in Main/Dev-Installern mit Verfügbarkeitsprüfung; v0.36 bleibt Standard. Hardwaremessung und Build ausstehend.
+
 ## v0.7.406 – BLE-NVM-Kontrolllesungen bündeln
 
 - Bei bestätigter v0.38-Blocklese-Capability werden unmittelbar aufeinanderfolgende NVM-Kontrollwörter in derselben Reihenfolge gemeinsam gelesen. Alle ursprünglichen Einzelwertvergleiche, UID-, CRC- und Bootprüfungen bleiben erhalten. USB und ältere Firmware bleiben unverändert. Hardware-Zeitvergleich ausstehend.
