@@ -12,7 +12,12 @@ try {
   env:{...process.env,DESKTOP_SMOKE_PROFILE:profile}
  });
  if(electron.error)throw electron.error;
- process.exitCode=electron.status??1;
+ if(electron.status!==0){process.exitCode=electron.status??1;}else{
+  const restarted=spawnSync(process.execPath,[require.resolve('electron/cli.js'),'.','--desktop-smoke'],{
+   stdio:'inherit',env:{...process.env,DESKTOP_SMOKE_PROFILE:profile,DESKTOP_SMOKE_PERSISTED:'1'}
+  });
+  if(restarted.error)throw restarted.error;process.exitCode=restarted.status??1;
+ }
 } finally {
  try {
   fs.rmSync(profile,{recursive:true,force:true,maxRetries:5});
