@@ -169,7 +169,7 @@ if(typeof document!=='undefined') (function UI(){
  const livePacing=typeof ELMOS_LIVE_POLLING!=='undefined'?ELMOS_LIVE_POLLING.create():null;
   // A fast default without the adaptive pacing module would be unsafe.
   if(!livePacing)liveIntervalMs=400;
- let liveSecondaryIndex=0,liveLoopGeneration=0;
+ let liveSecondaryIndex=0,liveLoopGeneration=0,liveBleBatchFailedSession=null;
  let reconnectSsp3OnUsb=true;
  // Opt-in reconnect, restricted to previously authorised Web Serial ports.
  // A sensor probe uses register reads only. Never auto-program EEPROM/NVM.
@@ -1721,7 +1721,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Read-only BLE batching during calibration preparation.
  function fastBleRamAvailable(archive=false){
-  return (newCalibrationBusy||archive||st.calTask)&&st.port?.transport==='ble'&&st.chip&&!!st.uid?.hex&&st.readerAlive&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&!st.nvmWorking&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('RAM_READ_BATCH_V1');
+  return (newCalibrationBusy||archive||st.calTask||(st.afeWriteActive&&st.writing))&&st.port?.transport==='ble'&&st.chip&&!!st.uid?.hex&&st.readerAlive&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&!st.nvmWorking&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('RAM_READ_BATCH_V1');
  }
  async function readRegisterList(addresses,read=readReg,archive=false){
   if(read!==readReg||!fastBleRamAvailable(archive)||addresses.length<2){
@@ -4525,9 +4525,11 @@ if(typeof document!=='undefined') (function UI(){
   // ADC_S first: a missing temperature reply must never hide a valid pressure
   // live value. Strict callers (calibration/verification) still require both
   // temperature registers; the live loop uses allowPartial:true only.
-  const s=P.sign16(await readReg(0x2A));
+  const batch=!allowPartial&&fastBleRamAvailable()?await readRegisterList([0x2A,0x28,0x26]):null;
+  const s=P.sign16(batch?batch[0]:await readReg(0x2A));
   let t=null,tc=null,temperatureError=null;
-  if(allowPartial){
+  if(batch){t=P.sign16(batch[1]);tc=P.sign16(batch[2]);}
+  else if(allowPartial){
    try{t=P.sign16(await readReg(0x28))}
    catch(e){temperatureError='ADC_T: '+e.message}
    try{tc=P.sign16(await readReg(0x26))}
@@ -4564,7 +4566,20 @@ if(typeof document!=='undefined') (function UI(){
   const previous=st.adc;
   if(st.iface==='plc'&&(st.adapterKind==='ssp3'||st.bridgePsscRam))await triggerSingleMeasurement();
   if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement();
-  const s=P.sign16(await readReg(0x2A,1600)); // primary: every cycle
+  // BLE continuous conversion: primary and one secondary in one request.
+  const secondaryAddress=[0x28,0x26,0x30,0x2E][liveSecondaryIndex%5];
+  let primary,secondary=null;
+  if(secondaryAddress!==undefined&&st.measurementPeriod===1&&fastBleRamAvailable(true)&&liveBleBatchFailedSession!==st.sessionIndex){
+   const port=st.port,session=st.sessionIndex;
+   try{[primary,secondary]=await readRegisterList([0x2A,secondaryAddress],readReg,true);}
+   catch(e){
+    if(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing||st.sensorLost)throw e;
+    liveBleBatchFailedSession=session;
+    logging('BLE-Live-Batch fehlgeschlagen; Einzelabfragen für diese Sitzung: '+e.message);
+   }
+  }
+  const s=P.sign16(primary??await readReg(0x2A,1600)); // primary: every cycle
+  const readSecondary=async addr=>secondary!==null&&addr===secondaryAddress?secondary:readReg(addr,1100);
   if(previous&&Number.isFinite(previous.s)&&previous.s!==s){
    st.measurementFreshCount++;
    st.measurementLastChangedAt=Date.now();
@@ -4580,16 +4595,16 @@ if(typeof document!=='undefined') (function UI(){
   updateADC({s,t:previous?.t??null,tc:previous?.tc??null},'usb');
   try{
    if(channel===0){
-    const t=P.sign16(await readReg(0x28,1100));
+    const t=P.sign16(await readSecondary(0x28));
     if(st.adc){st.adc.t=t;renderStatus()}
    }else if(channel===1){
-    const tc=P.sign16(await readReg(0x26,1100));
+    const tc=P.sign16(await readSecondary(0x26));
     if(st.adc){st.adc.tc=tc;renderStatus()}
    }else if(channel===2){
-    updateDSP(P.sign16(await readReg(0x30,1100)),'usb');
+    updateDSP(P.sign16(await readSecondary(0x30)),'usb');
    }else if(channel===3){
     // DSP_T already includes the chip temperature calibration coefficients.
-    st.dspT={raw:P.sign16(await readReg(0x2E,1100)),time:Date.now()};
+    st.dspT={raw:P.sign16(await readSecondary(0x2E)),time:Date.now()};
     st.dspTError=null;renderStatus();
    }else if(channel===4){
     // Probe read-only temperature settings, one register per idle secondary
@@ -4664,7 +4679,7 @@ if(typeof document!=='undefined') (function UI(){
      livePacing?.observe(successful,readDurationMs);
     if(generation===liveLoopGeneration&&st.live&&st.port&&!st.closing){
      const interval=st.consecutiveErrors?2000:
-      liveIntervalMs===250?(fastBleRamAvailable(true)&&readDurationMs!==null&&successful?Math.max(80,250-readDurationMs):(livePacing?.delay(250)??400)):liveIntervalMs;
+      liveIntervalMs===250?(fastBleRamAvailable(true)&&readDurationMs!==null&&successful?Math.max(50,150-readDurationMs):(livePacing?.delay(250)??400)):liveIntervalMs;
      lastLiveDelayMs=Math.round(interval);st.timeout=setTimeout(loop,interval);
     }
     renderLiveOverview();
@@ -8373,8 +8388,17 @@ if(typeof document!=='undefined') (function UI(){
    const port=st.port,resume=st.live&&!st.manualLivePause;
    const sameSession=()=>st.port===port&&st.chip&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing;
    const checkProfile=async()=>{
-    if(!sameSession()||await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert.');
-    const [afe,bridge,...filters]=await readRegisterList([R_AFE,R_BRIDGE,...filterRegisters]);
+    if(!sameSession())throw Error('Sensor geändert.');
+     let profile;
+     if(fastBleRamAvailable()){
+      const [v,lo,hi,...words]=await readRegisterList([0x38,0x50,0x52,R_AFE,R_BRIDGE,...filterRegisters]);
+      if(!sameSession()||h(v,2)+h(hi,2)+h(lo,2)!==expected.uid)throw Error('Sensor geändert.');
+      profile=words;
+     }else{
+      if(await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert.');
+      profile=await readRegisterList([R_AFE,R_BRIDGE,...filterRegisters]);
+     }
+     const [afe,bridge,...filters]=profile;
     const actual=decodeSafeAFE(afe);
     if(!['pga1','pga2','offset','bridgeInvert'].every(k=>actual[k]===gain[k])||bridgeSupplyCode(bridge)!==supply||!Array.isArray(filter)||!filters.every((w,i)=>w===filter[i]))throw Error('AFE, Brückenspannung oder Filter nicht bestätigt.');
    };
@@ -8390,9 +8414,11 @@ if(typeof document!=='undefined') (function UI(){
      if(fastBleRamAvailable()&&st.measurementPeriod===1){
       const [en,status,adc]=await readRegisterList([4,0x36,0x2A]);
       if((en&3)!==2||!(status&2))throw Error('Auto-AFE: keine frische Druck-ADC-Konversion.');
-      values.push(P.sign16(adc));
-     }else{
-     values.push(P.sign16(await readReg(0x2A)));
+      const value=P.sign16(adc);
+       values.push(value);
+       updateADC({s:value,t:st.adc?.t??null,tc:st.adc?.tc??null},'usb');
+      }else{
+      values.push(P.sign16(await readReg(0x2A)));
      }
     }
     await checkProfile();
