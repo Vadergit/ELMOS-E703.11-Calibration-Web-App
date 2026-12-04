@@ -105,27 +105,27 @@
   <div class="boards">
 
   <section class="board" aria-labelledby="esp32">
-    <h2 id="esp32">ESP32-C3 SuperMini <span id="espStandardVersion" class="version">v0.28</span></h2>
+    <h2 id="esp32">ESP32-C3 SuperMini <span id="espStandardVersion" class="version">wird geprüft</span></h2>
     <p>One-Wire und I²C. Wähle im USB-Dialog den ESP32-C3 SuperMini.</p>
     <p id="esp31Availability" class="note" role="status">Verfügbarkeit von v0.31 wird geprüft.</p>
     <div class="latest-firmware" id="esp31Release" hidden>
-      <strong>v0.31 · One-Wire-Kaltstart</strong>
+      <strong>v0.31 · Aktuelle Standardversion (One-Wire-Kaltstart)</strong>
       <p class="note">Broadcast-Start mit R5-RAM-Freigabe als Rückfalloption. Am betroffenen Sensor mit ratiometrischem Ausgang und 4 ms in zehn Kaltstarts geprüft.</p>
       <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.31-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.31 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
       <p><a href="firmware/releases/esp32-c3/v0.31-combined/manifest.json">Firmware-Manifest</a> · <a href="firmware/releases/esp32-c3/v0.31-combined/SHA256SUMS.txt">Prüfsummen</a></p>
     </div>
     <div class="latest-firmware" id="esp29Release" hidden>
-      <strong>v0.29 · Standard (Hardwaretest)</strong>
+      <strong id="esp29Label">v0.29 · Rückfallversion (Hardwaretest)</strong>
       <p class="note">Gezielte Erkennung uninitialisierter AFE-Register. Hardwarevalidierung offen, NVM-Schutz unverändert. Sensor vor dem Flashen abstecken. v0.28 bleibt Rückfallversion.</p>
       <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.29-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.29 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
       <p><a href="firmware/releases/esp32-c3/v0.29-combined/manifest.json">Firmware-Manifest</a></p>
     </div>
     <p id="esp29Availability" class="note">Verfügbarkeit von v0.29 wird geprüft.</p>
-<div id="esp30FirstCalibration" class="note"><strong>v0.30 · Erstabgleich (Hardwaretest)</strong><p>Separater Erstabgleich für Druck-Blank-Sensoren mit leerem AFE. GPIO10-Lastschalter erforderlich; UID, Original-NVM und CRC werden unabhängig geprüft. v0.29 bleibt Standard. Nur am Prüfplatz testen; Sensor vor dem Flashen abstecken.</p>
+<div id="esp30FirstCalibration" class="note"><strong>v0.30 · Erstabgleich (Hardwaretest)</strong><p>Separater Erstabgleich für Druck-Blank-Sensoren mit leerem AFE. GPIO10-Lastschalter erforderlich; UID, Original-NVM und CRC werden unabhängig geprüft. Die Standardversion ist oben gekennzeichnet. Nur am Prüfplatz testen; Sensor vor dem Flashen abstecken.</p>
 <p id="esp30Availability" role="status">Verfügbarkeit von v0.30 wird geprüft.</p><esp-web-install-button id="esp30Installer" hidden manifest="firmware/releases/esp32-c3/v0.30-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.30 installieren (Erstabgleich-Test)</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
 <p><a href="https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/esp32-c3-combined-v030.yml">Firmware-Build prüfen</a> · Installation erst nach veröffentlichtem Build.</p></div>
     <div class="latest-firmware">
-      <strong id="esp28Label">v0.28 · Aktuelle Standardversion</strong>
+      <strong id="esp28Label">v0.28 · Rückfallversion</strong>
       <p class="note">Verbesserter One-Wire-Kaltstart mit automatischem, geprüftem RAM-Fallback bei Kommunikationsproblemen. Im Praxistest am betroffenen Sensor wiederholt erfolgreich. Reguläre Installationsversion; vollständige sensorübergreifende Hardwarevalidierung steht noch aus. Vorher Sensor abstecken und Abgleichdaten sichern.</p>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.28-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.28 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
       <p id="installerStatus" role="status">Installer wird geladen … Chrome oder Edge erforderlich.</p>
@@ -324,15 +324,16 @@ function enableEspFlashFinish() {
  }catch{return false;}
 }
 
-    void espReleaseAvailable().then(ready=>{
+    void Promise.all([espReleaseAvailable('0.31'),espReleaseAvailable('0.29')]).then(([oneWireReady,ready])=>{
+      const standard=oneWireReady?'0.31':ready?'0.29':'0.28';
+      document.getElementById('esp31Release').hidden=!oneWireReady;
+      document.getElementById('esp31Availability').textContent=oneWireReady?'':'v0.31 ist noch nicht installierbar. Eine Rückfallversion bleibt verfügbar.';
+      document.getElementById('esp31Availability').hidden=oneWireReady;
       document.getElementById('esp29Release').hidden=!ready;
-      document.getElementById('esp29Availability').textContent=ready?'v0.29 verfügbar · Hardwaretest ausstehend.':'v0.29 noch nicht installierbar. v0.28 bleibt Standard.';
-      if(ready){document.getElementById('espStandardVersion').textContent='v0.29';document.getElementById('esp28Label').textContent='v0.28 · Rückfallversion';}
-    });
-    void espReleaseAvailable('0.31').then(ready=>{
-      document.getElementById('esp31Release').hidden=!ready;
-      document.getElementById('esp31Availability').textContent=ready?'':'v0.31 ist noch nicht installierbar.';
-      document.getElementById('esp31Availability').hidden=ready;
+      document.getElementById('esp29Availability').textContent=ready?'v0.29 verfügbar · Hardwaretest ausstehend.':'v0.29 noch nicht installierbar.';
+      document.getElementById('espStandardVersion').textContent='v'+standard;
+      document.getElementById('esp29Label').textContent=standard==='0.29'?'v0.29 · Aktuelle Standardversion (Hardwaretest)':'v0.29 · Rückfallversion (Hardwaretest)';
+      document.getElementById('esp28Label').textContent=standard==='0.28'?'v0.28 · Aktuelle Standardversion':'v0.28 · Rückfallversion';
     });
     void espReleaseAvailable('0.30').then(ready=>{document.getElementById('esp30Installer').hidden=!ready;document.getElementById('esp30Availability').textContent=ready?'v0.30 verfügbar · Hardwaretest ausstehend.':'v0.30 noch nicht installierbar · Firmware-Build ausstehend.';});
     const installers = [...document.querySelectorAll('esp-web-install-button')];
