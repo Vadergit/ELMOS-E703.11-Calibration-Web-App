@@ -2,8 +2,13 @@
 const fs=require('node:fs/promises'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const LIMIT=64*1024*1024;
 const missing=e=>e?.code==='ENOENT';
-function safeName(name){
- if(typeof name!=='string'||name.length>240||!/\.(json|jsonl)$/i.test(name)||/[<>:"/\\|?*\x00-\x1f]/.test(name)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)||name==='.'||name==='..')throw Error('Ungültiger Archivdateiname.');
+function safeSegment(name){
+ if(typeof name!=='string'||!name.length||name.length>240||/[<>:"/\\|?*\x00-\x1f]/.test(name)||/[. ]$/.test(name)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)||name==='.'||name==='..')throw Error('Ungültiger Archivdateiname.');
+ return name;
+}
+function safeFile(name,write=false){
+ safeSegment(name);
+ if(!(write?/\.(json|jsonl)$/i:/\.(json|jsonl|hex|xml|log|txt)$/i).test(name))throw Error('Nicht unterstützter Archivdateityp.');
  return name;
 }
 async function atomic(file,data){
@@ -31,8 +36,23 @@ function createArchiveStorage(settingsFile){
   if(await fs.realpath(x.path)!==x.path||!(await fs.stat(x.path)).isDirectory())throw Error('Archivordner ist nicht mehr verfügbar.');
   return x.path;
  }
- async function target(id,name){
-  const dir=await root(id),file=path.join(dir,safeName(name));
+ async function directory(id,relative=''){
+  let dir=await root(id);
+  if(relative){
+   if(typeof relative!=='string'||relative.length>4096)throw Error('Ungültiger Archivpfad.');
+   for(const segment of relative.split('/')){
+    dir=path.join(dir,safeSegment(segment));
+    const stat=await fs.lstat(dir);
+    if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('Archiv-Unterordner ist nicht verfügbar.');
+   }
+  }
+  return dir;
+ }
+ async function target(id,name,write=false){
+  if(typeof name!=='string'||name.length>4096)throw Error('Ungültiger Archivpfad.');
+  const pieces=name.split('/'),base=safeFile(pieces.pop(),write);
+  if(write&&pieces.length)throw Error('Schreiben ist nur im ausgewählten Archivordner möglich.');
+  const dir=await directory(id,pieces.join('/')),file=path.join(dir,base);
   try{const s=await fs.lstat(file);if(!s.isFile()||s.isSymbolicLink())throw Error('Archivdatei ist keine reguläre Datei.');return {file,stat:s};}
   catch(e){if(!missing(e))throw e;return {file,stat:null};}
  }
@@ -51,15 +71,19 @@ function createArchiveStorage(settingsFile){
   if(verify&&write)await probe(dir);
   return 'granted';
  }
- async function entries(id){
-  const dir=await root(id),list=await fs.readdir(dir,{withFileTypes:true});
-  return list.filter(x=>{try{return x.isFile()&&!x.isSymbolicLink()&&!!safeName(x.name);}catch{return false;}}).map(x=>x.name);
+ async function entries(id,relative=''){
+  const dir=await directory(id,relative),list=await fs.readdir(dir,{withFileTypes:true});
+  return list.flatMap(x=>{try{
+   if(x.isSymbolicLink())return [];
+   if(x.isDirectory()&&safeSegment(x.name))return [{name:x.name,kind:'directory'}];
+   if(x.isFile()&&safeFile(x.name))return [{name:x.name,kind:'file'}];
+  }catch{}return [];});
  }
  async function stat(id,name,create=false){
-  let x=await target(id,name);
+  let x=await target(id,name,create);
   if(!x.stat&&create){
    try{const h=await fs.open(x.file,'wx',0o600);await h.close();}catch(e){if(e.code!=='EEXIST')throw e;}
-   x=await target(id,name);
+   x=await target(id,name,true);
   }
   if(!x.stat)throw Error('Archivdatei nicht gefunden: '+name);
   return {size:x.stat.size,lastModified:x.stat.mtimeMs};
@@ -74,7 +98,7 @@ function createArchiveStorage(settingsFile){
  }
  async function write(id,name,data,offset=null){
   if(typeof data!=='string'||Buffer.byteLength(data)>LIMIT)throw Error('Ungültige oder zu grosse Archivdaten.');
-  const x=await target(id,name);
+  const x=await target(id,name,true);
   let content=Buffer.from(data,'utf8');
   if(offset!==null){
    if(!Number.isSafeInteger(offset)||offset<0||!x.stat||x.stat.size!==offset)throw Error('Archivdatei wurde zwischenzeitlich geändert.');
