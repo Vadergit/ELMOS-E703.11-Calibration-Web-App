@@ -8,7 +8,13 @@ test('native archive selects, writes, appends, reads and restores without touchi
   await fs.writeFile(path.join(dir,'existing.json'),'{"existing":true}');
   const a=createArchiveStorage(settings),d=await a.choose(dir);assert.equal(d.path,await fs.realpath(dir));
   assert.equal(await a.permission(d.id,true,true),'granted');
-  assert.deepEqual(await a.entries(d.id),['existing.json']);
+  assert.deepEqual(await a.entries(d.id),[{name:'existing.json',kind:'file'}]);
+  await fs.mkdir(path.join(dir,'old'));await fs.writeFile(path.join(dir,'old','backup.hex'),'old');
+  assert.deepEqual(await a.entries(d.id,'old'),[{name:'backup.hex',kind:'file'}]);
+  assert.equal(await a.read(d.id,'old/backup.hex'),'old');
+  await assert.rejects(a.write(d.id,'old/backup.hex','bad'));
+  await assert.rejects(a.write(d.id,'old/new.json','bad'));
+  if(process.platform!=='win32'){await fs.symlink(path.join(tmp,'settings.json'),path.join(dir,'linked.json'));await assert.rejects(a.read(d.id,'linked.json'));}
   assert.equal(await a.read(d.id,'existing.json'),'{"existing":true}');
   await a.stat(d.id,'new.json',true);await a.write(d.id,'new.json','{"ok":true}');
   await a.stat(d.id,'samples.jsonl',true);await a.write(d.id,'samples.jsonl','ä\n',0);
