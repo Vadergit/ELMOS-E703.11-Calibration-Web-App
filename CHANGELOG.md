@@ -1,3 +1,7 @@
+## v0.7.392 – Archivzugriff vor Sensoraufgaben
+
+- Der Assistent prüft den Schreibzugriff auf den lokalen Archivordner, bevor er für einen neuen Abgleich, eine Ausgangsänderung oder eine Alarmänderung auf den Sensor zugreift. Die Ordnerfreigabe hat einen eigenen Button, damit Chrome sie auch nach einem Neuladen zuverlässig öffnen kann.
+
 ## ESP32-C3 Firmware v0.31 – One-Wire-Kaltstart
 
 - Im Kalibrator unter «DIY-Programmer-Firmware» und im separaten Installer auswählbar.

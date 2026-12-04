@@ -162,6 +162,35 @@ const ELMOS_ARCHIVE=(()=>{
   await refresh();
   return true;
  }
+ // The native picker must run directly from a user gesture, never after sensor I/O.
+ function requestCalibrationFolder(){
+  return new Promise((resolve,reject)=>{
+   const dialog=document.createElement('dialog');
+   dialog.id='calibrationArchiveFolderDialog';
+   dialog.setAttribute('aria-labelledby','calibrationArchiveFolderTitle');
+   dialog.style.cssText='max-width:460px;width:calc(100% - 32px);padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);box-sizing:border-box';
+   dialog.innerHTML='<h2 id="calibrationArchiveFolderTitle">Archivordner erforderlich</h2><p>Wo sollen die Abgleich- und Prüfprotokolle gespeichert werden? Bitte einen Ordner auswählen oder den bestehenden Ordner freigeben.</p><p id="calibrationArchiveFolderError" role="alert" aria-live="polite"></p><div class="flex"><button type="button" class="primary" data-folder-action="choose">Ordner auswählen</button><button type="button" data-folder-action="grant">Bestehenden Ordner freigeben</button><button type="button" data-folder-action="cancel">Abbrechen</button></div>';
+   const choose=dialog.querySelector('[data-folder-action="choose"]'),grant=dialog.querySelector('[data-folder-action="grant"]'),cancel=dialog.querySelector('[data-folder-action="cancel"]'),error=dialog.querySelector('#calibrationArchiveFolderError');
+   grant.hidden=!S.dir;if(S.dir)grant.textContent='«'+S.dir.name+'» freigeben';
+   let busy=false,settled=false;
+   const finish=(ok)=>{if(settled)return;settled=true;dialog.close();dialog.remove();if(ok)resolve(true);else reject(Error('Archivordner nicht freigegeben. Vorgang wurde nicht gestartet.'));};
+   const run=async(action)=>{if(busy)return;busy=true;choose.disabled=grant.disabled=cancel.disabled=true;error.textContent='';
+    try{await action();if(!await permitted(false))throw Error('Schreibzugriff für den Archivordner fehlt.');finish(true);}
+    catch(e){error.textContent=e?.name==='AbortError'?'Ordnerwahl abgebrochen. Bitte einen Ordner auswählen oder den Vorgang abbrechen.':String(e?.message||e);}
+    finally{busy=false;choose.disabled=grant.disabled=cancel.disabled=false;grant.hidden=!S.dir;if(S.dir)grant.textContent='«'+S.dir.name+'» freigeben';}
+   };
+   choose.addEventListener('click',()=>run(chooseFolder));
+   grant.addEventListener('click',()=>run(grantFolderAccess));
+   cancel.addEventListener('click',()=>finish(false));
+   dialog.addEventListener('cancel',e=>{e.preventDefault();if(!busy)finish(false);});
+   document.body.append(dialog);dialog.showModal();
+  });
+ }
+ async function prepareCalibrationFolder(){
+  if(await permitted(false))return true;
+  if(folderBusy())throw Error('Ein Prüfprotokoll läuft. Bitte zuerst abschliessen und den Archivordner freigeben.');
+  return requestCalibrationFolder();
+ }
  async function ensureFolder(){
   if(!S.dir)await chooseFolder();
   if(!await permitted(true))throw Error('Bitte Schreibberechtigung für den Archivordner erteilen.');
@@ -1923,7 +1952,7 @@ const ELMOS_ARCHIVE=(()=>{
   S.finishedReview=null;
  }
  return {init,open,openVerification:()=>open('verification'),close,begin,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,setPhotos,flush,finalise,interrupted,
-  chooseFolder,grantFolderAccess,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
+  chooseFolder,grantFolderAccess,prepareCalibrationFolder,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
   getComparisonReadFolder:()=>S.dir,
   get active(){return !!S.record},get current(){return S.record},get view(){return S.view},
   get isMeasuring(){return S.measuring},get isFinishing(){return S.finishing},refresh};

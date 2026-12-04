@@ -20,3 +20,50 @@ test('standalone output requires automatic verified NVM read before entering for
  assert.match(g,/await window\.ELMOS_GUIDED_API\.prepareStandaloneOutput\(\);[\s\S]*?archive\?\.begin\('output'\)[\s\S]*?!current\.currentNvmBackup[\s\S]*?if\(task==='output'\)\{goto\(7\)/);
  assert.match(g,/gw-output-no-reread',\(calibration\|\|task==='output'\)&&s\.currentNvmBackup/);
 });
+
+function taskStartHarness(task,prepareFolder,currentUid='sensor'){
+ const events=[];
+ let uid='sensor';
+ const archive={
+  prepareCalibrationFolder:async()=>{events.push('folder');await prepareFolder();uid=currentUid},
+  begin:async type=>{events.push('archive:'+type)},
+  ensureCalibration:async()=>{events.push('archive:calibration')}
+ };
+ const api={
+  prepareNewCalibration:async()=>{events.push('restart')},
+  prepareStandaloneOutput:async()=>{events.push('nvm')}
+ };
+ const code=g.slice(g.indexOf(' async function next(seriesSettings'),g.indexOf(' async function returnToTasks('));
+ const run=new Function('stage','task','fixedFitBusy','window','state','msg','offerCalibrationRecovery','showStartRecovery','goto',code+';return next;')(
+  0,task,false,{ELMOS_ARCHIVE:archive,ELMOS_GUIDED_API:api},()=>({chip:true,uid,currentNvmBackup:true}),
+  (message,kind)=>{if(kind==='error')events.push(message)},async()=>false,()=>{},step=>{events.push('step:'+step)}
+ );
+ return {events,run};
+}
+
+test('guided output and calibration obtain archive access before sensor operations',async()=>{
+ for(const [task,expected] of [
+  ['output',['folder','nvm','archive:output','step:7']],
+  ['calibration',['folder','restart','archive:calibration','step:1']]
+ ]){
+  let allowFolder;
+  const start=taskStartHarness(task,()=>new Promise(resolve=>{allowFolder=resolve}));
+  const running=start.run();
+  assert.deepEqual(start.events,['folder']);
+  allowFolder();
+  await running;
+  assert.deepEqual(start.events,expected);
+ }
+});
+
+test('cancelled archive access and sensor changes stop guided startup before touching the sensor',async()=>{
+ for(const task of ['calibration','output']){
+  const denied=taskStartHarness(task,async()=>{throw Error('Ordnerfreigabe abgebrochen')});
+  await denied.run();
+  assert.deepEqual(denied.events,['folder','Ordnerfreigabe abgebrochen']);
+  const other=taskStartHarness(task,async()=>{},'other-sensor');
+  await other.run();
+  assert.equal(other.events.length,2);
+  assert.match(other.events[1],/Sensorverbindung hat sich geändert/);
+ }
+});
