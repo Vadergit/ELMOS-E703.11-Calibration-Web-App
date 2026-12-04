@@ -14,10 +14,10 @@ async function atomic(file,data){
 }
 async function probe(dir){
  const temp=path.join(dir,'.elmos-write-test-'+randomUUID()+'.tmp');
- let handle;
- try{handle=await fs.open(temp,'wx',0o600);await handle.writeFile('ELMOS');await handle.sync();await handle.close();handle=null;
+ let handle,created=false;
+ try{handle=await fs.open(temp,'wx',0o600);created=true;await handle.writeFile('ELMOS');await handle.sync();await handle.close();handle=null;
   if(await fs.readFile(temp,'utf8')!=='ELMOS')throw Error('Schreibprüfung konnte nicht zurückgelesen werden.');
- }finally{if(handle)await handle.close().catch(()=>{});if(handle||await fs.stat(temp).then(()=>true,()=>false))await fs.unlink(temp);}
+ }finally{if(handle)await handle.close().catch(()=>{});if(created)await fs.unlink(temp);}
 }
 function createArchiveStorage(settingsFile){
  let selected=null,loaded=false;
