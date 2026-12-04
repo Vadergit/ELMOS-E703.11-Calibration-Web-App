@@ -2834,7 +2834,7 @@ if(typeof document!=='undefined') (function UI(){
  function stabilityEligibility(){
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed)return 'Zuerst den ESP32 im Kalibrator verbinden.';
   if(st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc')return 'Die Stabilitätsanalyse benötigt einen ESP32 im One-Wire-Modus.';
-  if(!debugTrace.bridgeInfo?.capabilities?.includes('PLC_STABILITY_DIAG_V1'))return 'Diese Firmware verwendet PLC Diagnostic Lab V3. Über Einstellungen → PLC-Prüfung → PLC Diagnostic Lab V3 öffnen; kein Downgrade erforderlich.';
+  if(!debugTrace.bridgeInfo?.capabilities?.includes('PLC_STABILITY_DIAG_V1'))return 'Diese Firmware verwendet PLC Diagnostic Lab V3. Über Verbindung / Diagnose → PLC Diagnostic Lab V3 öffnen; kein Downgrade erforderlich.';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
   return '';
  }
@@ -2875,7 +2875,6 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(st.chip&&!st.manualLivePause)startLive();throw e;}
  }
  function openStability(){
-  if(!$('expertMode').checked)return;
   const reason=stabilityEligibility();if(reason){alert(reason);return;}
   let dialog=$('plcStabilityDialog');
   if(!dialog){
@@ -8433,12 +8432,14 @@ if(typeof document!=='undefined') (function UI(){
   return {uid:st.uid.hex,iface:st.iface,adapter:st.adapterKind};
  }
  async function guidedDiagnostic(action,{magicConfirmed=false}={}){
-  if(action!=='export'&&!$('expertMode').checked)
-   throw Error('Diese Diagnose benötigt aktivierte Expertenparameter.');
-  if(action==='export'){$('plcStartupLogExport').click();return 'USB-Protokoll bereitgestellt.'}
+   if(action==='export'){$('plcStartupLogExport').click();return 'USB-Protokoll bereitgestellt.'}
   if(action==='diagnose'){
    const result=await runChipDiagnostics('Geführter Modus: manuelle Registerdiagnose');
    return formatChipDiag(result);
+  }
+  if(action==='ssp3help'){
+   await readSsp3PowerHelp();
+   return $('plcPowerHelpOutput').textContent;
   }
   if(action==='startup'){
    await recoverOneWireStartup();
@@ -8929,7 +8930,7 @@ if(typeof document!=='undefined') (function UI(){
   $('owLabExport').textContent='Vollständiges Testprotokoll exportieren ('+owLabJournal.length+' Einträge)';
  }
  function owLabAssertIdle(){
-  if(demoEnabled||!$('expertMode').checked)throw Error('Nur im echten Expertenmodus verfügbar.');
+  if(demoEnabled)throw Error('Der Wiederverbindungstest benötigt echte Hardware.');
   if(autoReconnectBusy||st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.reinitRunning||st.powerCycleRunning||
      st.magicRunning||st.startupRunning||st.diagRunning||st.ramMeasurementStarting||st.bridgeReadBusy||
      st.calStaged||st.calpoints.length||window.ELMOS_ARCHIVE?.active||window.ELMOS_TEST_LOGGER?.isBusy())
@@ -9419,6 +9420,7 @@ if(typeof document!=='undefined') (function UI(){
     adapter=owLabAdapter();
     const compareOther=worstMode&&!!$('owLabWorstCompare')?.checked;
     const readOnly=!worstMode&&(!!$('owLabReadOnly')?.checked||['quick','endurance'].includes(testMode));
+    if(!readOnly&&!$('expertMode').checked)throw Error('Für Testvarianten mit NVM-Programmierung zuerst Expertenparameter aktivieren.');
     if(owLabRecord?.verified&&owLabRecord.uid===st.uid?.hex&&!readOnly&&!worstMode)throw Error('Sensor bereits programmiert. Adaptervergleich statt erneutem NVM-Schreiben verwenden.');
     if(!window.confirm('Entbehrlicher Testsensor, schaltbare Versorgung und AODO geprüft? '+(worstMode?'Worst Case: NVM am '+(adapter==='bridge'?'ESP32 v0.14':'SSP3')+' tatsächlich schreiben, 4 ms mit Upstream/Registerzugriff aus, '+(compareOther?'zweiten Programmer vergleichen, ':'')+'Original wiederherstellen. Bei Fehler kann der Sensor nicht erreichbar bleiben.':readOnly?'Nur vorhandenes NVM-Profil testen; keine NVM-Programmierung.':'Bei permanentem PLC einmalige 4-ms-NVM-Umstellung nach geprüfter Sicherung.')))return;
     port=st.port&&owLabMatches(adapter)?st.port:await navigator.serial.requestPort();
@@ -9429,6 +9431,7 @@ if(typeof document!=='undefined') (function UI(){
     if(st.port&&owLabMatches(adapter))for(const kind of ['usb','events','errors'])for(const entry of debugTrace[kind]||[])owLabJournal.push({kind,stage:'pre-existing-session',...debugValue(entry)});
    }else{
     if(!owLabRecord||owLabRecord.phase==='write-uncertain'||owLabRecord.phase==='programming')throw Error('Keine sichere Fortsetzung möglich.');
+    if(!owLabRecord.matrixReadOnly&&!$('expertMode').checked)throw Error('Für die Fortsetzung dieser NVM-Testreihe zuerst Expertenparameter aktivieren.');
     if(owLabRecord.worstMode&&owLabRecord.phase!=='complete'){
      if(action!=='continue')throw Error('Worst-Case-Test zuerst fortsetzen oder Original wiederherstellen.');
      const writer=owLabRecord.writerAdapter||'ssp3';
@@ -9484,7 +9487,7 @@ if(typeof document!=='undefined') (function UI(){
  // Optional lab initialization must never prevent the normal USB startup.
  try{
  $('expertMode').addEventListener('change',owLabRender);
- $('owLabOpen').addEventListener('click',()=>{toggleSettings(false);$('owLabAdapter').value=st.adapterKind==='ssp3'?'ssp3':'bridge';owLabRender();$('owLabDialog').showModal();void owLabLoad().then(owLabRender)});
+ $('owLabOpen').addEventListener('click',()=>{toggleSettings(false);if(!$('expertMode').checked){$('owLabMode').value='quick';$('owLabReadOnly').checked=true;}$('owLabAdapter').value=st.adapterKind==='ssp3'?'ssp3':'bridge';owLabRender();$('owLabDialog').showModal();void owLabLoad().then(owLabRender)});
  $('owLabAdapter').addEventListener('change',owLabRender);
  $('owLabMode')?.addEventListener('change',owLabRender);
  $('owLabCompare').addEventListener('click',()=>owLabRun('compare'));

@@ -191,10 +191,10 @@ const ELMOS_GUIDED=(()=>{
     '<div class="gw-panel-actions"><button type="button" id="gwConnectionFirmwareOpen">Firmware aktualisieren</button></div><p id="gwConnectionFirmwareHint" class="gw-connection-hint">Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.</p></section>'+
     '<details id="gwConnectionDiagnostics" class="gw-tile gw-connection-diagnostics"><summary>Verbindungsdiagnose &amp; PLC-Prüfung <span id="gwConnectionDiagnosticState" class="muted"></span></summary>'+
     '<p>Bei Kommunikationsproblemen den Sensor erneut erkennen, Diagnose durchführen oder das USB-Protokoll exportieren.</p>'+
-    '<div class="gw-panel-actions"><button id="gwConnectionReinit" type="button">Sensor erneut erkennen</button><button id="gwConnectionLog" type="button">USB-Protokoll herunterladen</button><button id="gwConnectionDiagnose" data-gw-expert hidden type="button">Registerdiagnose (nur lesen)</button><button id="gwConnectionStartup" data-gw-expert hidden type="button">1-Wire-Lesetest (12 s)</button></div>'+
-    '<p id="gwConnectionSsp3Hint" class="gw-connection-hint" hidden>Der 12-Sekunden-Test führt keine Power-Cycle- oder NVM-Befehle aus. Für ein abgelaufenes 1-Wire-Startfenster zuerst die normale Neuinitialisierung verwenden.</p>'+
-    '<details id="gwConnectionAdvanced" class="gw-connection-advanced" data-gw-expert hidden><summary>Erweitert · 1-Wire-Magic-Cookie (nur RAM)</summary><p>Nur bei nicht erkanntem Sensor am SSP3 und ausschliesslich am Prüfplatz: Die zwei dokumentierten PLC-Frames schalten 1-Wire eventuell vorübergehend im RAM frei. Dadurch kann der Analogausgang AODO bis zum Sensor-Neustart überlagert werden. Keine NVM-Programmierung.</p><label class="gw-connection-consent"><input type="checkbox" id="gwConnectionMagicConfirm"> Ich akzeptiere die temporäre Umschaltung von AODO/1-Wire am Testchip.</label><div class="gw-panel-actions"><button type="button" id="gwConnectionMagic" disabled>Magic Cookie testen (nur RAM)</button></div></details>'+
-    '<pre id="gwConnectionDiagnosticResult" class="gw-connection-diagnostic" role="status" hidden></pre><div class="gw-panel-actions"><a href="usb-diagnose.html" target="_blank" rel="noopener noreferrer">Separater USB-Test</a></div><section id="gwConnectionPlcTools" class="gw-connection-plc-tools" data-gw-expert hidden><h3>PLC-Diagnose · ESP32-C3</h3><div class="gw-panel-actions"><button type="button" id="gwConnectionPlcStability" data-plc-stability>PLC-Stabilitätsanalyse</button><a class="button" href="plc-diagnostic-lab-advanced.html" target="_blank" rel="noopener noreferrer">PLC Diagnostic Lab V3 öffnen</a></div><p class="gw-connection-hint">Für das separate Lab V3 zuerst Abgleichdaten sichern und den USB-Port im Kalibrator freigeben. Kaltstarts können RAM-Daten verwerfen. Keine NVM-Schreibzugriffe.</p></section></details>'+
+    '<div class="gw-panel-actions"><button id="gwConnectionReinit" type="button">Sensor erneut erkennen</button><button id="gwConnectionLog" type="button">USB-Protokoll herunterladen</button><button id="gwConnectionDiagnose" type="button">Registerdiagnose (nur lesen)</button><button id="gwConnectionStartup" type="button">1-Wire-Lesetest (12 s)</button><button id="gwConnectionSsp3Help" type="button">SSP3-Firmwarehilfe lesen</button></div>'+
+    '<p id="gwConnectionSsp3Hint" class="gw-connection-hint">SSP3 im 1-Wire-Modus: Lesetest und Magic Cookie nur bei nicht erkanntem Sensor verfügbar. Der 12-Sekunden-Test führt keine Power-Cycle- oder NVM-Befehle aus. Für ein abgelaufenes 1-Wire-Startfenster zuerst die normale Neuinitialisierung verwenden.</p>'+
+    '<details id="gwConnectionAdvanced" class="gw-connection-advanced"><summary>Erweitert · 1-Wire-Magic-Cookie (nur RAM)</summary><p>Nur bei nicht erkanntem Sensor am SSP3 und ausschliesslich am Prüfplatz: Die zwei dokumentierten PLC-Frames schalten 1-Wire eventuell vorübergehend im RAM frei. Dadurch kann der Analogausgang AODO bis zum Sensor-Neustart überlagert werden. Keine NVM-Programmierung.</p><label class="gw-connection-consent"><input type="checkbox" id="gwConnectionMagicConfirm"> Ich akzeptiere die temporäre Umschaltung von AODO/1-Wire am Testchip.</label><div class="gw-panel-actions"><button type="button" id="gwConnectionMagic" disabled>Magic Cookie testen (nur RAM)</button></div></details>'+
+    '<pre id="gwConnectionDiagnosticResult" class="gw-connection-diagnostic" role="status" hidden></pre><div class="gw-panel-actions"><a class="button" href="usb-diagnose.html" target="_blank" rel="noopener noreferrer">Separater USB-Test</a><button type="button" id="gwConnectionDebug">Vollständiges Debug-Paket</button></div><section id="gwConnectionPlcTools" class="gw-connection-plc-tools"><h3>PLC-Diagnose · ESP32-C3</h3><div class="gw-panel-actions"><button type="button" id="gwConnectionPlcStability" data-plc-stability>PLC-Stabilitätsanalyse</button><a class="button" href="plc-diagnostic-lab-advanced.html" target="_blank" rel="noopener noreferrer">PLC Diagnostic Lab V3 öffnen</a><a class="button" href="plc-diagnostic-lab.html" target="_blank" rel="noopener noreferrer">PLC Diagnostic Lab (einfach)</a></div><p class="gw-connection-hint">Für das separate Lab V3 zuerst Abgleichdaten sichern und den USB-Port im Kalibrator freigeben. Kaltstarts können RAM-Daten verwerfen. Keine NVM-Schreibzugriffe.</p><h3>One-Wire-Wiederverbindungstest</h3><div class="gw-panel-actions"><button id="gwConnectionLab" type="button">Wiederverbindungstest öffnen</button></div><p class="gw-connection-hint">Nur am Prüfplatz. Lesetests ohne Expertenmodus; Testvarianten mit NVM-Programmierung benötigen weiterhin Expertenparameter und eine ausdrückliche Freigabe.</p></section></details>'+
     '</div></section>'+
    '<div id="gwLogPage" class="gw-page gw-logger-page" hidden></div>'+
    '<dialog id="gwPresetDialog" aria-labelledby="gwPresetTitle"><div class="gw-preset-dialog-heading"><h3 id="gwPresetTitle">Sensor-Presets</h3><button id="gwPresetClose" type="button">Schliessen</button></div><div class="gw-fields gw-3" id="gwConfigFields"></div><div id="gwConfigSource"></div><div id="gwConfigGroups"></div><div class="gw-panel-actions" id="gwConfigActions"></div><div id="gwConfigEffect"></div><div id="gwConfigStatus"></div></dialog>'+
@@ -312,6 +312,9 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionReinit').addEventListener('click',()=>connectGuidedSensor(false));
   $('gwConnectionDiagnose').addEventListener('click',()=>guidedConnectionDiagnostic('diagnose'));
   $('gwConnectionStartup').addEventListener('click',()=>guidedConnectionDiagnostic('startup'));
+  $('gwConnectionSsp3Help').addEventListener('click',()=>guidedConnectionDiagnostic('ssp3help'));
+  $('gwConnectionLab').addEventListener('click',()=>$('owLabOpen').click());
+  $('gwConnectionDebug').addEventListener('click',()=>$('fullDebugExport').click());
   $('gwConnectionLog').addEventListener('click',()=>guidedConnectionDiagnostic('export'));
   $('gwConnectionMagicConfirm').addEventListener('change',renderConnectionStatus);
   $('gwConnectionMagic').addEventListener('click',()=>guidedConnectionDiagnostic('magic'));
@@ -912,7 +915,7 @@ const ELMOS_GUIDED=(()=>{
   if(!mode)return;
   const s=state();
   connectionOpen=true;
-  $('gwConnectionDiagnostics').open=!!s.usbConnected&&!s.chip;
+  $('gwConnectionDiagnostics').open=false;
   $('gwConnectionDiagnostics').dataset.fault=String(!!s.usbConnected&&!s.chip);
   $('gwConnectionAdapter').value=s.adapterAuto!==false?'auto':s.adapter||'ssp3';
   $('gwConnectionInterface').value=s.iface||'plc';
@@ -930,26 +933,25 @@ const ELMOS_GUIDED=(()=>{
  function renderConnectionStatus(){
   if(!connectionOpen)return;
   updateConnectionChoices();
-  const expert=$('expertMode').checked;
   $('gwConnectionPowerCycle').disabled=true;
   const s=state(),working=connectionBusy||s.connectionBusy;
   const connected=!!s.chip,usb=!!s.usbConnected;
   const ssp3=usb&&s.adapter==='ssp3'&&s.iface==='plc';
   const diagnostic=$('gwConnectionDiagnostics'),fault=usb&&!connected;
-  if(fault&&diagnostic.dataset.fault!=='true')diagnostic.open=true;
-  diagnostic.dataset.fault=String(fault);
+   diagnostic.dataset.fault=String(fault);
   $('gwConnectionDiagnosticState').textContent=fault?'Sensor nicht erkannt':connected?'Sensor verbunden':'Bei Bedarf öffnen';
-  $('gwConnectionDiagnose').hidden=!expert;
-  for(const id of ['gwConnectionAdvanced','gwConnectionStartup','gwConnectionSsp3Hint'])$(id).hidden=!expert||!ssp3;
-  if(!expert||!ssp3){
+  if(!ssp3){
    $('gwConnectionAdvanced').open=false;
    $('gwConnectionMagicConfirm').checked=false;
   }
   const esp=usb&&s.adapter==='bridge'&&s.iface==='plc'&&s.programmerInfo?.name==='ESP32-C3 SuperMini';
-  $('gwConnectionPlcTools').hidden=!expert||!esp;
+  $('gwConnectionPlcStability').disabled=!esp;
   const stabilityReason=esp?window.ELMOS_PLC_STABILITY?.eligibility?.():'';
-  $('gwConnectionPlcStability').disabled=!!working||!!stabilityReason;
-  $('gwConnectionPlcStability').title=stabilityReason||'';
+  $('gwConnectionPlcStability').disabled=!esp||!!working||!!stabilityReason;
+  $('gwConnectionPlcStability').title=stabilityReason||(!esp?'ESP32-C3 im 1-Wire-Modus verbinden.':'');
+  $('gwConnectionSsp3Help').disabled=working||!ssp3;
+  $('gwConnectionLab').disabled=working;
+  $('gwConnectionDebug').disabled=false;
   const current=s.iface==='plc'?'1-Wire':s.iface==='i2c'?'I²C':s.iface==='spi'?'SPI':'unbekannt';
   const info=s.programmerInfo||{};
   $('gwDetectedProgrammer').textContent=info.status==='demo'?'Demo / Simulation':!usb?'Nicht verbunden':info.status==='confirmed'?(info.name||'Unbekannt'):'USB verbunden · nicht bestätigt';
@@ -965,10 +967,10 @@ const ELMOS_GUIDED=(()=>{
    $(id).disabled=working;
   $('gwConnectionReinit').disabled=working||!usb;
   $('gwConnectionDiagnose').disabled=working||!usb;
-  $('gwConnectionStartup').disabled=!expert||working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3';
+  $('gwConnectionStartup').disabled=working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3';
   // Export only reads the locally buffered log, even during a blocked USB operation.
   $('gwConnectionLog').disabled=false;
-  $('gwConnectionMagic').disabled=!expert||working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3'||!$('gwConnectionMagicConfirm').checked;
+  $('gwConnectionMagic').disabled=working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3'||!$('gwConnectionMagicConfirm').checked;
  }
  async function connectGuidedSensor(selectPort){
   if(connectionBusy)return;
@@ -990,9 +992,7 @@ const ELMOS_GUIDED=(()=>{
  }
  async function guidedConnectionDiagnostic(action){
   if(connectionBusy&&action!=='export')return;
-  if(action!=='export'&&!$('expertMode').checked)
-   return msg('Diese Diagnose ist nur mit aktivierten Expertenparametern verfügbar.','warn');
-  const api=window.ELMOS_GUIDED_API;
+   const api=window.ELMOS_GUIDED_API;
   if(!api?.guidedDiagnostic)return msg('Diagnosefunktion nicht verfügbar. Bitte die App neu laden.','error');
   if(action==='export'){
    try{
