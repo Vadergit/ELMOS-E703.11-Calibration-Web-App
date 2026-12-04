@@ -28,7 +28,8 @@
       "main.cjs",
       "server.cjs",
       "updates.cjs",
-      "package.json"
+      "package.json",
+      "ble-pin-preload.cjs"
     ],
     "extraResources": [
       {
@@ -61,7 +62,11 @@
       "entitlementsInherit": "entitlements.beta.mac.plist",
       "notarize": true,
       "type": "distribution",
-      "forceCodeSigning": true
+      "forceCodeSigning": true,
+      "extendInfo": {
+        "NSBluetoothAlwaysUsageDescription": "ELMOS Bluetooth-Programmer verbinden",
+        "NSBluetoothPeripheralUsageDescription": "ELMOS Bluetooth-Programmer verbinden"
+      }
     },
     "linux": {
       "target": [

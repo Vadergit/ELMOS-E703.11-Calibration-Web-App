@@ -19,8 +19,7 @@ class BlePort{
    };
    this.tx.addEventListener('characteristicvaluechanged',this.receive);
    this.device.addEventListener('gattserverdisconnected',this.lost);
-   await this.tx.startNotifications();
-   try{await this.send(new TextEncoder().encode('BLE CLAIM\r'));await claim;}finally{clearTimeout(timer);}
+   try{await this.tx.startNotifications();await this.send(new TextEncoder().encode('BLE CLAIM\r'));await claim;}finally{clearTimeout(timer);}
    this.readable=new ReadableStream({start:c=>{this.controller=c;},cancel:()=>{this.controller=null;}});
    this.writable=new WritableStream({write:bytes=>this.send(bytes)});
   }catch(e){await this.close();throw e;}

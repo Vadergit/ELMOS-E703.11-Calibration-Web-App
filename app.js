@@ -208,6 +208,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
+  if(st.port?.transport==='ble')return false;
   return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
@@ -507,6 +508,7 @@ if(typeof document!=='undefined') (function UI(){
   return {name,firmware,status:'confirmed'};
  }
  function renderStatus(){let connected=!!st.port;
+  if($('readBlePin'))$('readBlePin').disabled=connected||demoEnabled||usbConnectBusy||!webSerialAvailable();
   if($('chooseBle')){$('chooseBle').disabled=connected||demoEnabled||usbConnectBusy||!window.ELMOS_BLE?.available();$('transportLabel').textContent=connected?(st.port.transport==='ble'?'Bluetooth · BETA':'USB'):'USB oder Bluetooth wählen';}
   if($('adapterAuto')){$('adapterAuto').checked=st.adapterAuto;$('adapterAuto').disabled=demoEnabled||connected||st.closing;}
   if($('adapterIdentity'))$('adapterIdentity').textContent=connected?(st.programmerConfirmed?'Programmer bestätigt: '+(st.bridgeBoard||'ELMOS SSP3'):'Programmer nicht bestätigt – Sensorzugriff gesperrt'):(st.adapterAuto?'Automatische USB-Erkennung aktiv':'Manuelle Auswahl · Firmwareprüfung erforderlich');
@@ -2687,6 +2689,7 @@ if(typeof document!=='undefined') (function UI(){
   return !!(st.port&&!st.bridgeBoard&&st.adapterNoReply&&programmerUsbFamily(st.port));
  }
  function programmerEligibility(board){
+  if(st.port?.transport==='ble')return 'Firmware-Update benötigt USB. Bluetooth zuerst trennen.';
   if(demoEnabled||!webSerialAvailable()||!uiReady)return 'Programmer benötigt Chrome/Edge, HTTPS und eine initialisierte Hardware-App.';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))
    return 'Zuerst laufende Vorgänge und ungesicherte Abgleichdaten abschliessen bzw. einen neuen Sensor starten.';
@@ -2768,6 +2771,7 @@ if(typeof document!=='undefined') (function UI(){
  });
 
  function recoveryEligibility(){
+  if(st.port?.transport==='ble')return 'Sensor-Recovery benötigt USB.';
   const deny=(code,message)=>({allowed:false,code,message});
   if(demoEnabled)return deny('demo','SSC Recovery ist im Demo-Modus nicht verfügbar.');
   if(!st.port||!st.readerAlive)return deny('no-usb','ESP32-C3 SuperMini zuerst mit dem Kalibrierassistenten verbinden.');
@@ -4739,6 +4743,16 @@ if(typeof document!=='undefined') (function UI(){
    return `USB-Port ausgewählt (${serialPortInfo(port)}), aber Windows konnte ihn nicht öffnen. Das liegt meist an einem belegten COM-Port oder am FTDI-VCP-Treiber. 1. Originale PSSC-GUI, Terminalprogramme und andere Chrome-Tabs mit serieller Verbindung schliessen. 2. Windows-Gerätemanager → Anschlüsse (COM & LPT): Das SSP3 muss als USB Serial Port (COMx) ohne Warnsymbol erscheinen. 3. Board kurz aus- und wieder einstecken und «Bekannten Port verbinden» erneut versuchen. Falls kein COM-Port vorhanden ist, FTDI-VCP-Treiber prüfen. Technischer Fehler: ${original}`;
   }
   return `USB-Verbindung nicht hergestellt (${serialPortInfo(port)}): ${original}`;
+ }
+ async function readBlePin(){
+  if(st.port||usbConnectBusy||demoEnabled)return;
+  let port,reader,writer;try{
+   port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});if(st.port||usbConnectBusy)return;usbConnectBusy=true;
+   await port.open({baudRate:115200});reader=port.readable.getReader();writer=port.writable.getWriter();await writer.write(new TextEncoder().encode('BLE PIN\r'));
+   let reply='';const timer=setTimeout(()=>reader.cancel().catch(()=>{}),2500);
+   try{while(reply.length<1024){const r=await reader.read();if(r.done)break;reply+=new TextDecoder().decode(r.value);if(/(?:^|[\r\n]):\r?\n$/.test(reply))break;}}finally{clearTimeout(timer);}
+   const pin=reply.match(/# BLE PIN ([1-9]\d{5})/);if(!pin)throw Error('Keine BLE-PIN-Antwort. V0.32 BLE Beta flashen.');show('connMsg','Bluetooth-PIN: '+pin[1]+' · Nur zur Kopplung verwenden.','success');
+  }catch(e){show('connMsg','Bluetooth-PIN: '+e.message,'error');}finally{try{reader?.releaseLock();writer?.releaseLock();if(port?.readable||port?.writable)await port.close();}catch{}usbConnectBusy=false;renderStatus();}
  }
  async function chooseBle(){
   if(!uiReady||demoEnabled||st.port||usbConnectBusy)return;
@@ -7879,7 +7893,7 @@ if(typeof document!=='undefined') (function UI(){
     Array.from($('baud').options).some(option=>option.value===confirmedSsp3Baud))
   $('baud').value=confirmedSsp3Baud;
  $('startRamMeasurement').addEventListener('click',()=>startRamMeasurement());
- $('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>auto());$('disconnect').addEventListener('click',()=>{autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>st.adapterNoReply?reopenSsp3Port():reinitializeSensor());
+ $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>auto());$('disconnect').addEventListener('click',()=>{autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>st.adapterNoReply?reopenSsp3Port():reinitializeSensor());
  $('sensorReconnectExport').addEventListener('click',()=>$('plcStartupLogExport').click());
  for(const [id,step] of [['brSupplyDown',-1],['brSupplyUp',1]]){
   $(id).addEventListener('click',()=>{

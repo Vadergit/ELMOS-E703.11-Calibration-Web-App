@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,session,dialog,shell,Menu,powerSaveBlocker}=require('electron');
+const {app,BrowserWindow,session,dialog,shell,Menu,powerSaveBlocker,ipcMain}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
 const {start,ORIGIN}=require('./server.cjs');
 const updates=require('./updates.cjs');
@@ -11,6 +11,7 @@ if(smoke){
 }
 if(smoke)setTimeout(()=>{console.error('Desktop smoke timed out');app.exit(1);},45000).unref();
 let main,server,blocker,info;
+const blePickerActive=new WeakSet();const bleSelected=new Set();
 const trusted=url=>{try{return new URL(url).origin===ORIGIN;}catch{return false;}};
 const webPreferences={contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false,spellcheck:false};
 function externalFor(url){
@@ -34,7 +35,14 @@ function configureContents(wc){
   openExternal(url,BrowserWindow.fromWebContents(wc));return {action:'deny'};
  });
  wc.on('will-attach-webview',e=>e.preventDefault());
- wc.on('select-bluetooth-device',(e,devices,callback)=>{e.preventDefault();if(!trusted(wc.getURL()))return callback('');const matches=devices.filter(d=>/^ELMOS-ESP32-/.test(d.deviceName||''));if(!matches.length)return;const buttons=['Abbrechen',...matches.map(d=>d.deviceName)];dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',message:'ELMOS Bluetooth-Programmer auswählen',buttons,defaultId:0,cancelId:0,noLink:true}).then(r=>callback(matches[r.response-1]?.deviceId||''),()=>callback(''));});
+ wc.on('select-bluetooth-device',(e,devices,callback)=>{
+  e.preventDefault();if(!trusted(wc.getURL()))return callback('');
+  const matches=devices.filter(d=>/^ELMOS-ESP32-/.test(d.deviceName||''));
+  if(!matches.length||blePickerActive.has(wc))return;
+  blePickerActive.add(wc);
+  const buttons=['Abbrechen',...matches.map(d=>d.deviceName)];
+  dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',message:'ELMOS Bluetooth-Programmer auswählen',buttons,defaultId:0,cancelId:0,noLink:true}).then(r=>{const id=matches[r.response-1]?.deviceId||'';if(id)bleSelected.add(id);callback(id);},()=>callback('')).finally(()=>blePickerActive.delete(wc));
+ });
 }
 function configureSession(s){
  const localRequest=(wc,origin,d)=>!!wc&&!wc.isDestroyed()&&trusted(wc.getURL())&&trusted(origin||d?.requestingUrl||d?.securityOrigin||wc.getURL());
@@ -50,6 +58,16 @@ function configureSession(s){
   if(!trusted(wc.getURL())||!ports.length){callback('');if(!ports.length&&!smoke)dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{message:'Keine verfügbaren seriellen Anschlüsse gefunden.',detail:'USB-Kabel, Treiber und andere Programme prüfen.',type:'info'}).catch(()=>{});return;}
   const buttons=['Abbrechen',...ports.map(p=>[p.displayName||p.portName||'Serieller Anschluss',p.vendorId&&p.productId?'USB '+p.vendorId+':'+p.productId:'',p.serialNumber||''].filter(Boolean).join(' · '))];
   dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',message:'Seriellen Anschluss auswählen',buttons,defaultId:0,cancelId:0,noLink:true}).then(r=>callback(r.response>0?ports[r.response-1]?.portId||'':''),()=>callback(''));
+ });
+ if(typeof s.setBluetoothPairingHandler==='function')s.setBluetoothPairingHandler((details,callback)=>{
+  if(!details.frame||!trusted(details.frame.url)||!bleSelected.has(details.deviceId)||details.pairingKind!=='providePin')return callback({confirmed:false});
+  const win=new BrowserWindow({parent:main,modal:true,width:380,height:250,resizable:false,show:false,title:'ELMOS Bluetooth PIN',webPreferences:{...webPreferences,preload:path.join(__dirname,'ble-pin-preload.cjs')}});
+  let done=false;
+  const finish=(response)=>{if(done)return;done=true;clearTimeout(timer);ipcMain.removeListener('elmos-ble-pin',receive);callback(response);if(!win.isDestroyed())win.close();};
+  const receive=(event,value)=>{if(event.sender!==win.webContents)return;finish(typeof value==='string'&&/^\d{6}$/.test(value)?{confirmed:true,pin:value}:{confirmed:false});};
+  const timer=setTimeout(()=>finish({confirmed:false}),60000);
+  ipcMain.on('elmos-ble-pin',receive);win.once('closed',()=>finish({confirmed:false}));
+  win.loadURL(ORIGIN+'/ble-pairing.html').then(()=>win.show(),()=>finish({confirmed:false}));
  });
  s.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!trusted(d.url)&&!(/^(data:|blob:|about:)/.test(d.url))}));
 }
