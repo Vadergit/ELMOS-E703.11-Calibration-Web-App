@@ -1168,7 +1168,8 @@ const ELMOS_EXPERT=(()=>{
    const head=el('div',undefined,'sc-head'),title=el('h2','Sensoren vergleichen');title.id='sensorCompareTitle';
    function leave(){if(busy)return false;if(searchScanning){++searchRun;searchScanning=false;renderSearch();}dialog.hidden=true;document.documentElement.classList.remove('sensor-compare-active');window.scrollTo(0,0);return true;}
    const close=button('Zurück zum EEPROM Viewer',leave);
-   const home=button('Aufgabenauswahl',()=>{if(leave())window.ELMOS_HOME_NAVIGATION?.requestHome?.()});
+   const home=button('Home',()=>{if(leave())window.ELMOS_HOME_NAVIGATION?.requestHome?.()},'guided-home-top');
+   const setHomeLabel=b=>{b.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span>';b.title='Zur Aufgabenauswahl';b.setAttribute('aria-label','Home');};setHomeLabel(home);
    head.append(title,close,home);dialog.append(head,el('p','Zwei Sensoren direkt vergleichen, optional einen dritten hinzufügen. Daten bleiben beim Sensorwechsel und beim Verlassen dieser Ansicht erhalten (bis zum Neuladen der App). Keine NVM-Programmierung oder Übernahme von Einstellungen.','muted small'));
    const slotArea=el('div',undefined,'sc-slots'),tools=el('div',undefined,'sc-tools'),status=el('p','', 'callout');
    status.setAttribute('role','status');status.setAttribute('aria-live','polite');
@@ -1181,7 +1182,8 @@ const ELMOS_EXPERT=(()=>{
    tools.append(add,remove,filter,clear,exports);const tables=el('div');dialog.append(slotArea,tools,status,tables);document.querySelector('.wrap').append(dialog);
    function openPage(origin='viewer'){
     if(busy||st.writing||st.nvmWorking||st.calTask)return false;
-    close.textContent=origin==='home'?'Zurück zur Aufgabenauswahl':'Zurück zum EEPROM Viewer';
+    close.classList.toggle('guided-home-top',origin==='home');
+    if(origin==='home')setHomeLabel(close);else{close.textContent='Zurück zum EEPROM Viewer';close.removeAttribute('title');close.removeAttribute('aria-label');}
     home.hidden=origin==='home';
     dialog.hidden=false;document.documentElement.classList.add('sensor-compare-active');render();window.scrollTo(0,0);return true;
    }
