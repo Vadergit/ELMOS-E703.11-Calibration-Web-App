@@ -292,8 +292,8 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionFirmwareOpen').addEventListener('click',()=>{
    if(!connectionBusy&&!state().connectionBusy)$('programmerOpen')?.click();
   });
-  $('gwConnectionTransport').addEventListener('change',()=>{ $('gwBleFeedback').hidden=true;updateConnectionChoices();renderConnectionStatus(); });
-  $('gwConnectionBlePin').addEventListener('click',async()=>{const feedback=$('gwBleFeedback');feedback.hidden=false;feedback.textContent='Bluetooth-PIN wird gelesen …';try{feedback.textContent='Bluetooth-PIN: '+await window.ELMOS_GUIDED_API.readGuidedBlePin()+' · Bei der Kopplung eingeben.';}catch(e){feedback.textContent='Bluetooth-PIN: '+e.message;}});
+  $('gwConnectionTransport').addEventListener('change',()=>{ updateConnectionChoices();renderConnectionStatus(); });
+  $('gwConnectionBlePin').addEventListener('click',async()=>{const feedback=$('gwBleFeedback');feedback.hidden=false;feedback.textContent='Bluetooth-PIN wird gelesen …';try{const result=await window.ELMOS_GUIDED_API.readGuidedBlePin();feedback.textContent='Bluetooth-PIN: '+result.pin+' · Bei der Kopplung eingeben.'+(result.status?' · '+result.status:'');}catch(e){feedback.textContent='Bluetooth-PIN: '+e.message;}});
   $('gwConnectionBleScan').addEventListener('click',()=>connectGuidedSensor(true,true));
   $('gwConnectionAdapter').addEventListener('change',updateConnectionChoices);
   $('gwConnectionInterface').addEventListener('change',updateConnectionChoices);
@@ -948,7 +948,7 @@ const ELMOS_GUIDED=(()=>{
   const bleSupported=!!window.ELMOS_BLE?.available();
   $('gwTransportActive').textContent=usb?(bleActive?'Bluetooth LE · BETA':'USB'):'Nicht verbunden';
   $('gwConnectionTransport').disabled=!!working;
-  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.32\b/.test(s.programmerInfo?.firmware||'');
+  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.(32|33)\b/.test(s.programmerInfo?.firmware||'');
   $('gwConnectionBleScan').hidden=!bleSelected;$('gwConnectionBleScan').disabled=!!working||!bleSupported;
   $('gwConnectionChoose').textContent=bleSelected?'Bluetooth-Gerät suchen':'Anderen USB-Port auswählen';
   const ssp3=usb&&s.adapter==='ssp3'&&s.iface==='plc';
