@@ -23,6 +23,7 @@
   "build": {
     "appId": "ch.elmos.calibration.desktop",
     "asar": true,
+    "icon": "build/icon.png",
     "files": [
       "main.cjs",
       "server.cjs",
