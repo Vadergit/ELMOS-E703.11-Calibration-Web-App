@@ -1,3 +1,8 @@
+## v0.7.400 – Bluetooth-Sensor-Auto-Reconnect
+
+- Automatische Sensor-Neuinitialisierung funktioniert auch bei weiterhin verbundener, bestätigter Bluetooth-Bridge. Keine USB-Portsuche bei Bluetooth-Auswahl. Die bestehende Opt-in-Einstellung und Schreibschutzregeln bleiben erhalten.
+- BLE-Wiederverbindungsversuche warten bei vorübergehend belegter Kommunikation, statt den Retry stillschweigend abzubrechen. Status und Diagnose benennen die tatsächliche Verbindungsart. Keine automatische Fortsetzung von Abgleichen oder NVM-Schreibvorgängen.
+
 ## v0.7.399 – Verbindungsart merken
 
 - USB/Bluetooth-Auswahl wird unabhängig vom gekoppelten Gerät lokal gespeichert und auf der Aufgabenauswahl sowie unter Verbindung & Diagnose wiederhergestellt. Bei Bluetooth kein automatischer USB-Verbindungsversuch. Startseite zeigt passende Verbindungsschaltfläche; Auto-Reconnect weiterhin abhängig von Browserfreigabe und Einstellung.

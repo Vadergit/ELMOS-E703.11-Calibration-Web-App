@@ -189,20 +189,23 @@ if(typeof document!=='undefined') (function UI(){
  function setPreferredTransport(value){if(value!=='usb'&&value!=='ble')return;lsSet(transportPreferenceKey,value);if(value==='usb')cancelBleRetry();else cancelAutoReconnect();}
  let bleRetryTimer=null,bleRetryGeneration=0,bleRetryPort=null,bleRetryBusy=false;
  function cancelBleRetry(){clearTimeout(bleRetryTimer);bleRetryTimer=null;bleRetryGeneration++;bleRetryPort=null;}
- function bleRetrySafe(){return preferredTransport()==='ble'&&uiReady&&autoReconnectEnabled&&!demoEnabled&&!autoReconnectBlocked()&&!window.ELMOS_ARCHIVE?.active&&!$('sscRecoveryDialog')?.open&&!$('plcStabilityDialog')?.open&&!programmerBusy&&!programmerViewOpen&&!recoveryBlocked()&&!recoveryNeedsRefresh;}
+ function bleRetrySafe(){return preferredTransport()==='ble'&&uiReady&&autoReconnectEnabled&&!demoEnabled&&!window.ELMOS_ARCHIVE?.active&&!$('sscRecoveryDialog')?.open&&!$('plcStabilityDialog')?.open&&!programmerBusy&&!programmerViewOpen&&!recoveryBlocked()&&!recoveryNeedsRefresh;}
  function scheduleBleRetry(port=null){
   cancelBleRetry();bleRetryPort=port;const generation=bleRetryGeneration;let tries=0;
   const run=async()=>{
-   if(generation!==bleRetryGeneration||!bleRetrySafe()||bleRetryBusy)return;
+   if(generation!==bleRetryGeneration||!bleRetrySafe())return;
    if(st.port&&(st.port.transport!=='ble'||st.readerAlive))return;
+   if(autoReconnectBlocked()||autoReconnectBusy||bleRetryBusy){bleRetryTimer=setTimeout(run,1800);return;}
    bleRetryBusy=true;tries++;let target=bleRetryPort;
    try{
     if(!target)target=await window.ELMOS_BLE?.known?.(lsGet(bleRememberKey));
     if(generation!==bleRetryGeneration||!bleRetrySafe())return;
+    if(autoReconnectBlocked()||autoReconnectBusy){bleRetryTimer=setTimeout(run,1800);return;}
     if(!target){show('connMsg','Bluetooth-Gerät nicht freigegeben. Bitte einmal manuell auswählen.','warn');return;}
     bleRetryPort=target;
     if(st.port){if(!await disconnect())return;}
     if(generation!==bleRetryGeneration||!bleRetrySafe()||st.port)return;
+    if(autoReconnectBlocked()||autoReconnectBusy){bleRetryTimer=setTimeout(run,1800);return;}
     erasePoints();st.calfit=null;st.calImage=null;st.programmedSnapshot=null;window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:true,preserveView:true});
     show('connMsg','Bluetooth wird erneut verbunden ('+tries+'/5) …');
     await connect(target);
@@ -239,8 +242,10 @@ if(typeof document!=='undefined') (function UI(){
  }
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  if(st.port?.transport==='ble'||preferredTransport()==='ble')return false;
-  return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
+  // BLE reconnects an already confirmed adapter's sensor, never a USB port.
+  const ble=preferredTransport()==='ble'||st.port?.transport==='ble';
+  const transportReady=ble?!!(st.port?.transport==='ble'&&st.readerAlive&&st.programmerConfirmed):webSerialAvailable();
+  return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -276,12 +281,12 @@ if(typeof document!=='undefined') (function UI(){
      logging('Auto-Connect: vollständige Bridge-Neuinitialisierung wie manuell; bei Bedarf temporäre PLC-RAM-Freigabe.');
      await firmware();
      await selectChipInterface();
-     if(st.port!==port||st.closing)throw Error('USB-Verbindung während Auto-Connect unterbrochen.');
-     if(!await bridgeHello())throw Error('USB-Bridge nicht bereit.');
+     if(st.port!==port||st.closing||!st.readerAlive)throw Error(activeTransportLabel(port)+'-Verbindung während Auto-Connect unterbrochen.');
+     if(!await bridgeHello())throw Error(activeTransportLabel(port)+'-Bridge nicht bereit.');
      await connectBridgeChip();
     }else await detect({requireUid:true});
     if(!st.chip||!st.uid?.hex)throw Error('Chipkennung beim Auto-Connect nicht bestätigt.');
-    logging('Auto-Connect: Sensor-UID '+st.uid.hex+' über USB bestätigt.');
+    logging('Auto-Connect: Sensor-UID '+st.uid.hex+' über '+activeTransportLabel()+' bestätigt.');
    }else if(!st.port){
     const ports=await navigator.serial.getPorts();
     const matches=ports.filter(port=>{
@@ -455,8 +460,8 @@ if(typeof document!=='undefined') (function UI(){
    const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold&&!programmerAwaitingFirmware()&&!recoveryOpen;
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
-   const autoText=ble?'Bluetooth · Auto-Reconnect im Leerlauf bei aktivierter Einstellung; laufende Abgleiche werden nicht automatisch fortgesetzt.':recoveryOpen?'Auto-Connect pausiert · SSC Recovery geöffnet.':stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
-    'Auto-Connect: Aktiv · Sensorerkennung läuft im Hintergrund.'+
+   const autoText=ble&&!st.readerAlive?(autoReconnectEnabled?'Bluetooth unterbrochen · Wiederverbindung im Leerlauf.':'Bluetooth unterbrochen · Auto-Connect aus.'):recoveryOpen?'Auto-Connect pausiert · SSC Recovery geöffnet.':stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+    'Auto-Connect: Aktiv · Sensorerkennung über '+transport+' läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
    if(autoInfo.textContent!==autoText)autoInfo.textContent=autoText;
@@ -4422,7 +4427,7 @@ if(typeof document!=='undefined') (function UI(){
   seriesOfferKey=null;
   window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:false});
   window.ELMOS_ARCHIVE?.interrupted('Sensor-Kommunikation abgebrochen: '+reason);
-  show('connMsg','Kommunikation zum E703.11 fehlgeschlagen. Der Sensor ist nicht mehr erreichbar. SSP3 bleibt über USB verbunden. Nach dem Anschliessen «Sensor neu initialisieren» wählen. Aktive Schreibfreigaben wurden zurückgesetzt. Gesicherte Messpunkte können nach Prüfung desselben Chips wiederhergestellt werden.','warn');
+  show('connMsg','Kommunikation zum E703.11 fehlgeschlagen. Der Sensor ist nicht mehr erreichbar. '+(st.bridgeBoard||'Programmer')+' bleibt über '+activeTransportLabel()+' verbunden. '+(autoReconnectEnabled&&!autoReconnectSuppressed?'Automatische Sensorerkennung im Leerlauf.':'Nach dem Anschliessen «Sensor neu initialisieren» wählen.')+' Aktive Schreibfreigaben wurden zurückgesetzt. Gesicherte Messpunkte können nach Prüfung desselben Chips wiederhergestellt werden.','warn');
   show('adcMsg','Sensor nicht verbunden. Keine aktuellen Messwerte.','warn');
   renderStatus();
   scheduleAutoReconnect();
@@ -4618,7 +4623,7 @@ if(typeof document!=='undefined') (function UI(){
   reconnectSsp3OnUsb=port.transport!=='ble';
   stabilityReconnectHold=false;
   st.port=port;st.mode='usb';st.sensorLost=false;st.adapterNoReply=false;
-  autoReconnectSuppressed=port.transport==='ble';cancelAutoReconnect();
+  autoReconnectSuppressed=false;cancelAutoReconnect();
   autoPortInfo=port?.getInfo?.()||null;
   st.liveUserIdProof=null;
   resetNvmUserId();clearNvmWriteFeedback();
