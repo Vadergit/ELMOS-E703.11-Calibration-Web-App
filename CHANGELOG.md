@@ -1,3 +1,7 @@
+## v0.7.406 – BLE-NVM-Kontrolllesungen bündeln
+
+- Bei bestätigter v0.38-Blocklese-Capability werden unmittelbar aufeinanderfolgende NVM-Kontrollwörter in derselben Reihenfolge gemeinsam gelesen. Alle ursprünglichen Einzelwertvergleiche, UID-, CRC- und Bootprüfungen bleiben erhalten. USB und ältere Firmware bleiben unverändert. Hardware-Zeitvergleich ausstehend.
+
 ## v0.7.404 – Optionale schnelle BLE-NVM-Blocklesung
 
 - Mit ESP32 V0.38 TEST und bestätigter Capability NVM_READ_BLOCK_V1 liest die frische Kalibrierung in Blöcken von acht Wörtern. Wiederholungslesungen, CRC8/CRC16, UID und Bootregister bleiben Pflicht. Ältere Firmware und Lab-Pfade bleiben unverändert.

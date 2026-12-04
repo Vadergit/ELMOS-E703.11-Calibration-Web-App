@@ -5173,7 +5173,21 @@ if(typeof document!=='undefined') (function UI(){
    if(factoryCRC!==factoryHigh)throw Error(`Werks-CRC8 stimmt nicht: 0x${h(factoryCRC)} statt 0x${h(factoryHigh)}. Programmierung gesperrt.`);
    const checkIndices=[0,1,15,16,17,18,19,20,22,CAL.SVDD_INDEX,28,63];let checked=0;
    options?.onPhase?.('NVM-Kontrolllesungen',0,checkIndices.length);
-   for(const index of checkIndices){if((fastBle?(await readBlock(index,1))[0]:await nvmReadWord(index*2,read))!==words[index])throw Error('NVM bei Wiederholungslesung unstabil (Wort '+index+')');checked++;progress.update('NVM-Kontrolllesungen',checked,checkIndices.length);options?.onPhase?.('NVM-Kontrolllesungen',checked,checkIndices.length);}
+   // Preserve the exact independent check sequence, but combine consecutive
+   // addresses into existing UID-checked BLE blocks (max. eight words).
+   const confirmWord=(index,value)=>{
+    if(value!==words[index])throw Error('NVM bei Wiederholungslesung unstabil (Wort '+index+')');
+    checked++;progress.update('NVM-Kontrolllesungen',checked,checkIndices.length);options?.onPhase?.('NVM-Kontrolllesungen',checked,checkIndices.length);
+   };
+   for(let i=0;i<checkIndices.length;){
+    const index=checkIndices[i];
+    if(!fastBle){confirmWord(index,await nvmReadWord(index*2,read));i++;continue;}
+    let count=1;
+    while(count<8&&i+count<checkIndices.length&&checkIndices[i+count]===index+count)count++;
+    const block=await readBlock(index,count);
+    for(let j=0;j<count;j++)confirmWord(checkIndices[i+j],block[j]);
+    i+=count;
+   }
    options?.onPhase?.('Chip-ID und Bootregister bestätigen');progress.update('Chip-ID und Bootregister bestätigen');
    const after=await bootSnapshot(read);if(!sameBoot(before,after))throw Error('Bootregister haben sich beim NVM-Lesen verändert');
    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||st.sensorLost)
