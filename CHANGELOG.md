@@ -1,3 +1,8 @@
+## v0.7.402 – Bluetooth-Wiederverbindung bei offenem, aber unresponsive Adapter
+
+- BLE-Reconnect erkennt auch einen offenen Lesekanal ohne gültige Adapterantwort. Automatische Wiederverbindung bleibt bei aktivierter Einstellung und sicherem Leerlauf mit maximal 15 s Pause zwischen Versuchen aktiv; keine USB-Suche, kein NVM-Schreibretry. Manuelle Trennung und Wechsel auf USB beenden die Wiederverbindung.
+- Sensor-only-Reconnect und Adapter-Reconnect werden getrennt behandelt; fehlgeschlagener Adapter-Handshake löst den Adapter-Reconnect aus.
+
 ## v0.7.401 – Ruhiger Bluetooth-Reconnect
 
 - Automatische BLE-Wiederverbindung ohne blockierenden Fortschrittsdialog und mit Ansichtserhalt auch bei reinem Sensorverlust. Optionale NVM-Anzeigeprofilprüfung wird beim automatischen Adapter-Reconnect zurückgestellt (Digits bis bestätigter Profilprüfung).

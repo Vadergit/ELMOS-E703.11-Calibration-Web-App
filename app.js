@@ -194,7 +194,7 @@ if(typeof document!=='undefined') (function UI(){
   cancelBleRetry();bleRetryPort=port;const generation=bleRetryGeneration;let tries=0;
   const run=async()=>{
    if(generation!==bleRetryGeneration||!bleRetrySafe())return;
-   if(st.port&&(st.port.transport!=='ble'||st.readerAlive))return;
+   if(st.port&&(st.port.transport!=='ble'||(st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply)))return;
    if(autoReconnectBlocked()||autoReconnectBusy||bleRetryBusy){bleRetryTimer=setTimeout(run,1800);return;}
    bleRetryBusy=true;tries++;let target=bleRetryPort;
    try{
@@ -203,16 +203,16 @@ if(typeof document!=='undefined') (function UI(){
     if(autoReconnectBlocked()||autoReconnectBusy){bleRetryTimer=setTimeout(run,1800);return;}
     if(!target){show('connMsg','Bluetooth-Gerät nicht freigegeben. Bitte einmal manuell auswählen.','warn');return;}
     bleRetryPort=target;
-    if(st.port){if(!await disconnect())return;}
+    if(st.port){if(!await disconnect()){bleRetryTimer=setTimeout(run,1800);return;}}
     if(generation!==bleRetryGeneration||!bleRetrySafe()||st.port)return;
     if(autoReconnectBlocked()||autoReconnectBusy){bleRetryTimer=setTimeout(run,1800);return;}
     erasePoints();st.calfit=null;st.calImage=null;st.programmedSnapshot=null;window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:true,preserveView:true});
-    show('connMsg','Bluetooth wird erneut verbunden ('+tries+'/5) …');
+    show('connMsg','Bluetooth wird erneut verbunden (Versuch '+tries+') …');
     await connect(target,{background:true});
-    if(st.port===target&&st.readerAlive&&st.programmerConfirmed){show('connMsg','Bluetooth wieder verbunden. Aktuelle Ansicht bleibt erhalten; Sensorzustand neu prüfen.','success');return;}
+    if(st.port===target&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply){show('connMsg','Bluetooth wieder verbunden. Aktuelle Ansicht bleibt erhalten; Sensorzustand neu prüfen.','success');return;}
     if(st.port===target)await disconnect();
     throw Error('Programmer nicht bestätigt');
-   }catch(e){if(generation===bleRetryGeneration){show('connMsg','Bluetooth-Reconnect: '+e.message+(tries>=5?' · Gerät manuell neu verbinden.':''),'warn');if(tries<5)bleRetryTimer=setTimeout(run,Math.min(15000,2000*tries));}}
+   }catch(e){if(generation===bleRetryGeneration){show('connMsg','Bluetooth-Reconnect: '+e.message+' · weiterer Versuch folgt im Leerlauf.','warn');bleRetryTimer=setTimeout(run,Math.min(15000,2000*tries));}}
    finally{bleRetryBusy=false;}
   };bleRetryTimer=setTimeout(run,1800);
  }
@@ -244,7 +244,7 @@ if(typeof document!=='undefined') (function UI(){
  function mayAutoReconnect(){
   // BLE reconnects an already confirmed adapter's sensor, never a USB port.
   const ble=preferredTransport()==='ble'||st.port?.transport==='ble';
-  const transportReady=ble?!!(st.port?.transport==='ble'&&st.readerAlive&&st.programmerConfirmed):webSerialAvailable();
+  const transportReady=ble?!!(st.port?.transport==='ble'&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply):webSerialAvailable();
   return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
@@ -304,6 +304,7 @@ if(typeof document!=='undefined') (function UI(){
    autoReconnectLastError=String(error.message||error);
    logging('Auto-Connect: Noch kein Sensor erkannt: '+autoReconnectLastError);
    st.chip=false;st.sensorLost=true;st.uid=null;stopLive();renderStatus();
+   if(st.port?.transport==='ble'&&(st.adapterNoReply||!st.readerAlive)&&!bleRetryBusy&&bleRetrySafe())scheduleBleRetry(st.port);
   }finally{
    autoReconnectBusy=false;
    renderStatus();
@@ -4526,7 +4527,8 @@ if(typeof document!=='undefined') (function UI(){
   if(st.writing||st.calTask||st.nvmWorking||st.powerCycleRunning||st.magicRunning||st.afeWriteActive){
    show('connMsg',transport+'-Verbindung erst nach Abschluss laufender Chipvorgänge neu öffnen.','warn');return;
   }
-  if(usbConnectBusy)return;
+  if(usbConnectBusy||bleRetryBusy)return;
+  if(port.transport==='ble')cancelBleRetry();
   cancelAutoReconnect();
   if(autoReconnectBusy&&autoReconnectPromise)await Promise.race([autoReconnectPromise.catch(()=>{}),sleep(9000)]);
   if(autoReconnectBusy||st.port!==port||st.closing)return;
@@ -4726,7 +4728,10 @@ if(typeof document!=='undefined') (function UI(){
    }else show('connMsg','USB offen. Initialisierung fehlgeschlagen: '+e.message,'warn');
   }finally{
    // Also recover after the USB bridge connected with no DUT attached yet.
-   if(st.port===port&&!st.closing&&(!st.chip||!st.uid?.hex))scheduleAutoReconnect(2800);
+   if(st.port===port&&!st.closing&&(!st.chip||!st.uid?.hex)){
+     if(port.transport==='ble'&&(st.adapterNoReply||!st.readerAlive||!st.programmerConfirmed)){if(!bleRetryBusy&&bleRetrySafe())scheduleBleRetry(port);}
+     else scheduleAutoReconnect(2800);
+    }
   }
   renderStatus();
  }
