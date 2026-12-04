@@ -185,7 +185,7 @@ const ELMOS_GUIDED=(()=>{
     '<label id="gwConnectionPowerWrap" class="gw-connection-power" hidden><input id="gwConnectionPowerCycle" type="checkbox" checked disabled> Sensorversorgung automatisch gesteuert (ESP32 GPIO10 / Pro Micro D7)</label>'+
     '<p id="gwConnectionPowerHint" class="gw-connection-hint" hidden>Der integrierte Lastschalter ermöglicht den automatischen Sensorneustart. Kein zusätzliches NVM-Schreiben.</p>'+
     '<div class="gw-panel-actions"><button id="gwConnectionApply" class="primary" type="button">Protokoll übernehmen &amp; verbinden</button><button id="gwConnectionChoose" type="button">Anderen USB-Port auswählen</button></div><p class="gw-connection-hint">Ein neuer Sensor erhält eine neue Chip-UID-Prüfung. Ein bisheriger Abgleich wird vor dem Wechsel separat abgeschlossen oder als unvollständig archiviert. Keine NVM-Programmierung.</p>'+
-    '<div class="gw-alert" id="gwConnectionStatus" role="status">Verbindungsstatus wird abgefragt.</div></section>'+
+    '<div class="gw-alert" id="gwConnectionStatus" role="status" hidden></div></section>'+
     '<section class="gw-tile gw-connection-firmware"><h3>Programmer &amp; Firmware</h3><p>Firmware für ESP32-C3 SuperMini und Arduino Pro Micro direkt im Kalibrierassistenten verwalten.</p>'+
     '<div class="gw-fields" aria-label="Erkannter Programmer"><div><small class="muted">Angeschlossener Programmer</small><div><strong id="gwDetectedProgrammer">—</strong></div></div><div><small class="muted">Installierte Firmware</small><div><strong id="gwDetectedFirmware">—</strong></div></div></div>'+
     '<div class="gw-panel-actions"><button type="button" id="gwConnectionFirmwareOpen">Firmware aktualisieren</button></div><p id="gwConnectionFirmwareHint" class="gw-connection-hint">Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.</p></section>'+
@@ -960,9 +960,13 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionFirmwareOpen').disabled=!!working||original||info.status==='demo';
   $('gwConnectionFirmwareHint').textContent=original?'Für ein DIY-Firmwareupdate zuerst den Original-SSP3 trennen.':'Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.';
   const status=$('gwConnectionStatus');
-  status.className='gw-alert '+(connected?'success':usb?'warn':'');
-  status.textContent=(connected?'Sensor erkannt, UID '+(s.uid||'nicht bekannt')+'. ':s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':usb?'USB-Adapter verbunden, Sensor nicht erkannt. ':'Noch kein USB-Adapter verbunden. ')+
-   (usb&&info.status!=='confirmed'?'Programmer noch nicht bestätigt. ':'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'');
+  // The header already shows normal connection state. Reserve the alert for actual faults.
+  const showFault=usb&&!connected&&!working;
+  status.hidden=!showFault;
+  status.className='gw-alert error';
+  status.textContent=showFault?((s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':'USB-Adapter verbunden, Sensor nicht erkannt. ')+
+   (info.status!=='confirmed'?'Programmer noch nicht bestätigt. ':'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'')):'';
+  $('gwConnectionApply').textContent=connectionBusy?'Bitte warten …':'Protokoll übernehmen & verbinden';
   for(const id of ['gwConnectionApply','gwConnectionChoose','gwConnectionReinit','gwConnectionDiagnose','gwConnectionStartup','gwConnectionMagic'])
    $(id).disabled=working;
   $('gwConnectionReinit').disabled=working||!usb;
@@ -978,14 +982,14 @@ const ELMOS_GUIDED=(()=>{
   if(!api?.connectGuided) return msg('Verbindungssteuerung nicht verfügbar. Bitte die App neu laden.','error');
   if((s.chip||s.activeArchive)&&!window.confirm('Der bisherige Sensorabgleich wird abgeschlossen oder als unvollständig archiviert. Alte Messpunkte und Schreibfreigaben werden verworfen. Sensor neu verbinden?'))return;
   connectionBusy=true;renderConnectionStatus();
-  msg('Sensor und Adapter werden mit den gewählten Einstellungen geprüft …','warn');
+  msg('');
   try{
    const result=await api.connectGuided({
     adapter:$('gwConnectionAdapter').value,iface:$('gwConnectionInterface').value,
     choosePort:!!selectPort
    });
    $('gwConnectionDiagnosticResult').hidden=true;
-   msg('Sensor '+result.uid+' über '+(result.iface==='plc'?'1-Wire':result.iface==='i2c'?'I²C':'SPI')+' erkannt. Du kannst einen neuen Abgleich starten.','success');
+   msg('');
    return true;
   }catch(error){$('gwConnectionDiagnostics').open=true;msg('Verbindung fehlgeschlagen: '+String(error.message||error),'error');return false}
   finally{connectionBusy=false;renderConnectionStatus();renderQuickConnect()}
@@ -997,20 +1001,21 @@ const ELMOS_GUIDED=(()=>{
   if(action==='export'){
    try{
     await api.guidedDiagnostic('export');
-    msg('USB-Protokoll wurde als JSON zum Herunterladen bereitgestellt.','success');
+    msg('');
    }catch(error){msg('USB-Protokoll-Export fehlgeschlagen: '+String(error.message||error),'error')}
    return;
   }
   connectionBusy=true;renderConnectionStatus();
+  msg('');
   const report=$('gwConnectionDiagnosticResult');
   if(action!=='export'){report.hidden=false;report.textContent='Lesende Diagnose läuft …'}
   try{
    const result=await api.guidedDiagnostic(action,{magicConfirmed:action==='magic'&&$('gwConnectionMagicConfirm').checked});
-   if(action==='export')msg('USB-Protokoll wurde als JSON zum Herunterladen bereitgestellt.','success');
+   if(action==='export')msg('');
    else{
     if(action==='magic')$('gwConnectionMagicConfirm').checked=false;
     report.hidden=false;report.textContent=String(result||'Diagnose beendet. Kein gültiger Sensor erkannt.');
-    msg(action==='startup'?'1-Wire-Lesetest abgeschlossen.':'Registerdiagnose abgeschlossen.','success');
+    msg('');
    }
   }catch(error){
    report.hidden=false;report.textContent=String(error.message||error);
