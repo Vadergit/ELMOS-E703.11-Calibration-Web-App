@@ -215,21 +215,23 @@ function chooseDisplayReference(profile,standard){
  }
  function calculate(words, opts={}) {
   if(!validWords(words))return {ok:false, error:'Es werden 64 vollständige NVM-Wörter benötigt.'};
+  const bridgeOnly=opts.bridgeOnly===true;
+  const singleTemperature=bridgeOnly&&words.slice(35,51).every((c,i)=>i%4===0||c===0);
   const pmin=Number(opts.pmin??0),pmax=Number(opts.pmax??6),
-   ta=Number(opts.ta??25),tb=Number(opts.tb??75),
-   vdd=Number(opts.vdd??5),limit=Number(opts.limit??resolveReference(words,null).limit),
+   ta=Number(opts.ta??25),tb=singleTemperature?ta:Number(opts.tb??75),
+   vdd=bridgeOnly?5:Number(opts.vdd??5),limit=Number(opts.limit??resolveReference(words,null).limit),
     pressureUnit=['bar','mbar','kPa','psi','%'].includes(opts.pressureUnit)?opts.pressureUnit:'bar';
   const explicitDsp=opts.dspMin!=null||opts.dspMax!=null;
    const dspMin=explicitDsp?opts.dspMin:-limit,dspMax=explicitDsp?opts.dspMax:limit;
    if(explicitDsp&&(!Number.isInteger(dspMin)||!Number.isInteger(dspMax)||dspMin< -32768||dspMax>32767||dspMin>=dspMax))
     return {ok:false,error:'DSP-Bereich: ganze Digits von −32’768 bis +32’767, Minimum kleiner als Maximum.'};
-   const rawInputs=[opts.adcT1,opts.adcT2].map(v=>v===null||v===undefined||v===''?null:Number(v));
+   const rawInputs=[opts.adcT1,singleTemperature?opts.adcT1:opts.adcT2].map(v=>v===null||v===undefined||v===''?null:Number(v));
   if(rawInputs.some(v=>v!==null&&(!Number.isInteger(v*2)||v< -32768||v>32767)))
    return {ok:false,error:'Optionale ADC_T-Messwerte müssen Digits in Schritten von 0,5 zwischen −32’768 und 32’767 sein.'};
   if(![pmin,pmax,ta,tb,vdd,limit].every(Number.isFinite)||!(pmin<pmax)||
-     !(ta<tb)||ta< -40||tb>125||vdd<2.7||vdd>5.5||
+     (!singleTemperature&&!(ta<tb))||ta< -40||ta>125||tb>125||vdd<2.7||vdd>5.5||
      (!explicitDsp&&(!Number.isInteger(limit)||limit<1000||limit>32000)))
-   return {ok:false,error:'Bereich prüfen: Druck max > min, Temperatur −40…125 °C mit T2 > T1, VDD 2,7…5,5 V und DSP-Endwert 1’000…32’000.'};
+   return {ok:false,error:bridgeOnly?'Bereich prüfen: Druck max > min, Temperatur −40…125 °C'+(singleTemperature?'':' mit T2 > T1')+' und DSP-Endwert 1’000…32’000.':'Bereich prüfen: Druck max > min, Temperatur −40…125 °C mit T2 > T1, VDD 2,7…5,5 V und DSP-Endwert 1’000…32’000.'};
   const w=words, warnings=[], cfg=w[16], afe=w[28],
    adcPreset=adcGainPreset(w),
    manualADC=opts.adcGain===null||opts.adcGain===undefined||opts.adcGain===''?null:Number(opts.adcGain);
@@ -259,7 +261,7 @@ function chooseDisplayReference(profile,standard){
   const tempCorrectionConstant=tcoeff.slice(1).every(c=>c===0);
   const pressureTempIndependent=scoeff.every((c,i)=>i%4===0||c===0);
   const temperatureAvailable=!tempCorrectionConstant;
-  const manualBoth=rawInputs.every(v=>v!==null);
+  const manualBoth=!singleTemperature&&rawInputs.every(v=>v!==null);
   // A fixed DSP_T can still identify the encoded reference temperature;
   // it does NOT indicate actual chip temperature or physical TK.
   const fixedTemperatureC=tempCorrectionConstant?(tempModel==='factory'?
@@ -303,7 +305,7 @@ function chooseDisplayReference(profile,standard){
   if(Math.abs(postGain)<1e-12)warnings.push('DSP-Nachskalierung mit Nullverstärkung verhindert die eindeutige Umkehr.');
   if(!(cfg&0x1000)&&tcoeff.slice(1).every(x=>Math.abs(x)<1e-12))warnings.push('Keine verwertbare Temperaturkennlinie: TK0/TKE sind aus diesem NVM nicht bestimmbar.');
   if(pressureTempIndependent && !temperatureAvailable)
-   warnings.push('Druckpolynom enthält keine temperaturabhängigen S-Koeffizienten: Druckwerte sind trotz konstantem DSP_T rückrechenbar. Die beiden Temperaturzeilen zeigen dasselbe Modell, keine gemessene Temperaturdrift.');
+   warnings.push('Druckpolynom enthält keine temperaturabhängigen S-Koeffizienten: Druckwerte sind trotz konstantem DSP_T rückrechenbar. '+(singleTemperature?'Keine zweite Bezugstemperatur erforderlich; keine gemessene Temperaturdrift.':'Die beiden Temperaturzeilen zeigen dasselbe Modell, keine gemessene Temperaturdrift.'));
   if(rawInputs.some(v=>v!==null))warnings.push('Gemessene ADC_T-Rohwerte benutzt: Temperaturbezug 1/2 muss zur zugehörigen Messung gehören. TK0/TKE bleiben Modellwerte, keine unabhängig gemessenen Kennwerte.');
   for(const [rowIndex,tempC] of [ta,tb].entries()){
    const dspTemp=(tempModel==='factory'?100*tempC:387.88*tempC-16485)/32768;
@@ -350,12 +352,12 @@ function chooseDisplayReference(profile,standard){
    return {digital:q*32768, volts:vdd*(q+1)/2, percent:(q+1)*50};
   };
   const analog=ain ? {low:out(dspMin/32768),high:out(dspMax/32768),mode:(cfg>>>9)&7,scaleEnabled,aoF,aoO}:null;
-  if(ain&&scaleEnabled&&Math.abs(aoF)<1e-12)
+  if(!bridgeOnly&&ain&&scaleEnabled&&Math.abs(aoF)<1e-12)
    warnings.push('AODO: scale_en ist aktiv, aber AODO_F=0x0000. Der ideale Analogausgang bleibt bei jedem Druck konstant auf '+fmt(analog.low.volts,4)+' V. Sensorstart, Fehlerreaktionen und tatsächliche Spannung separat prüfen.');
   if(post)warnings.push('DSP-Post-Scaling aktiv: ALARM_LO/HI werden vor der inversen Druckrechnung berücksichtigt.');
-  if(ain&&((analog.low.percent<10||analog.high.percent>90)))warnings.push('Analogausgang teilweise ausserhalb des spezifizierten linearen 10–90-%-VDD-Bereichs (ohne Clippingbetrachtung).');
-  if(cfg&0x80)warnings.push('AODO-Limitierung aktiv: berechnete Ausgangsspannungen zeigen den idealen Wert vor der Limitierung.');
-  if(cfg&0x100)warnings.push('AODO-Fehlerersatz aktiv: Fehlerzustände können einen anderen Ausgangswert erzwingen.');
+  if(!bridgeOnly&&ain&&((analog.low.percent<10||analog.high.percent>90)))warnings.push('Analogausgang teilweise ausserhalb des spezifizierten linearen 10–90-%-VDD-Bereichs (ohne Clippingbetrachtung).');
+  if(!bridgeOnly&&(cfg&0x80))warnings.push('AODO-Limitierung aktiv: berechnete Ausgangsspannungen zeigen den idealen Wert vor der Limitierung.');
+  if(!bridgeOnly&&(cfg&0x100))warnings.push('AODO-Fehlerersatz aktiv: Fehlerzustände können einen anderen Ausgangswert erzwingen.');
   if(scoeff.slice(8).some(v=>v!==0))warnings.push('Druck-Nichtlinearitätsanteile 2./3. Ordnung vorhanden: Angaben gelten für die eingestellten Endpunkte.');
   if(tempCorrectionConstant)warnings.push('DSP_T enthält nur T0 (konstante Temperatur). Absolute Temperaturen lassen sich daraus nicht zurückrechnen.'+
    (manualBoth?' Die manuell angegebenen ADC_T-Werte werden stattdessen für den Druckvergleich verwendet.':' TK0/TKE sind ohne zwei gemessene ADC_T-Werte nicht bestimmbar.'));
@@ -556,9 +558,10 @@ function chooseDisplayReference(profile,standard){
    });
    actions.appendChild(importFeedback);
    const grid=dom('div',undefined,'nvmrecon-grid');
+   const modelGrid=dom('div',undefined,'nvmrecon-grid');
    const fields=[['pmin','Druck min. [%]','0'],['pmax','Druck max. [%]','100'],
     ['ta','Temperatur 1 [°C]','25'],['tb','Temperatur 2 [°C]','75'],
-    ['vdd','VDD [V]','5'],['limit','DSP-Endwert',''],['adcGain','AADC manuell (optional)','']];
+    ['limit','DSP-Endwert',''],['adcGain','AADC manuell (optional)','']];
    for(const [key,title,value] of fields){
     const label=dom('label',title),input=dom('input');input.type='number';input.step=key==='limit'?'1':'any';
     input.value=value;input.dataset.key=key;label.dataset.profileKey=key;
@@ -567,7 +570,7 @@ function chooseDisplayReference(profile,standard){
      root._nvmState.opts[key]=key==='adcGain'?(input.value.trim()===''?null:Number(input.value)):Number(input.value);
      if(key==='limit')root._nvmState.limitEdited=true;draw(root)
     });
-    label.appendChild(input);grid.appendChild(label);
+    label.appendChild(input);(key==='adcGain'?modelGrid:grid).appendChild(label);
    }
    const modelLabel=dom('label','Temperaturmodell'),modelSelect=dom('select');
    for(const [value,name] of [['auto','Automatisch'],['an0203','AN0203-Abgleich'],['factory','Werkprofil 0,01 °C']]){
@@ -576,7 +579,7 @@ function chooseDisplayReference(profile,standard){
    modelSelect.addEventListener('change',()=>{root._nvmState.opts.tempModel=modelSelect.value;draw(root)});
    modelSelect.dataset.key='tempModel';
    modelLabel.dataset.profileKey='tempModel';
-   modelLabel.appendChild(modelSelect);grid.appendChild(modelLabel);
+   modelLabel.appendChild(modelSelect);modelGrid.appendChild(modelLabel);
    const digitalBox=dom('fieldset',undefined,'nvmrecon-digital-range');digitalBox.hidden=true;
    const digitalHeader=dom('div',undefined,'nvmrecon-digital-header');
    digitalHeader.append(dom('strong','Digitaler DSP-Bereich (I²C)'),dom('span','Automatische Übernahme','nvmrecon-digital-auto'));
@@ -647,7 +650,8 @@ function chooseDisplayReference(profile,standard){
    const pointList=dom('div',undefined,'nvmrecon-profile-points');
    profileDetails.append(profileStatus,unitLabel,profileToolbar,pointList);
    const advanced=dom('details',undefined,'nvmrecon-warnings nvmrecon-advanced');
-   advanced.appendChild(dom('summary','Erweitert: Gemessene Temperatur-ADC-Werte eingeben (optional)'));
+   advanced.appendChild(dom('summary','Erweitert: Temperaturmodell, AADC und gemessene ADC_T-Werte'));
+   advanced.appendChild(modelGrid);
    advanced.appendChild(dom('p','Wenn T0–T3 keine umkehrbare Temperaturkennlinie bilden, lassen sich die normierten Temperaturwerte direkt aus gemessenen ADC_T-Rohwerten berechnen. Für TK0/TKE sind zwei echte ADC_T-Messungen bei den eingetragenen Temperaturen erforderlich.','nvmrecon-muted'));
    const advancedGrid=dom('div',undefined,'nvmrecon-grid');
    for(const [key,labelText] of [['adcT1','ADC_T bei Temperatur 1 [Digits]'],['adcT2','ADC_T bei Temperatur 2 [Digits]']]){
@@ -746,8 +750,9 @@ function chooseDisplayReference(profile,standard){
     if(profile){
      state.profileLocked={...profile.fields};
      delete state.profileLocked.limit;
+     delete state.profileLocked.vdd;
      for(const [key,value] of Object.entries(state.profileLocked)){
-      if(!['pmin','pmax','ta','tb','vdd','adcT1','adcT2','tempModel','pressureUnit'].includes(key))continue;
+      if(!['pmin','pmax','ta','tb','adcT1','adcT2','tempModel','pressureUnit'].includes(key))continue;
       state.opts[key]=value;
      }
     }
@@ -783,15 +788,22 @@ function chooseDisplayReference(profile,standard){
   const limitLabel=root.querySelector('[data-profile-key="limit"]');if(limitLabel)limitLabel.hidden=isDigital;
   // Only fields explicitly provided by a profile are read-only. All other
   // references (including default end points) remain editable.
-  for(const key of ['pmin','pmax','ta','tb','vdd','limit','tempModel','adcT1','adcT2']){
+  const singleTemperature=!!words&&words.slice(35,51).every((c,i)=>i%4===0||c===0);
+  for(const key of ['pmin','pmax','ta','tb','limit','tempModel','adcT1','adcT2']){
    const control=root.querySelector('[data-key="'+key+'"]');
    if(!control)continue;
    const locked=profile&&Object.hasOwn(state.profileLocked,key)&&!state.profileOverride;
-   control.disabled=!!locked;
+   const unused=singleTemperature&&(key==='tb'||key==='adcT2');
+   control.disabled=!!locked||unused;
+   if(key==='tb'||key==='adcT2'){
+    if(unused)control.value='';
+    else if(control.dataset.unused==='true')control.value=state.opts[key]==null?'':String(state.opts[key]);
+    control.dataset.unused=String(unused);
+   }
    const label=control.closest('label');
    if(label){
-    label.classList.toggle('nvmrecon-profile-fixed',!!locked);
-    label.title=locked?'Fixwert aus '+profile.name+'. Über «Kalibrierprofil & Messpunkte» entsperren.':'';
+    label.classList.toggle('nvmrecon-profile-fixed',!!locked||unused);
+    label.title=unused?'Nicht benötigt: Druckabgleich ohne temperaturabhängige Koeffizienten.':locked?'Fixwert aus '+profile.name+'. Über «Kalibrierprofil & Messpunkte» entsperren.':'';
    }
   }
   for(const key of ['pmin','pmax']){
@@ -921,7 +933,7 @@ function chooseDisplayReference(profile,standard){
    status.replaceChildren(badge,name,hint);
   }
   if(!digitalRef&&!validLimit(state.opts.limit)){state.last=null;box.appendChild(dom('p','Kein verlässlicher DSP-Endwert verfügbar. Ohne passende Referenz oder ausdrücklich eingegebenen Endwert ist keine Brückenrückrechnung möglich.','nvmrecon-error'));return}
-  const r=calculate(words,state.opts);state.last=r;
+  const r=calculate(words,{...state.opts,bridgeOnly:true});state.last=r;
   if(!r.ok){box.appendChild(dom('p',r.error,'nvmrecon-error'));return}
   const gainText=r.settings.adcGainSource==='datasheet'?
    'ADC-Gain automatisch erkannt: AADC '+fmt(r.settings.adcGain,6)+' · '+(r.settings.adcGainProfile||'Datenblatt-Tabelle 7.5-1')+'.':
@@ -989,7 +1001,7 @@ function chooseDisplayReference(profile,standard){
   }
   const thead=dom('thead');thead.appendChild(head);table.appendChild(thead);
   const body=dom('tbody');
-  for(const r0 of r.rows){
+  for(const r0 of (singleTemperature?r.rows.slice(0,1):r.rows)){
    const row=dom('tr');
    [fmt(r0.tempC,1)+' °C',fmt(finite(r0.adcT)?r0.adcT*32768:null,0),
     fmt(r0.endpoints[0].adcDigits,0),fmt(r0.endpoints[1].adcDigits,0),fmt(r0.zero,5),fmt(r0.span,5)]
@@ -1014,17 +1026,6 @@ function chooseDisplayReference(profile,standard){
   raw.appendChild(dom('p','Temperatur-Koeffizienten: '+words.slice(51,55).map((w,i)=>'T'+i+'='+hex(w)).join(' · '),'nvmrecon-muted'));
   technical.appendChild(raw);
   box.appendChild(technical);
-  if(r.analog){
-   const ao=r.analog, section=dom('section',undefined,'nvmrecon-analog');
-   const info=dom('div',undefined,'nvmrecon-analog-main');
-   info.append(dom('span','Analogausgang · ideal, bei '+fmt(r.settings.vdd,2)+' V Versorgung','nvmrecon-analog-label'),
-    dom('strong',fmt(ao.low.volts,3)+' → '+fmt(ao.high.volts,3)+' V','nvmrecon-analog-value'));
-   const other=dom('span',ao.scaleEnabled?'AODO_F '+fmt(ao.aoF,5)+' · AODO_O '+fmt(ao.aoO,5):'Ausgangsskalierung nicht aktiv','nvmrecon-analog-meta');
-   section.append(info,other,formulaButton(root,'analog','Analogausgang'));
-   if(ao.scaleEnabled && Math.abs(ao.aoF)<1e-12)
-    section.appendChild(dom('span','Faktor 0 · Ausgang rechnerisch konstant','nvmrecon-analog-alert'));
-   box.appendChild(section);
-  }
   const warnings=dom('details',undefined,'nvmrecon-warnings nvmrecon-diagnostics');
   warnings.open=!r.hasPhysical;
   warnings.appendChild(dom('summary',r.warnings.length+' Hinweise / Gültigkeitsgrenzen'));
