@@ -180,11 +180,11 @@ const ELMOS_GUIDED=(()=>{
     '<div class="gw-columns gw-finish-bottom"><section class="gw-tile"><div class="gw-section-head"><div><h3>Signalverlauf</h3><p>ADC_S im Zeitverlauf · letzte 60 Sekunden</p></div></div><div id="gwFinishChartHost" class="gw-finish-chart"></div></section><section class="gw-tile gw-finish-checklist"><h3>Abgleich und Freigabe</h3><div id="gwFinishCompletion" class="gw-alert">NVM-Status prüfen.</div><p id="gwFinishConfig">Gewünschte Ausgangseinstellungen werden hier als Sollwerte dargestellt.</p><p id="gwFinishWarning" class="gw-finish-warning">Vor der Freigabe den Ausgang mit einem Messgerät prüfen. Die Anzeige ersetzt keinen Hardwaretest.</p><div class="gw-panel-actions" id="gwPostBoot"></div><details class="gw-finish-more"><summary>Weitere Optionen</summary><button class="gw-secondary-link" id="gwBackClassic" type="button">Zur Expertenansicht wechseln</button></details></section></div></div>'+
    '<section id="gwSwapPage" class="gw-swap-layout" hidden><div class="gw-tile gw-swap-instructions"><h3>Sensor wechseln</h3><ol><li>Stecke den fertig abgeglichenen Sensor ab.</li><li>Schliesse den nächsten Sensor am Programmieradapter an.</li><li>Klicke auf «Neuen Sensor verbinden».</li></ol><p>Der Assistent übernimmt die rechts ausgewählten Einstellungen. Danach prüfst du das Frontend und nimmst neue Messwerte auf.</p><p>Messwerte und DSP-Koeffizienten werden immer neu ermittelt.</p><div class="gw-panel-actions"><button id="gwSwapConnect" class="primary" type="button">Neuen Sensor verbinden</button><button id="gwSwapChoose" type="button" hidden>USB-Port auswählen</button><button id="gwSwapCancel" type="button">Serie abbrechen</button></div></div><div class="gw-tile gw-swap-settings"><fieldset class="gw-series-options"><legend>Vom vorherigen Sensor übernehmen</legend><p>Häkchen = übernehmen. Die Auswahl wird gespeichert.</p><div class="gw-series-grid">'+seriesOptionMarkup()+'</div></fieldset></div></section>'+
    '<section id="gwConnectionPage" class="gw-page gw-connection-page" hidden><div class="gw-columns gw-connection-layout">'+
-    '<section class="gw-tile"><h3>USB-Adapter und Chip-Protokoll</h3><p>Bei einem anderen Sensor kannst du 1-Wire, I²C oder SPI auswählen, ohne in die klassische Ansicht zu wechseln. Der bisherige USB-Port wird sicher geschlossen und mit dem neuen Protokoll neu initialisiert.</p>'+
+    '<section class="gw-tile"><h3>Verbindung und Chip-Protokoll</h3><p>USB oder Bluetooth wählen. Beim Wechsel wird die bisherige Verbindung sicher geschlossen und der Sensor neu erkannt.</p><div class="gw-fields"><label>Verbindungsart<select id="gwConnectionTransport"><option value="usb">USB (Kabel)</option><option value="ble">Bluetooth LE (BETA)</option></select></label><div><small class="muted">Aktive Verbindung</small><div><strong id="gwTransportActive">Nicht verbunden</strong></div></div></div>'+
     '<div class="gw-fields"><label>Programmieradapter<select id="gwConnectionAdapter"><option value="auto">Automatisch erkennen</option><option value="ssp3">Original ELMOS SSP3</option><option value="bridge">ESP32-C3 / Pro Micro</option></select></label><label>Chip-Schnittstelle<select id="gwConnectionInterface"><option value="plc">1-Wire · AODO</option><option value="i2c">I²C · SCL/SDA</option><option value="spi">SPI · Testmodus (SSP3)</option></select></label></div>'+ 
     '<label id="gwConnectionPowerWrap" class="gw-connection-power" hidden><input id="gwConnectionPowerCycle" type="checkbox" checked disabled> Sensorversorgung automatisch gesteuert (ESP32 GPIO10 / Pro Micro D7)</label>'+
     '<p id="gwConnectionPowerHint" class="gw-connection-hint" hidden>Der integrierte Lastschalter ermöglicht den automatischen Sensorneustart. Kein zusätzliches NVM-Schreiben.</p>'+
-    '<div class="gw-panel-actions"><button id="gwConnectionApply" class="primary" type="button">Protokoll übernehmen &amp; verbinden</button><button id="gwConnectionChoose" type="button">Anderen USB-Port auswählen</button></div><p class="gw-connection-hint">Ein neuer Sensor erhält eine neue Chip-UID-Prüfung. Ein bisheriger Abgleich wird vor dem Wechsel separat abgeschlossen oder als unvollständig archiviert. Keine NVM-Programmierung.</p>'+
+    '<div class="gw-panel-actions"><button id="gwConnectionApply" class="primary" type="button">Protokoll übernehmen &amp; verbinden</button><button id="gwConnectionChoose" type="button">Anderen USB-Port auswählen</button><button id="gwConnectionBlePin" type="button">Bluetooth-PIN über USB lesen</button><button id="gwConnectionBleScan" type="button" hidden>Erweiterte Bluetooth-Suche</button></div><p id="gwBleFeedback" role="status" class="gw-connection-hint" hidden></p><p class="gw-connection-hint">Ein neuer Sensor erhält eine neue Chip-UID-Prüfung. Ein bisheriger Abgleich wird vor dem Wechsel separat abgeschlossen oder als unvollständig archiviert. Keine NVM-Programmierung.</p>'+
     '<div class="gw-alert" id="gwConnectionStatus" role="status" hidden></div></section>'+
     '<section class="gw-tile gw-connection-firmware"><h3>Programmer &amp; Firmware</h3><p>Firmware für ESP32-C3 SuperMini und Arduino Pro Micro direkt im Kalibrierassistenten verwalten.</p>'+
     '<div class="gw-fields" aria-label="Erkannter Programmer"><div><small class="muted">Angeschlossener Programmer</small><div><strong id="gwDetectedProgrammer">—</strong></div></div><div><small class="muted">Installierte Firmware</small><div><strong id="gwDetectedFirmware">—</strong></div></div></div>'+
@@ -292,6 +292,9 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionFirmwareOpen').addEventListener('click',()=>{
    if(!connectionBusy&&!state().connectionBusy)$('programmerOpen')?.click();
   });
+  $('gwConnectionTransport').addEventListener('change',()=>{ $('gwBleFeedback').hidden=true;updateConnectionChoices();renderConnectionStatus(); });
+  $('gwConnectionBlePin').addEventListener('click',async()=>{const feedback=$('gwBleFeedback');feedback.hidden=false;feedback.textContent='Bluetooth-PIN wird gelesen …';try{feedback.textContent='Bluetooth-PIN: '+await window.ELMOS_GUIDED_API.readGuidedBlePin()+' · Bei der Kopplung eingeben.';}catch(e){feedback.textContent='Bluetooth-PIN: '+e.message;}});
+  $('gwConnectionBleScan').addEventListener('click',()=>connectGuidedSensor(true,true));
   $('gwConnectionAdapter').addEventListener('change',updateConnectionChoices);
   $('gwConnectionInterface').addEventListener('change',updateConnectionChoices);
   $('gwConnectionPowerCycle').addEventListener('change',()=>{
@@ -900,9 +903,12 @@ const ELMOS_GUIDED=(()=>{
   if(connected&&state().chip){closeConnectionPanel();msg('Sensor verbunden. Wähle die gewünschte Aufgabe.','success');}
  }
  function updateConnectionChoices(){
+  const bluetooth=$('gwConnectionTransport').value==='ble';
+  if(bluetooth)$('gwConnectionAdapter').value='auto';
+  $('gwConnectionAdapter').disabled=bluetooth;
   const adapter=$('gwConnectionAdapter').value,iface=$('gwConnectionInterface');
   const spi=iface.querySelector('option[value="spi"]');
-  spi.disabled=adapter==='bridge'||!$('expertMode').checked;
+  spi.disabled=bluetooth||adapter==='bridge'||!$('expertMode').checked;
   if(spi.disabled&&iface.value==='spi')iface.value='plc';
   const showPower=adapter==='bridge'&&$('expertMode').checked;
   $('gwConnectionPowerWrap').hidden=!showPower;
@@ -917,6 +923,8 @@ const ELMOS_GUIDED=(()=>{
   connectionOpen=true;
   $('gwConnectionDiagnostics').open=false;
   $('gwConnectionDiagnostics').dataset.fault=String(!!s.usbConnected&&!s.chip);
+  $('gwConnectionTransport').value=s.transport==='ble'?'ble':'usb';
+  $('gwBleFeedback').hidden=true;$('gwBleFeedback').textContent='';
   $('gwConnectionAdapter').value=s.adapterAuto!==false?'auto':s.adapter||'ssp3';
   $('gwConnectionInterface').value=s.iface||'plc';
   updateConnectionChoices();
@@ -936,6 +944,13 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionPowerCycle').disabled=true;
   const s=state(),working=connectionBusy||s.connectionBusy;
   const connected=!!s.chip,usb=!!s.usbConnected;
+  const bleActive=s.transport==='ble',bleSelected=$('gwConnectionTransport').value==='ble';
+  const bleSupported=!!window.ELMOS_BLE?.available();
+  $('gwTransportActive').textContent=usb?(bleActive?'Bluetooth LE · BETA':'USB'):'Nicht verbunden';
+  $('gwConnectionTransport').disabled=!!working;
+  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.32\b/.test(s.programmerInfo?.firmware||'');
+  $('gwConnectionBleScan').hidden=!bleSelected;$('gwConnectionBleScan').disabled=!!working||!bleSupported;
+  $('gwConnectionChoose').textContent=bleSelected?'Bluetooth-Gerät suchen':'Anderen USB-Port auswählen';
   const ssp3=usb&&s.adapter==='ssp3'&&s.iface==='plc';
   const diagnostic=$('gwConnectionDiagnostics'),fault=usb&&!connected;
    diagnostic.dataset.fault=String(fault);
@@ -957,7 +972,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwDetectedProgrammer').textContent=info.status==='demo'?'Demo / Simulation':!usb?'Nicht verbunden':info.status==='confirmed'?(info.name||'Unbekannt'):'USB verbunden · nicht bestätigt';
   $('gwDetectedFirmware').textContent=info.status==='confirmed'?(info.firmware||'Version nicht erkannt'):'—';
   const original=usb&&s.adapter==='ssp3'&&info.status==='confirmed';
-  $('gwConnectionFirmwareOpen').disabled=!!working||original||info.status==='demo';
+  $('gwConnectionFirmwareOpen').disabled=!!working||original||bleActive||info.status==='demo';
   $('gwConnectionFirmwareHint').textContent=original?'Für ein DIY-Firmwareupdate zuerst den Original-SSP3 trennen.':'Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.';
   const status=$('gwConnectionStatus');
   // The header already shows normal connection state. Reserve the alert for actual faults.
@@ -966,9 +981,10 @@ const ELMOS_GUIDED=(()=>{
   status.className='gw-alert error';
   status.textContent=showFault?((s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':'USB-Adapter verbunden, Sensor nicht erkannt. ')+
    (info.status!=='confirmed'?'Programmer noch nicht bestätigt. ':'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'')):'';
-  $('gwConnectionApply').textContent=connectionBusy?'Bitte warten …':'Protokoll übernehmen & verbinden';
+  $('gwConnectionApply').textContent=connectionBusy?'Bitte warten …':bleSelected?'Bluetooth verbinden':'Protokoll übernehmen & verbinden';
   for(const id of ['gwConnectionApply','gwConnectionChoose','gwConnectionReinit','gwConnectionDiagnose','gwConnectionStartup','gwConnectionMagic'])
    $(id).disabled=working;
+  if(bleSelected&&!bleSupported){$('gwConnectionApply').disabled=true;$('gwConnectionChoose').disabled=true;$('gwConnectionChoose').title='Web Bluetooth benötigt Chrome oder Edge.';}else $('gwConnectionChoose').title='';
   $('gwConnectionReinit').disabled=working||!usb;
   $('gwConnectionDiagnose').disabled=working||!usb;
   $('gwConnectionStartup').disabled=working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3';
@@ -976,7 +992,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionLog').disabled=false;
   $('gwConnectionMagic').disabled=working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3'||!$('gwConnectionMagicConfirm').checked;
  }
- async function connectGuidedSensor(selectPort){
+ async function connectGuidedSensor(selectPort,scanAll=false){
   if(connectionBusy)return;
   const api=window.ELMOS_GUIDED_API,s=state();
   if(!api?.connectGuided) return msg('Verbindungssteuerung nicht verfügbar. Bitte die App neu laden.','error');
@@ -986,12 +1002,12 @@ const ELMOS_GUIDED=(()=>{
   try{
    const result=await api.connectGuided({
     adapter:$('gwConnectionAdapter').value,iface:$('gwConnectionInterface').value,
-    choosePort:!!selectPort
+    choosePort:!!selectPort||($('gwConnectionTransport').value==='usb'&&s.transport==='ble'),transport:$('gwConnectionTransport').value==='ble'?'ble':null,scanAll
    });
    $('gwConnectionDiagnosticResult').hidden=true;
    msg('');
    return true;
-  }catch(error){$('gwConnectionDiagnostics').open=true;msg('Verbindung fehlgeschlagen: '+String(error.message||error),'error');return false}
+  }catch(error){$('gwConnectionDiagnostics').open=true;const feedback=$('gwBleFeedback');feedback.hidden=false;feedback.textContent='Verbindung fehlgeschlagen: '+String(error.message||error);msg(feedback.textContent,'error');return false}
   finally{connectionBusy=false;renderConnectionStatus();renderQuickConnect()}
  }
  async function guidedConnectionDiagnostic(action){

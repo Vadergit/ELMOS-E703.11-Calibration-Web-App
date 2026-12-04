@@ -2935,7 +2935,7 @@ if(typeof document!=='undefined') (function UI(){
  window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ssc-recovery]');if(b){e.preventDefault();openSscRecovery();}});
 
- async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;if(recoveryReceive(value))continue;let txt=new TextDecoder().decode(value);rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
+ async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;if(recoveryReceive(value))continue;let txt=new TextDecoder().decode(value);if(!hideBlePinReply)rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
    if(st.port===port&&!st.closing)logging('USB-Lesefehler: '+e.message);
   }finally{
    if(st.port===port&&!st.closing){
@@ -4743,6 +4743,15 @@ if(typeof document!=='undefined') (function UI(){
    return `USB-Port ausgewählt (${serialPortInfo(port)}), aber Windows konnte ihn nicht öffnen. Das liegt meist an einem belegten COM-Port oder am FTDI-VCP-Treiber. 1. Originale PSSC-GUI, Terminalprogramme und andere Chrome-Tabs mit serieller Verbindung schliessen. 2. Windows-Gerätemanager → Anschlüsse (COM & LPT): Das SSP3 muss als USB Serial Port (COMx) ohne Warnsymbol erscheinen. 3. Board kurz aus- und wieder einstecken und «Bekannten Port verbinden» erneut versuchen. Falls kein COM-Port vorhanden ist, FTDI-VCP-Treiber prüfen. Technischer Fehler: ${original}`;
   }
   return `USB-Verbindung nicht hergestellt (${serialPortInfo(port)}): ${original}`;
+ }
+ let hideBlePinReply=false;
+ async function readGuidedBlePin(){
+  if(demoEnabled||usbConnectBusy||st.closing||st.writing||st.nvmWorking||st.calTask||st.powerCycleRunning||st.reinitRunning)throw Error('Laufenden Vorgang zuerst beenden.');
+  if(!st.port)throw Error('Zuerst ESP32 über USB verbinden.');
+  if(st.port.transport==='ble'||st.adapterKind!=='bridge'||!st.programmerConfirmed||st.bridgeBoard!=='ESP32-C3 SuperMini')throw Error('ESP32-C3 mit V0.32 über USB verbinden.');
+  const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
+  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN ([1-9]\d{5})/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');return pin[1];}
+  finally{hideBlePinReply=false;if(resume&&st.port===port&&st.chip&&!st.closing)startLive();}
  }
  async function readBlePin(){
   if(st.port||usbConnectBusy||demoEnabled)return;
@@ -8414,8 +8423,9 @@ if(typeof document!=='undefined') (function UI(){
   if(!same(st.filterWords))return {filterConfirmed:false,warning:'ADC-Tiefpass konnte nicht bestätigt werden. Filter im Frontend prüfen und erneut einstellen.'};
   return {filterConfirmed:true};
  }
- async function connectGuided({adapter,iface,choosePort=false}={}){
+ async function connectGuided({adapter,iface,choosePort=false,transport=null,scanAll=false}={}){
   // User-initiated reconnect only. Never reuse old measurements or grant NVM writes.
+  if(transport==='ble'){adapter='auto';if(iface==='spi')throw Error('Bluetooth unterstützt nur 1-Wire oder I²C.');if(!window.ELMOS_BLE?.available())throw Error('Bluetooth benötigt Chrome oder Edge mit Web Bluetooth.');}
   if(demoEnabled)throw Error('Im Demo-Modus ist kein echter USB-Protokollwechsel möglich.');
   if(!['auto','ssp3','bridge'].includes(adapter)||!['plc','i2c','spi'].includes(iface)||
      (adapter==='bridge'&&iface==='spi'))throw Error('Ungültige Kombination aus Adapter und Chip-Protokoll.');
@@ -8429,7 +8439,9 @@ if(typeof document!=='undefined') (function UI(){
    throw Error('Beim Adapterwechsel bitte «Anderen USB-Port auswählen» verwenden.');
   // The picker must be invoked synchronously from the user's click, BEFORE any await on disconnect.
   let port=st.port;
-  if(choosePort){
+  if(transport==='ble'){
+   port=await window.ELMOS_BLE.choose({scanAll});
+  }else if(choosePort){
    if(!webSerialAvailable())throw Error(webSerialMessage());
    try{port=await navigator.serial.requestPort()}
    catch(error){if(error?.name==='NotFoundError')throw Error('USB-Portauswahl abgebrochen.');throw error}
@@ -8440,7 +8452,10 @@ if(typeof document!=='undefined') (function UI(){
     await finishSensorArchive(st.uid.hex);
    else await archive.finalise('incomplete',{snapshot:null});
   }
-  if(st.port&&!await disconnect())throw Error('Bisheriger USB-Port konnte nicht geschlossen werden.');
+  const previousPort=st.port;
+  autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;
+  if(st.port&&!await disconnect())throw Error('Bisheriger Port konnte nicht geschlossen werden.');
+  if(port?.transport==='ble'&&previousPort?.transport!=='ble')await sleep(1500);
   erasePoints();st.calfit=null;st.calImage=null;
   window.ELMOS_GUIDED?.onSensorReset?.();
   st.adapterAuto=adapter==='auto';lsSet('elmos-adapter-auto-v2',st.adapterAuto?'1':'0');
@@ -8729,7 +8744,7 @@ if(typeof document!=='undefined') (function UI(){
   prepareAndProgramGuidedNvm,
   verificationResults:guidedVerificationResults,
   state:()=>({
-   chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,adapterAuto:st.adapterAuto,programmerConfirmed:st.programmerConfirmed,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
+   transport:st.port?(st.port.transport==='ble'?'ble':'usb'):null,chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,adapterAuto:st.adapterAuto,programmerConfirmed:st.programmerConfirmed,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
    connectionBusy:!!(usbConnectBusy||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive||st.ramMeasurementStarting),
    programmerInfo:connectedProgrammerInfo(),connectionMessage:$('connMsg')?.textContent||'',activeArchive:!!window.ELMOS_ARCHIVE?.active,
    // Read-only summary for the guided completion cards; measurements remain owned by the classic workflow.
@@ -8763,7 +8778,7 @@ if(typeof document!=='undefined') (function UI(){
    erasePoints();
    st.calStaged=false;st.calVerified=false;renderFlowState();
   },
-  connectGuided,guidedDiagnostic,
+  connectGuided,guidedDiagnostic,readGuidedBlePin,
   skipAlarms:()=>ELMOS_ALARM_EDITOR.skipForCalibration(),
   alarmPending:()=>ELMOS_ALARM_EDITOR.pendingForCalibration(),
   alarmStandaloneReady:()=>ELMOS_ALARM_EDITOR.ready(),
