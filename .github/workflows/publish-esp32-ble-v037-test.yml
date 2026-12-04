@@ -1,0 +1,51 @@
+name: Publish verified ESP32-C3 BLE v0.37 test
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-esp32-ble-v037-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: esp32-c3-v037-ble-test
+          run-id: '47356352051'
+          github-token: ${{ github.token }}
+          path: build/ble-test
+      - name: Verify exact test build
+        run: |
+          set -euo pipefail
+          cd build/ble-test
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import json, pathlib
+          m=json.loads(pathlib.Path('manifest.json').read_text())
+          assert m['version']=='0.37'
+          assert m['new_install_prompt_erase'] is False
+          assert m['builds']==[{'chipFamily':'ESP32-C3','parts':[{'path':p,'offset':o} for p,o in [('bootloader.bin',0),('partitions.bin',32768),('boot_app0.bin',57344),('application.bin',65536)]]}]
+          PY
+          strings application.bin | grep -F 'bridge v0.37 BLE TEST'
+      - name: Publish to all three installers
+        run: |
+          set -euo pipefail
+          for prefix in . dev dev/ble; do
+            dest="$prefix/firmware/releases/esp32-c3/v0.37-ble-test"
+            mkdir -p "$dest"
+            cp build/ble-test/{application.bin,bootloader.bin,partitions.bin,boot_app0.bin,manifest.json,SHA256SUMS.txt} "$dest/"
+            (cd "$dest" && sha256sum -c SHA256SUMS.txt)
+            git add -f "$dest"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "release: publish verified ESP32-C3 v0.37 BLE test"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
