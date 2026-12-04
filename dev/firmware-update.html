@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="de-CH">
-<head>
+<head><script src="site-theme.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DIY-Programmer aktualisieren · E703.11</title>
@@ -93,8 +93,8 @@
       .image-area { min-height: auto; }
     }
   </style>
-<style>.task-home-nav{display:flex;justify-content:flex-end;align-items:center;margin:0 0 12px;gap:8px}.task-home-link{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px solid #b6d4e9;border-radius:8px;background:#eaf3fc;color:#185984!important;font-weight:650;font-size:13px;text-decoration:none!important;white-space:nowrap}.task-home-link:hover{background:#dcecf8}.task-home-link:focus-visible{outline:2px solid #438cc4;outline-offset:2px}</style></head>
-<body>
+<style>.task-home-nav{display:flex;justify-content:flex-end;align-items:center;margin:0 0 12px;gap:8px}.task-home-link{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px solid #b6d4e9;border-radius:8px;background:#eaf3fc;color:#185984!important;font-weight:650;font-size:13px;text-decoration:none!important;white-space:nowrap}.task-home-link:hover{background:#dcecf8}.task-home-link:focus-visible{outline:2px solid #438cc4;outline-offset:2px}</style><link rel="stylesheet" href="site-theme.css?v=1"></head>
+<body><div class="site-theme-bar"><label class="site-theme-control"><span>Darstellung</span><select id="siteThemeSelect" aria-label="Darstellung"></select></label></div>
 <main>
   <header class="intro">
   <nav class="task-home-nav" aria-label="Aufgabenauswahl"><a class="task-home-link" href="index.html#aufgabenauswahl" target="_blank" rel="noopener noreferrer">↩ Aufgabenauswahl</a></nav>
@@ -105,10 +105,29 @@
   <div class="boards">
 
   <section class="board" aria-labelledby="esp32">
-    <h2 id="esp32">ESP32-C3 SuperMini <span class="version">v0.28</span></h2>
+    <h2 id="esp32">ESP32-C3 SuperMini <span id="espStandardVersion" class="version">wird geprüft</span></h2>
+<div class="note" id="esp32BleRelease"><strong>v0.32 · USB + Bluetooth (BETA)</strong><p>Experimentelle Firmware, keine Hardwarefreigabe. USB bleibt verfügbar. Sensor vor dem Flashen abstecken. Für Bluetooth die separate <a href="ble/">Bluetooth-DEV-Version</a> verwenden. V0.31 bleibt Standard.</p><p id="esp32BleAvailability" role="status">Verfügbarkeit der Beta wird geprüft.</p><esp-web-install-button id="esp32BleInstaller" hidden manifest="firmware/releases/esp32-c3/v0.32-ble-beta/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.32 BLE Beta installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button><p><a href="firmware/releases/esp32-c3/v0.32-ble-beta/manifest.json">Manifest</a> · <a href="firmware/releases/esp32-c3/v0.32-ble-beta/SHA256SUMS.txt">Prüfsummen</a></p></div>
+
     <p>One-Wire und I²C. Wähle im USB-Dialog den ESP32-C3 SuperMini.</p>
+    <p id="esp31Availability" class="note" role="status">Verfügbarkeit von v0.31 wird geprüft.</p>
+    <div class="latest-firmware" id="esp31Release" hidden>
+      <strong>v0.31 · Aktuelle Standardversion (One-Wire-Kaltstart)</strong>
+      <p class="note">Broadcast-Start mit R5-RAM-Freigabe als Rückfalloption. Am betroffenen Sensor mit ratiometrischem Ausgang und 4 ms in zehn Kaltstarts geprüft.</p>
+      <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.31-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.31 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+      <p><a href="firmware/releases/esp32-c3/v0.31-combined/manifest.json">Firmware-Manifest</a> · <a href="firmware/releases/esp32-c3/v0.31-combined/SHA256SUMS.txt">Prüfsummen</a></p>
+    </div>
+    <div class="latest-firmware" id="esp29Release" hidden>
+      <strong id="esp29Label">v0.29 · Rückfallversion (Hardwaretest)</strong>
+      <p class="note">Gezielte Erkennung uninitialisierter AFE-Register. Hardwarevalidierung offen, NVM-Schutz unverändert. Sensor vor dem Flashen abstecken. v0.28 bleibt Rückfallversion.</p>
+      <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.29-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.29 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+      <p><a href="firmware/releases/esp32-c3/v0.29-combined/manifest.json">Firmware-Manifest</a></p>
+    </div>
+    <p id="esp29Availability" class="note">Verfügbarkeit von v0.29 wird geprüft.</p>
+<div id="esp30FirstCalibration" class="note"><strong>v0.30 · Erstabgleich (Hardwaretest)</strong><p>Separater Erstabgleich für Druck-Blank-Sensoren mit leerem AFE. GPIO10-Lastschalter erforderlich; UID, Original-NVM und CRC werden unabhängig geprüft. Die Standardversion ist oben gekennzeichnet. Nur am Prüfplatz testen; Sensor vor dem Flashen abstecken.</p>
+<p id="esp30Availability" role="status">Verfügbarkeit von v0.30 wird geprüft.</p><esp-web-install-button id="esp30Installer" hidden manifest="firmware/releases/esp32-c3/v0.30-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.30 installieren (Erstabgleich-Test)</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+<p><a href="https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/esp32-c3-combined-v030.yml">Firmware-Build prüfen</a> · Installation erst nach veröffentlichtem Build.</p></div>
     <div class="latest-firmware">
-      <strong>v0.28 · Aktuelle Standardversion</strong>
+      <strong id="esp28Label">v0.28 · Rückfallversion</strong>
       <p class="note">Verbesserter One-Wire-Kaltstart mit automatischem, geprüftem RAM-Fallback bei Kommunikationsproblemen. Im Praxistest am betroffenen Sensor wiederholt erfolgreich. Reguläre Installationsversion; vollständige sensorübergreifende Hardwarevalidierung steht noch aus. Vorher Sensor abstecken und Abgleichdaten sichern.</p>
     <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.28-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.28 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
       <p id="installerStatus" role="status">Installer wird geladen … Chrome oder Edge erforderlich.</p>
@@ -293,6 +312,33 @@ function enableEspFlashFinish() {
 
     // Pro Micro must not block the ESP32 installer if its module fails.
     import('./pro-micro-installer.js?v=0.29').then(m => m.setupProMicroInstaller()).catch(error => console.error('Pro Micro installer:',error));
+    async function espReleaseAvailable(version='0.29'){
+ const path='./firmware/releases/esp32-c3/'+(version==='0.32'?'v0.32-ble-beta':'v'+version+'-combined')+'/';
+ try{
+  const response=await fetch(path+'manifest.json',{cache:'no-store'});
+  if(!response.ok)return false;
+  const manifest=await response.json();
+  const parts=manifest.builds?.find(b=>b.chipFamily==='ESP32-C3')?.parts;
+  const names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin'],offsets=[0,32768,57344,65536];
+  if(manifest.version!==version||!Array.isArray(parts)||parts.length!==4||!parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))return false;
+  const checks=await Promise.all([...names,'SHA256SUMS.txt'].map(name=>fetch(path+name,{method:'HEAD',cache:'no-store'})));
+  return checks.every(response=>response.ok);
+ }catch{return false;}
+}
+
+    void Promise.all([espReleaseAvailable('0.31'),espReleaseAvailable('0.29')]).then(([oneWireReady,ready])=>{
+      const standard=oneWireReady?'0.31':ready?'0.29':'0.28';
+      document.getElementById('esp31Release').hidden=!oneWireReady;
+      document.getElementById('esp31Availability').textContent=oneWireReady?'':'v0.31 ist noch nicht installierbar. Eine Rückfallversion bleibt verfügbar.';
+      document.getElementById('esp31Availability').hidden=oneWireReady;
+      document.getElementById('esp29Release').hidden=!ready;
+      document.getElementById('esp29Availability').textContent=ready?'v0.29 verfügbar · Hardwaretest ausstehend.':'v0.29 noch nicht installierbar.';
+      document.getElementById('espStandardVersion').textContent='v'+standard;
+      document.getElementById('esp29Label').textContent=standard==='0.29'?'v0.29 · Aktuelle Standardversion (Hardwaretest)':'v0.29 · Rückfallversion (Hardwaretest)';
+      document.getElementById('esp28Label').textContent=standard==='0.28'?'v0.28 · Aktuelle Standardversion':'v0.28 · Rückfallversion';
+    });
+    void espReleaseAvailable('0.30').then(ready=>{document.getElementById('esp30Installer').hidden=!ready;document.getElementById('esp30Availability').textContent=ready?'v0.30 verfügbar · Hardwaretest ausstehend.':'v0.30 noch nicht installierbar · Firmware-Build ausstehend.';});
+    void espReleaseAvailable('0.32').then(ready=>{document.getElementById('esp32BleInstaller').hidden=!ready;document.getElementById('esp32BleAvailability').textContent=ready?'Beta verfügbar · Hardwaretest ausstehend.':'Beta noch nicht vollständig veröffentlicht.';});
     const installers = [...document.querySelectorAll('esp-web-install-button')];
     const status = document.getElementById('installerStatus');
     if (!window.isSecureContext || !('serial' in navigator)) {

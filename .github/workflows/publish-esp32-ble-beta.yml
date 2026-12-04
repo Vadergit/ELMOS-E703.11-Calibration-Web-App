@@ -1,0 +1,55 @@
+name: Publish verified ESP32-C3 BLE beta
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-esp32-ble-beta.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: esp32-c3-v032-ble-beta
+          run-id: '47335283003'
+          github-token: ${{ github.token }}
+          path: build/ble-beta
+      - name: Validate original build and normalize manifest
+        run: |
+          set -euo pipefail
+          cd build/ble-beta
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import json, pathlib
+          p=pathlib.Path('manifest.json')
+          m=json.loads(p.read_text())
+          assert m['version']=='0.32-ble-beta'
+          assert m['builds']==[{'chipFamily':'ESP32-C3','parts':[{'path':p,'offset':o} for p,o in [('bootloader.bin',0),('partitions.bin',32768),('boot_app0.bin',57344),('application.bin',65536)]]}]
+          m['version']='0.32'
+          m['name']='ELMOS ESP32-C3 USB + Bluetooth BETA'
+          p.write_text(json.dumps(m,separators=(',',':'))+'\n')
+          PY
+          sha256sum *.bin manifest.json > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish identical files to all installers
+        run: |
+          set -euo pipefail
+          for prefix in . dev dev/ble; do
+            dest="$prefix/firmware/releases/esp32-c3/v0.32-ble-beta"
+            mkdir -p "$dest"
+            cp build/ble-beta/{application.bin,bootloader.bin,partitions.bin,boot_app0.bin,manifest.json,SHA256SUMS.txt} "$dest/"
+            (cd "$dest" && sha256sum -c SHA256SUMS.txt)
+            git add "$dest"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "release: publish verified ESP32-C3 v0.32 BLE beta binaries"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
