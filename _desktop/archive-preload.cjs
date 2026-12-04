@@ -9,7 +9,7 @@ if(process.isMainFrame){
  contextBridge.exposeInMainWorld('ELMOS_DESKTOP_ARCHIVE',{
   restore:()=>call('restore'),choose:()=>call('choose'),
   permission:(id,write,verify)=>call('permission',id,write,verify),
-  entries:id=>call('entries',id),stat:(id,name,create)=>call('stat',id,name,create),
+  entries:(id,relative)=>call('entries',id,relative),stat:(id,name,create)=>call('stat',id,name,create),
   read:(id,name)=>call('read',id,name),write:(id,name,data,offset)=>call('write',id,name,data,offset)
  });
 }
