@@ -1,3 +1,7 @@
+## v0.7.404 – Optionale schnelle BLE-NVM-Blocklesung
+
+- Mit ESP32 V0.38 TEST und bestätigter Capability NVM_READ_BLOCK_V1 liest die frische Kalibrierung in Blöcken von acht Wörtern. Wiederholungslesungen, CRC8/CRC16, UID und Bootregister bleiben Pflicht. Ältere Firmware und Lab-Pfade bleiben unverändert.
+
 ## v0.7.403 – Abgleichvorbereitung sichtbar und BLE-Start gestrafft
 
 - Eigene Vorbereitungsansicht statt Home-Kacheln bis zum Start der Abgleichplanung. Fortschritt für NVM-Wörter, CRC, Kontrolllesung, UID, RAM, ADC und Archiv.

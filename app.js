@@ -4799,8 +4799,8 @@ if(typeof document!=='undefined') (function UI(){
  let hideBlePinReply=false;
  async function bleConfiguration(config=null){
   if(demoEnabled||usbConnectBusy||st.closing||st.writing||st.nvmWorking||st.calTask||st.powerCycleRunning||st.reinitRunning||st.magicRunning||st.diagRunning||st.startupRunning||window.ELMOS_TEST_LOGGER?.isBusy())throw Error('Laufenden Vorgang zuerst beenden.');
-  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.(36|37)\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 oder V0.37 über USB oder Bluetooth verbinden (V0.35 nur USB).');
-  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.(36|37)\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
+  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.(36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 oder neuer über USB oder Bluetooth verbinden (V0.35 nur USB).');
+  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.(36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
   try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('Programmer-Verbindung nicht bereit.');
     hideBlePinReply=true;
@@ -4813,7 +4813,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.port)throw Error('Zuerst ESP32 über USB verbinden.');
   if(st.port.transport==='ble'||st.adapterKind!=='bridge'||!st.programmerConfirmed||st.bridgeBoard!=='ESP32-C3 SuperMini')throw Error('ESP32-C3 mit V0.32 über USB verbinden.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
-  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36|37)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36|37)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
+  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36|37|38)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
   finally{hideBlePinReply=false;if(resume&&st.port===port&&st.chip&&!st.closing)startLive();}
  }
  async function readBlePin(){
@@ -5569,7 +5569,26 @@ if(typeof document!=='undefined') (function UI(){
    const actualUid=await readCalibrationUid(read);
    if(actualUid!==uid){identityChanged=true;throw Error('Sensorwechsel erkannt: bisher '+uid+', aktuell '+actualUid+'. Sensor neu initialisieren.');}
    const before=await bootSnapshot(read);await ramGrant();granted=true;const words=[];
-   for(let i=0;i<64;i++){if(port.transport==='ble'&&(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing))throw Error('Bluetooth während NVM-Lesung getrennt. NVM erneut vollständig lesen.');words.push(await nvmReadWord(i*2,read));options?.labProgress?.(i+1,64);progress.update('NVM wird gelesen',i+1,64);$('nvmProgress').textContent=`NVM lesen: ${i+1}/64`;$('backupProgress').textContent=`NVM: ${i+1} / 64 Wörter`}
+   // Block-read only with explicit capability and the fresh-start backup scope.
+   // Older firmware and lab reads retain the existing word-by-word path.
+   const fastBle=options?.fastBleRead===true&&!postBoot&&!options?.labRead&&port.transport==='ble'&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('NVM_READ_BLOCK_V1')&&!!uid;
+   const assertBleScan=()=>{if(port.transport==='ble'&&(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing||st.uid?.hex!==uid))throw Error('Bluetooth-Sitzung oder Sensor während NVM-Lesung geändert. NVM erneut vollständig lesen.');};
+   const readBlock=async(start,count)=>{
+    assertBleScan();
+    if(st.ramWriteScope!=='backup'||!st.calTask||!st.writing||st.nvmWorking||!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||count>8||start+count>64)throw Error('NVM-Blocklesung nicht freigegeben');
+    const reply=await exchange('NVM READ BLOCK '+start+' '+count,18000);
+    assertBleScan();
+    const m=reply.match(/^# NVM READ BLOCK START=(\d+) COUNT=(\d+) UID=([0-9A-F]{12}) WORDS=([0-9A-F]{4}(?:,[0-9A-F]{4})*)\r?$/m);
+    if(!m||Number(m[1])!==start||Number(m[2])!==count)throw Error('Ungültige NVM-Blockantwort');
+    if(m[3]!==uid){identityChanged=true;throw Error('Chip-UID während NVM-Blocklesung geändert');}
+    const block=m[4].split(',').map(v=>parseInt(v,16));if(block.length!==count)throw Error('NVM-Block unvollständig');
+    block.forEach((v,i)=>debugRead('nvmReads',2*(start+i),v));return block;
+   };
+   const reportRead=i=>{options?.labProgress?.(i,64);progress.update('NVM wird gelesen',i,64);$('nvmProgress').textContent='NVM lesen: '+i+'/64';$('backupProgress').textContent='NVM: '+i+' / 64 Wörter';};
+   if(fastBle){
+    logging('NVM: BLE-Blocklesung mit 8 Wörtern pro Anfrage.');
+    for(let i=0;i<64;i+=8){words.push(...await readBlock(i,8));reportRead(i+8);}
+   }else for(let i=0;i<64;i++){assertBleScan();words.push(await nvmReadWord(i*2,read));reportRead(i+1);}
    options?.onPhase?.('NVM-Prüfsummen kontrollieren');progress.update('NVM-Prüfsummen kontrollieren');
    const crc=CAL.crc16(words);
    if(crc!==words[63])throw Error(`CRC16 im bestehenden NVM ungültig: berechnet 0x${h(crc,2)}, gelesen 0x${h(words[63],2)}. Programmierung nicht zulässig.`);
@@ -5577,7 +5596,7 @@ if(typeof document!=='undefined') (function UI(){
    if(factoryCRC!==factoryHigh)throw Error(`Werks-CRC8 stimmt nicht: 0x${h(factoryCRC)} statt 0x${h(factoryHigh)}. Programmierung gesperrt.`);
    const checkIndices=[0,1,15,16,17,18,19,20,22,CAL.SVDD_INDEX,28,63];let checked=0;
    options?.onPhase?.('NVM-Kontrolllesungen',0,checkIndices.length);
-   for(const index of checkIndices){if(await nvmReadWord(index*2,read)!==words[index])throw Error('NVM bei Wiederholungslesung unstabil (Wort '+index+')');checked++;progress.update('NVM-Kontrolllesungen',checked,checkIndices.length);options?.onPhase?.('NVM-Kontrolllesungen',checked,checkIndices.length);}
+   for(const index of checkIndices){if((fastBle?(await readBlock(index,1))[0]:await nvmReadWord(index*2,read))!==words[index])throw Error('NVM bei Wiederholungslesung unstabil (Wort '+index+')');checked++;progress.update('NVM-Kontrolllesungen',checked,checkIndices.length);options?.onPhase?.('NVM-Kontrolllesungen',checked,checkIndices.length);}
    options?.onPhase?.('Chip-ID und Bootregister bestätigen');progress.update('Chip-ID und Bootregister bestätigen');
    const after=await bootSnapshot(read);if(!sameBoot(before,after))throw Error('Bootregister haben sich beim NVM-Lesen verändert');
    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||st.sensorLost)
@@ -8400,7 +8419,7 @@ if(typeof document!=='undefined') (function UI(){
    st.calibrationRamWorkspace=null;
    if(!blankRamOnly){
     st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
-    if(!await nvmScan({expertRead:true,skipDisplayProfile:port.transport==='ble',onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
+    if(!await nvmScan({expertRead:true,fastBleRead:true,skipDisplayProfile:port.transport==='ble',onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
    }
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==priorUid)throw Error('Sensor nach NVM-Lesung gewechselt.');
    onPhase?.('RAM-Messprofil und Bootregister prüfen');
