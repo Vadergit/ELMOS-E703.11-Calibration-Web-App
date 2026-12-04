@@ -34,13 +34,65 @@ function configureContents(wc){
   openExternal(url,BrowserWindow.fromWebContents(wc));return {action:'deny'};
  });
  wc.on('will-attach-webview',e=>e.preventDefault());
+ // Wait for scan results and require explicit device selection.
+ let scan=null;
+ const finish=id=>{const q=scan;scan=null;if(!q)return;clearTimeout(q.timer);try{q.callback(id);}catch{}};
+ const schedule=ms=>{if(scan){clearTimeout(scan.timer);scan.timer=setTimeout(()=>void showDevices(),ms);}};
+ async function showDevices(){
+  const q=scan;if(!q||q.showing)return;
+  if(wc.isDestroyed()||!trusted(wc.getURL()))return finish('');
+  const list=q.devices;
+  if(!list.length&&Date.now()-q.started<10000)return schedule(500);
+  q.showing=true;
+  try{
+   const answer=await dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',title:'ELMOS · Bluetooth',
+    message:list.length?'Bluetooth-Programmer auswählen':'Keine Bluetooth-Geräte gefunden',
+    detail:'ESP32 einschalten und Bluetooth am Computer aktivieren. Bei Bedarf erneut suchen.',
+    buttons:['Abbrechen','Erneut suchen',...list.map(d=>(d.deviceName||'Unbenanntes Gerät')+' · '+d.deviceId.slice(-8))],
+    defaultId:0,cancelId:0,noLink:true});
+   if(scan!==q)return;
+   q.showing=false;
+   if(answer.response===0)return finish('');
+   if(answer.response===1){q.started=Date.now();return schedule(2000);}
+   const chosen=list[answer.response-2];
+   if(chosen&&q.devices.some(d=>d.deviceId===chosen.deviceId)&&!wc.isDestroyed()&&trusted(wc.getURL()))return finish(chosen.deviceId);
+   q.started=Date.now();schedule(1000);
+  }catch{if(scan===q)finish('');}
+ }
+ wc.on('select-bluetooth-device',(event,devices,callback)=>{
+  event.preventDefault();
+  if(!trusted(wc.getURL())||smoke){callback('');return;}
+  const list=devices.filter(d=>typeof d.deviceId==='string'&&d.deviceId);
+  if(scan){scan.devices=list;scan.callback=callback;return;}
+  scan={devices:list,callback,started:Date.now(),showing:false,timer:null};
+  schedule(2000);
+ });
+ wc.on('destroyed',()=>finish(''));
+ wc.on('did-start-navigation',(_event,_url,isInPlace,isMainFrame)=>{if(isMainFrame&&!isInPlace)finish('');});
+}
+// Fixed, isolated PIN entry dialog; no remote HTML or persisted PIN.
+async function requestBluetoothPin(owner){
+ const win=new BrowserWindow({parent:owner,modal:true,width:420,height:260,resizable:false,
+  autoHideMenuBar:true,webPreferences:{...webPreferences,session:owner.webContents.session}});
+ const html='<!doctype html><meta charset="utf-8"><title>ELMOS · Bluetooth-PIN</title><style>body{font:16px system-ui;padding:16px}input,button{font:inherit;padding:8px;margin:4px}</style><h3>Bluetooth-PIN eingeben</h3><form><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus aria-label="Sechsstellige PIN"><button>Verbinden</button></form><button id="cancel">Abbrechen</button><script>document.querySelector("form").onsubmit=e=>{e.preventDefault();window.result=document.getElementById("pin").value;};document.getElementById("cancel").onclick=()=>{window.result="";};</script>';
+ try{
+  await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
+  const deadline=Date.now()+60000;
+  while(!win.isDestroyed()&&Date.now()<deadline){
+   const pin=await win.webContents.executeJavaScript('window.result ?? null');
+   if(pin!==null)return /^\d{6}$/.test(pin)?pin:null;
+   await new Promise(r=>setTimeout(r,200));
+  }
+ }catch{}finally{if(!win.isDestroyed())win.destroy();}
+ return null;
 }
 function configureSession(s){
  const localRequest=(wc,origin,d)=>!!wc&&!wc.isDestroyed()&&trusted(wc.getURL())&&trusted(origin||d?.requestingUrl||d?.securityOrigin||wc.getURL());
- s.setPermissionCheckHandler((wc,p,origin,d)=>localRequest(wc,origin,d)&&((p==='serial'&&d?.isMainFrame!==false)||p==='clipboard-sanitized-write'));
+ s.setPermissionCheckHandler((wc,p,origin,d)=>localRequest(wc,origin,d)&&((['serial','bluetooth','bluetoothScanning'].includes(p)&&d?.isMainFrame!==false)||p==='clipboard-sanitized-write'));
  s.setPermissionRequestHandler((wc,p,callback,d)=>{
   if(!localRequest(wc,d?.requestingUrl||d?.securityOrigin,d))return callback(false);
-  if(p==='serial'||p==='clipboard-sanitized-write')return callback(p!=='serial'||d?.isMainFrame!==false);
+  if(['serial','bluetooth','bluetoothScanning'].includes(p))return callback(d?.isMainFrame!==false);
+  if(p==='clipboard-sanitized-write')return callback(true);
   if(p==='fileSystem')return dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',buttons:['Ablehnen','Erlauben'],defaultId:0,cancelId:0,message:'Zugriff auf die ausgewählte Datei oder den Ordner erlauben?',detail:d?.filePath||'Lokaler Datei- oder Ordnerzugriff'}).then(r=>callback(r.response===1),()=>callback(false));
   callback(false);
  });
@@ -50,6 +102,23 @@ function configureSession(s){
   const buttons=['Abbrechen',...ports.map(p=>[p.displayName||p.portName||'Serieller Anschluss',p.vendorId&&p.productId?'USB '+p.vendorId+':'+p.productId:'',p.serialNumber||''].filter(Boolean).join(' · '))];
   dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',message:'Seriellen Anschluss auswählen',buttons,defaultId:0,cancelId:0,noLink:true}).then(r=>callback(r.response>0?ports[r.response-1]?.portId||'':''),()=>callback(''));
  });
+ if(process.platform!=='darwin'&&typeof s.setBluetoothPairingHandler==='function'){
+  s.setBluetoothPairingHandler(async(details,callback)=>{
+   let result={confirmed:false};
+   try{
+    if(!main||main.isDestroyed()||!trusted(main.webContents.getURL()))return;
+    if(details.pairingKind==='providePin'){
+     const pin=await requestBluetoothPin(main);
+     if(pin!==null)result={confirmed:true,pin};
+    }else if(['confirm','confirmPin'].includes(details.pairingKind)){
+     const answer=await dialog.showMessageBox(main,{type:'question',title:'ELMOS · Bluetooth-Kopplung',
+      message:'Bluetooth-Kopplung bestätigen?',detail:details.pairingKind==='confirmPin'?'PIN am Gerät vergleichen: '+String(details.pin||''):'Nur mit dem gewünschten Programmer koppeln.',
+      buttons:['Abbrechen','Bestätigen'],defaultId:0,cancelId:0});
+     result={confirmed:answer.response===1};
+    }
+   }catch{}finally{callback(result);}
+  });
+ }
  s.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!trusted(d.url)&&!(/^(data:|blob:|about:)/.test(d.url))}));
 }
 function awake(enabled){
@@ -112,11 +181,11 @@ function buildMenu(){
 async function runSmoke(win){
  const deadline=Date.now()+20000;let result;
  do{
-  result=await win.webContents.executeJavaScript("({version:document.body?.dataset.appVersion,secure:isSecureContext,serial:typeof navigator.serial?.requestPort==='function',directory:typeof showDirectoryPicker==='function',guided:!!window.ELMOS_GUIDED_API?.state,isolated:typeof require==='undefined'&&typeof process==='undefined'})");
-  if(result.version===info.webVersion&&result.secure&&result.serial&&result.directory&&result.guided&&result.isolated)break;
+  result=await win.webContents.executeJavaScript("({version:document.body?.dataset.appVersion,secure:isSecureContext,serial:typeof navigator.serial?.requestPort==='function',bluetooth:typeof navigator.bluetooth?.requestDevice==='function'&&typeof navigator.bluetooth?.getDevices==='function'&&!!window.ELMOS_BLE?.available(),directory:typeof showDirectoryPicker==='function',guided:!!window.ELMOS_GUIDED_API?.state,isolated:typeof require==='undefined'&&typeof process==='undefined'})");
+  if(result.version===info.webVersion&&result.secure&&result.serial&&result.bluetooth&&result.directory&&result.guided&&result.isolated)break;
   await new Promise(r=>setTimeout(r,250));
  }while(Date.now()<deadline);
- if(!(result.version===info.webVersion&&result.secure&&result.serial&&result.directory&&result.guided&&result.isolated))throw Error('Desktop smoke failed: '+JSON.stringify(result));
+ if(!(result.version===info.webVersion&&result.secure&&result.serial&&result.bluetooth&&result.directory&&result.guided&&result.isolated))throw Error('Desktop smoke failed: '+JSON.stringify(result));
  const persisted=process.env.DESKTOP_SMOKE_PERSISTED==='1';
  const offline=await win.webContents.executeJavaScript(`(async()=>{
   const key='elmos-desktop-smoke';
@@ -126,7 +195,8 @@ async function runSmoke(win){
   const archive=!document.getElementById('archiveWorkspace').hidden;
   window.ELMOS_ARCHIVE.close();
   const assets=await Promise.all([
-   'firmware/releases/esp32-c3/v0.31-combined/manifest.json',
+   'firmware/releases/esp32-c3/v0.41-ble-test/manifest.json',
+   'ble-transport.js',
    'firmware/releases/pro-micro/v0.29/pro-micro-16mhz.hex',
    'desktop-vendor/esptool.js','wiki.html','wiki-en.html','theme.css'
   ].map(url=>fetch(url,{method:'HEAD'}).then(response=>response.ok)));
