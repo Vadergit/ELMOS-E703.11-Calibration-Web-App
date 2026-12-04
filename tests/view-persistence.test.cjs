@@ -36,11 +36,11 @@ test('View preference helpers persist guided/classic selection and survive unava
 test('Guided is default; an explicit classic choice survives reload and load callback',()=>{
  const src=section(' function init(){',' function appliedPlanForConfig(){');
  for(const preference of ['guided','classic',null]){
-  const calls=[],node={addEventListener:type=>calls.push('listen:'+type)};
+  const calls=[]; const nodes=new Map();
   let loadCallback=null;
   const context={
    mode:false,location:{hash:''},
-   $:()=>node,
+   $:id=>{if(!nodes.has(id))nodes.set(id,{addEventListener:type=>calls.push('listen:'+id+':'+type)});return nodes.get(id)},
    rememberedView:()=>preference,
    open:()=>{calls.push('open');context.mode=true},
    toggleTopView:()=>calls.push('toggle'),
@@ -52,7 +52,7 @@ test('Guided is default; an explicit classic choice survives reload and load cal
   assert.equal(calls.includes('open'),preference!=='classic');
   assert.equal(calls.includes('sync'),preference==='classic');
   assert.ok(calls.includes('remove:guided-restore-pending'));
-  assert.equal(calls.filter(x=>x==='listen:click').length,2);
+  for(const id of ['guidedLaunch','guidedLaunchTop','guidedNvmBack'])assert.ok(calls.includes('listen:'+id+':click'),id);
   assert.equal(typeof loadCallback,'function');
   loadCallback();
   assert.equal(calls.filter(x=>x==='open').length,preference==='classic'?0:1);
@@ -86,11 +86,12 @@ test('A successful guided opening and explicit classic switch update the saved v
  let busy=false;
  const root={hidden:true,replaceChildren(){}};
  const context={
-  mode:false,nextSensorPending:null,
+  mode:false,nextSensorPending:null,fixedFitBusy:false,
   stage:0,task:'calibration',visited:new Set([0]),plan:null,signature:null,
   seriesPointFields:null,selectedPoint:0,latestCapture:null,lastCaptureRenderKey:null,
   subscriptions:[],poll:null,pendingCapture:null,root,
-  $:()=>({checked:false}),
+  $:()=>({checked:false,closest:()=>null}),
+  closeNvmCalculator(){},
   build(){},render(){},restore(){},updateUI(){},syncTopMode(){},msg(){},
   saveView:value=>saved.push(value),
   console:{error(){}},

@@ -4,8 +4,11 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const recon=require('../nvm-reconstruction.js');
+// The synthetic images use a documented ADC filter configuration. Unknown
+// register triples must not silently produce physical bridge values.
+const knownFilter=w=>{[w[24],w[25],w[26]]=[18643,10910,1042];return w};
 const image=()=>{
- const w=Array(64).fill(0);
+ const w=knownFilter(Array(64).fill(0));
  w[16]=0x1251; // temperature correction + analog AODO + scaler + sensor
  w[27]=0x0000; // bridge 2.4 V
  w[28]=0x0800; // pga1 3.5, pga2 2.0, offset 0
@@ -20,6 +23,14 @@ test('NVM requires exactly 64 valid unsigned words',()=>{
  assert.equal(recon.calculate([]).ok,false);
  const words=image();words[12]=-1;
  assert.equal(recon.validWords(words),false);
+});
+test('Unknown ADC filter does not invent physical bridge values',()=>{
+ const w=image();w[24]=w[25]=w[26]=0;
+ const r=recon.calculate(w,{limit:24000});
+ assert.equal(r.ok,true);
+ assert.equal(r.hasPhysical,false);
+ assert.ok(r.rows.every(row=>row.zero===null&&row.span===null));
+ assert.ok(recon.missingExplanations(r).some(x=>x.name==='Nullpunkt / Spanne in mV/V'));
 });
 test('Numerical inversion produces two physically consistent ADC and bridge endpoints',()=>{
  const r=recon.calculate(image(),{pmin:0,pmax:6,ta:25,tb:75,vdd:5,limit:24000});
@@ -101,7 +112,7 @@ test('Zero calibration coefficients are highlighted rather than presented as suc
 
 
 test('Negative pressure slope and fixed DSP_T keep pressure inverse usable, but TK unknown',()=>{
- const w=Array(64).fill(0);
+ const w=knownFilter(Array(64).fill(0));
  // Anonymised synthetic pressure-only configuration; no factory or serial words.
  w[16]=0x13D6;w[27]=0;w[28]=0x1C53;
  w[31]=0xFF6B;w[32]=0x1000;w[33]=0x136A;w[34]=0x4C00;
@@ -124,7 +135,7 @@ test('Negative pressure slope and fixed DSP_T keep pressure inverse usable, but 
 
 const q15=value=>Math.round(value*32768)&0xFFFF;
 function complexSample(){
- const words=Array(64).fill(0);
+ const words=knownFilter(Array(64).fill(0));
  words[16]=0x125D; // temperature correction active, analogue, scaled
  words[27]=0;words[28]=0x0800;
  words[31]=0;words[32]=4096;words[33]=0;words[34]=4096;
@@ -183,7 +194,7 @@ test('Missing-data summary explains fixed temperature NVM without suggesting pre
  assert.equal(result.hasPhysical,true);
  const summary=recon.missingExplanations(result);
  const names=summary.map(v=>v.name);
- assert.deepEqual(names,['Temperatur-Rohwerte (ADC_T)','Temperaturgang (TK0 / TKR)','Ursprünglicher Druckbereich / Prüfpunkte']);
+ assert.deepEqual(names,['Temperatur-Rohwerte (ADC_T)','Temperaturgang (TK0 / TKE)','Ursprünglicher Druckbereich / Prüfpunkte']);
  assert.match(summary[0].reason,/gemessene ADC_T-Werte/);
  assert.match(summary[1].reason,/zwei Temperaturen/);
  assert.match(summary[2].reason,/Kalibrierprotokoll/);
@@ -201,7 +212,7 @@ test('Missing pressure fit is explained without claiming ADC_S could be calculat
  assert.ok(!result.hasPhysical);
  const names=recon.missingExplanations(result).map(v=>v.name);
  assert.ok(names.includes('Druck-Rohwerte (ADC_S)'));
- assert.ok(names.includes('Temperaturgang (TK0 / TKR)'));
+ assert.ok(names.includes('Temperaturgang (TK0 / TKE)'));
  assert.equal(recon.missingExplanations({ok:false,error:'Invalid'}).length,0);
 });
 test('Optional measured ADC_T removes corresponding missing value from explanation',()=>{
@@ -209,7 +220,7 @@ test('Optional measured ADC_T removes corresponding missing value from explanati
  const result=recon.calculate(w,{limit:24000,adcT1:-5000,adcT2:5000});
  const names=recon.missingExplanations(result).map(v=>v.name);
  assert.equal(names.includes('Temperatur-Rohwerte (ADC_T)'),false);
- assert.equal(names.includes('Temperaturgang (TK0 / TKR)'),true);
+ assert.equal(names.includes('Temperaturgang (TK0 / TKE)'),true);
 });
 test('Missing-data summary is always shown below explanation, not in a hidden diagnostics section',()=>{
  const fs=require('node:fs'),path=require('node:path');
@@ -227,12 +238,14 @@ test('Missing-data summary is always shown below explanation, not in a hidden di
 test('I2C-calibrated E703.11: inverse S range follows raw ADC domain even when S_O is below -1',()=>{
  // Reproduces the user-reported linear pressure coefficients; factory UID
  // and the rest of the NVM are deliberately omitted from this test fixture.
- const w=Array(64).fill(0);
+ const w=knownFilter(Array(64).fill(0));
  w[16]=0x12D6;w[27]=0x0C80;w[28]=0x1C03;
  w[31]=0xFF6B;w[32]=0x1000;
  w[33]=0xDA10;w[34]=0x4800;
  w[35]=0x4BA1;w[39]=0x48E9;w[51]=0xE57C;
- const calc=recon.calculate(w,{pmin:0,pmax:6,ta:25,tb:75,vdd:5,limit:32000});
+ // The original fixture omits the real filter registers; the legacy
+ // numerical reference explicitly assumes a nominal ADC factor of one.
+ const calc=recon.calculate(w,{pmin:0,pmax:6,ta:25,tb:75,vdd:5,limit:32000,adcGain:1});
  assert.equal(calc.ok,true);
  assert.equal(calc.hasPhysical,true,'Valid DSP pressure endpoints must be invertible within the ADC range');
  assert.ok(Math.abs(calc.rows[0].endpoints[0].adcDigits-(-2771.6928))<0.02);

@@ -44,6 +44,9 @@ const {chromium}=require('playwright');
    // Exercise the real task click and modal with a sorted snapshot; stub only physical I/O.
    if(width===1280){
     await page.evaluate(()=>{
+     // The browser runner cannot select a real archive directory. Mock that
+     // filesystem boundary only; the actual recovery dialog and retry run unchanged.
+     window.ELMOS_ARCHIVE.prepareCalibrationFolder=async()=>true;
      const actual=window.ELMOS_GUIDED_API,plan=ELMOS_GUIDED_PLAN.create({pCount:2,tCount:1,pmin:0,pmax:100,unit:'%',temperatures:[25],samples:12,outputLimit:30000});
      const reference={calUnitOther:'',calLoTemp:'25',calHiTemp:'25'};
      const body={hardwareUid:'AABBCCDDEEFF',savedAt:new Date().toISOString(),snapshot:{guided:{plan:JSON.parse(JSON.stringify(plan,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v)),source:document.getElementById('calTempSource').value},draft:{points:[],reference}}};
@@ -52,6 +55,7 @@ const {chromium}=require('playwright');
      if(!window.ELMOS_GUIDED.isOpen())window.ELMOS_GUIDED.open();window.ELMOS_GUIDED.resetForHome();
     });
     await page.locator('[data-gw-task="calibration"]').click();
+    await page.locator('#guidedRecoveryOffer').waitFor({state:'visible'});
     await page.locator('#guidedRecoveryResume').click();
     await page.waitForFunction(()=>document.getElementById('guidedRecoveryStatus').textContent.includes('Test: NVM-Prüfung fehlgeschlagen'));
     assert.equal(await page.locator('#guidedRecoveryOffer').isVisible(),true);

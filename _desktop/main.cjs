@@ -181,11 +181,14 @@ function buildMenu(){
 async function runSmoke(win){
  const deadline=Date.now()+20000;let result;
  do{
-  result=await win.webContents.executeJavaScript("({version:document.body?.dataset.appVersion,secure:isSecureContext,serial:typeof navigator.serial?.requestPort==='function',bluetooth:typeof navigator.bluetooth?.requestDevice==='function'&&typeof navigator.bluetooth?.getDevices==='function'&&!!window.ELMOS_BLE?.available(),directory:typeof showDirectoryPicker==='function',guided:!!window.ELMOS_GUIDED_API?.state,isolated:typeof require==='undefined'&&typeof process==='undefined'})");
+  result=await win.webContents.executeJavaScript("({version:document.body?.dataset.appVersion,secure:isSecureContext,serial:typeof navigator.serial?.requestPort==='function',bluetooth:typeof navigator.bluetooth?.requestDevice==='function'&&!!window.ELMOS_BLE?.available(),bluetoothGetDevices:typeof navigator.bluetooth?.getDevices==='function',directory:typeof showDirectoryPicker==='function',guided:!!window.ELMOS_GUIDED_API?.state,isolated:typeof require==='undefined'&&typeof process==='undefined'})");
   if(result.version===info.webVersion&&result.secure&&result.serial&&result.bluetooth&&result.directory&&result.guided&&result.isolated)break;
   await new Promise(r=>setTimeout(r,250));
  }while(Date.now()<deadline);
  if(!(result.version===info.webVersion&&result.secure&&result.serial&&result.bluetooth&&result.directory&&result.guided&&result.isolated))throw Error('Desktop smoke failed: '+JSON.stringify(result));
+ // getDevices is optional in Electron; the BLE transport already guards its absence.
+ // Never infer physical BLE connectivity or cross-restart reconnect from this smoke test.
+ if(!result.bluetoothGetDevices)console.warn('Desktop BLE: requestDevice available; getDevices unavailable. Remembered-device reconnect requires hardware validation.');
  const persisted=process.env.DESKTOP_SMOKE_PERSISTED==='1';
  const offline=await win.webContents.executeJavaScript(`(async()=>{
   const key='elmos-desktop-smoke';
