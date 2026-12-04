@@ -59,6 +59,7 @@ jobs:
       - name: Smoke test Electron (Linux)
         if: runner.os == 'Linux'
         run: |
+          node node_modules/electron/install.js
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
           xvfb-run -a npm run smoke
