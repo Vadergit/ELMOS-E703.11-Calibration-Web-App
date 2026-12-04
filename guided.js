@@ -91,7 +91,7 @@ const ELMOS_GUIDED=(()=>{
  function UI(){
   const sides=steps.map((v,i)=>'<button type="button" class="gw-sideitem" data-gw-side="'+i+'"><span class="gw-no">'+(i+1)+'</span><span>'+v[0]+'</span></button>').join('');
   return '<div class="gw-shell"><aside class="gw-sidebar"><div class="gw-backlogo"><span>◆</span> E703.11 · Geführter Abgleich</div><nav class="gw-sideitems">'+sides+'</nav><div class="gw-sidebar-footer">Die klassische Ansicht ist über die Einstellungen erreichbar.<div style="margin-top:9px">Laborversion · keine Hardwarefreigabe für NVM</div></div></aside><main class="gw-main"><div class="gw-topline"><span id="gwKicker" class="gw-kicker">Schritt 1</span><div class="gw-connection-top-actions"><span id="gwChipStatus" class="gw-chipstatus"></span><button type="button" id="gwConnectionToggle" class="gw-connection-link">Verbindung &amp; Diagnose</button></div></div><div class="gw-progressbar"><span id="gwProgress"></span></div><div class="gw-heading-row"><div><h2 class="gw-title" id="gwTitle"></h2><p class="gw-desc" id="gwDesc"></p></div><div class="gw-heading-actions"><button class="gw-preset gw-preset-launch" id="gwPresetLaunch" type="button" aria-haspopup="dialog" aria-controls="gwPresetDialog" hidden><strong>Preset laden</strong></button><button type="button" class="guided-home-top workspace-home" id="gwWorkspaceHome" data-workspace-home hidden title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div></div>'+
-   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span>Schnittstelle wählen, USB-Port öffnen. Der Programmer wird automatisch erkannt und bestätigt.</span></div><div class="gw-quick-actions"><label>Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-task-groups">'+
+   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span id="gwQuickHint">Verbindungsart und Schnittstelle wählen.</span></div><div class="gw-quick-actions"><label>Verbindung<select id="gwQuickTransport"><option value="usb">USB</option><option value="ble">Bluetooth</option></select></label><label id="gwQuickBoardWrap">Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-task-groups">'+
     '<section class="gw-task-group gw-task-configuration" aria-labelledby="gwTaskHeading-configuration"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">☷</span><div><h3 id="gwTaskHeading-configuration">Sensorabgleich &amp; Konfiguration</h3><p>Sensoren kalibrieren und Einstellungen verändern.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
      '<button type="button" class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Geführte Kalibrierung von AFE bis NVM.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Ausgangssignal neu konfigurieren.</small></button>'+
@@ -289,6 +289,9 @@ const ELMOS_GUIDED=(()=>{
   const initial=state();
   $('gwQuickBoard').value=initial.adapterAuto!==false?'auto':initial.adapter==='bridge'?(/pro micro/i.test(initial.bridgeBoard||'')?'promicro':'esp32'):'ssp3';
   $('gwQuickInterface').value=initial.iface==='i2c'?'i2c':'plc';
+  $('gwQuickTransport').value=initial.preferredTransport==='ble'?'ble':'usb';
+  $('gwConnectionTransport').value=$('gwQuickTransport').value;
+  $('gwQuickTransport').addEventListener('change',()=>{const value=$('gwQuickTransport').value;window.ELMOS_GUIDED_API?.setPreferredTransport?.(value);$('gwConnectionTransport').value=value;updateConnectionChoices();renderQuickConnect();});
   $('gwQuickConnectButton').addEventListener('click',quickConnect);
   $('gwConnectionFirmwareOpen').addEventListener('click',()=>{
    if(!connectionBusy&&!state().connectionBusy)$('programmerOpen')?.click();
@@ -311,10 +314,10 @@ const ELMOS_GUIDED=(()=>{
     try{await window.ELMOS_GUIDED_API.bleConfiguration({alias:a,pin:p});$('gwBleNewPin').value='';status.textContent='Gespeichert. Verbindung trennen und ESP32 neu starten. Bei geänderter PIN gegebenenfalls das Gerät im Betriebssystem vergessen und neu koppeln.';}
     catch(e){status.textContent=e.message;}finally{bleConfigBusy=false;}
   });
-  const selectTransport=value=>{if(connectionBusy||state().connectionBusy)return;$('gwConnectionTransport').value=value;$('gwBleFeedback').hidden=true;updateConnectionChoices();renderConnectionStatus();};
+  const selectTransport=value=>{if(connectionBusy||state().connectionBusy)return;$('gwConnectionTransport').value=value;window.ELMOS_GUIDED_API?.setPreferredTransport?.(value);$('gwQuickTransport').value=value;$('gwBleFeedback').hidden=true;updateConnectionChoices();renderConnectionStatus();};
   $('gwTransportUsb').addEventListener('click',()=>selectTransport('usb'));
   $('gwTransportBle').addEventListener('click',()=>selectTransport('ble'));
-  $('gwConnectionTransport').addEventListener('change',()=>{ updateConnectionChoices();renderConnectionStatus(); });
+  $('gwConnectionTransport').addEventListener('change',()=>selectTransport($('gwConnectionTransport').value));
   $('gwConnectionBlePin').addEventListener('click',async()=>{const feedback=$('gwBlePinFeedback');feedback.hidden=false;feedback.textContent='Bluetooth-PIN wird gelesen …';try{const result=await window.ELMOS_GUIDED_API.readGuidedBlePin();feedback.textContent=(result.pin==='OFF'?'Bluetooth ohne PIN':'Bluetooth-PIN: '+result.pin+' · Bei der Kopplung eingeben.')+(result.status?' · '+result.status:'');}catch(e){feedback.textContent='Bluetooth-PIN: '+e.message;}});
   $('gwConnectionBleScan').addEventListener('click',()=>connectGuidedSensor(true,true));
   $('gwConnectionAdapter').addEventListener('change',updateConnectionChoices);
@@ -910,13 +913,21 @@ const ELMOS_GUIDED=(()=>{
   const box=$('gwQuickConnect');if(!box)return;
   box.hidden=!quickConnectVisible(s);
   const busy=connectionBusy||taskOpening||!!s.connectionBusy;
-  for(const id of ['gwQuickBoard','gwQuickInterface','gwQuickConnectButton'])$(id).disabled=busy;
+  const transport=s.preferredTransport==='ble'?'ble':'usb';
+  $('gwQuickTransport').value=transport;
+  const bluetooth=transport==='ble',supported=!bluetooth||!!window.ELMOS_BLE?.available();
+  $('gwQuickBoardWrap').style.display=bluetooth?'none':'';
+  $('gwQuickHint').textContent=bluetooth?(supported?'ESP32-C3 kabellos verbinden.':'Bluetooth benötigt Chrome oder Edge mit Web Bluetooth.'):'Schnittstelle wählen, USB-Port öffnen. Der Programmer wird automatisch erkannt und bestätigt.';
+  $('gwQuickConnectButton').textContent=bluetooth?'Bluetooth-Gerät suchen & verbinden':'USB-Port auswählen & verbinden';
+  for(const id of ['gwQuickTransport','gwQuickBoard','gwQuickInterface'])$(id).disabled=busy;
+  $('gwQuickConnectButton').disabled=busy||!supported;
  }
  async function quickConnect(){
   const s=state();if(!mode||!quickConnectVisible(s)||connectionBusy||taskOpening||s.connectionBusy)return;
-  const board=$('gwQuickBoard').value,iface=$('gwQuickInterface').value;
+  const transport=$('gwQuickTransport').value,board=transport==='ble'?'auto':$('gwQuickBoard').value,iface=$('gwQuickInterface').value;
   if(!['auto','ssp3','esp32','promicro'].includes(board)||!['plc','i2c'].includes(iface))return;
   openConnectionPanel();
+  $('gwConnectionTransport').value=transport;
   $('gwConnectionAdapter').value=board==='auto'?'auto':quickConnectAdapter(board);
   $('gwConnectionInterface').value=iface;
   updateConnectionChoices();
@@ -948,7 +959,7 @@ const ELMOS_GUIDED=(()=>{
   connectionOpen=true;
   $('gwConnectionDiagnostics').open=false;
   $('gwConnectionDiagnostics').dataset.fault=String(!!s.usbConnected&&!s.chip);
-  $('gwConnectionTransport').value=s.transport==='ble'?'ble':'usb';
+  $('gwConnectionTransport').value=s.preferredTransport==='ble'?'ble':'usb';
   $('gwBleFeedback').hidden=true;$('gwBleFeedback').textContent='';
   $('gwBlePinFeedback').hidden=true;$('gwBlePinFeedback').textContent='';
   $('gwBleSearchOptions').open=false;

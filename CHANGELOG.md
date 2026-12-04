@@ -1,3 +1,7 @@
+## v0.7.399 – Verbindungsart merken
+
+- USB/Bluetooth-Auswahl wird unabhängig vom gekoppelten Gerät lokal gespeichert und auf der Aufgabenauswahl sowie unter Verbindung & Diagnose wiederhergestellt. Bei Bluetooth kein automatischer USB-Verbindungsversuch. Startseite zeigt passende Verbindungsschaltfläche; Auto-Reconnect weiterhin abhängig von Browserfreigabe und Einstellung.
+
 ## v0.7.398 – Ansicht bei Bluetooth-Reconnect erhalten
 
 - Automatischer BLE-Reconnect bleibt in der aktuellen Ansicht bzw. im aktuellen Assistentenschritt. Kein automatischer Wechsel zu Verbindung / Diagnose. Messpunkte und NVM-Schreibfreigaben werden weiterhin invalidiert; keine automatische Fortsetzung eines Abgleichs. USB-Trennverhalten unverändert.

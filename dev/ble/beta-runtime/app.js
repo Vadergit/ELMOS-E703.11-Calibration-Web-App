@@ -184,9 +184,12 @@ if(typeof document!=='undefined') (function UI(){
  let autoReconnectTimer=null,autoReconnectBusy=false,autoReconnectSuppressed=false;
  let autoReconnectPromise=null;
  const bleRememberKey='elmos-ble-last-device-v1';
+ const transportPreferenceKey='elmos-connection-transport-v1';
+ function preferredTransport(){const value=lsGet(transportPreferenceKey);return value==='ble'||value==='usb'?value:lsGet(bleRememberKey)?'ble':'usb';}
+ function setPreferredTransport(value){if(value!=='usb'&&value!=='ble')return;lsSet(transportPreferenceKey,value);if(value==='usb')cancelBleRetry();else cancelAutoReconnect();}
  let bleRetryTimer=null,bleRetryGeneration=0,bleRetryPort=null,bleRetryBusy=false;
  function cancelBleRetry(){clearTimeout(bleRetryTimer);bleRetryTimer=null;bleRetryGeneration++;bleRetryPort=null;}
- function bleRetrySafe(){return uiReady&&autoReconnectEnabled&&!demoEnabled&&!autoReconnectBlocked()&&!window.ELMOS_ARCHIVE?.active&&!$('sscRecoveryDialog')?.open&&!$('plcStabilityDialog')?.open;}
+ function bleRetrySafe(){return preferredTransport()==='ble'&&uiReady&&autoReconnectEnabled&&!demoEnabled&&!autoReconnectBlocked()&&!window.ELMOS_ARCHIVE?.active&&!$('sscRecoveryDialog')?.open&&!$('plcStabilityDialog')?.open;}
  function scheduleBleRetry(port=null){
   cancelBleRetry();bleRetryPort=port;const generation=bleRetryGeneration;let tries=0;
   const run=async()=>{
@@ -236,7 +239,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
  function mayAutoReconnect(){
-  if(st.port?.transport==='ble'||lsGet(bleRememberKey))return false;
+  if(st.port?.transport==='ble'||preferredTransport()==='ble')return false;
   return (!st.port||st.programmerConfirmed)&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&webSerialAvailable();
  }
  function autoReconnectBlocked(){
@@ -4229,7 +4232,7 @@ if(typeof document!=='undefined') (function UI(){
    await firmware();
    if(!demoEnabled&&!programmerHandshakeMatches(st.adapterKind,st.programmerFamily,st.bridgeBoard,debugTrace.versionReply?.raw))throw Error('Programmer-Firmware passt nicht zur USB-Kennung oder Auswahl. Sensorzugriff gesperrt.');
    st.programmerConfirmed=true;
-   if(!demoEnabled){if(port.transport==='ble')lsSet(bleRememberKey,port.device.id);else lsSet(bleRememberKey,'');}
+   if(!demoEnabled){const transport=port.transport==='ble'?'ble':'usb';lsSet(transportPreferenceKey,transport);if(transport==='ble')lsSet(bleRememberKey,port.device.id);else lsSet(bleRememberKey,'');}
    if(!demoEnabled){lsSet('elmos-adapter-type-v1',st.adapterKind);logging('Programmer bestätigt: '+(st.bridgeBoard||'ELMOS SSP3')+' · '+st.iface);}
    progress?.update('Adapter-Firmware erkannt · Schnittstelle wird vorbereitet');
    await selectChipInterface();
@@ -4389,12 +4392,13 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){show('connMsg','Bluetooth-PIN: '+e.message,'error');}finally{try{reader?.releaseLock();writer?.releaseLock();if(port?.readable||port?.writable)await port.close();}catch{}usbConnectBusy=false;renderStatus();}
  }
  async function chooseBle(){
-  cancelBleRetry();if(bleRetryBusy)return;
+  setPreferredTransport('ble');cancelBleRetry();if(bleRetryBusy)return;
   if(!uiReady||demoEnabled||st.port||usbConnectBusy)return;
   try{const port=await window.ELMOS_BLE.choose();if(st.port||usbConnectBusy)return;await connect(port);if(st.port===port&&!st.readerAlive)await disconnect();}
   catch(e){show('connMsg','Bluetooth: '+e.message,'error');}
  }
  async function choose(){
+  setPreferredTransport('usb');
   if(!uiReady)return show('connMsg','Softwareinitialisierung nicht abgeschlossen. Seite vollständig neu laden.','error');
   if(demoEnabled)return;
   if(!webSerialAvailable())return show('connMsg',webSerialMessage(),'warn');
@@ -7320,7 +7324,7 @@ if(typeof document!=='undefined') (function UI(){
   if(autoReconnectEnabled){
    autoReconnectSuppressed=false;
    if(!st.chip||!st.uid?.hex)scheduleAutoReconnect(1200);
-   if(lsGet(bleRememberKey)&&(!st.port||!st.readerAlive))scheduleBleRetry(st.port?.transport==='ble'?st.port:null);
+   if(preferredTransport()==='ble'&&lsGet(bleRememberKey)&&(!st.port||!st.readerAlive))scheduleBleRetry(st.port?.transport==='ble'?st.port:null);
   }else{cancelAutoReconnect();cancelBleRetry();}
   $('settingsAutoReconnectInfo').textContent=autoReconnectEnabled?
    'Aktiv: Auto-Connect verwendet dieselbe Chipinitialisierung wie «Sensor neu initialisieren», einschliesslich nötiger temporärer 1-Wire-Freigabe im RAM (kann den Analogausgang beeinflussen). Kein NVM-Schreiben.':
@@ -7388,7 +7392,7 @@ if(typeof document!=='undefined') (function UI(){
     Array.from($('baud').options).some(option=>option.value===confirmedSsp3Baud))
   $('baud').value=confirmedSsp3Baud;
  $('startRamMeasurement').addEventListener('click',()=>startRamMeasurement());
- $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>auto());$('disconnect').addEventListener('click',()=>{cancelBleRetry();lsSet(bleRememberKey,'');autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>st.adapterNoReply?reopenSsp3Port():reinitializeSensor());
+ $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>{setPreferredTransport('usb');return auto()});$('disconnect').addEventListener('click',()=>{cancelBleRetry();lsSet(bleRememberKey,'');autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>st.adapterNoReply?reopenSsp3Port():reinitializeSensor());
  $('sensorReconnectExport').addEventListener('click',()=>$('plcStartupLogExport').click());
  for(const [id,step] of [['brSupplyDown',-1],['brSupplyUp',1]]){
   $(id).addEventListener('click',()=>{
@@ -7485,7 +7489,7 @@ if(typeof document!=='undefined') (function UI(){
    scheduleAutoReconnect(1600);
   });
   navigator.serial.addEventListener('connect',async event=>{
-   if(lsGet(bleRememberKey))return;
+   if(preferredTransport()==='ble')return;
    if(autoReconnectEnabled&&!autoReconnectSuppressed){
     scheduleAutoReconnect(750);
     return;
@@ -7878,7 +7882,7 @@ if(typeof document!=='undefined') (function UI(){
   return {filterConfirmed:true};
  }
  async function connectGuided({adapter,iface,choosePort=false,transport=null,scanAll=false}={}){
-  cancelBleRetry();if(bleRetryBusy)throw Error('Bluetooth-Reconnect läuft. Bitte erneut versuchen.');
+  setPreferredTransport(transport==='ble'?'ble':'usb');cancelBleRetry();if(bleRetryBusy)throw Error('Bluetooth-Reconnect läuft. Bitte erneut versuchen.');
   // User-initiated reconnect only. Never reuse old measurements or grant NVM writes.
   if(transport==='ble'){adapter='auto';if(iface==='spi')throw Error('Bluetooth unterstützt nur 1-Wire oder I²C.');if(!window.ELMOS_BLE?.available())throw Error('Bluetooth benötigt Chrome oder Edge mit Web Bluetooth.');}
   if(demoEnabled)throw Error('Im Demo-Modus ist kein echter USB-Protokollwechsel möglich.');
@@ -8283,7 +8287,7 @@ if(typeof document!=='undefined') (function UI(){
   prepareAndProgramGuidedNvm,
   verificationResults:guidedVerificationResults,
   state:()=>({
-   connectionSession:st.sessionIndex,transport:st.port?(st.port.transport==='ble'?'ble':'usb'):null,chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,adapterAuto:st.adapterAuto,programmerConfirmed:st.programmerConfirmed,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
+   connectionSession:st.sessionIndex,preferredTransport:preferredTransport(),transport:st.port?(st.port.transport==='ble'?'ble':'usb'):null,chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,adapterAuto:st.adapterAuto,programmerConfirmed:st.programmerConfirmed,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
    connectionBusy:!!(usbConnectBusy||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive||st.ramMeasurementStarting),
    connectionMessage:$('connMsg')?.textContent||'',activeArchive:!!window.ELMOS_ARCHIVE?.active,
    // Read-only summary for the guided completion cards; measurements remain owned by the classic workflow.
@@ -8331,7 +8335,7 @@ if(typeof document!=='undefined') (function UI(){
    const verified=await postBootCheck(true);if(verified!==true)throw Error($('nvmRestartStatus').textContent||'Neustartprüfung nicht bestanden');
    return {verified:true,uid:st.uid?.hex,session:st.sessionIndex,nvmDone:!!st.nvmDone};
   },
-  connectGuided,guidedDiagnostic,readGuidedBlePin,bleConfiguration,
+  connectGuided,guidedDiagnostic,readGuidedBlePin,bleConfiguration,setPreferredTransport,
   skipAlarms:()=>ELMOS_ALARM_EDITOR.skipForCalibration(),
   alarmPending:()=>ELMOS_ALARM_EDITOR.pendingForCalibration(),
   alarmStandaloneReady:()=>ELMOS_ALARM_EDITOR.ready(),
@@ -9101,5 +9105,5 @@ if(typeof document!=='undefined') (function UI(){
   return;
  }
  // Start automatic USB access only after all modules and the initial UI are ready.
- if(!demoEnabled){if(lsGet(bleRememberKey)){if(autoReconnectEnabled)scheduleBleRetry();}else if(webSerialAvailable())setTimeout(()=>auto().catch(()=>{}),350);}
+ if(!demoEnabled){if(preferredTransport()==='ble'){if(autoReconnectEnabled&&lsGet(bleRememberKey))scheduleBleRetry();}else if(webSerialAvailable())setTimeout(()=>{if(preferredTransport()==='usb')auto().catch(()=>{});},350);}
 })();
