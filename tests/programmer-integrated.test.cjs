@@ -221,3 +221,39 @@ test('SSC Recovery dialog pauses Auto-Connect before acquiring the serial lease'
  assert.match(dialog,/dialog\.close\(\);[\s\S]*scheduleAutoReconnect\(\)/);
  assert.match(app,/if\(autoReconnectBusy\)return deny\('auto-draining'/);
 });
+
+test('ESP32 v0.31 is selectable in both installers with a complete checked release',()=>{
+ const folder='firmware/releases/esp32-c3/v0.31-combined/';
+ const js=read('programmer-integrated.js');
+ const standalone=read('firmware-update.html');
+ const manifest=JSON.parse(read(folder+'manifest.json'));
+ assert.match(read('index.html'),/programmer-integrated\.js\?v=6[^"]*firmware=031/);
+ assert.match(js,/'0\.31':'v0\.31-combined'/);
+ assert.match(js,/espReleaseAvailable\('0\.31'\)/);
+ assert.ok(standalone.includes('manifest="'+folder+'manifest.json"'));
+ assert.equal(manifest.version,'0.31');
+ assert.deepEqual(manifest.builds,[{chipFamily:'ESP32-C3',parts:[
+  {path:'bootloader.bin',offset:0},{path:'partitions.bin',offset:32768},
+  {path:'boot_app0.bin',offset:57344},{path:'application.bin',offset:65536}
+ ]}]);
+ const {createHash}=require('node:crypto');
+ for(const name of [...manifest.builds[0].parts.map(part=>part.path),'manifest.json']){
+  const bytes=fs.readFileSync(path.join(__dirname,'..',folder,name));
+  assert.ok(bytes.length>0);
+  assert.ok(read(folder+'SHA256SUMS.txt').includes(createHash('sha256').update(bytes).digest('hex')+'  '+name));
+ }
+ assert.ok(fs.readFileSync(path.join(__dirname,'..',folder,'application.bin')).includes(Buffer.from('bridge v0.31\0')));
+});
+
+test('post-calibration restart selects a requested rate and binds the R5 proof to the USB session',()=>{
+ for(const name of ['app.js','beta-runtime/app.js']){
+  const app=read(name);
+  const access=app.slice(app.indexOf(' async function bridgeAccess('),app.indexOf(' async function noteBridgeRx('));
+  const restart=app.slice(app.indexOf(' async function postBootCheckOperation('),app.indexOf(' function syncPointNames('));
+  assert.match(access,/if\(power\|\|recover\)\{st\.bridgeR5Access=null/);
+  assert.match(access,/PLC_R5_HANDOFF VERIFIED/);
+  assert.ok(restart.indexOf("await exchange('PLC_BAUD '+")<restart.indexOf('await bridgeAccess({power:true})'));
+  assert.match(restart,/r5\.port===st\.port&&r5\.session===st\.sessionIndex&&r5\.address===st\.plcAddress/);
+  assert.ok(restart.indexOf('expected.words[index]!==word')<restart.indexOf('st.nvmDone=true'));
+ }
+});

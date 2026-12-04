@@ -111,3 +111,14 @@ test('v0.7.182 field trace: startup_com=1 yields 0x6C05 in RAM without copying i
  assert.match(app,/Analog-NVM: 4-ms-One-Wire-Startfenster fehlt/);
  assert.match(app,/selectedOutputMode!=='onewire'&&finalMode>=1/);
  });
+
+test('post-boot accepts 6C05 only after a verified R5 RAM handoff on a stored 6C02 profile',()=>{
+ const words=Array(64).fill(0);
+ words[17]=0x6C02;words[18]=0xC000;
+ const proven={startupAccess:true,psscRecovery:true,r5Handoff:true};
+ const calibration=require('../calibration.js');
+ assert.equal(calibration.oneWireBootRegisterMatches(words,0x6C05,6,proven),true);
+ for(const key of Object.keys(proven))
+  assert.equal(calibration.oneWireBootRegisterMatches(words,0x6C05,6,{...proven,[key]:false}),false,key);
+ assert.equal(calibration.oneWireBootRegisterMatches(words,0x7C05,6,proven),false);
+});

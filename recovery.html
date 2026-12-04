@@ -152,11 +152,11 @@ function finishWithoutWrite(msg){$('repairReview').hidden=true;reason=msg;phase=
  }
  function onLine(line){
  lastLineAt=Date.now();rxLines++;lines.push({at:new Date().toISOString(),line});scheduleLog();let m;
- if(phase==='version'&&line.startsWith('ELMOS ESP32-C3 Recovery Lab')&&/COMBINED=0\.(?:2[0-9]|30)\b/.test(line)&&line.includes('TROUBLESHOOTING_ONLY')&&line.includes('NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY')){firmware=line.match(/COMBINED=(0\.(?:2[0-9]|30))\b/)[1]+'-COMBINED/R5';waitVersion?.(true);waitVersion=null;}
+ if(phase==='version'&&line.startsWith('ELMOS ESP32-C3 Recovery Lab')&&/COMBINED=0\.(?:2[0-9]|30|31)\b/.test(line)&&line.includes('TROUBLESHOOTING_ONLY')&&line.includes('NVM_PROGRAMMING=EXPLICIT_REPAIR_ONLY')){firmware=line.match(/COMBINED=(0\.(?:2[0-9]|30|31))\b/)[1]+'-COMBINED/R5';waitVersion?.(true);waitVersion=null;}
  if(phase==='search'){
    if(line.startsWith('RECOVERY_BLOCKED')){error(line);return;}
   if((m=line.match(/^TRIAL n=(\d+) rate=(\d+) off_ms=(\d+) startup_us=(\d+) gap_us=(\d+).*?cfg=([0-9A-F]{4})/))){trial=+m[1];successfulTrial=m.slice(2).join(' / ');setStatus('Sensor suchen · Versuch '+trial,1);}
-  if((m=line.match(/^RECOVERED UID=([0-9A-F]{12}) .*?afe=([0-9A-F]{4})/))){uid=m[1];afe=parseInt(m[2],16);if(!trial)successfulTrial='Direkter Zugriff ohne Startversuch';setStatus('Sensor erkannt · Original-NVM lesen',2);}
+  if((m=line.match(/^RECOVERED UID=([0-9A-F]{12}) /))){uid=m[1];const afeMatch=line.match(/\bafe=([0-9A-F]{4})\b/);if(afeMatch)afe=parseInt(afeMatch[1],16);if(!trial)successfulTrial='Direkter Zugriff ohne Startversuch';setStatus('Sensor erkannt · Original-NVM lesen',2);}
   if((m=line.match(/^NVM index=(\d+) word=([0-9A-F]{4})$/))&&+m[1]<64)first[+m[1]]=parseInt(m[2],16);
   if((m=line.match(/^READ trial=\d+ rate=\d+ addr=[0-9A-F]+ reg=(06|08|0A|1C) result=CRC_OK word=([0-9A-F]{4})/))&&uid)ram[m[1]]=parseInt(m[2],16);
   if(line.startsWith('NVM_RESULT ')){
@@ -164,7 +164,7 @@ function finishWithoutWrite(msg){$('repairReview').hidden=true;reason=msg;phase=
     if(snapshotVerified()){snapshotProofAt=Date.now();setStatus('64 NVM-Wörter und CRC bestätigt · Abschluss der Suche',2);}
    }
   if(line.startsWith('END ')){
-   if(!uid||!initialCrc||!line.includes('result=UID_RECOVERED')){finishWithoutWrite((!uid?'Keine Sensor-UID empfangen.':Object.keys(first).length!==64?'Sensor-UID '+uid+' erkannt, aber nur '+Object.keys(first).length+'/64 NVM-Wörter empfangen.':!initialCrc?'Sensor-UID '+uid+' erkannt, 64 NVM-Wörter empfangen, CRC-/UID-Prüfung nicht bestätigt.':'Sensor-UID und NVM empfangen, Firmware-Abschluss nicht bestätigt.')+' Firmware: '+line+' Nichts geschrieben.');return;}
+   if(!uid||!initialCrc||!line.includes('result=UID_RECOVERED')){finishWithoutWrite((!uid?(line.includes('result=UID_ONLY')?'Sensor kurz erkannt; keine stabile Verbindung und kein verifiziertes NVM.':'Keine Sensor-UID empfangen.'):Object.keys(first).length!==64?'Sensor-UID '+uid+' erkannt, aber nur '+Object.keys(first).length+'/64 NVM-Wörter empfangen.':!initialCrc?'Sensor-UID '+uid+' erkannt, 64 NVM-Wörter empfangen, CRC-/UID-Prüfung nicht bestätigt.':'Sensor-UID und NVM empfangen, Firmware-Abschluss nicht bestätigt.')+' Firmware: '+line+' Nichts geschrieben.');return;}
    try{validImage(first);}catch(e){finishWithoutWrite(e.message);return;}
    beginReadOnlyPlan('firmware END confirmed');
   }

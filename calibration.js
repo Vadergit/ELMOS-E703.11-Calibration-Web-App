@@ -248,10 +248,12 @@ const ELMOS_CAL = (() => {
   // Only the two mode bits may differ; permanent PLC and address stay intact.
   return stored===0x6C06&&actual===0x6C05&&(words[18]>>>14)===1;
  }
- function oneWireBootRegisterMatches(words,actual,register,{startupAccess=false,psscRecovery=false}={}){
+ function oneWireBootRegisterMatches(words,actual,register,{startupAccess=false,psscRecovery=false,r5Handoff=false}={}){
   const stored=words[register===6?17:19];
   if(actual===stored)return true;
   if(!startupAccess)return false;
+  // A verified R5 handoff set PLC and the interface selector for this session.
+  if(register===6&&psscRecovery&&r5Handoff&&stored===0x6C02&&actual===0x6C05)return true;
   // The same startup mode selection may be observed after re-opening PLC
   // following the verified 4-ms NVM conversion (0x6C02 -> 0x6C05).
   if(register===6&&(words[18]>>>14)===1&&

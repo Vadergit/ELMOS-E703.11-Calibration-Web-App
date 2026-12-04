@@ -107,6 +107,13 @@
   <section class="board" aria-labelledby="esp32">
     <h2 id="esp32">ESP32-C3 SuperMini <span id="espStandardVersion" class="version">v0.28</span></h2>
     <p>One-Wire und I²C. Wähle im USB-Dialog den ESP32-C3 SuperMini.</p>
+    <p id="esp31Availability" class="note" role="status">Verfügbarkeit von v0.31 wird geprüft.</p>
+    <div class="latest-firmware" id="esp31Release" hidden>
+      <strong>v0.31 · One-Wire-Kaltstart</strong>
+      <p class="note">Broadcast-Start mit R5-RAM-Freigabe als Rückfalloption. Am betroffenen Sensor mit ratiometrischem Ausgang und 4 ms in zehn Kaltstarts geprüft.</p>
+      <esp-web-install-button manifest="firmware/releases/esp32-c3/v0.31-combined/manifest.json"><button type="button" slot="activate" disabled>ESP32 v0.31 installieren</button><span slot="unsupported">Chrome oder Edge verwenden.</span><span slot="not-allowed">HTTPS oder localhost erforderlich.</span></esp-web-install-button>
+      <p><a href="firmware/releases/esp32-c3/v0.31-combined/manifest.json">Firmware-Manifest</a> · <a href="firmware/releases/esp32-c3/v0.31-combined/SHA256SUMS.txt">Prüfsummen</a></p>
+    </div>
     <div class="latest-firmware" id="esp29Release" hidden>
       <strong>v0.29 · Standard (Hardwaretest)</strong>
       <p class="note">Gezielte Erkennung uninitialisierter AFE-Register. Hardwarevalidierung offen, NVM-Schutz unverändert. Sensor vor dem Flashen abstecken. v0.28 bleibt Rückfallversion.</p>
@@ -303,7 +310,7 @@ function enableEspFlashFinish() {
 
     // Pro Micro must not block the ESP32 installer if its module fails.
     import('./pro-micro-installer.js?v=0.29').then(m => m.setupProMicroInstaller()).catch(error => console.error('Pro Micro installer:',error));
-    async function esp29Available(version='0.29'){
+    async function espReleaseAvailable(version='0.29'){
  const path='./firmware/releases/esp32-c3/v'+version+'-combined/';
  try{
   const response=await fetch(path+'manifest.json',{cache:'no-store'});
@@ -317,12 +324,17 @@ function enableEspFlashFinish() {
  }catch{return false;}
 }
 
-    void esp29Available().then(ready=>{
+    void espReleaseAvailable().then(ready=>{
       document.getElementById('esp29Release').hidden=!ready;
       document.getElementById('esp29Availability').textContent=ready?'v0.29 verfügbar · Hardwaretest ausstehend.':'v0.29 noch nicht installierbar. v0.28 bleibt Standard.';
       if(ready){document.getElementById('espStandardVersion').textContent='v0.29';document.getElementById('esp28Label').textContent='v0.28 · Rückfallversion';}
     });
-    void esp29Available('0.30').then(ready=>{document.getElementById('esp30Installer').hidden=!ready;document.getElementById('esp30Availability').textContent=ready?'v0.30 verfügbar · Hardwaretest ausstehend.':'v0.30 noch nicht installierbar · Firmware-Build ausstehend.';});
+    void espReleaseAvailable('0.31').then(ready=>{
+      document.getElementById('esp31Release').hidden=!ready;
+      document.getElementById('esp31Availability').textContent=ready?'':'v0.31 ist noch nicht installierbar.';
+      document.getElementById('esp31Availability').hidden=ready;
+    });
+    void espReleaseAvailable('0.30').then(ready=>{document.getElementById('esp30Installer').hidden=!ready;document.getElementById('esp30Availability').textContent=ready?'v0.30 verfügbar · Hardwaretest ausstehend.':'v0.30 noch nicht installierbar · Firmware-Build ausstehend.';});
     const installers = [...document.querySelectorAll('esp-web-install-button')];
     const status = document.getElementById('installerStatus');
     if (!window.isSecureContext || !('serial' in navigator)) {

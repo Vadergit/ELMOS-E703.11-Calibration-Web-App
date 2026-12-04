@@ -1,3 +1,10 @@
+## ESP32-C3 Firmware v0.31 – One-Wire-Kaltstart
+
+- Im Kalibrator unter «DIY-Programmer-Firmware» und im separaten Installer auswählbar.
+- GPIO4 startet mit der Broadcast-Magic-Cookie-Sequenz. Bei Bedarf übernimmt die verzögert geprüfte R5-RAM-Freigabe mit einer Sekunde Ausschaltpause. Der Verbindungsaufbau schreibt kein Sensor-EEPROM.
+- Die Neustartprüfung nutzt den normalen PLC-Kaltstart und berücksichtigt die bestätigte R5-RAM-Freigabe beim Bootregistervergleich. Sie prüft weiterhin Chip-UID, alle EEPROM-Wörter und beide CRCs.
+- Der betroffene E703.11 bestand zehn Kaltstarts mit ratiometrischem Ausgang und 4 ms Startfenster. Alle 64 EEPROM-Wörter wurden anschliessend unverändert zurückgelesen.
+
 ## v0.7.391 – Wiederholbare SSC-Recovery-Suche
 
 - Nach bestätigtem Recovery-Exit ohne Reparaturbefehl kann die Suche am gleichen Port/in derselben Sitzung erneut gestartet werden. Live/Auto-Connect bleiben pausiert. Nach Reparatur oder unbestätigtem Exit keine automatische Freigabe; Rückkehr und erneute Identifikation erforderlich.

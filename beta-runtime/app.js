@@ -2725,15 +2725,19 @@ if(typeof document!=='undefined') (function UI(){
 
 
  async function bridgeAccess({power=false,recover=false}={}){
+  if(power||recover){st.bridgeR5Access=null;st.psscRamRecovery=false;}
   const command=recover?'PLC RECOVER'+(power?' START':''):power?'PLC START':'PLC ACCESS';
   const field=debugTrace.bridgeInfo?.capabilities?.includes('PLC_FIELD_START_V1');
-  const response=await exchange(command,power&&recover&&field?30000:power&&!recover&&st.bridgeStartupTiming?12000:3500);
+  const sync=debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_SYNC_V1');
+  const response=await exchange(command,power&&sync?40000:power&&recover&&field?30000:power&&!recover&&st.bridgeStartupTiming?12000:3500);
   for(const row of response.split(/\r?\n/).filter(l=>l.startsWith('# PLC_FIELD_TRIAL ')||l.startsWith('# PLC_START_TIMING ')))logging(row);
   if(!st.bridgePsscRam)return;
   const status=response.match(/PLC ACCESS ADDR=(6C|7C) RAM_RECOVERY=([01])/);
   if(!status)throw Error((st.bridgeBoard||'DIY-Programmer')+' hat die One-Wire-Adresse nicht bestätigt');
   st.plcAddress=parseInt(status[1],16);
   if(status[2]==='1')st.psscRamRecovery=true;
+  if(power&&!recover&&sync&&status[2]==='1'&&/^# PLC_R5_HANDOFF VERIFIED TRY=[12] BAUD=125000 GAP_US=20 NVM_WRITES=0\r?$/m.test(response))
+   st.bridgeR5Access={port:st.port,session:st.sessionIndex,address:st.plcAddress};
   const rate=response.match(/\bBAUD=(\d+)\b/);
   st.bridgeEffectiveBaud=rate?Number(rate[1]):null;
   return status[2]==='1';
@@ -6234,6 +6238,8 @@ if(typeof document!=='undefined') (function UI(){
       st.measurementPeriod=await readReg(0x0E);
      }else if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
       st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
+      if(st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini')
+       await exchange('PLC_BAUD '+($('plcBaud').value==='25000'?25000:100000));
       try{recoveredAfterBoot=await bridgeAccess({power:true})}
       catch(e){
        if(!e.message.includes('PLC_NO_VALID_FRAME'))throw e;
@@ -6249,7 +6255,8 @@ if(typeof document!=='undefined') (function UI(){
    st.calTask=true;
    renderStatus();
    if(!readOK)throw Error('NVM nach Neustart nicht lesbar oder CRC-Prüfung fehlgeschlagen');
-   if(st.nvmBackup.some((word,index)=>expected.words[index]!==word))throw Error('NVM nach Neustart weicht vom programmierten Abbild ab');
+   if(st.nvmBackup.some((word,index)=>expected.words[index]!==word))
+    throw Error('NVM nach Neustart weicht vom programmierten Abbild ab (CRC16 erwartet '+h(expected.words[63],2)+', gelesen '+h(st.nvmBackup[63],2)+').');
    if(expected.outputTarget){
     const {s0,s1,vdd,limit}=expected.outputTarget;
     const out=CAL.analogOutputStatus(st.nvmBackup,s0,s1,vdd,limit);
@@ -6258,11 +6265,13 @@ if(typeof document!=='undefined') (function UI(){
    const boot=await bootSnapshot();
    const startupAccess=st.iface==='plc'&&(automatic||psscRecoveryProven()||bridgeColdStartVerified());
    const psscRecovery=recoveredAfterBoot||st.psscRamRecovery;
+   const r5=st.bridgeR5Access;
+   const r5Handoff=!!(r5&&r5.port===st.port&&r5.session===st.sessionIndex&&r5.address===st.plcAddress);
    for(const [index,addr] of [[16,4],[17,6],[18,8],[19,10],[20,12],[22,16]]){
     const matches=addr===6&&st.iface==='i2c'?
      CAL.i2cBootRegisterMatches(st.nvmBackup,boot[addr]):
      st.iface==='plc'&&(addr===6||addr===10)?
-      CAL.oneWireBootRegisterMatches(st.nvmBackup,boot[addr],addr,{startupAccess,psscRecovery}):
+      CAL.oneWireBootRegisterMatches(st.nvmBackup,boot[addr],addr,{startupAccess,psscRecovery,r5Handoff}):
       boot[addr]===st.nvmBackup[index];
     if(!matches)throw Error('RAM-Bootregister 0x'+h(addr)+' weicht vom NVM-Backup ab');
    }
@@ -6280,6 +6289,7 @@ if(typeof document!=='undefined') (function UI(){
    await window.ELMOS_ARCHIVE?.event('post_boot_verified',{uid:st.uid?.hex,nvm:st.nvmBackup?.slice(),boot,svddCode:actualSvdd});
    reportBootCheck(success,'success');
    ca('nvmMsg',success,'success');
+   st.nvmDone=true;
    st.postBootProof={port:st.port,session:st.sessionIndex,uid:expected.id};
    return true;
   }catch(e){try{await window.ELMOS_ARCHIVE?.event('error',{stage:'post_boot_check',message:e.message})}catch(_){}
