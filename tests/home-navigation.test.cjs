@@ -44,8 +44,8 @@ function harness({critical=false,measuring=false,archiveActive=false,logging=fal
  return {events,elements,archive,guided,api,code,window,document};
 }
 test('all main views offer the same global task chooser',()=>{
- assert.match(html,/id="guidedHomeTop"[^>]*>↩ Aufgabenauswahl<\/button>/);
- assert.match(html,/#guidedHomeTop\{display:inline-flex\}/);
+ assert.match(html,/id="guidedHomeTop"[^>]*aria-label="Home"[^>]*><svg[^>]*>[\s\S]*?<\/svg><span>Home<\/span><\/button>/);
+ assert.match(html,/#guidedHomeTop\{display:inline-flex(?:;[^}]*)?\}/);
  assert.match(html,/<h1>Kalibrierassistent<\/h1>/);
  assert.doesNotMatch(html,/id="homeButton"/);
  assert.doesNotMatch(html,/data-guided-home/);
@@ -142,7 +142,7 @@ test('navigation never disconnects USB or calls protected sensor commands',()=>{
 });
 
 test('archive, standalone tools and automatic dialogs use the same task navigation',()=>{
- for(const name of ['archive.js','beta-runtime/archive.js']){const source=read(name);assert.match(source,/id="archiveClose"[^>]*>↩ Aufgabenauswahl/);assert.match(source,/archiveClose'\)\.addEventListener\('click',\(\)=>window\.ELMOS_HOME_NAVIGATION\?\.requestHome/);}
+ for(const name of ['archive.js','beta-runtime/archive.js']){const source=read(name);assert.match(source,/id="archiveClose"[^>]*>(?:↩ Aufgabenauswahl|<svg[^>]*>[\s\S]*?<\/svg><span>Home<\/span>)/);assert.match(source,/archiveClose'\)\.addEventListener\('click',\(\)=>window\.ELMOS_HOME_NAVIGATION\?\.requestHome/);}
  for(const name of ['usb-diagnose.html','firmware-update.html','temperature-afe.html','temperature-beta/temperature-afe.html','feedback.html','offline-anleitung.html','wiki.html','validation-center.html'])assert.match(read(name),/href="(?:\.\.\/)?index\.html#aufgabenauswahl"[^>]*>↩ Aufgabenauswahl/);
  for(const [name,id] of [['index.html','bridgeV2Close'],['index.html','owLabClose'],['auto-calibration.js','acClose'],['automatic-pressure-test.js','atClose'],['climate-automation.js','clClose'],['automation-entry.js','autoTaskClose']])assert.ok(read(name).includes('data-task-home-close="'+id+'"'));
  assert.match(read('guided.js'),/location\.hash==='#aufgabenauswahl'/);
@@ -156,7 +156,7 @@ test('modal Home uses the existing close guard and never closes an active automa
  assert.equal(m.code.requestDialogHome(button),true);assert.ok(m.events.indexOf('safe-modal-close')<m.events.indexOf('reset-home'));
 });
 
-test('each classic panel and guided workspaces have a local top-right Home button',()=>{const panels=[...html.matchAll(/<section class="card panel(?: nvm-compact)?" data-panel="(\d+)"(?: hidden)?><div class="workspace-heading">([^]*?)<\/h2><\/div>([^]*?)<\/div>/g)];assert.equal(panels.length,11);for(const p of panels)assert.match(p[3],/data-workspace-home[^>]*>↩ Aufgabenauswahl/);assert.match(html,/<div class="guided-tool-toolbar">[^]*?data-workspace-home[^>]*>↩ Aufgabenauswahl/);assert.match(read('guided.js'),/id="gwWorkspaceHome" data-workspace-home hidden/);assert.match(read('guided.js'),/\$\('gwWorkspaceHome'\)\.hidden=stage===0&&!connectionOpen&&!swapping/);assert.match(script,/event\.target\.closest\?\.\('\[data-workspace-home\]'\)\)\{event\.preventDefault\(\);requestHome\(\);\}/);});
+test('each classic panel and guided workspaces have a local top-right Home button',()=>{const panels=[...html.matchAll(/<section class="card panel(?: nvm-compact)?" data-panel="(\d+)"(?: hidden)?><div class="workspace-heading">([^]*?)<\/h2><\/div>([^]*?)<\/div>/g)];assert.equal(panels.length,11);for(const p of panels)assert.match(p[3],/data-workspace-home[^>]*aria-label="Home"[^>]*><svg[^>]*>[\s\S]*?<\/svg><span>Home<\/span>/);assert.match(html,/<div class="guided-tool-toolbar">[^]*?data-workspace-home[^>]*aria-label="Home"[^>]*><svg[^>]*>[\s\S]*?<\/svg><span>Home<\/span>/);assert.match(read('guided.js'),/id="gwWorkspaceHome" data-workspace-home hidden/);assert.match(read('guided.js'),/\$\('gwWorkspaceHome'\)\.hidden=stage===0&&!connectionOpen&&!swapping/);assert.match(script,/event\.target\.closest\?\.\('\[data-workspace-home\]'\)\)\{event\.preventDefault\(\);requestHome\(\);\}/);});
 
 test('Recovery save first, then finalise and clear; failed save stays in dialog',async()=>{
  const m=harness({archiveActive:true,unfinished:true});
