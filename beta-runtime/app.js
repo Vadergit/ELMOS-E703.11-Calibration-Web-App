@@ -1895,9 +1895,16 @@ if(typeof document!=='undefined') (function UI(){
     try{
      if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement({capture:true});
      if(!demoEnabled&&pressureOnlyCalibration()&&fastBleRamAvailable()&&st.measurementPeriod===1){
-      let fresh=false;for(let k=0;k<24;k++){if((await readReg(0x36))&2){fresh=true;break;}await sleep(50);}if(!fresh)throw Error('Keine neue ADC_S-Konversion bei Messpunktaufnahme.');
-      const [adc,t,tc]=await readRegisterList([0x2A,0x28,0x26]);
-      value.s=P.sign16(adc);value.t=P.sign16(t);value.tc=P.sign16(tc);
+      // STATUS and ADC values from a single batch. Never accept an ADC value
+      // when the preceding STATUS read did not confirm a fresh conversion.
+      let fresh=false;
+      for(let k=0;k<24;k++){
+       if(homeNavigationAbortRequested)throw Error('Messpunktaufnahme abgebrochen.');
+       const [status,adc,t,tc]=await readRegisterList([0x36,0x2A,0x28,0x26]);
+       if(status&2){value.s=P.sign16(adc);value.t=P.sign16(t);value.tc=P.sign16(tc);fresh=true;break;}
+       await sleep(50);
+      }
+      if(!fresh)throw Error('Keine neue ADC_S-Konversion bei Messpunktaufnahme.');
      }else{
      value.s=P.sign16(await readReg(0x2A));
      if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'){
@@ -5345,6 +5352,7 @@ if(typeof document!=='undefined') (function UI(){
    sensorDisplayRange=null;standardDisplayRange=null;displayReferenceDiagnostic=null;
    st.calTask=true;st.writing=true;st.ramWriteScope='calibration';stopLive();
    ca('calRamStageMsg','Berechnete DSP-Koeffizienten werden ins RAM übertragen und rückgelesen …','warn');
+   if(st.port?.transport==='ble'&&st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    const activeTemp=await checkCalibrationTemperatureSource();
    if(!demoEnabled){
     const proof=assertPreflightForFit(),current=await readCalibrationProfile();

@@ -1978,12 +1978,19 @@ if(typeof document!=='undefined') (function UI(){
     const value={at:new Date().toISOString(),s:null,t:null,tc:null};
     try{
      if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement({capture:true});
-     if(!demoEnabled){let fresh=false;for(let k=0;k<24;k++){if((await readReg(0x36))&2){fresh=true;break;}await sleep(50);}if(!fresh)throw Error('Keine neue ADC_S-Konversion bei Messpunktaufnahme.');}
      if(!demoEnabled&&pressureOnlyCalibration()&&fastBleRamAvailable()&&st.measurementPeriod===1){
-      
-      const [adc,t,tc]=await readRegisterList([0x2A,0x28,0x26]);
-      value.s=P.sign16(adc);value.t=P.sign16(t);value.tc=P.sign16(tc);
+      // STATUS and ADC values from a single batch. Never accept an ADC value
+      // when the preceding STATUS read did not confirm a fresh conversion.
+      let fresh=false;
+      for(let k=0;k<24;k++){
+       if(homeNavigationAbortRequested)throw Error('Messpunktaufnahme abgebrochen.');
+       const [status,adc,t,tc]=await readRegisterList([0x36,0x2A,0x28,0x26]);
+       if(status&2){value.s=P.sign16(adc);value.t=P.sign16(t);value.tc=P.sign16(tc);fresh=true;break;}
+       await sleep(50);
+      }
+      if(!fresh)throw Error('Keine neue ADC_S-Konversion bei Messpunktaufnahme.');
      }else{
+     if(!demoEnabled){let fresh=false;for(let k=0;k<24;k++){if((await readReg(0x36))&2){fresh=true;break;}await sleep(50);}if(!fresh)throw Error('Keine neue ADC_S-Konversion bei Messpunktaufnahme.');}
      value.s=P.sign16(await readReg(0x2A));
      if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'){
       const fresh=await readFreshDevTemperature(0x28,0x0004);value.t=fresh.value;value.tc=P.sign16(await readReg(0x26));
@@ -5783,7 +5790,9 @@ if(typeof document!=='undefined') (function UI(){
   const uid=st.uid?.hex,port=st.port,session=st.sessionIndex;
   if(!uid||!hasCurrentNvmBackup()||await readCalibrationUid()!==uid)throw Error('Kalibrier-RAM: Original-NVM und Chip-UID nicht bestätigt.');
   const temporary=neutralAodoRamPlan(cfgEn),original={};
-  for(const addr of [...CAL_REGS,...temporary.map(([a])=>a)])original[addr]=await readReg(addr);
+  const addresses=[...CAL_REGS,...temporary.map(([a])=>a)];
+  const values=await readRegisterList(addresses);
+  addresses.forEach((addr,i)=>{original[addr]=values[i]});
   if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||await readCalibrationUid()!==uid)throw Error('Sensor während RAM-Sicherung gewechselt.');
   w={uid,port,session,original,temporary,touched:new Set(),expected:null,outputApplied:false};
   st.calibrationRamWorkspace=w;
@@ -5832,6 +5841,7 @@ if(typeof document!=='undefined') (function UI(){
    sensorDisplayRange=null;standardDisplayRange=null;displayReferenceDiagnostic=null;
    st.calTask=true;st.writing=true;st.ramWriteScope='calibration';stopLive();
    ca('calRamStageMsg','Berechnete DSP-Koeffizienten werden ins RAM übertragen und rückgelesen …','warn');
+   if(st.port?.transport==='ble'&&st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    const activeTemp=await checkCalibrationTemperatureSource();
    if(!demoEnabled){
     const proof=assertPreflightForFit(),current=await readCalibrationProfile();
@@ -5848,9 +5858,21 @@ if(typeof document!=='undefined') (function UI(){
    const r=st.calfit.registers;
    const changes=[[0x70,r.so],[0x72,r.sf],...r.coeffs.map((v,i)=>[0x74+2*i,v])];
    if(r.tcoeffs)changes.push([0x6C,r.to],[0x6E,r.tf],...r.tcoeffs.map((v,i)=>[0x94+2*i,v]));
-   for(const [addr,value] of changes){
+   // Only omit writes to freshly CRC-confirmed equal coefficients on BLE.
+   // All actual changes still use the original per-word verification and rollback.
+   const fastDsp=!!workspace&&fastBleRamAvailable();
+   const previousDsp=fastDsp?await readRegisterList(changes.map(([addr])=>addr)):null;
+   let skippedDsp=0;
+   for(const [i,[addr,value]] of changes.entries()){
+    if(fastDsp&&previousDsp[i]===value){skippedDsp++;continue;}
     if(workspace)await writeCalibrationWorkspaceWord(workspace,addr,value);
     else{await maintWrite(addr,value);const actual=await readReg(addr);if(actual!==value)throw Error(`DSP-RAM Rücklesefehler 0x${h(addr)}: 0x${h(actual,2)} statt 0x${h(value,2)}`)}
+   }
+   if(fastDsp){
+    if(!calibrationWorkspaceCurrent(workspace)||await readCalibrationUid()!==workspace.uid)throw Error('DSP-RAM: Sensor geändert.');
+    const verified=await readRegisterList(changes.map(([addr])=>addr));
+    if(!calibrationWorkspaceCurrent(workspace)||verified.some((v,i)=>v!==changes[i][1]))throw Error('DSP-RAM: vollständige Koeffizienten-Rücklesung fehlgeschlagen.');
+    logging('BLE DSP-RAM: '+(changes.length-skippedDsp)+' Wörter geschrieben, '+skippedDsp+' bereits korrekt; alle '+changes.length+' rückgelesen.');
    }
    const opProfile=demoEnabled?null:confirmedOperatingProfile();
     if(!demoEnabled&&st.adapterKind==='ssp3'&&st.iface==='plc'&&((before[4]&3)!==2||(opProfile?.temperatureRamChange&&(before[4]&12)!==opProfile.temperatureTarget))){
@@ -5898,7 +5920,7 @@ if(typeof document!=='undefined') (function UI(){
      });
     }
    }catch(error){logging('Optionale STATUS_SYNC-Prüfung nach RAM-Schreiben: '+error.message)}
-   ca('calRamStageMsg',`${changes.length} DSP-Wörter ins RAM geschrieben und einzeln erfolgreich rückgelesen. `+
+   ca('calRamStageMsg',(fastDsp?`${changes.length-skippedDsp} DSP-Wörter geschrieben, ${skippedDsp} bereits korrekt; alle ${changes.length} rückgelesen. `:`${changes.length} DSP-Wörter ins RAM geschrieben und einzeln erfolgreich rückgelesen. `)+
     (saturationWarning||'Jetzt im nächsten Schritt DSP_S unabhängig prüfen.'),saturationWarning?'warn':'success');
    ca('calRamMsg',saturationWarning||
     'DSP-Koeffizienten ins RAM übertragen. Bitte Prüfdruck einstellen und DSP_S kontrollieren.',saturationWarning?'warn':'warn');
