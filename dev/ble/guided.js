@@ -977,7 +977,7 @@ const ELMOS_GUIDED=(()=>{
   const ssp3=usb&&s.adapter==='ssp3'&&s.iface==='plc';
   const diagnostic=$('gwConnectionDiagnostics'),fault=usb&&!connected;
    diagnostic.dataset.fault=String(fault);
-  $('gwConnectionDiagnosticState').textContent=fault?'Sensor nicht erkannt':connected?'Sensor verbunden':'Bei Bedarf öffnen';
+  $('gwConnectionDiagnosticState').textContent=fault?'Sensor nicht erkannt':connected?(bleActive?'Sensor verbunden · Bluetooth':'Sensor verbunden'):'Bei Bedarf öffnen';
   if(!ssp3){
    $('gwConnectionAdvanced').open=false;
    $('gwConnectionMagicConfirm').checked=false;
@@ -985,24 +985,24 @@ const ELMOS_GUIDED=(()=>{
   const esp=usb&&s.adapter==='bridge'&&s.iface==='plc'&&s.programmerInfo?.name==='ESP32-C3 SuperMini';
   $('gwConnectionPlcStability').disabled=!esp;
   const stabilityReason=esp?window.ELMOS_PLC_STABILITY?.eligibility?.():'';
-  $('gwConnectionPlcStability').disabled=!esp||!!working||!!stabilityReason;
+  $('gwConnectionPlcStability').disabled=bleActive||!esp||!!working||!!stabilityReason;
   $('gwConnectionPlcStability').title=stabilityReason||(!esp?'ESP32-C3 im 1-Wire-Modus verbinden.':'');
   $('gwConnectionSsp3Help').disabled=working||!ssp3;
-  $('gwConnectionLab').disabled=working;
+  $('gwConnectionLab').disabled=working||bleActive;
   $('gwConnectionDebug').disabled=false;
   const current=s.iface==='plc'?'1-Wire':s.iface==='i2c'?'I²C':s.iface==='spi'?'SPI':'unbekannt';
   const info=s.programmerInfo||{};
-  $('gwDetectedProgrammer').textContent=info.status==='demo'?'Demo / Simulation':!usb?'Nicht verbunden':info.status==='confirmed'?(info.name||'Unbekannt'):'USB verbunden · nicht bestätigt';
+  $('gwDetectedProgrammer').textContent=info.status==='demo'?'Demo / Simulation':!usb?'Nicht verbunden':info.status==='confirmed'?(info.name||'Unbekannt'):(bleActive?'Bluetooth':'USB')+' verbunden · nicht bestätigt';
   $('gwDetectedFirmware').textContent=info.status==='confirmed'?(info.firmware||'Version nicht erkannt'):'—';
   const original=usb&&s.adapter==='ssp3'&&info.status==='confirmed';
   $('gwConnectionFirmwareOpen').disabled=!!working||original||bleActive||info.status==='demo';
-  $('gwConnectionFirmwareHint').textContent=original?'Für ein DIY-Firmwareupdate zuerst den Original-SSP3 trennen.':'Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.';
+  $('gwConnectionFirmwareHint').textContent=bleActive?'Firmware-Update nur über USB möglich. Bluetooth zuerst trennen.':original?'Für ein DIY-Firmwareupdate zuerst den Original-SSP3 trennen.':'Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.';
   const status=$('gwConnectionStatus');
   // The header already shows normal connection state. Reserve the alert for actual faults.
   const showFault=usb&&!connected&&!working;
   status.hidden=!showFault;
   status.className='gw-alert error';
-  status.textContent=showFault?((s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':'USB-Adapter verbunden, Sensor nicht erkannt. ')+
+  status.textContent=showFault?((s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':(bleActive?'Bluetooth':'USB')+'-Adapter verbunden, Sensor nicht erkannt. ')+
    (info.status!=='confirmed'?'Programmer noch nicht bestätigt. ':'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'')):'';
   $('gwConnectionApply').textContent=connectionBusy?'Bitte warten …':bleSelected?'Bluetooth verbinden':'Protokoll übernehmen & verbinden';
   for(const id of ['gwConnectionApply','gwConnectionChoose','gwConnectionReinit','gwConnectionDiagnose','gwConnectionStartup','gwConnectionMagic'])
@@ -1013,6 +1013,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionStartup').disabled=working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3';
   // Export only reads the locally buffered log, even during a blocked USB operation.
   $('gwConnectionLog').disabled=false;
+  $('gwConnectionLog').textContent=(bleActive?'Bluetooth':'USB')+'-Protokoll herunterladen';
   $('gwConnectionMagic').disabled=working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3'||!$('gwConnectionMagicConfirm').checked;
  }
  async function connectGuidedSensor(selectPort,scanAll=false){
