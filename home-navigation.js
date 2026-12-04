@@ -15,8 +15,13 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   const measuring=!!safety.measuring||!!archive()?.isMeasuring;
   const automationBusy=!!window.ELMOS_AUTO_RUN?.isBusy?.()||!!window.ELMOS_AUTO_TEST?.isBusy?.()||!!window.ELMOS_CLIMATE?.isBusy?.();
   const critical=!!safety.critical||!!archive()?.isFinishing||!!guided()?.hasPendingOperation?.()||automationBusy;
+  const record=archive()?.current;
+  // An open archive record can belong to an already verified, finished
+  // calibration. Never treat that record as an abortable draft.
+  const completed=!critical&&!recording&&!measuring&&!!guided()?.hasVerifiedCompletion?.()&&
+   (!archive()?.active||(['calibration','output'].includes(record?.type)&&!!record?.chipUID&&record.chipUID===api()?.state?.()?.uid));
   const unfinished=!!archive()?.active||!!guided()?.hasUnfinishedTask?.()||recording||measuring;
-  return {critical,recording,measuring,unfinished,archiveType:archive()?.current?.type||null};
+  return {critical,recording,measuring,unfinished,completed,archiveType:record?.type||null};
  }
  function displayProblem(message){
   const e=$('guidedHomeConfirmMessage');
@@ -56,10 +61,25 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   closeDialog();
   return true;
  }
+ async function completeAndNavigate(target){
+  if(navigating||!situation().completed)return false;
+  navigating=true;
+  try{
+   api()?.closeSettings?.();
+   // Same regular finalisation as the former footer task-overview button:
+   // persist the completed archive before clearing local calibration inputs.
+   if(!await guided()?.returnToTasks?.())return false;
+   return target==='classic'?classicNow():homeNow();
+  }catch(error){
+   window.alert('Abgleich konnte nicht abgeschlossen werden: '+String(error.message||error));
+   return false;
+  }finally{navigating=false;}
+ }
  function requestTarget(target){
   if(navigating)return false;
   targetView=target;
   const s=situation(),dialog=$('guidedHomeConfirm');
+  if(s.completed){void completeAndNavigate(target);return false;}
   if(!s.critical&&!s.unfinished)return target==='classic'?classicNow():homeNow();
   if(!dialog)return false;
   const abort=$('guidedHomeAbort'),stay=$('guidedHomeStay'),save=$('guidedHomeSave');
