@@ -694,3 +694,24 @@ html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;
 #guidedWorkspace .gw-connection-plc-tools{margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#cbddeb)}
 #guidedWorkspace .gw-connection-plc-tools[hidden],#guidedWorkspace #gwConnectionSsp3Hint[hidden]{display:none!important}
 @media(max-width:740px){#guidedWorkspace .gw-connection-layout{grid-template-columns:1fr}#guidedWorkspace .gw-connection-diagnostics summary .muted{float:none;display:block;margin:3px 0 0 18px}}
+
+/* Compact USB / Bluetooth selector, guided BLE preview only. */
+#guidedWorkspace .gw-transport-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+#guidedWorkspace .gw-transport-heading h3{margin:0}
+#guidedWorkspace .gw-transport-state{display:inline-flex;align-items:center;gap:7px;font-size:12px}
+#guidedWorkspace .gw-transport-dot{width:8px;height:8px;border-radius:50%;background:#8a98a8;flex:none}
+#guidedWorkspace .gw-transport-dot[data-state="connected"]{background:#24845d}
+#guidedWorkspace .gw-transport-dot[data-state="pending"]{background:#b98226}
+#guidedWorkspace .gw-transport-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border:1px solid var(--line,#cbddeb);border-radius:10px;background:var(--card,transparent)}
+#guidedWorkspace .gw-transport-switch button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;min-width:0;background:transparent;border:1px solid transparent;border-radius:7px;font-weight:700;color:inherit}
+#guidedWorkspace .gw-transport-switch button[aria-pressed="true"]{background:#23679d;color:white;border-color:#23679d}
+#guidedWorkspace .gw-transport-switch button svg{width:18px;height:18px;flex:none}
+#guidedWorkspace .gw-transport-switch button small{font-size:9px;opacity:.78;font-weight:600}
+#guidedWorkspace .gw-transport-switch button:focus-visible{outline:2px solid #5299ce;outline-offset:2px}
+#guidedWorkspace .gw-transport-actions{margin-top:14px;gap:8px}
+#guidedWorkspace .gw-transport-more{margin-top:14px;border-top:1px solid var(--line,#cbddeb);padding-top:10px}
+#guidedWorkspace .gw-transport-more summary{font-size:12px;cursor:pointer;font-weight:600}
+#guidedWorkspace #gwBleConfig{margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#cbddeb)}
+#guidedWorkspace #gwConnectionTransport[hidden],#guidedWorkspace #gwConnectionAdapterWrap[hidden],#guidedWorkspace #gwConnectionChoose[hidden],#guidedWorkspace #gwBleSearchOptions[hidden],#guidedWorkspace #gwConnectionBlePin[hidden]{display:none!important}
+#guidedWorkspace .gw-transport-switch button:disabled{opacity:.55}
+@media(max-width:420px){#guidedWorkspace .gw-transport-switch button{gap:4px;padding:6px;font-size:12px}}
