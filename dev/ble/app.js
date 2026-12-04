@@ -4784,8 +4784,8 @@ if(typeof document!=='undefined') (function UI(){
  let hideBlePinReply=false;
  async function bleConfiguration(config=null){
   if(demoEnabled||usbConnectBusy||st.closing||st.writing||st.nvmWorking||st.calTask||st.powerCycleRunning||st.reinitRunning||st.magicRunning||st.diagRunning||st.startupRunning||window.ELMOS_TEST_LOGGER?.isBusy())throw Error('Laufenden Vorgang zuerst beenden.');
-  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.(36|37)\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 oder V0.37 über USB oder Bluetooth verbinden (V0.35 nur USB).');
-  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.(36|37)\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
+  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.(36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 oder neuer über USB oder Bluetooth verbinden (V0.35 nur USB).');
+  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.(36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
   try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('Programmer-Verbindung nicht bereit.');
     hideBlePinReply=true;
@@ -4798,7 +4798,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.port)throw Error('Zuerst ESP32 über USB verbinden.');
   if(st.port.transport==='ble'||st.adapterKind!=='bridge'||!st.programmerConfirmed||st.bridgeBoard!=='ESP32-C3 SuperMini')throw Error('ESP32-C3 mit V0.32 über USB verbinden.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
-  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36|37)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36|37)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
+  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36|37|38)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36|37|38)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
   finally{hideBlePinReply=false;if(resume&&st.port===port&&st.chip&&!st.closing)startLive();}
  }
  async function readBlePin(){

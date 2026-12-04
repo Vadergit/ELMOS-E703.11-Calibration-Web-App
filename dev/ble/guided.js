@@ -307,7 +307,7 @@ const ELMOS_GUIDED=(()=>{
   };
   $('gwBleLoadConfig').addEventListener('click',loadBleConfig);
   $('gwBleSaveConfig').addEventListener('click',async()=>{
-    if(bleConfigBusy)return;const a=$('gwBleAlias').value,p=$('gwBleSecurity').value==='off'?'OFF':($('gwBleNewPin').value||(/^v?0\.(36|37)\b/.test(state().programmerInfo?.firmware||'')?'KEEP':'')),status=$('gwBleConfigStatus');
+    if(bleConfigBusy)return;const a=$('gwBleAlias').value,p=$('gwBleSecurity').value==='off'?'OFF':($('gwBleNewPin').value||(/^v?0\.(36|37|38)\b/.test(state().programmerInfo?.firmware||'')?'KEEP':'')),status=$('gwBleConfigStatus');
     if(!/^[A-Za-z0-9_-]{1,16}$/.test(a)||!(/^\d{6}$/.test(p)||p==='OFF'||p==='KEEP')){status.textContent='Bitte 1–16 Buchstaben/Ziffern, _ oder - verwenden; bei PIN-Schutz sechs Ziffern eingeben.';return;}
     if(p==='OFF'&&!window.confirm('Ohne PIN können andere Personen in Funkreichweite den Programmer verbinden. Fortfahren?'))return;
     bleConfigBusy=true;
@@ -989,9 +989,9 @@ const ELMOS_GUIDED=(()=>{
   $('gwTransportUsb').disabled=$('gwTransportBle').disabled=!!working;
   $('gwTransportHint').textContent=bleSelected&&!bleSupported?'Bluetooth benötigt einen kompatiblen Browser (Chrome oder Edge).':usb&&bleActive!==bleSelected?'Wechsel wird erst beim Verbinden ausgeführt.':bleSelected?'ESP32-C3 kabellos verbinden.':'Programmer über USB verbinden.';
   $('gwConnectionTransport').disabled=!!working;
-  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.(32|33|34|35|36|37)\b/.test(s.programmerInfo?.firmware||'');
-  $('gwConnectionBlePin').hidden=$('gwBleSecurity').value==='off'&&/^v?0\.(35|36|37)\b/.test(s.programmerInfo?.firmware||'');
-  const configReady=usb&&s.usbReady&&s.programmerConfirmed&&s.bridgeBoard==='ESP32-C3 SuperMini'&&(/^v?0\.(36|37)\b/.test(s.programmerInfo?.firmware||'')||!bleActive&&/^v?0\.35\b/.test(s.programmerInfo?.firmware||''));
+  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.(32|33|34|35|36|37|38)\b/.test(s.programmerInfo?.firmware||'');
+  $('gwConnectionBlePin').hidden=$('gwBleSecurity').value==='off'&&/^v?0\.(35|36|37|38)\b/.test(s.programmerInfo?.firmware||'');
+  const configReady=usb&&s.usbReady&&s.programmerConfirmed&&s.bridgeBoard==='ESP32-C3 SuperMini'&&(/^v?0\.(36|37|38)\b/.test(s.programmerInfo?.firmware||'')||!bleActive&&/^v?0\.35\b/.test(s.programmerInfo?.firmware||''));
   const sessionKey=configReady?s.connectionSession:null;
   if(bleConfigSession!==sessionKey){bleConfigSession=sessionKey;bleConfigLoaded=false;bleLoadAttempt=null;$('gwBleId').value='—';$('gwBleAlias').value='ESP32_Elmos';$('gwBleSecurity').value='off';$('gwBleNewPin').value='';$('gwBleConfigStatus').textContent='';$('gwBlePinFeedback').hidden=true;$('gwBleName').textContent='Bluetooth-Name: —';}
   if(configReady&&!working&&!bleConfigBusy&&!bleConfigLoaded&&bleLoadAttempt!==sessionKey){bleLoadAttempt=sessionKey;queueMicrotask(()=>{if(state().connectionSession===sessionKey&&state().usbConnected&&connectionOpen)loadBleConfig?.();});}
