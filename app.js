@@ -1735,6 +1735,33 @@ if(typeof document!=='undefined') (function UI(){
  function fastBleRamAvailable(archive=false){
   return (newCalibrationBusy||archive||st.calTask||(st.afeWriteActive&&st.writing))&&st.port?.transport==='ble'&&st.chip&&!!st.uid?.hex&&st.readerAlive&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&!st.nvmWorking&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('RAM_READ_BATCH_V1');
  }
+ // Local fixed-length read-only AFE sequence, capability-gated to BLE.
+ async function readLocalBleAfeSeries(){
+  if(!fastBleRamAvailable()||!st.calTask||st.measurementPeriod!==1||!debugTrace.bridgeInfo?.capabilities?.includes('AFE_SAMPLE_SERIES_V1'))return null;
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,slave=st.plcAddress;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.plcAddress===slave&&st.calTask&&fastBleRamAvailable();
+  if(!current())throw Error('Auto-AFE: Sitzung geändert.');
+  const reply=await exchange('AFES '+h(slave|1),8000);
+  if(!current())throw Error('Auto-AFE: Sitzung geändert.');
+  const m=reply.match(/^# AFES UID=([0-9A-F]{12}) FRAMES=([0-9A-F]{8}(?:,[0-9A-F]{8})*)\r?$/m);
+  if(!m||m[1]!==uid)throw Error('Auto-AFE: Messreihe oder UID ungültig.');
+  const frames=m[2].split(',');
+  if(frames.length!==21)throw Error('Auto-AFE: Messreihe unvollständig.');
+  const words=frames.map((f,i)=>{
+   const a=parseInt(f.slice(0,2),16),w=parseInt(f.slice(2,6),16),crc=parseInt(f.slice(6),16);
+   const expected=P.crc8PLC([a,P.crc4([slave|1,a,0],20),0x02,w>>>8,w&255]);
+   if(a!==[4,0x36,0x2A][i%3]||crc!==expected)throw Error('Auto-AFE: Adresse oder CRC8 der Messreihe ungültig.');
+   return w;
+  });
+  const values=[];
+  for(let i=0;i<21;i+=3){
+   if((words[i]&3)!==2||!(words[i+1]&2))throw Error('Auto-AFE: keine frische Druck-ADC-Konversion.');
+   values.push(P.sign16(words[i+2]));
+  }
+  st.regs[4]=words[18];st.regs[0x36]=words[19];st.regs[0x2A]=words[20];
+  logging('BLE Auto-AFE: 7 lokale Messwerte mit CRC8 und UID bestätigt.');
+  return values;
+ }
  async function readRegisterList(addresses,read=readReg,archive=false){
   if(read!==readReg||!fastBleRamAvailable(archive)||addresses.length<2){
    const values=[];for(const addr of addresses)values.push(await read(addr));return values;
@@ -9069,8 +9096,11 @@ if(typeof document!=='undefined') (function UI(){
    try{
     if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
     await checkProfile(true);
-    const values=[];
-    for(let i=0;i<7;i++){
+    const local=await readLocalBleAfeSeries();
+    const values=local||[];
+    if(local){
+     updateADC({s:local[local.length-1],t:st.adc?.t??null,tc:st.adc?.tc??null},'usb');
+    }else for(let i=0;i<7;i++){
      if(!sameSession())throw Error('Sensor geändert.');
      await sleep(i===0?350:120);
      await triggerSingleMeasurement({capture:true});
