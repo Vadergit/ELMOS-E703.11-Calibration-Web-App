@@ -11,6 +11,6 @@ test('readiness gate is before AFE / pressure samples and temperature probe; nev
  const app=require('node:fs').readFileSync('app.js','utf8');
  const body=app.slice(app.indexOf('async function ensureCalibrationMeasurementReady('),app.indexOf('async function calibrationPreflight('));
  assert.match(body,/measurementActivationPlan/);assert.match(body,/waitFlag\(2,'ADC_S'\)/);assert.match(body,/waitFlag\(4,'ADC_T'\)/);assert.match(body,/send\(0x22,0x7BBA\)/);assert.match(body,/send\(0x22,0x8B93\)/);assert.doesNotMatch(body,/0x4E|0x4A|0xA300/);
- assert.match(app,/await ensureCalibrationMeasurementReady\(\);\s*if\(!preferSeriesFilter\)/);
+ assert.match(app,/await ensureCalibrationMeasurementReady\(\);\s*onPhase\?\.\('ADC-Filter prüfen'\);\s*if\(!preferSeriesFilter\)/);
  assert.match(app,/await ensureCalibrationMeasurementReady\(\{temperature:!pressureOnlyCalibration\(\)&&selectedTemperatureSource\(\)==='internal'\}\);\s*await calibrationPreflight\(\)/);
 });
