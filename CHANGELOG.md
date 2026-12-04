@@ -1,5 +1,7 @@
 ## v0.7.397 – Bluetooth in der Hauptversion
 
+- ESP32 V0.36 (USB + Bluetooth) ist die vorausgewählte Standardfirmware, sobald alle Installationsdateien verfügbar sind. V0.31 bleibt als USB-Rückfallversion erhalten; Hardwarevalidierung von V0.36 steht noch aus.
+
 - USB/Bluetooth-Auswahl, ESP32-Konfiguration, automatisch gelesene Hardware-ID und Auto-Reconnect in der normalen Hauptversion integriert. Bluetooth benötigt ESP32-Firmware V0.36 für kabellose Konfiguration. Bestehende USB- und NVM-Schutzfunktionen unverändert. Browserfreigabe und Hardwareprüfung beachten.
 
 ## v0.7.392 – Archivzugriff vor Sensoraufgaben
