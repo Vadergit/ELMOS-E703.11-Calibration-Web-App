@@ -1753,8 +1753,8 @@ if(typeof document!=='undefined') (function UI(){
   }
   return values;
  }
- async function readCalibrationUid(read=readReg){
-  const [v,lo,hi]=await readRegisterList([0x38,0x50,0x52],read);
+ async function readCalibrationUid(read=readReg,allowBleBatch=false){
+  const [v,lo,hi]=await readRegisterList([0x38,0x50,0x52],read,allowBleBatch);
   return h(v,2)+h(hi,2)+h(lo,2);
  }
  async function readCalibrationProfile(read=readReg){
@@ -4728,9 +4728,17 @@ if(typeof document!=='undefined') (function UI(){
   try{
    // Keine gleichzeitigen SSP3-Kommandos mit einer noch laufenden Live-Messung.
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-   const beforeBoot=await bootSnapshot();
-   if(st.boot&&!sameBoot(st.boot,beforeBoot))throw Error('Bootregister seit der letzten Prüfung verändert');
-   const originalWord=await readReg(R_AFE);
+   let beforeBoot,originalWord;
+   if(fastBleRamAvailable()){
+    const words=await readRegisterList([...LOCKED,R_AFE]);
+    beforeBoot=Object.fromEntries(LOCKED.map((a,i)=>[a,words[i]]));
+    originalWord=words[LOCKED.length];
+    if(st.boot&&!sameBoot(st.boot,beforeBoot))throw Error('Bootregister seit der letzten Prüfung verändert');
+   }else{
+    beforeBoot=await bootSnapshot();
+    if(st.boot&&!sameBoot(st.boot,beforeBoot))throw Error('Bootregister seit der letzten Prüfung verändert');
+    originalWord=await readReg(R_AFE);
+   }
    const original=decodeSafeAFE(originalWord);
    const next=P.encAFE(originalWord,target);
    if(st.iface!=='plc'&&!(st.iface==='i2c'&&st.bridgeI2c&&st.adapterKind==='bridge')&&(beforeBoot[6]&0x8000))throw Error('CRC-geschützte I²C/SPI-Verbindung: RAM-Schreiben gesperrt');
@@ -4745,9 +4753,17 @@ if(typeof document!=='undefined') (function UI(){
    await unlockRAM();
    writeAttempted=true;
    await lowLevelWrite(R_AFE,next);
-   const actual=await readReg(R_AFE);
-   if(actual!==next)throw Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));
-   if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach AFE-Übernahme verändert');
+   let actual;
+   if(fastBleRamAvailable()){
+    const [afe,...words]=await readRegisterList([R_AFE,...LOCKED]);
+    actual=afe;
+    if(actual!==next)throw Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));
+    if(!sameBoot(beforeBoot,Object.fromEntries(LOCKED.map((a,i)=>[a,words[i]]))))throw Error('Bootregister nach AFE-Übernahme verändert');
+   }else{
+    actual=await readReg(R_AFE);
+    if(actual!==next)throw Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));
+    if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach AFE-Übernahme verändert');
+   }
    st.afe=actual;
    st.staged=decodeSafeAFE(actual);
    erasePoints();
@@ -8445,7 +8461,9 @@ if(typeof document!=='undefined') (function UI(){
    return {uid:expected.uid,words:[...st.nvmBackup],verified:true};
   },
   autoSetGain:async(expected,target)=>{
-   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert');
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   const port=st.port;
+   if(await readCalibrationUid(readReg,true)!==expected.uid||st.port!==port||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
    if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
    return {...st.staged};
   },

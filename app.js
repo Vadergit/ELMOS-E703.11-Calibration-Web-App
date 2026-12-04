@@ -1765,8 +1765,8 @@ if(typeof document!=='undefined') (function UI(){
   }
   return values;
  }
- async function readCalibrationUid(read=readReg){
-  const [v,lo,hi]=await readRegisterList([0x38,0x50,0x52],read);
+ async function readCalibrationUid(read=readReg,allowBleBatch=false){
+  const [v,lo,hi]=await readRegisterList([0x38,0x50,0x52],read,allowBleBatch);
   return h(v,2)+h(hi,2)+h(lo,2);
  }
  async function readCalibrationProfile(read=readReg){
@@ -5151,9 +5151,17 @@ if(typeof document!=='undefined') (function UI(){
   try{
    // Keine gleichzeitigen SSP3-Kommandos mit einer noch laufenden Live-Messung.
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-   const beforeBoot=await bootSnapshot();
-   if(st.boot&&!sameBoot(st.boot,beforeBoot))throw Error('Bootregister seit der letzten Prüfung verändert');
-   const originalWord=await readReg(R_AFE);
+   let beforeBoot,originalWord;
+   if(fastBleRamAvailable()){
+    const words=await readRegisterList([...LOCKED,R_AFE]);
+    beforeBoot=Object.fromEntries(LOCKED.map((a,i)=>[a,words[i]]));
+    originalWord=words[LOCKED.length];
+    if(st.boot&&!sameBoot(st.boot,beforeBoot))throw Error('Bootregister seit der letzten Prüfung verändert');
+   }else{
+    beforeBoot=await bootSnapshot();
+    if(st.boot&&!sameBoot(st.boot,beforeBoot))throw Error('Bootregister seit der letzten Prüfung verändert');
+    originalWord=await readReg(R_AFE);
+   }
    const original=decodeSafeAFE(originalWord);
    const next=P.encAFE(originalWord,target);
    if(st.iface!=='plc'&&!(st.iface==='i2c'&&st.bridgeI2c&&st.adapterKind==='bridge')&&(beforeBoot[6]&0x8000))throw Error('CRC-geschützte I²C/SPI-Verbindung: RAM-Schreiben gesperrt');
@@ -5168,9 +5176,17 @@ if(typeof document!=='undefined') (function UI(){
    await unlockRAM();
    writeAttempted=true;
    await lowLevelWrite(R_AFE,next);
-   const actual=await readReg(R_AFE);
-   if(actual!==next)throw Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));
-   if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach AFE-Übernahme verändert');
+   let actual;
+   if(fastBleRamAvailable()){
+    const [afe,...words]=await readRegisterList([R_AFE,...LOCKED]);
+    actual=afe;
+    if(actual!==next)throw Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));
+    if(!sameBoot(beforeBoot,Object.fromEntries(LOCKED.map((a,i)=>[a,words[i]]))))throw Error('Bootregister nach AFE-Übernahme verändert');
+   }else{
+    actual=await readReg(R_AFE);
+    if(actual!==next)throw Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));
+    if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach AFE-Übernahme verändert');
+   }
    st.afe=actual;
    st.staged=decodeSafeAFE(actual);
    erasePoints();
@@ -8990,14 +9006,32 @@ if(typeof document!=='undefined') (function UI(){
    return code;
   },
   autoAfeSample:async(expected,gain,supply,filter)=>{
-   if(!demoEnabled&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session)await ensureCalibrationMeasurementReady();
+   // A running continuous BLE profile can be proved in the exclusive sample
+   // scope itself. Unknown/disabled profiles retain full activation readiness.
+   const fastReady=!demoEnabled&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&
+    fastBleRamAvailable(true)&&st.measurementPeriod===1&&!!st.boot&&(st.regs[4]&3)===2&&hasCurrentNvmBackup();
+   if(!fastReady&&!demoEnabled&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session)await ensureCalibrationMeasurementReady();
    if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!hasCurrentNvmBackup()||st.calTask||st.writing||st.nvmWorking||st.closing||st.measurementPeriod===0)throw Error('Auto-AFE: Sensor nicht frei oder keine gültige Messverbindung.');
    const port=st.port,resume=st.live&&!st.manualLivePause;
    const sameSession=()=>st.port===port&&st.chip&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing;
-   const checkProfile=async()=>{
+   const checkProfile=async(initial=false)=>{
     if(!sameSession())throw Error('Sensor geändert.');
      let profile;
-     if(fastBleRamAvailable()){
+     if(initial&&fastReady){
+      if(!fastBleRamAvailable()||!hasCurrentNvmBackup())throw Error('Auto-AFE: Messsitzung nicht mehr bestätigt.');
+      const backup=st.nvmBackup;
+      const [v,lo,hi,...words]=await readRegisterList([0x38,0x50,0x52,...LOCKED,0x0E,R_AFE,0x1E]);
+      if(!sameSession()||h(v,2)+h(hi,2)+h(lo,2)!==expected.uid||!hasCurrentNvmBackup()||st.nvmBackup!==backup)throw Error('Sensor oder Original-NVM geändert.');
+      const boot=Object.fromEntries(LOCKED.map((a,i)=>[a,words[i]]));
+      const [period,afe,afe2]=words.slice(LOCKED.length);
+      const plan=CAL.measurementActivationPlan(backup,{4:boot[4],14:period,28:afe,30:afe2},{allowChanges:false});
+      if(plan.period!==1||plan.changes.length||!sameBoot(st.boot,boot))throw Error('Auto-AFE: Mess-/Bootprofil geändert; Sensor neu prüfen.');
+      // Clear previous ADC conversion before the unchanged 350 ms settling
+      // delay; the seven later samples still check CFG_EN and fresh STATUS.
+      const [bridge,...rest]=await readRegisterList([R_BRIDGE,...filterRegisters,0x2A]);
+      profile=[afe,bridge,...rest.slice(0,-1)];
+      if(!sameSession()||!hasCurrentNvmBackup()||st.nvmBackup!==backup)throw Error('Sensor oder Original-NVM geändert.');
+     }else if(fastBleRamAvailable()){
       const [v,lo,hi,...words]=await readRegisterList([0x38,0x50,0x52,R_AFE,R_BRIDGE,...filterRegisters]);
       if(!sameSession()||h(v,2)+h(hi,2)+h(lo,2)!==expected.uid)throw Error('Sensor geändert.');
       profile=words;
@@ -9012,7 +9046,7 @@ if(typeof document!=='undefined') (function UI(){
    stopLive();st.calTask=true;renderStatus();
    try{
     if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-    await checkProfile();
+    await checkProfile(true);
     const values=[];
     for(let i=0;i<7;i++){
      if(!sameSession())throw Error('Sensor geändert.');
@@ -9035,7 +9069,9 @@ if(typeof document!=='undefined') (function UI(){
    }finally{st.calTask=false;renderStatus();if(resume&&sameSession())startLive();}
   },
   autoSetGain:async(expected,target)=>{
-   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert');
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   const port=st.port;
+   if(await readCalibrationUid(readReg,true)!==expected.uid||st.port!==port||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
    if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
    return {...st.staged};
   },
