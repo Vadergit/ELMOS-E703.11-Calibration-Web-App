@@ -1,3 +1,8 @@
+## v0.7.408 – Bedingter Abgleich-Schnellstart
+
+- ESP32-C3 / PLC über USB und BLE: Bereits bestätigten Kaltstart derselben Sitzung und UID wiederverwenden, wenn kein alter Abgleichzustand vorliegt. Alle 64 NVM-Wörter frisch mit CRC und Kontrolllesung prüfen; Mess-, Boot-, DSP-, Ausgangs- und Alarm-RAM mit dem Original vergleichen. Nur dokumentierte Start-/ADC-Übergänge zulässig. Bei RAM-Abweichung regulärer Neustart, bei Kommunikations- oder Identitätsfehler Abbruch. NVM-Schreibfreigaben bleiben unverändert.
+- Vorbereitungsanzeige unterscheidet Schnellstart und Neustart; Dauer inklusive NVM wird im Diagnoseprotokoll erfasst. Firmware v0.39 unverändert; Hardwaretest ausstehend.
+
 ## v0.7.407 – BLE-Performance v0.39 TEST
 
 - UID-, Boot-, RAM-Profil-, Filter- und Archivregister werden bei bestätigter RAM_READ_BATCH_V1-Capability gebündelt. Reihenfolge, einzelne PLC-CRC8, Sitzungsprüfungen und alle NVM-Schreibsperren bleiben erhalten. Kein automatischer Retry bei ungültiger Blockantwort.

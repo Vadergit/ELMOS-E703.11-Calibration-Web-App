@@ -7855,6 +7855,51 @@ if(typeof document!=='undefined') (function UI(){
    await pause(200);
   }
  }
+ function freshCalibrationRamMatches(words,ram,pairs,bootMatches,blank=false){
+ if(!Array.isArray(words)||words.length!==64)return false;
+ return pairs.every(([address,index])=>{
+  const actual=ram[address],original=words[index];
+  if(!Number.isInteger(actual)||!Number.isInteger(original))return false;
+  if(actual===original)return true;
+  if(address===6||address===10)return bootMatches(address,actual);
+  // Only the documented pressure-blank startup activation, never a
+  // temperature, AFE, coefficient, filter, alarm or output modification.
+  if(blank&&address===4&&(original&3)===0&&actual===(original|2))return true;
+  if(blank&&address===14&&original===0&&actual===1)return true;
+  return false;
+ });
+}
+ async function tryReuseCalibrationStart({port,session,uid,onPhase,draft}){
+  // A connected sensor is not by itself a cold-start proof. Never create
+  // or promote a proof here; the firmware independently gates NVM writes.
+  if(st.adapterKind!=='bridge'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.sensorPowerEnabled||
+     !st.programmerConfirmed||!st.plcAddressVerified||!bridgeColdStartVerified()||st.bridgeColdStart?.first||
+     st.coldStartAfeRestored||st.readOnlySensor||st.nvmDone||st.calStaged||st.calfit||st.calpoints.length||draft||
+     st.calibrationRamWorkspace||st.calibrationPreflight||st.temperatureBaseline||st.restorePlan||st.outputOnlyPlan||st.alarmOnlyPlan)return null;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&bridgeColdStartVerified();
+  const started=Date.now();
+  onPhase?.('Bestehende Sensorverbindung prüfen');
+  if(!current()||await readCalibrationUid()!==uid||!current())throw Error('Sensoridentität vor Schnellstart nicht bestätigt.');
+  st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
+  onPhase?.('Original-NVM lesen');
+  if(!await nvmScan({expertRead:true,fastBleRead:true,skipDisplayProfile:true,onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup()||!current())throw Error('Original-NVM für Schnellstart nicht bestätigt. Sensorverbindung prüfen.');
+  const words=st.nvmBackup;
+  // Working RAM mappings already used by calibration, boot, output and alarm paths.
+  const pairs=[...CAL.PROFILE_REGS,[6,17],[8,18],[10,19],[12,20],[16,22],[0x6A,30],...CAL_REGS.map((a,i)=>[a,31+i]),...[0x9C,0x9E,0xA0,0xA2,0xA4,0xA6,0xA8,0xAA].map((a,i)=>[a,55+i])];
+  onPhase?.('RAM mit Original-NVM vergleichen');
+  const addresses=pairs.map(([a])=>a),values=await readRegisterList(addresses),ram=Object.fromEntries(addresses.map((a,i)=>[a,values[i]]));
+  if(!current()||await readCalibrationUid()!==uid||!current()||st.nvmBackup!==words||!hasCurrentNvmBackup())throw Error('Sensor oder Original-NVM während Schnellstart geändert.');
+  const bootMatches=(a,v)=>CAL.oneWireBootRegisterMatches(words,v,a,{startupAccess:true,psscRecovery:st.psscRamRecovery,r5Handoff:!!st.bridgeR5Access});
+  if(!freshCalibrationRamMatches(words,ram,pairs,bootMatches,CAL.uncalibratedPressureBlank(words))){
+   logging('Schnellstart: RAM weicht vom Original-NVM ab; bewährter Sensorneustart erforderlich ('+(Date.now()-started)+' ms).');return null;
+  }
+  // Reset software calibration state only after confirming physical RAM.
+  resetNvmUserId();erasePoints();st.nvmDone=false;st.programmedSnapshot=null;st.restorePlan=null;st.profilePendingAFE=null;
+  st.afe=ram[R_AFE];st.staged={...decodeSafeAFE(st.afe)};st.filterWords=filterRegisters.map(a=>ram[a]);st.afe0=ram[0x1A];st.boot=Object.fromEntries(LOCKED.map(a=>[a,ram[a]]));
+  renderFilterProfile();gainSummary();
+  logging('Schnellstart: bestehender Kaltstartnachweis, UID, CRC8/CRC16 und RAM bestätigt; kein Sensorneustart ('+(Date.now()-started)+' ms).');
+  return ram;
+ }
  async function prepareNewCalibration({onWait,onPhase,isCancelled,seriesRetryArchiveId=null}={}){
   if(newCalibrationBusy)throw Error('Vorbereitung eines neuen Abgleichs läuft bereits.');
   if(!st.chip||!st.port||st.closing)throw Error('Zuerst Sensor verbinden.');
@@ -7889,6 +7934,14 @@ if(typeof document!=='undefined') (function UI(){
    }
    const path=newCalibrationPowerPath({adapter:st.adapterKind,iface:st.iface,powerEnabled:st.sensorPowerEnabled,ssp3Confirmed:$('plcPowerConfirm').checked});
    st.manualLivePause=true;stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   
+   const startTimer=Date.now();
+   let reusedRam=null,blankRamOnly=false;
+   if(path==='bridge-power'){
+    if(archive?.active)await finishSensorArchive(priorUid);
+    reusedRam=await tryReuseCalibrationStart({port,session,uid:priorUid,onPhase,draft});
+   }
+   if(!reusedRam){
    let manualConfirmed=false;
    if(path==='manual'){
     manualConfirmed=window.confirm('Sensor jetzt vollständig stromlos machen (nicht nur USB-Kommunikation trennen), kurz warten und wieder einschalten. Erst danach OK wählen. Bei Abbrechen bleibt der neue Abgleich ungestartet.');
@@ -7901,19 +7954,21 @@ if(typeof document!=='undefined') (function UI(){
    if(!newCalibrationRestartProven(path,{port,session,uid:priorUid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart,manualConfirmed}))throw Error('Sensorneustart nicht bestätigt. Keine neue Kalibrierung gestartet.');
    st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
    if(!await nvmScan({expertRead:true,fastBleRead:true,skipDisplayProfile:port.transport==='ble',onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
+   }
+   logging('Abgleichvorbereitung '+(reusedRam?'Schnellstart':'Neustart')+' inklusive NVM: '+(Date.now()-startTimer)+' ms.');
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==priorUid)throw Error('Sensor nach NVM-Lesung gewechselt.');
    onPhase?.('RAM-Messprofil und Bootregister prüfen');
-   const profile=await readCalibrationProfile(),words=st.nvmBackup;
+   const profile=reusedRam||await readCalibrationProfile(),words=st.nvmBackup;
    if(profile[0x1E]!==words[29]||((profile[0x1A]^words[27])&0xf0)!==0)throw Error('Temperatur-AFE im RAM stimmt nach Neustart nicht mit dem NVM überein. Versorgung und Startsequenz prüfen.');
    // Startup recovery may legitimately enable measurement/communication bits.
    // Keep the existing startup and calibration preflight guards authoritative.
-   Object.assign(st.regs,profile);st.boot=await bootSnapshot();st.afe0=profile[0x1A];
+   Object.assign(st.regs,profile);st.boot=reusedRam?Object.fromEntries(LOCKED.map(a=>[a,reusedRam[a]])):await bootSnapshot();st.afe0=profile[0x1A];
    st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.trend=[];st.history=[];
    if(draft)lsSet(checkpointKey(priorUid),'');
    resetDspRiskForNewCalibration();
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
-   logging('Neuer Abgleich: '+path+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
-   show('connMsg','Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.','success');
+   logging('Neuer Abgleich: '+(reusedRam?'Schnellstart':path)+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
+   show('connMsg',reusedRam?'Neuer Abgleich bereit: Bestehende Verbindung, NVM und RAM geprüft.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.','success');
   }finally{newCalibrationBusy=false;if(priorPause!==null){st.manualLivePause=priorPause;if(!priorPause&&st.chip&&!st.closing)startLive();}renderStatus();}
  }
 

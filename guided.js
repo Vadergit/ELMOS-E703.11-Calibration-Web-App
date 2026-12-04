@@ -1506,8 +1506,8 @@ const ELMOS_GUIDED=(()=>{
    if(task==='calibration'){
     if(!seriesSettings){try{if(await offerCalibrationRecovery())return;}catch(e){msg('Recovery: '+e.message,'error');return;}}
     window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
-    msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn');
-    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({onPhase:preparationPhase,seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){preparationPhase(label+' läuft');msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{preparationPhase('Sensor neu starten');showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
+    msg('Sensorverbindung wird geprüft. Original-NVM und RAM werden frisch ausgelesen …','warn');
+    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({onPhase:preparationPhase,seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){preparationPhase(label+' läuft');msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{preparationPhase('Sensorverbindung prüfen');showStartRecovery(null);msg('Sensorverbindung wird geprüft. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
     catch(e){showStartRecovery(null);if(startWaitCancelled&&!seriesSettings){msg('Start abgebrochen.','warn');return;}msg('Neuer Abgleich konnte nicht vorbereitet werden: '+e.message,'error');if(!seriesSettings)showStartRecovery('error');return;}
    }
    if(task==='calibration'&&!seriesSettings){
