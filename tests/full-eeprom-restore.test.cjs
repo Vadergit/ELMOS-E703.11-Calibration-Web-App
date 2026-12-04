@@ -18,10 +18,10 @@ test('restore refuses another UID, CRC corruption, factory changes, unsafe PLC a
 });
 test('viewer uses independent guarded transaction with full readback and no calibration gating',()=>{
  const app=fs.readFileSync('app.js','utf8'),expert=fs.readFileSync('expert.js','utf8');
- assert.match(expert,/panel.id='fullEepromRestore'/);assert.match(expert,/fullRestoreWrite\(\{uid:p.uid/);
+ assert.match(expert,/panel\.id=kind==='restore'\?'fullEepromRestore':'factoryResetMaintenance'/);assert.match(expert,/fullRestoreWrite\(\{uid:p.uid/);
  const body=app.slice(app.indexOf('async function userNvmImageWrite('),app.indexOf('async function fullRestoreVerify('));
  assert.match(body,/fullRestorePreview\(CAL,original,request.backup,uid\)/);assert.match(body,/factoryResetEligible\(\)/);
- assert.match(body,/i<16\|\|i>63/);assert.match(body,/for\(let i=0;i<64;i\+\+\)/);assert.match(body,/NVM DISARM/);assert.doesNotMatch(body,/verificationComplete\(/);
+ assert.match(body,/i<16\|\|i>63/);assert.match(body,/const actual=await readProgramNvmImage\(/);assert.match(body,/actual\.every\(\(v,i\)=>v===record\.after\[i\]\)/);assert.match(body,/CAL\.crc8\(actual\)/);assert.match(body,/CAL\.crc16\(actual\)/);assert.match(body,/await readCalibrationUid\(\)!==uid/);const readback=app.slice(app.indexOf('async function readProgramNvmImage('),app.indexOf('async function nvmScan('));assert.match(readback,/for\(let i=0;i<64;i\+\+\)/);assert.match(readback,/for\(let start=0;start<64;start\+=8\)/);assert.match(readback,/m\[3\]!==uid/);assert.match(readback,/block\.length!==8/);assert.match(readback,/NVM DISARM/);assert.match(body,/NVM DISARM/);assert.doesNotMatch(body,/verificationComplete\(/);
 });
 
 test('default reset keeps SPI/I2C mode, address and startup_com; sets 4 ms',()=>{const w=backup();w[17]=0x7C01;w[18]=0x6123;w[63]=CAL.crc16(w);const p=E.factoryResetPreview(CAL,w);assert.equal(p.after[17],0x7C05);assert.equal(p.after[18],0x4123);assert.equal(p.after[63],CAL.crc16(p.after));});
