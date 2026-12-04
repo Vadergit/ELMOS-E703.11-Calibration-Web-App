@@ -6174,6 +6174,63 @@ if(typeof document!=='undefined') (function UI(){
   },true);
  }
 
+ // Read-only NVM mismatch evidence. Never use this diagnosis as write authorization.
+ function nvmWordMismatch(index,expected,actual){
+  const d=ELMOS_EEPROM_HELP.describe(index,actual);
+  return {index,name:d.name,address:d.byteHex,ram:d.ramHex,expected,actual};
+ }
+ function nvmMismatchText(d,expectedLabel='Soll',actualLabel='Ist'){
+  return d.name+' (Index '+d.index+', NVM '+d.address+'): '+expectedLabel+' 0x'+h(d.expected,2)+', '+actualLabel+' 0x'+h(d.actual,2);
+ }
+ async function diagnoseOriginalNvmMismatch(initial,modified,first,progress){
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost&&st.readerAlive&&st.nvmWorking&&st.calTask&&st.writing&&st.ramWriteScope==='nvm';
+  const firstDiff=first.flatMap((v,i)=>v===initial[i]?[]:[nvmWordMismatch(i,initial[i],v)]);
+  const evidence={uid,transport:port?.transport==='ble'?'BLE':'USB',firstDiff,firstCrcValid:CAL.crc16(first)===first[63]&&CAL.crc8(first)===(first[15]>>>8),repeatDiff:null,repeatCrcValid:null,ram:null};
+  const firstText=firstDiff.slice(0,3).map(d=>nvmMismatchText(d,'Backup','erste Lesung')).join('; ')+(firstDiff.length>3?' (+'+(firstDiff.length-3)+' weitere)':'');
+  let advice='NVM-Neuprüfung ohne Neustart ausführen. Messpunkte und Berechnung wurden nicht gelöscht.';
+  let message='NVM-Vorabprüfung: '+firstText+'.';
+  // Invalidate before further I/O so the old plan cannot be reused.
+  st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;st.calImage=null;
+  try{
+   if(!current()||await readCalibrationUid()!==uid||!current())throw Error('Sensor-UID nicht bestätigt');
+   nvmWriteFeedback('NVM-Abweichung erkannt. 64 Wörter werden zur Diagnose nochmals gelesen …');
+   const repeat=await readProgramNvmImage(i=>progress.update('NVM-Diagnose: Wiederholungslesung',i+1,64),()=>{if(!current())throw Error('Sensorverbindung geändert');});
+   if(!current()||await readCalibrationUid()!==uid||!current())throw Error('Sensor-UID nach Diagnose nicht bestätigt');
+   evidence.repeatDiff=repeat.flatMap((v,i)=>v===initial[i]?[]:[nvmWordMismatch(i,initial[i],v)]);
+   evidence.repeatCrcValid=CAL.crc16(repeat)===repeat[63]&&CAL.crc8(repeat)===(repeat[15]>>>8);
+   const stable=repeat.every((v,i)=>v===first[i]);
+   const d=firstDiff[0];
+   if(d.ram&&/^0x[0-9A-F]+$/i.test(d.ram)&&current()){
+    try{
+     const actual=await readReg(parseInt(d.ram,16));
+     if(!current())throw Error('Sensorverbindung geändert');
+     evidence.ram={address:d.ram,actual,planned:modified[d.index]};
+     message+=' RAM '+d.ram+': 0x'+h(actual,2)+', geplanter NVM-Wert: 0x'+h(modified[d.index],2)+'.';
+    }catch(error){evidence.ramError=error.message;}
+   }
+   if(!current())throw Error('Sensorverbindung geändert');
+   if(evidence.repeatCrcValid&&!evidence.repeatDiff.length){
+    evidence.kind='transient_read';
+    message+=' Wiederholungslesung: alle 64 Wörter stimmen mit dem Backup überein, CRC8/CRC16 gültig. Erste Lesung war abweichend.';
+   }else if(evidence.repeatCrcValid&&stable){
+    evidence.kind='confirmed_difference';
+    message+=' Abweichung in beiden Lesungen identisch, CRC8/CRC16 gültig. '+evidence.repeatDiff.length+' NVM-Wort/Wörter weichen vom Original ab.';
+    advice='Ursache der bestätigten NVM-Abweichung klären. Original-Backup und Diagnose sichern; keine automatische Übernahme des neuen NVM-Stands. Messpunkte und Berechnung wurden nicht gelöscht. NVM-Neuprüfung ohne Neustart nur zur Kontrolle ausführen.';
+   }else{
+    evidence.kind='unstable_read';
+    message+=' Wiederholungslesung nicht eindeutig: '+(evidence.repeatCrcValid?'CRC gültig, unterschiedliche Werte.':'CRC8 oder CRC16 ungültig.');
+    advice='Verbindung und Versorgung prüfen, danach NVM-Neuprüfung ohne Neustart. Messpunkte und Berechnung wurden nicht gelöscht.';
+   }
+  }catch(error){
+   evidence.kind='diagnosis_incomplete';evidence.diagnosisError=error.message;
+   message+=' Wiederholungsdiagnose nicht abgeschlossen: '+error.message+'.';
+   advice='Sensorverbindung und UID prüfen, danach NVM-Neuprüfung ohne Neustart. Messpunkte und Berechnung wurden nicht gelöscht.';
+  }
+  evidence.advice=advice;
+  logging('NVM Abweichungsdiagnose: '+JSON.stringify(evidence));
+  const error=Error(message+' Nächster Schritt: '+advice);error.nvmDiagnosis=evidence;throw error;
+ }
  async function nvmProgramOperation(progress){
   if(st.nvmWorking||st.writing)return;
   let chipProgrammingStarted=false;
@@ -6320,13 +6377,11 @@ if(typeof document!=='undefined') (function UI(){
    const beforeBoot=await bootSnapshot();
    if(allowSvdd)await readNvmBridgeSupply(modified[CAL.SVDD_INDEX]);
    await ramGrant();
-   await readProgramNvmImage((i,check)=>{
-    if(check!==initial[i]){
-     st.nvmBackup=null;st.nvmBackupVerified=false;st.calImage=null;
-     throw Error(`Chip-NVM hat sich seit dem Backup verändert (Index ${i}). Änderungsliste erneut vorbereiten.`);
-    }
+   const originalRead=await readProgramNvmImage(i=>{
     progress.update('Original-NVM vor Schreiben prüfen',i+1,64);
    });
+   if(originalRead.some((v,i)=>v!==initial[i]))
+    await diagnoseOriginalNvmMismatch(initial,modified,originalRead,progress);
    if(timedOneWire){
     const plannedRamInterface=st.regs[0x06];
     const actualRamInterface=await readReg(0x06);
@@ -6401,7 +6456,12 @@ if(typeof document!=='undefined') (function UI(){
     progress.update('NVM wird rückgelesen',i+1,64);
     nvmWriteFeedback('NVM-Rücklesung und Kontrolle: '+(i+1)+'/64','progress',i+1,64);
    });
-   if(after.some((x,i)=>x!==modified[i]))throw Error('Abschliessender 64-Wort-NVM-Vergleich fehlgeschlagen');
+   if(after.some((x,i)=>x!==modified[i])){
+    const mismatches=after.flatMap((v,i)=>v===modified[i]?[]:[nvmWordMismatch(i,modified[i],v)]);
+    const error=Error('Abschliessende NVM-Rücklesung: '+mismatches.slice(0,3).map(d=>nvmMismatchText(d)).join('; ')+(mismatches.length>3?' (+'+(mismatches.length-3)+' weitere)':'')+'. Nächster Schritt: Diagnose und Original-Backup sichern; keinen Neustart und keinen erneuten Schreibversuch auslösen, bis der NVM-Zustand geklärt ist.');
+    error.nvmDiagnosis={kind:'post_write_mismatch',mismatches,crcValid:CAL.crc16(after)===after[63]&&CAL.crc8(after)===(after[15]>>>8)};
+    throw error;
+   }
    if(CAL.crc16(after)!==after[63])throw Error('Abschliessende NVM-CRC16-Prüfung fehlgeschlagen');
    const cm=await readReg(0x46);if(cm&(1<<6))throw Error('Chip meldet CM CRC Fehler');
    if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach Programmierung abweichend');
@@ -6463,7 +6523,7 @@ if(typeof document!=='undefined') (function UI(){
     (st.adapterKind==='ssp3'&&!demoEnabled&&!restoring&&!outputOnly&&!alarmOnly?' Elektrischen Ausgang im normalen Betriebsmodus vor Freigabe extern messen.':' Sensor neu starten und Ausgang messen.'),completeExportSaved||restoring||outputOnly||alarmOnly?'success':'warn');
    return {verified:true,archiveWarning:!restoring&&!outputOnly&&!alarmOnly&&!completeExportSaved};
   }catch(e){
-   try{await window.ELMOS_ARCHIVE?.event('error',{stage:'nvm_program',programmingStarted:chipProgrammingStarted,message:e.message})}catch(_){}
+   try{await window.ELMOS_ARCHIVE?.event('error',{stage:'nvm_program',programmingStarted:chipProgrammingStarted,message:e.message,nvmDiagnosis:e.nvmDiagnosis||null})}catch(_){}
    const suffix=chipProgrammingStarted?
     ' Schreibversuch bereits begonnen: Chip nicht unkontrolliert neu starten! Backup und Diagnose sichern.':
     ' Es wurden keine NVM-Schreibbefehle gestartet.';
