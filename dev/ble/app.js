@@ -170,7 +170,7 @@ if(typeof document!=='undefined') (function UI(){
   // A fast default without the adaptive pacing module would be unsafe.
   if(!livePacing)liveIntervalMs=400;
  let liveSecondaryIndex=0;
- let reconnectSsp3OnUsb=port.transport!=='ble';
+ let reconnectSsp3OnUsb=true;
  // Opt-in reconnect, restricted to previously authorised Web Serial ports.
  // A sensor probe uses register reads only. Never auto-program EEPROM/NVM.
  const autoReconnectKey='elmos-auto-reconnect-v1';
@@ -4584,7 +4584,7 @@ if(typeof document!=='undefined') (function UI(){
   await port.open({baudRate:Number($('baud').value)});
   progress?.update((port.transport==='ble'?'Bluetooth':'USB-Port')+' offen · Adapter und Firmware werden geprüft');
   liveSecondaryIndex=0;
-  reconnectSsp3OnUsb=true;
+  reconnectSsp3OnUsb=port.transport!=='ble';
   stabilityReconnectHold=false;
   st.port=port;st.mode='usb';st.sensorLost=false;st.adapterNoReply=false;
   autoReconnectSuppressed=port.transport==='ble';cancelAutoReconnect();
