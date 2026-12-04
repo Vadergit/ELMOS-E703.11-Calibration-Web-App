@@ -1,6 +1,6 @@
 /* Classic layout: expandable technical details are visible only in expert mode.
-   The archive directory selector remains available in standard settings. */
-body:not(:has(#expertMode:checked)) .panel details:not(#settingsArchivePathDetails),
+   The archive directory selector and EEPROM maintenance panels remain available in standard mode. */
+body:not(:has(#expertMode:checked)) .panel details:not(#settingsArchivePathDetails):not(.eeprom-maintenance),
 body:not(:has(#expertMode:checked)) .settings-panel details:not(#settingsArchivePathDetails) {
   display: none !important;
 }
