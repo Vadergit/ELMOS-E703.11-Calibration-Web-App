@@ -39,7 +39,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  // A startup fallback must not misrepresent or erase the saved preference.
  await p.evaluate(()=>sessionStorage.setItem('elmos.beta.startup-failed.v1','1'));await p.reload();await settings(p);
  assert.equal(await master(p).isChecked(),true);assert.equal(await afe(p).count(),0);assert.equal(await p.evaluate(()=>window.ELMOS_BETA.active),false);
- await p.locator('#betaFeatureSettings').getByRole('button',{name:'Jetzt neu laden'}).click();await p.waitForFunction(()=>window.ELMOS_BETA?.on('autoCalibration'));await settings(p);assert.equal(await master(p).isChecked(),true);
+ await p.locator('#betaFeatureSettings').getByRole('button',{name:'Beta-Start erneut versuchen',exact:true}).click();await p.waitForFunction(()=>window.ELMOS_BETA?.on('autoCalibration'));await settings(p);assert.equal(await master(p).isChecked(),true);
  const modeResult=await p.evaluate(()=>{
   const manual=document.querySelector('#gwAutoAfeMode [data-afe-mode="manual"]'),auto=document.querySelector('#gwAutoAfeMode [data-afe-mode="auto"]');
   if(!manual||!auto)throw Error('AFE mode switch missing');
