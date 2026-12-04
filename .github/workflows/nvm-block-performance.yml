@@ -1,0 +1,16 @@
+name: NVM block read safety
+on:
+  push:
+    branches: [main]
+    paths: ['app.js','beta-runtime/app.js','tests/nvm-block-performance.test.cjs','.github/workflows/nvm-block-performance.yml']
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app.js && node --check beta-runtime/app.js && node --check guided.js && node --check programmer-integrated.js
+      - run: node tests/nvm-block-performance.test.cjs

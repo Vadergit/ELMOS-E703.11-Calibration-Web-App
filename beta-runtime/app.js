@@ -164,7 +164,7 @@ if(typeof document!=='undefined') (function UI(){
  let currentStep=0,pendingGain=null,writeTimer=null;
  // USB must never open if a dependent UI module failed during startup.
  let expert=null,uiReady=false;
- let homeNavigationAbortRequested=false;let tipEnabled=true,liveIntervalMs=250;
+ let homeNavigationAbortRequested=false;let tipEnabled=true,liveIntervalMs=250;let lastLiveDelayMs=null;
  // Optional faster live mode: serial requests only, with automatic pacing backoff.
  const livePacing=typeof ELMOS_LIVE_POLLING!=='undefined'?ELMOS_LIVE_POLLING.create():null;
   // A fast default without the adaptive pacing module would be unsafe.
@@ -1285,7 +1285,7 @@ if(typeof document!=='undefined') (function UI(){
   $('liveState').title='Live ADC_S: '+st.liveReadSuccesses+'/'+st.liveReadAttempts+
    ' erfolgreiche Abfragen'+(st.liveLastError?' · Letzter Fehler: '+st.liveLastError:'')+
    (plcNotLatched?' · CFG_SPI_I2C.plc_en im RAM ist 0':'')+
-   (st.live?' · Abfragepause '+(livePacing?.delay(liveIntervalMs)??Math.max(400,liveIntervalMs))+' ms':'');
+   (st.live?' · Abfragepause '+(lastLiveDelayMs??livePacing?.delay(liveIntervalMs)??Math.max(400,liveIntervalMs))+' ms':'');
   if($('liveDiagnostic'))$('liveDiagnostic').textContent=connected?
    'ADC '+st.liveReadSuccesses+'/'+st.liveReadAttempts+
    ' · CFG_PERIOD '+(st.measurementPeriod==null?'?':'0x'+P.hx(st.measurementPeriod,2))+
@@ -1293,7 +1293,7 @@ if(typeof document!=='undefined') (function UI(){
    (periodMode==='single'?' (Einzelmessung)':'')+
    (periodMode==='disabled'?' (deaktiviert)':'')+
    (st.measurementStatus!=null?' · STATUS '+(st.measurementStatus&1?'idle':'run'):'')+
-   (st.live?' · Pause '+(livePacing?.delay(liveIntervalMs)??Math.max(400,liveIntervalMs))+' ms':'')+
+   (st.live?' · Pause '+(lastLiveDelayMs??livePacing?.delay(liveIntervalMs)??Math.max(400,liveIntervalMs))+' ms':'')+
    '':'';
   
   $('liveStateDot').className='live-meta-dot'+(ongoing?' is-working':st.live&&!staleLive?' is-live':'');
@@ -1721,7 +1721,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Read-only BLE batching during calibration preparation.
  function fastBleRamAvailable(archive=false){
-  return (newCalibrationBusy||archive)&&st.port?.transport==='ble'&&st.chip&&!!st.uid?.hex&&st.readerAlive&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&!st.nvmWorking&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('RAM_READ_BATCH_V1');
+  return (newCalibrationBusy||archive||st.calTask)&&st.port?.transport==='ble'&&st.chip&&!!st.uid?.hex&&st.readerAlive&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&!st.nvmWorking&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('RAM_READ_BATCH_V1');
  }
  async function readRegisterList(addresses,read=readReg,archive=false){
   if(read!==readReg||!fastBleRamAvailable(archive)||addresses.length<2){
@@ -1894,10 +1894,16 @@ if(typeof document!=='undefined') (function UI(){
     const value={at:new Date().toISOString(),s:null,t:null,tc:null};
     try{
      if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement({capture:true});
+     if(!demoEnabled&&pressureOnlyCalibration()&&fastBleRamAvailable()&&st.measurementPeriod===1){
+      let fresh=false;for(let k=0;k<24;k++){if((await readReg(0x36))&2){fresh=true;break;}await sleep(50);}if(!fresh)throw Error('Keine neue ADC_S-Konversion bei Messpunktaufnahme.');
+      const [adc,t,tc]=await readRegisterList([0x2A,0x28,0x26]);
+      value.s=P.sign16(adc);value.t=P.sign16(t);value.tc=P.sign16(tc);
+     }else{
      value.s=P.sign16(await readReg(0x2A));
      if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'){
       const fresh=await readFreshDevTemperature(0x28,0x0004);value.t=fresh.value;value.tc=P.sign16(await readReg(0x26));
      }else{value.t=P.sign16(await readReg(0x28));value.tc=P.sign16(await readReg(0x26));}
+     }
     }catch(e){values.push(value);e.rawSamples=values.slice();throw e}
     values.push(value);
     if(!pressureOnlyCalibration()&&ptcDev&&!demoEnabled&&sourceInfo.temperatureSource!=='internal'&&[value.s,value.t,...(sourceInfo.temperatureSource==='bridge'?[value.tc]:[])].some(v=>v===-32768||v===32767))throw Error('ADC-Sättigung bei DEV-Messpunkt. AFE bzw. Temperaturbereich prüfen.');
@@ -4437,8 +4443,8 @@ if(typeof document!=='undefined') (function UI(){
  let hideBlePinReply=false;
  async function bleConfiguration(config=null){
   if(demoEnabled||usbConnectBusy||st.closing||st.writing||st.nvmWorking||st.calTask||st.powerCycleRunning||st.reinitRunning||st.magicRunning||st.diagRunning||st.startupRunning||window.ELMOS_TEST_LOGGER?.isBusy())throw Error('Laufenden Vorgang zuerst beenden.');
-  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.(36|37|38|39)\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 oder neuer über USB oder Bluetooth verbinden (V0.35 nur USB).');
-  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.(36|37|38|39)\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
+  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.(36|37|38|39|40)\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 oder neuer über USB oder Bluetooth verbinden (V0.35 nur USB).');
+  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.(36|37|38|39|40)\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
   try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('Programmer-Verbindung nicht bereit.');
     hideBlePinReply=true;
@@ -4451,7 +4457,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.port)throw Error('Zuerst ESP32 über USB verbinden.');
   if(st.port.transport==='ble'||st.adapterKind!=='bridge'||!st.programmerConfirmed||st.bridgeBoard!=='ESP32-C3 SuperMini')throw Error('ESP32-C3 mit V0.32 über USB verbinden.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
-  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36|37|38|39)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36|37|38|39)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
+  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36|37|38|39|40)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36|37|38|39|40)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
   finally{hideBlePinReply=false;if(resume&&st.port===port&&st.chip&&!st.closing)startLive();}
  }
  async function readBlePin(){
@@ -4658,8 +4664,8 @@ if(typeof document!=='undefined') (function UI(){
      livePacing?.observe(successful,readDurationMs);
     if(generation===liveLoopGeneration&&st.live&&st.port&&!st.closing){
      const interval=st.consecutiveErrors?2000:
-      liveIntervalMs===250?(livePacing?.delay(250)??400):liveIntervalMs;
-     st.timeout=setTimeout(loop,interval);
+      liveIntervalMs===250?(fastBleRamAvailable(true)&&readDurationMs!==null&&successful?Math.max(80,250-readDurationMs):(livePacing?.delay(250)??400)):liveIntervalMs;
+     lastLiveDelayMs=Math.round(interval);st.timeout=setTimeout(loop,interval);
     }
     renderLiveOverview();
    }
@@ -5175,6 +5181,38 @@ if(typeof document!=='undefined') (function UI(){
    return value;
   }catch(error){if(diagnostic)logging('NVM-Anzeigeprofil: Wort '+(addr/2+1)+'/64 fehlgeschlagen nach '+(Date.now()-started)+' ms: '+error.message);throw error}
  }
+ // Only read-only batches with explicit firmware capability and an exclusive
+ // backup/programming scope. Firmware rejects NVM blocks while armed.
+ function fastBleNvmAvailable(read=readReg){
+  return read===readReg&&!!st.port&&(st.port.transport==='ble'||debugTrace.bridgeInfo?.capabilities?.includes('NVM_READ_BLOCK_USB_V1'))&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&!!st.uid?.hex&&st.readerAlive&&!st.closing&&!st.sensorLost&&debugTrace.bridgeInfo?.capabilities?.includes('NVM_READ_BLOCK_V1');
+ }
+ async function readProgramNvmImage(onWord,beforeRead=()=>{}){
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&st.ramWriteScope==='nvm'&&st.calTask&&st.writing&&st.nvmWorking;
+  const words=[];
+  if(!fastBleNvmAvailable()){
+   for(let i=0;i<64;i++){beforeRead();words.push(await nvmReadWord(i*2));onWord?.(i,words[i]);}
+   return words;
+  }
+  if(!current())throw Error('NVM-Lesung: Programmiersitzung nicht bestätigt.');
+  // Explicitly close bridge write authorization before either full read.
+  // Called before ARM or after the existing controller close/CRC command.
+  const locked=await exchange('NVM DISARM');
+  if(!/(?:^|[\r\n])# NVM DISARMED(?:[\r\n]|$)/i.test(locked)||!current())throw Error('NVM-Schreibsperre nicht bestätigt.');
+  for(let start=0;start<64;start+=8){
+   beforeRead();
+   if(!current())throw Error('Sensor oder Programmiersitzung geändert.');
+   const reply=await exchange('NVM READ BLOCK '+start+' 8',18000);
+   if(!current())throw Error('Sensor oder Programmiersitzung geändert.');
+   const m=reply.match(/^# NVM READ BLOCK START=(\d+) COUNT=(\d+) UID=([0-9A-F]{12}) WORDS=([0-9A-F]{4}(?:,[0-9A-F]{4})*)\r?$/m);
+   if(!m||Number(m[1])!==start||Number(m[2])!==8||m[3]!==uid)throw Error('NVM-Blockantwort oder UID ungültig.');
+   const block=m[4].split(',').map(v=>parseInt(v,16));
+   if(block.length!==8)throw Error('NVM-Block unvollständig.');
+   for(let j=0;j<8;j++){const i=start+j;words.push(block[j]);debugRead('nvmReads',i*2,block[j]);onWord?.(i,block[j]);}
+  }
+  if(!current())throw Error('Sensor oder Programmiersitzung geändert.');
+  return words;
+ }
  async function nvmScan(options={}){
   return withProgress('NVM wird gelesen',progress=>nvmScanOperation(options, progress),true);
  }
@@ -5192,12 +5230,12 @@ if(typeof document!=='undefined') (function UI(){
    const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
    const read=options?.labRead||readReg;
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-   if(options?.fastBleRead===true&&port.transport==='ble'&&(!uid||await readCalibrationUid(read)!==uid)){identityChanged=true;throw Error('Sensor-UID vor NVM-Lesung nicht bestätigt');}
+   if(!options?.labRead&&fastBleNvmAvailable(read)&&(!uid||await readCalibrationUid(read)!==uid)){identityChanged=true;throw Error('Sensor-UID vor NVM-Lesung nicht bestätigt');}
    const before=await bootSnapshot(read);await ramGrant();const words=[];
    // Block-read only with explicit capability and the fresh-start backup scope.
    // Older firmware and lab reads retain the existing word-by-word path.
-   const fastBle=options?.fastBleRead===true&&!postBoot&&!options?.labRead&&port.transport==='ble'&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('NVM_READ_BLOCK_V1')&&!!uid;
-   const assertBleScan=()=>{if(port.transport==='ble'&&(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing||st.uid?.hex!==uid))throw Error('Bluetooth-Sitzung oder Sensor während NVM-Lesung geändert. NVM erneut vollständig lesen.');};
+   const fastBle=!options?.labRead&&fastBleNvmAvailable(read)&&!!uid;
+   const assertBleScan=()=>{if((fastBle||port.transport==='ble')&&(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing||st.sensorLost||st.uid?.hex!==uid))throw Error('Programmer-Sitzung oder Sensor während NVM-Lesung geändert. NVM erneut vollständig lesen.');};
    const readBlock=async(start,count)=>{
     assertBleScan();
     if(st.ramWriteScope!=='backup'||!st.calTask||!st.writing||st.nvmWorking||!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||count>8||start+count>64)throw Error('NVM-Blocklesung nicht freigegeben');
@@ -5211,7 +5249,7 @@ if(typeof document!=='undefined') (function UI(){
    };
    const reportRead=i=>{options?.labProgress?.(i,64);progress.update('NVM wird gelesen',i,64);$('nvmProgress').textContent='NVM lesen: '+i+'/64';$('backupProgress').textContent='NVM: '+i+' / 64 Wörter';};
    if(fastBle){
-    logging('NVM: BLE-Blocklesung mit 8 Wörtern pro Anfrage.');
+    logging('NVM: Blocklesung über USB/BLE mit 8 Wörtern pro Anfrage.');
     for(let i=0;i<64;i+=8){words.push(...await readBlock(i,8));reportRead(i+8);}
    }else for(let i=0;i<64;i++){assertBleScan();words.push(await nvmReadWord(i*2,read));reportRead(i+1);}
    options?.onPhase?.('NVM-Prüfsummen kontrollieren');progress.update('NVM-Prüfsummen kontrollieren');
@@ -5961,10 +5999,10 @@ if(typeof document!=='undefined') (function UI(){
     if(await readCalibrationUid()!==uid)throw Error('Chip-UID abweichend.');
     const boot=await bootSnapshot();
     await ramGrant();
-    for(let i=0;i<64;i++){
-     guard();if(await nvmReadWord(i*2)!==record.before[i])throw Error('Original-NVM verändert: Wort '+i);
+    await readProgramNvmImage((i,value)=>{
+     guard();if(value!==record.before[i])throw Error('Original-NVM verändert: Wort '+i);
      progress.update('Original-NVM erneut prüfen',i+1,64);
-    }
+    },guard);
     guard();
     if(await readCalibrationUid()!==uid)throw Error('Chip-UID abweichend.');
     if(bridge){
@@ -5992,8 +6030,7 @@ if(typeof document!=='undefined') (function UI(){
      progress.update('Factory Reset · NVM schreiben und prüfen',n+1,changes.length);
     }
     await maintWrite(0x4E,0);await maintWrite(0x4E,0x8800);await nvmWaitIdle(15000);
-    const actual=[];
-    for(let i=0;i<64;i++){guard();actual.push(await nvmReadWord(i*2));progress.update('NVM vollständig zurücklesen',i+1,64);}
+    const actual=await readProgramNvmImage(i=>{guard();progress.update('NVM vollständig zurücklesen',i+1,64);},guard);
     if(!actual.every((v,i)=>v===record.after[i])||CAL.crc8(actual)!==(actual[15]>>>8)||
        CAL.crc16(actual)!==actual[63]||((await readReg(0x46))&64)||!sameBoot(boot,await bootSnapshot())||
        await readCalibrationUid()!==uid)throw Error('NVM-Gesamtvergleich, CRC oder unverändertes RAM-Bootprofil nicht bestätigt.');
@@ -6215,14 +6252,13 @@ if(typeof document!=='undefined') (function UI(){
    const beforeBoot=await bootSnapshot();
    if(allowSvdd)await readNvmBridgeSupply(modified[CAL.SVDD_INDEX]);
    await ramGrant();
-   const verifyWords=Array.from({length:64},(_,i)=>i);
-   for(const i of verifyWords){
-    const check=await nvmReadWord(i*2);
+   await readProgramNvmImage((i,check)=>{
     if(check!==initial[i]){
      st.nvmBackup=null;st.nvmBackupVerified=false;st.calImage=null;
      throw Error(`Chip-NVM hat sich seit dem Backup verändert (Index ${i}). Änderungsliste erneut vorbereiten.`);
     }
-   }
+    progress.update('Original-NVM vor Schreiben prüfen',i+1,64);
+   });
    if(timedOneWire){
     const plannedRamInterface=st.regs[0x06];
     const actualRamInterface=await readReg(0x06);
@@ -6292,13 +6328,11 @@ if(typeof document!=='undefined') (function UI(){
    }
    await maintWrite(0x4E,0x0000);
    await maintWrite(0x4E,0x8800);await nvmWaitIdle(15000);
-   const after=[];
    nvmWriteFeedback('Alle 64 NVM-Wörter werden zurückgelesen und geprüft …','progress',0,64);
-   for(let i=0;i<64;i++){
-    after.push(await nvmReadWord(i*2));
+   const after=await readProgramNvmImage(i=>{
     progress.update('NVM wird rückgelesen',i+1,64);
     nvmWriteFeedback('NVM-Rücklesung und Kontrolle: '+(i+1)+'/64','progress',i+1,64);
-   }
+   });
    if(after.some((x,i)=>x!==modified[i]))throw Error('Abschliessender 64-Wort-NVM-Vergleich fehlgeschlagen');
    if(CAL.crc16(after)!==after[63])throw Error('Abschliessende NVM-CRC16-Prüfung fehlgeschlagen');
    const cm=await readReg(0x46);if(cm&(1<<6))throw Error('Chip meldet CM CRC Fehler');
@@ -6474,8 +6508,8 @@ if(typeof document!=='undefined') (function UI(){
     throw Error('Brückenspannung im RAM stimmt nach dem Neustart nicht mit dem NVM überein');
    if(((await readReg(R_AFE))^expected.words[28])&0x1000)throw Error('Brückenpolarität im RAM stimmt nach Neustart nicht mit dem NVM überein');
    if(!demoEnabled&&expected.calibration===true){
-    for(const [addr,index] of CAL.PROFILE_REGS)if(await readReg(addr)!==expected.words[index])throw Error('Messprofil nach Neustart weicht ab: RAM 0x'+h(addr));
-    for(const [index,addr] of [[31,0x6C],[32,0x6E],[33,0x70],[34,0x72],...Array.from({length:16},(_,k)=>[35+k,0x74+2*k]),...Array.from({length:4},(_,k)=>[51+k,0x94+2*k])])if(await readReg(addr)!==expected.words[index])throw Error('DSP-Koeffizient nach Neustart weicht ab: RAM 0x'+h(addr));
+    const profileAfter=await readCalibrationProfile();for(const [addr,index] of CAL.PROFILE_REGS)if(profileAfter[addr]!==expected.words[index])throw Error('Messprofil nach Neustart weicht ab: RAM 0x'+h(addr));
+    const coeffAfter=await readRegisterList(CAL_REGS);for(let i=0;i<CAL_REGS.length;i++)if(coeffAfter[i]!==expected.words[31+i])throw Error('DSP-Koeffizient nach Neustart weicht ab: RAM 0x'+h(CAL_REGS[i]));
    }
    await readADC();
    if(automatic&&st.adapterKind==='bridge'&&st.bridgeCalibrationNvm)st.bridgeColdStart={port:st.port,session:st.sessionIndex,uid:expected.id,iface:st.iface};
@@ -8338,8 +8372,9 @@ if(typeof document!=='undefined') (function UI(){
    const sameSession=()=>st.port===port&&st.chip&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing;
    const checkProfile=async()=>{
     if(!sameSession()||await readCalibrationUid()!==expected.uid)throw Error('Sensor geändert.');
-    const actual=decodeSafeAFE(await readReg(R_AFE));
-    if(!['pga1','pga2','offset','bridgeInvert'].every(k=>actual[k]===gain[k])||bridgeSupplyCode(await readReg(R_BRIDGE))!==supply||!Array.isArray(filter)||!(await readFilterProfile()).every((w,i)=>w===filter[i]))throw Error('AFE, Brückenspannung oder Filter nicht bestätigt.');
+    const [afe,bridge,...filters]=await readRegisterList([R_AFE,R_BRIDGE,...filterRegisters]);
+    const actual=decodeSafeAFE(afe);
+    if(!['pga1','pga2','offset','bridgeInvert'].every(k=>actual[k]===gain[k])||bridgeSupplyCode(bridge)!==supply||!Array.isArray(filter)||!filters.every((w,i)=>w===filter[i]))throw Error('AFE, Brückenspannung oder Filter nicht bestätigt.');
    };
    stopLive();st.calTask=true;renderStatus();
    try{
@@ -8350,7 +8385,13 @@ if(typeof document!=='undefined') (function UI(){
      if(!sameSession())throw Error('Sensor geändert.');
      await sleep(i===0?350:120);
      await triggerSingleMeasurement({capture:true});
+     if(fastBleRamAvailable()&&st.measurementPeriod===1){
+      const [en,status,adc]=await readRegisterList([4,0x36,0x2A]);
+      if((en&3)!==2||!(status&2))throw Error('Auto-AFE: keine frische Druck-ADC-Konversion.');
+      values.push(P.sign16(adc));
+     }else{
      values.push(P.sign16(await readReg(0x2A)));
+     }
     }
     await checkProfile();
     const ordered=values.slice().sort((a,b)=>a-b),adc=ordered[3],spread=ordered[6]-ordered[0],clipped=values.some(v=>v<=-32768||v>=32767);

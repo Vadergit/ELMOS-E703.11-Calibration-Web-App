@@ -1,3 +1,9 @@
+## v0.7.410 – NVM- und Messperformance
+
+- Blocklesung für normale NVM-Scans inklusive Vorschau und Neustartprüfung sowie 64-Wort-Vergleiche vor und nach Programmierung/Factory-Reset. Explizite Schreibsperre vor Programmier-Blocklesung. Einzelwort-Verifikation unmittelbar nach Schreiben sowie CRC-, UID-, Boot- und Gesamtvergleiche bleiben erhalten. Lab-Sonderpfade unverändert.
+- Firmware v0.40 TEST unterstützt dieselbe NVM-Blocklesung auch über USB (neue Capability); ältere Firmware unverändert. v0.39 nutzt BLE-Optimierung bereits ohne Flashen.
+- BLE-RAM-Sammellesungen für Messprofil, Auto-AFE, Druckmesspunkte und Neustartvergleich. Abtastzahl, Frischeprüfung und Wartezeiten der Messpunktaufnahme bleiben erhalten. Automatischer Live-Takt berücksichtigt Kommunikationsdauer (mindestens 80 ms Pause); Fehler-Backoff und manuelle Intervalle unverändert. Hardwaremessung ausstehend.
+
 ## v0.7.409 – Verbindungsfortschritt bis zur tatsächlichen Bereitschaft
 
 - Ein durchgehender Fortschrittsdialog umfasst Adapter-/Sensorerkennung und optionale Anzeigeprofilprüfung. Status und Home bleiben während des Verbindungsaufbaus eindeutig; keine Abbruchwarnung für den normalen Verbindungsabschluss.
