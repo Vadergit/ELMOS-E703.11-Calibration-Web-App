@@ -76,7 +76,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   }finally{navigating=false;}
  }
  function requestTarget(target){
-  if(navigating)return false;
+  if(navigating||api()?.state?.()?.connectionPreparing)return false;
   targetView=target;
   const s=situation(),dialog=$('guidedHomeConfirm');
   if(s.completed){void completeAndNavigate(target);return false;}

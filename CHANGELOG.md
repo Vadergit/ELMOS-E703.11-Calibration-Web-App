@@ -1,3 +1,9 @@
+## v0.7.409 – Verbindungsfortschritt bis zur tatsächlichen Bereitschaft
+
+- Ein durchgehender Fortschrittsdialog umfasst Adapter-/Sensorerkennung und optionale Anzeigeprofilprüfung. Status und Home bleiben während des Verbindungsaufbaus eindeutig; keine Abbruchwarnung für den normalen Verbindungsabschluss.
+- BLE-Anzeigeprofilprüfung auf 4 s Budget zwischen vollständigen Befehlen begrenzt; USB behält 30 s. Kein Abbruch mitten in einem Befehl; bei nicht bestätigtem Profil bleiben Digits sichtbar. Dauer des gesamten Verbindungsaufbaus im Diagnoseprotokoll.
+- Firmware v0.39 unverändert; Bluetooth-Konfiguration akzeptiert v0.39 auch in der geführten Ansicht.
+
 ## v0.7.408 – Bedingter Abgleich-Schnellstart
 
 - ESP32-C3 / PLC über USB und BLE: Bereits bestätigten Kaltstart derselben Sitzung und UID wiederverwenden, wenn kein alter Abgleichzustand vorliegt. Alle 64 NVM-Wörter frisch mit CRC und Kontrolllesung prüfen; Mess-, Boot-, DSP-, Ausgangs- und Alarm-RAM mit dem Original vergleichen. Nur dokumentierte Start-/ADC-Übergänge zulässig. Bei RAM-Abweichung regulärer Neustart, bei Kommunikations- oder Identitätsfehler Abbruch. NVM-Schreibfreigaben bleiben unverändert.

@@ -322,7 +322,7 @@ const ELMOS_GUIDED=(()=>{
   };
   $('gwBleLoadConfig').addEventListener('click',loadBleConfig);
   $('gwBleSaveConfig').addEventListener('click',async()=>{
-    if(bleConfigBusy)return;const a=$('gwBleAlias').value,p=$('gwBleSecurity').value==='off'?'OFF':($('gwBleNewPin').value||(/^v?0\.(36|37|38)\b/.test(state().programmerInfo?.firmware||'')?'KEEP':'')),status=$('gwBleConfigStatus');
+    if(bleConfigBusy)return;const a=$('gwBleAlias').value,p=$('gwBleSecurity').value==='off'?'OFF':($('gwBleNewPin').value||(/^v?0\.(36|37|38|39)\b/.test(state().programmerInfo?.firmware||'')?'KEEP':'')),status=$('gwBleConfigStatus');
     if(!/^[A-Za-z0-9_-]{1,16}$/.test(a)||!(/^\d{6}$/.test(p)||p==='OFF'||p==='KEEP')){status.textContent='Bitte 1–16 Buchstaben/Ziffern, _ oder - verwenden; bei PIN-Schutz sechs Ziffern eingeben.';return;}
     if(p==='OFF'&&!window.confirm('Ohne PIN können andere Personen in Funkreichweite den Programmer verbinden. Fortfahren?'))return;
     bleConfigBusy=true;
@@ -843,6 +843,7 @@ const ELMOS_GUIDED=(()=>{
  }
  function statusText(){
   const s=state();
+  if(s.connectionPreparing)return s.connectionPhase||'Verbindung wird vorbereitet';
   if(!s.chip)return s.diagnosticUid?'E703.11 erkannt · Diagnose':'Kein E703.11 erkannt';
   return 'E703.11 verbunden · '+(s.uid||'Chip gelesen');
  }
@@ -996,17 +997,18 @@ const ELMOS_GUIDED=(()=>{
   updateConnectionChoices();
   $('gwConnectionPowerCycle').disabled=true;
   const s=state(),working=connectionBusy||s.connectionBusy;
+  const preparing=connectionBusy||s.connectionPreparing;
   const connected=!!s.chip,usb=!!s.usbConnected;
   const bleActive=s.transport==='ble',bleSelected=$('gwConnectionTransport').value==='ble';
   const bleSupported=!!window.ELMOS_BLE?.available();
-  $('gwTransportActive').textContent=connected?(bleActive?'Bluetooth verbunden':'USB verbunden'):usb?(bleActive?'Bluetooth · kein Sensor':'USB · kein Sensor'):'Nicht verbunden';
-  $('gwTransportDot').dataset.state=connected?'connected':usb?'pending':'offline';
+  $('gwTransportActive').textContent=preparing?(s.connectionPhase||'Verbindung wird vorbereitet'):connected?(bleActive?'Bluetooth verbunden':'USB verbunden'):usb?(bleActive?'Bluetooth · kein Sensor':'USB · kein Sensor'):'Nicht verbunden';
+  $('gwTransportDot').dataset.state=preparing?'pending':connected?'connected':usb?'pending':'offline';
   $('gwTransportUsb').disabled=$('gwTransportBle').disabled=!!working;
   $('gwTransportHint').textContent=bleSelected&&!bleSupported?'Bluetooth benötigt einen kompatiblen Browser (Chrome oder Edge).':usb&&bleActive!==bleSelected?'Wechsel wird erst beim Verbinden ausgeführt.':bleSelected?'ESP32-C3 kabellos verbinden.':'Programmer über USB verbinden.';
   $('gwConnectionTransport').disabled=!!working;
-  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.(32|33|34|35|36|37|38)\b/.test(s.programmerInfo?.firmware||'');
-  $('gwConnectionBlePin').hidden=$('gwBleSecurity').value==='off'&&/^v?0\.(35|36|37|38)\b/.test(s.programmerInfo?.firmware||'');
-  const configReady=usb&&s.usbReady&&s.programmerConfirmed&&s.bridgeBoard==='ESP32-C3 SuperMini'&&(/^v?0\.(36|37|38)\b/.test(s.programmerInfo?.firmware||'')||!bleActive&&/^v?0\.35\b/.test(s.programmerInfo?.firmware||''));
+  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.(32|33|34|35|36|37|38|39)\b/.test(s.programmerInfo?.firmware||'');
+  $('gwConnectionBlePin').hidden=$('gwBleSecurity').value==='off'&&/^v?0\.(35|36|37|38|39)\b/.test(s.programmerInfo?.firmware||'');
+  const configReady=usb&&s.usbReady&&s.programmerConfirmed&&s.bridgeBoard==='ESP32-C3 SuperMini'&&(/^v?0\.(36|37|38|39)\b/.test(s.programmerInfo?.firmware||'')||!bleActive&&/^v?0\.35\b/.test(s.programmerInfo?.firmware||''));
   const sessionKey=configReady?s.connectionSession:null;
   if(bleConfigSession!==sessionKey){bleConfigSession=sessionKey;bleConfigLoaded=false;bleLoadAttempt=null;$('gwBleId').value='—';$('gwBleAlias').value='ESP32_Elmos';$('gwBleSecurity').value='off';$('gwBleNewPin').value='';$('gwBleConfigStatus').textContent='';$('gwBlePinFeedback').hidden=true;$('gwBleName').textContent='Bluetooth-Name: —';}
   if(configReady&&!working&&!bleConfigBusy&&!bleConfigLoaded&&bleLoadAttempt!==sessionKey){bleLoadAttempt=sessionKey;queueMicrotask(()=>{if(state().connectionSession===sessionKey&&state().usbConnected&&connectionOpen)loadBleConfig?.();});}
@@ -1045,11 +1047,11 @@ const ELMOS_GUIDED=(()=>{
   const status=$('gwConnectionStatus');
   // The header already shows normal connection state. Reserve the alert for actual faults.
   const showFault=usb&&!connected&&!working;
-  status.hidden=!showFault;
-  status.className='gw-alert error';
-  status.textContent=showFault?((s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':(bleActive?'Bluetooth':'USB')+'-Adapter verbunden, Sensor nicht erkannt. ')+
+  status.hidden=!showFault&&!preparing;
+  status.className=preparing?'gw-alert':'gw-alert error';
+  status.textContent=preparing?(s.connectionPhase||'Verbindung wird vorbereitet. Bitte warten, bis der Sensor bereit ist.'):showFault?((s.diagnosticUid?'Sensor erkannt, UID '+s.diagnosticUid+' · noch nicht messbereit. ':(bleActive?'Bluetooth':'USB')+'-Adapter verbunden, Sensor nicht erkannt. ')+
    (info.status!=='confirmed'?'Programmer noch nicht bestätigt. ':'')+'Aktives Protokoll: '+current+'.'+(s.connectionMessage?' '+s.connectionMessage:'')):'';
-  $('gwConnectionApply').textContent=connectionBusy?'Verbindung wird aufgebaut …':bleSelected?(usb&&bleActive?'Bluetooth neu verbinden':'Bluetooth-Gerät suchen'):(usb&&!bleActive?'USB neu verbinden':'USB verbinden');
+  $('gwConnectionApply').textContent=preparing?'Verbindung wird vorbereitet …':bleSelected?(usb&&bleActive?'Bluetooth neu verbinden':'Bluetooth-Gerät suchen'):(usb&&!bleActive?'USB neu verbinden':'USB verbinden');
   for(const id of ['gwConnectionApply','gwConnectionChoose','gwConnectionReinit','gwConnectionDiagnose','gwConnectionStartup','gwConnectionMagic'])
    $(id).disabled=working;
   if(bleSelected&&!bleSupported){$('gwConnectionApply').disabled=true;$('gwConnectionChoose').disabled=true;$('gwConnectionChoose').title='Web Bluetooth benötigt Chrome oder Edge.';}else $('gwConnectionChoose').title='';
@@ -1158,7 +1160,8 @@ const ELMOS_GUIDED=(()=>{
   root.classList.toggle('gw-fixed-fit',stage===5&&fixedFitModel());
   root.classList.toggle('gw-fixed-fit-busy',fixedFitBusy);
   $('gwPrevious').disabled=stage===0||fixedFitBusy;
-  $('gwConnectionToggle').disabled=fixedFitBusy;
+  $('gwConnectionToggle').disabled=fixedFitBusy||!!s.connectionPreparing||connectionBusy;
+  $('gwWorkspaceHome').disabled=!!s.connectionPreparing||connectionBusy;
   if(fixedFitBusy)for(const side of root.querySelectorAll('[data-gw-side]'))side.disabled=true;
   else for(const side of root.querySelectorAll('[data-gw-side]'))side.disabled=!!nextSensorPending||connectionOpen;
   $('gwOutputSkipAlarm').hidden=true;
@@ -1168,7 +1171,7 @@ const ELMOS_GUIDED=(()=>{
   if(connectionOpen){renderConnectionStatus();return}
   if(nextSensorPending){void refreshSwapPort();return}
   $('gwChipStatus').textContent=statusText();
-  $('gwChipStatus').classList.toggle('is-offline',!s.chip);
+  $('gwChipStatus').classList.toggle('is-offline',!s.chip||!!s.connectionPreparing);
   const completed=s.points?.length||0;
   if(stage===4&&plan)renderCapture();
   if(stage===5||stage===6||stage===7||stage===9){

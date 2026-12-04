@@ -541,6 +541,8 @@ if(typeof document!=='undefined') (function UI(){
   return {name,firmware,status:'confirmed'};
  }
  function renderStatus(){let connected=!!st.port;
+  const preparing=usbConnectBusy||postConnectProfileBusy;
+  if($('guidedHomeTop')){$('guidedHomeTop').disabled=preparing;$('guidedHomeTop').title=preparing?'Verbindungsaufbau läuft':'Zur Aufgabenauswahl';}
   if($('readBlePin'))$('readBlePin').disabled=connected||demoEnabled||usbConnectBusy||!webSerialAvailable();
   if($('chooseBle')){$('chooseBle').disabled=connected||demoEnabled||usbConnectBusy||!window.ELMOS_BLE?.available();$('transportLabel').textContent=connected?(st.port.transport==='ble'?'Bluetooth':'USB'):'USB oder Bluetooth wählen';}
   if($('adapterAuto')){$('adapterAuto').checked=st.adapterAuto;$('adapterAuto').disabled=demoEnabled||connected||st.closing;}
@@ -554,7 +556,7 @@ if(typeof document!=='undefined') (function UI(){
   if(addrRow)addrRow.hidden=st.iface!=='plc'||!$('expertMode').checked;
   if($('plcAddressLabel'))$('plcAddressLabel').textContent=(st.chip||st.readOnlySensor)&&st.plcAddressVerified?
    '0x'+h(st.plcAddress)+' (Sensorregister bestätigt)':
-   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':confirmedSensorForUi()?(st.port?.transport==='ble'?'Sensor verbunden · Bluetooth':'Sensor verbunden'):st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?activeTransportLabel()+'-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':activeTransportLabel()+' verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?activeTransportLabel()+' / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
+   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':preparing?(postConnectProfileBusy?'Sensor erkannt · Anzeigeprofil wird geprüft':'Verbindung wird vorbereitet'):confirmedSensorForUi()?(st.port?.transport==='ble'?'Sensor verbunden · Bluetooth':'Sensor verbunden'):st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?activeTransportLabel()+'-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':activeTransportLabel()+' verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(preparing?'':confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?activeTransportLabel()+' / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
  $('connectionBaudOptions').hidden=!$('expertMode').checked;
  $('iface').querySelector('option[value=spi]').disabled=st.adapterKind==='bridge';
  $('plcBaud').closest('label').hidden=st.iface!=='plc';
@@ -4187,10 +4189,10 @@ if(typeof document!=='undefined') (function UI(){
   }
   postConnectProfileBusy=true;
   try{
-   logging('Optionale NVM-Anzeigeprüfung vor Live-Start (30 s Budget zwischen USB-Operationen, kein NVM-Schreiben).');
+   logging('Optionale NVM-Anzeigeprüfung vor Live-Start (BLE 4 s / USB 30 s Budget, zwischen vollständigen Operationen, kein NVM-Schreiben).');
    if(st.live){stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{})}
    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip||st.closing)return;
-   const found=await restoreCalibrationDisplayProfile(null,{maxDurationMs:30000});
+   const found=await restoreCalibrationDisplayProfile(null,{maxDurationMs:port.transport==='ble'?4000:30000});
    logging('Optionale NVM-Anzeigeprüfung beendet: '+(found?'Profil verfügbar':'kein bestätigtes Profil; Digits bleiben sichtbar')+'.');
   }catch(error){logging('Optionale NVM-Anzeigeprüfung: '+String(error.message||error))}
   finally{postConnectProfileBusy=false;logging('Optionale NVM-Anzeigeprüfung: Ablauf beendet; Kommunikationsstatus wird geprüft.');renderStatus()}
@@ -4215,10 +4217,15 @@ if(typeof document!=='undefined') (function UI(){
   if(deferProfile)initialProfilePort=port;
   usbConnectBusy=true;
   const prior=[];
+  const started=Date.now();
+  let progress=null;
   try{
+   progress=beginOperation('Verbindung wird aufgebaut · '+activeTransportLabel(port),!background);
+   renderStatus();
    let result;
    for(let n=1;n<=3;n++){
-    result=await withProgress('Verbindung wird aufgebaut · '+activeTransportLabel(port)+' '+n+'/'+(port.transport==='ble'?1:3),progress=>connectOperation(port,progress),!background);
+    progress.update('Verbindung wird aufgebaut · '+activeTransportLabel(port)+' '+n+'/'+(port.transport==='ble'?1:3));
+    result=await connectOperation(port,progress);
     if(port.transport==='ble'||st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||autoReconnectSuppressed||n===3)break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
@@ -4238,13 +4245,20 @@ if(typeof document!=='undefined') (function UI(){
    if(st.port===port&&st.chip&&st.uid?.hex)window.ELMOS_AUTO_CAL?.markSensorPort(port);
    if(st.port===port&&st.chip&&st.uid?.hex&&st.adapterKind==='bridge'&&!owLabBusy){
     if(background&&port.transport==='ble')logging('BLE-Reconnect: optionale NVM-Anzeigeprofilprüfung zurückgestellt; Digits bis zur nächsten bestätigten NVM-Lesung.');
-    else await queuePostConnectDisplayProfile();
+    else{
+     progress.update('Sensor erkannt · Anzeigeprofil wird geprüft');
+     renderStatus();
+     await queuePostConnectDisplayProfile();
+    }
    }
    return result;
   }finally{
    usbConnectBusy=false;
    if(initialProfilePort===port)initialProfilePort=null;
-   if(st.port===port&&st.chip&&!st.closing&&!st.manualLivePause&&!st.calTask&&!st.writing&&!st.nvmWorking)startLive();
+   try{
+    logging('Verbindungsaufbau inklusive Anzeigeprofil: '+(Date.now()-started)+' ms.');
+    if(st.port===port&&st.chip&&!st.closing&&!st.manualLivePause&&!st.calTask&&!st.writing&&!st.nvmWorking)startLive();
+   }finally{progress?.finish();renderStatus();}
   }
  }
  async function connectOperation(port,progress){
@@ -4296,7 +4310,7 @@ if(typeof document!=='undefined') (function UI(){
    try{
     if(st.adapterKind==='bridge'&&!demoEnabled){
      await connectBridgeChip();
-     progress?.update(st.chip?'Chip und UID bestätigt · Verbindung bereit':'Adapter bereit · Chip noch nicht erkannt');
+     progress?.update(st.chip?'Chip und UID bestätigt · Abschlussprüfung':'Adapter bereit · Chip noch nicht erkannt');
      return;
     }
     if(!demoEnabled&&st.adapterKind==='ssp3'&&st.iface==='plc'){
@@ -8450,7 +8464,8 @@ if(typeof document!=='undefined') (function UI(){
   verificationResults:guidedVerificationResults,
   state:()=>({
    connectionSession:st.sessionIndex,preferredTransport:preferredTransport(),transport:st.port?(st.port.transport==='ble'?'ble':'usb'):null,chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,adapterAuto:st.adapterAuto,programmerConfirmed:st.programmerConfirmed,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
-   connectionBusy:!!(usbConnectBusy||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive||st.ramMeasurementStarting),
+   connectionPreparing:!!(usbConnectBusy||postConnectProfileBusy),connectionPhase:postConnectProfileBusy?'Sensor erkannt · Anzeigeprofil wird geprüft':usbConnectBusy?'Verbindung wird vorbereitet':'',
+   connectionBusy:!!(usbConnectBusy||postConnectProfileBusy||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive||st.ramMeasurementStarting),
    programmerInfo:connectedProgrammerInfo(),connectionMessage:$('connMsg')?.textContent||'',activeArchive:!!window.ELMOS_ARCHIVE?.active,
    // Read-only summary for the guided completion cards; measurements remain owned by the classic workflow.
    points:st.calpoints.map(x=>({kind:x.kind,slot:x.slot,at:x.at,pressure:x.pressure,temperature:x.temperature,
@@ -8467,7 +8482,7 @@ if(typeof document!=='undefined') (function UI(){
   refreshOutputReadback:()=>expert.refreshOutputPreview(),
   closeSettings:()=>toggleSettings(false),
   navigationSafety:()=>({
-   critical:!!(st.closing||st.writing||st.nvmWorking||st.nvmAttempting||
+   critical:!!(usbConnectBusy||postConnectProfileBusy||st.closing||st.writing||st.nvmWorking||st.nvmAttempting||
     st.afeWriteActive||st.powerCycleRunning||st.magicRunning||
     st.reinitRunning||st.startupRunning||st.diagRunning||
     st.ramMeasurementStarting||st.bridgeReadBusy),
