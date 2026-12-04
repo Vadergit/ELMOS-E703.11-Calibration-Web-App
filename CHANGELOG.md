@@ -1,3 +1,9 @@
+## v0.7.401 – Ruhiger Bluetooth-Reconnect
+
+- Automatische BLE-Wiederverbindung ohne blockierenden Fortschrittsdialog und mit Ansichtserhalt auch bei reinem Sensorverlust. Optionale NVM-Anzeigeprofilprüfung wird beim automatischen Adapter-Reconnect zurückgestellt (Digits bis bestätigter Profilprüfung).
+- Abbruch ausstehender BLE-Antworten bei Verbindungsverlust, Sitzungsprüfung für wartende Befehle, mindestens 4 s Antwortbudget und sofortiger Abbruch einer unterbrochenen NVM-Lesung. Keine automatische Wiederholung von Schreibbefehlen. CRC8/CRC16/UID-Prüfungen unverändert.
+- Live-Messschleifen besitzen eine Generation, damit Stop/Start keine zusätzlichen Timer erzeugt.
+
 ## v0.7.400 – Bluetooth-Sensor-Auto-Reconnect
 
 - Automatische Sensor-Neuinitialisierung funktioniert auch bei weiterhin verbundener, bestätigter Bluetooth-Bridge. Keine USB-Portsuche bei Bluetooth-Auswahl. Die bestehende Opt-in-Einstellung und Schreibschutzregeln bleiben erhalten.

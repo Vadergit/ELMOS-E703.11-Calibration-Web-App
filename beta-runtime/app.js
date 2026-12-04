@@ -169,7 +169,7 @@ if(typeof document!=='undefined') (function UI(){
  const livePacing=typeof ELMOS_LIVE_POLLING!=='undefined'?ELMOS_LIVE_POLLING.create():null;
   // A fast default without the adaptive pacing module would be unsafe.
   if(!livePacing)liveIntervalMs=400;
- let liveSecondaryIndex=0;
+ let liveSecondaryIndex=0,liveLoopGeneration=0;
  let reconnectSsp3OnUsb=true;
  // Opt-in reconnect, restricted to previously authorised Web Serial ports.
  // A sensor probe uses register reads only. Never auto-program EEPROM/NVM.
@@ -208,7 +208,7 @@ if(typeof document!=='undefined') (function UI(){
     if(autoReconnectBlocked()||autoReconnectBusy){bleRetryTimer=setTimeout(run,1800);return;}
     erasePoints();st.calfit=null;st.calImage=null;st.programmedSnapshot=null;window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:true,preserveView:true});
     show('connMsg','Bluetooth wird erneut verbunden ('+tries+'/5) …');
-    await connect(target);
+    await connect(target,{background:true});
     if(st.port===target&&st.readerAlive&&st.programmerConfirmed){show('connMsg','Bluetooth wieder verbunden. Aktuelle Ansicht bleibt erhalten; Sensorzustand neu prüfen.','success');return;}
     if(st.port===target)await disconnect();
     throw Error('Programmer nicht bestätigt');
@@ -2598,11 +2598,13 @@ if(typeof document!=='undefined') (function UI(){
   }finally{
    if(st.port===port&&!st.closing){
     st.readerAlive=false;st.adapterNoReply=true;st.chip=false;stopLive();renderStatus();
-    if(port.transport==='ble'){autoReconnectSuppressed=true;cancelAutoReconnect();st.uid=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmDone=false;st.calStaged=false;st.calVerified=false;show('connMsg','Bluetooth unterbrochen. '+(autoReconnectEnabled?'Automatische Wiederverbindung nur im Leerlauf.':'Manuell neu verbinden.')+' Kein automatisches Wiederholen von Schreibvorgängen.','error');if(bleRetrySafe()&&!bleRetryBusy)scheduleBleRetry(port);}else show('connMsg','USB-Lesekanal zum SSP3 ist beendet. Kein zuverlässiger Adapterzugriff mehr. «SSP3-Port neu öffnen» verwenden.','warn');
+    if(port.transport==='ble'){autoReconnectSuppressed=true;cancelAutoReconnect();
+     if(st.responseWait){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);st.replyBuffer='';waiter.reject(Error('Bluetooth-Verbindung während des Befehls unterbrochen'));}
+     st.uid=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmDone=false;st.calStaged=false;st.calVerified=false;st.nvmBackupProof=null;st.calImage=null;st.programmedSnapshot=null;st.calfit=null;erasePoints();window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:true,preserveView:true});show('connMsg','Bluetooth unterbrochen. '+(autoReconnectEnabled?'Automatische Wiederverbindung nur im Leerlauf.':'Manuell neu verbinden.')+' Kein automatisches Wiederholen von Schreibvorgängen.','error');if(bleRetrySafe()&&!bleRetryBusy)scheduleBleRetry(port);}else show('connMsg','USB-Lesekanal zum SSP3 ist beendet. Kein zuverlässiger Adapterzugriff mehr. «SSP3-Port neu öffnen» verwenden.','warn');
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){return serialize(async()=>{if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
+ async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;return serialize(async()=>{if(requestedPort?.transport==='ble'&&(st.port!==requestedPort||st.sessionIndex!==requestedSession||!st.readerAlive))throw Error('Bluetooth-Sitzung nicht mehr gültig');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -4020,7 +4022,7 @@ if(typeof document!=='undefined') (function UI(){
   st.programmedSnapshot=null;
   st.trend=[];erasePoints();
   seriesOfferKey=null;
-  window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:false});
+  window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:false,preserveView:st.port?.transport==='ble'});
   window.ELMOS_ARCHIVE?.interrupted('Sensor-Kommunikation abgebrochen: '+reason);
   show('connMsg','Kommunikation zum E703.11 fehlgeschlagen. Der Sensor ist nicht mehr erreichbar. '+(st.bridgeBoard||'Programmer')+' bleibt über '+activeTransportLabel()+' verbunden. '+(autoReconnectEnabled&&!autoReconnectSuppressed?'Automatische Sensorerkennung im Leerlauf.':'Nach dem Anschliessen «Sensor neu initialisieren» wählen.')+' Aktive Schreibfreigaben wurden zurückgesetzt. Gesicherte Messpunkte können nach Prüfung desselben Chips wiederhergestellt werden.','warn');
   show('adcMsg','Sensor nicht verbunden. Keine aktuellen Messwerte.','warn');
@@ -4158,7 +4160,7 @@ if(typeof document!=='undefined') (function UI(){
   finally{postConnectProfileBusy=false;logging('Optionale NVM-Anzeigeprüfung: Ablauf beendet; Kommunikationsstatus wird geprüft.');renderStatus()}
  }
  let usbConnectBusy=false;
- async function connect(port){
+ async function connect(port,{background=false}={}){
   if(window.ELMOS_AUTO_CAL?.isPressurePort(port))throw Error('Dieser USB-Port ist dem Druckregler zugeordnet. Sensoradapter separat auswählen.');
   if(usbConnectBusy)throw Error('USB-Verbindungsaufbau läuft bereits.');
   if(!uiReady)throw Error('Softwareinitialisierung nicht abgeschlossen. Seite vollständig neu laden.');
@@ -4180,7 +4182,7 @@ if(typeof document!=='undefined') (function UI(){
   try{
    let result;
    for(let n=1;n<=3;n++){
-    result=await withProgress('Verbindung wird aufgebaut · '+activeTransportLabel(port)+' '+n+'/'+(port.transport==='ble'?1:3),progress=>connectOperation(port,progress),true);
+    result=await withProgress('Verbindung wird aufgebaut · '+activeTransportLabel(port)+' '+n+'/'+(port.transport==='ble'?1:3),progress=>connectOperation(port,progress),!background);
     if(port.transport==='ble'||st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||autoReconnectSuppressed||n===3)break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
@@ -4198,7 +4200,10 @@ if(typeof document!=='undefined') (function UI(){
     }
    }
    if(st.port===port&&st.chip&&st.uid?.hex)window.ELMOS_AUTO_CAL?.markSensorPort(port);
-   if(st.port===port&&st.chip&&st.uid?.hex&&st.adapterKind==='bridge'&&!owLabBusy)await queuePostConnectDisplayProfile();
+   if(st.port===port&&st.chip&&st.uid?.hex&&st.adapterKind==='bridge'&&!owLabBusy){
+    if(background&&port.transport==='ble')logging('BLE-Reconnect: optionale NVM-Anzeigeprofilprüfung zurückgestellt; Digits bis zur nächsten bestätigten NVM-Lesung.');
+    else await queuePostConnectDisplayProfile();
+   }
    return result;
   }finally{
    usbConnectBusy=false;
@@ -4553,12 +4558,14 @@ if(typeof document!=='undefined') (function UI(){
  }
  function startLive(){
   if(window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
-  st.live=true;st.consecutiveErrors=0;
+  st.live=true;st.consecutiveErrors=0;const generation=++liveLoopGeneration;
   livePacing?.reset();
   logging('Live-Messung gestartet: ADC_S zyklisch, ADC_T/ADC_TC/DSP_S/DSP_T verteilt; kein NVM-Schreiben.');
   renderStatus();
   (async function loop(){
-   if(!st.live)return;
+   if(!st.live||generation!==liveLoopGeneration)return;
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(!st.live||generation!==liveLoopGeneration)return;
    let successful=null,readDurationMs=null;
    try{
     if(!st.writing&&!st.calTask&&!st.nvmWorking){
@@ -4577,6 +4584,7 @@ if(typeof document!=='undefined') (function UI(){
     }
     st.consecutiveErrors=0;
    }catch(e){
+    if(generation!==liveLoopGeneration)return;
     st.consecutiveErrors++;st.liveLastError=String(e.message||e);
     logging('ADC_S-Livefehler ('+st.consecutiveErrors+', Versuch '+st.liveReadAttempts+'): '+st.liveLastError);
     // One failure may be transient; two consecutive missing primary ADC replies
@@ -4595,7 +4603,7 @@ if(typeof document!=='undefined') (function UI(){
     // This timer fires only AFTER the complete serial read finishes.
     if(liveIntervalMs===250&&successful!==null)
      livePacing?.observe(successful,readDurationMs);
-    if(st.live&&st.port&&!st.closing){
+    if(generation===liveLoopGeneration&&st.live&&st.port&&!st.closing){
      const interval=st.consecutiveErrors?2000:
       liveIntervalMs===250?(livePacing?.delay(250)??400):liveIntervalMs;
      st.timeout=setTimeout(loop,interval);
@@ -4604,7 +4612,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   })()
  }
- function stopLive(){st.live=false;clearTimeout(st.timeout);st.timeout=null;renderStatus()}
+ function stopLive(){liveLoopGeneration++;st.live=false;clearTimeout(st.timeout);st.timeout=null;renderStatus()}
  async function bootSnapshot(read=readReg){if(!st.chip)throw Error('Chip nicht verbunden');const out={};for(const a of LOCKED)out[a]=await read(a);return out}
  function bootString(b){return LOCKED.map(a=>`${REG_NAMES[a]} 0x${h(a)} = 0x${h(b[a],2)} · gesperrt`).join('\n')}
  async function readBoot(){
@@ -5131,7 +5139,7 @@ if(typeof document!=='undefined') (function UI(){
    const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
    const read=options?.labRead||readReg;
    const before=await bootSnapshot(read);await ramGrant();const words=[];
-   for(let i=0;i<64;i++){words.push(await nvmReadWord(i*2,read));options?.labProgress?.(i+1,64);progress.update('NVM wird gelesen',i+1,64);$('nvmProgress').textContent=`NVM lesen: ${i+1}/64`;$('backupProgress').textContent=`NVM: ${i+1} / 64 Wörter`}
+   for(let i=0;i<64;i++){if(port.transport==='ble'&&(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing))throw Error('Bluetooth während NVM-Lesung getrennt. NVM erneut vollständig lesen.');words.push(await nvmReadWord(i*2,read));options?.labProgress?.(i+1,64);progress.update('NVM wird gelesen',i+1,64);$('nvmProgress').textContent=`NVM lesen: ${i+1}/64`;$('backupProgress').textContent=`NVM: ${i+1} / 64 Wörter`}
    const crc=CAL.crc16(words);
    if(crc!==words[63])throw Error(`CRC16 im bestehenden NVM ungültig: berechnet 0x${h(crc,2)}, gelesen 0x${h(words[63],2)}. Programmierung nicht zulässig.`);
    const factoryCRC=CAL.crc8(words),factoryHigh=(words[15]>>>8);
