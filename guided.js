@@ -19,7 +19,7 @@ const ELMOS_GUIDED=(()=>{
   ['Fertig','Abschlussprüfung','NVM-Verifikation kontrollieren. Den elektrischen Ausgang vor der Freigabe messen.']
  ];
  let stage=0,task='calibration',root=null,original=[],mode=false,plan=null,signature=null,taskOpening=false;
- let startWaitCancelled=false,startRecoveryMode=null;
+ let startWaitCancelled=false,startRecoveryMode=null,startPreparation=null;
  let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
  let connectionOpen=false,connectionBusy=false,chipResetPending=false;
@@ -69,6 +69,21 @@ const ELMOS_GUIDED=(()=>{
   try{localStorage.setItem(VIEW_PREFERENCE_KEY,view)}catch(_){}
  };
  const msg=(text,kind='')=>{const x=$('gwMessage');if(!x)return;x.hidden=!text;x.className='gw-alert'+(kind?' '+kind:'');x.textContent=text||'';if(!text)showStartRecovery(null)};
+ function preparationPhase(label,done=null,total=null){
+  if(!startPreparation)return;
+  startPreparation={label,done,total};syncPreparation();
+ }
+ function syncPreparation(){
+  const panel=$('gwStartPreparation');if(!panel)return;
+  const visible=!!startPreparation&&stage===0&&!connectionOpen&&!nextSensorPending;
+  panel.hidden=!visible;if(!visible)return;
+  $('gwPage0').hidden=true;
+  $('gwKicker').textContent='Abgleich vorbereiten';$('gwTitle').textContent='Sensor wird vorbereitet';$('gwDesc').textContent='Die Abgleichplanung öffnet sich automatisch nach Abschluss der Prüfungen.';
+  $('gwPreparationPhase').textContent=startPreparation.label;
+  const bar=$('gwPreparationProgress'),{done,total}=startPreparation;
+  if(Number.isFinite(total)&&total>0&&Number.isFinite(done)){bar.max=total;bar.value=done;$('gwPreparationCount').textContent=done+' / '+total;}else{bar.removeAttribute('value');$('gwPreparationCount').textContent='';}
+  $('gwConnectionToggle').disabled=true;
+ }
  function showStartRecovery(mode){startRecoveryMode=mode;const box=$('gwStartRecovery');if(!box)return;box.hidden=!mode;$('gwStartRetry').hidden=mode!=='error';$('gwStartDiagnose').hidden=mode!=='error';$('gwStartCancel').textContent=mode==='wait'?'Warten abbrechen':'Abbrechen';$('gwStartCancel').disabled=false;}
  const setText=(id,text)=>{if($(id))$(id).textContent=String(text)};
  const labelNode=id=>{const el=$(id),node=el?.closest('label');if(!node)throw Error('Originales Eingabefeld nicht gefunden: '+id);return node};
@@ -91,7 +106,7 @@ const ELMOS_GUIDED=(()=>{
  function UI(){
   const sides=steps.map((v,i)=>'<button type="button" class="gw-sideitem" data-gw-side="'+i+'"><span class="gw-no">'+(i+1)+'</span><span>'+v[0]+'</span></button>').join('');
   return '<div class="gw-shell"><aside class="gw-sidebar"><div class="gw-backlogo"><span>◆</span> E703.11 · Geführter Abgleich</div><nav class="gw-sideitems">'+sides+'</nav><div class="gw-sidebar-footer">Die klassische Ansicht ist über die Einstellungen erreichbar.<div style="margin-top:9px">Laborversion · keine Hardwarefreigabe für NVM</div></div></aside><main class="gw-main"><div class="gw-topline"><span id="gwKicker" class="gw-kicker">Schritt 1</span><div class="gw-connection-top-actions"><span id="gwChipStatus" class="gw-chipstatus"></span><button type="button" id="gwConnectionToggle" class="gw-connection-link">Verbindung &amp; Diagnose</button></div></div><div class="gw-progressbar"><span id="gwProgress"></span></div><div class="gw-heading-row"><div><h2 class="gw-title" id="gwTitle"></h2><p class="gw-desc" id="gwDesc"></p></div><div class="gw-heading-actions"><button class="gw-preset gw-preset-launch" id="gwPresetLaunch" type="button" aria-haspopup="dialog" aria-controls="gwPresetDialog" hidden><strong>Preset laden</strong></button><button type="button" class="guided-home-top workspace-home" id="gwWorkspaceHome" data-workspace-home hidden title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div></div>'+
-   '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span id="gwQuickHint">Verbindungsart und Schnittstelle wählen.</span></div><div class="gw-quick-actions"><label>Verbindung<select id="gwQuickTransport"><option value="usb">USB</option><option value="ble">Bluetooth</option></select></label><label id="gwQuickBoardWrap">Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-task-groups">'+
+   '<section id="gwStartPreparation" class="gw-page gw-start-preparation" hidden aria-live="polite"><div class="gw-preparation-card"><span class="gw-preparation-spinner" aria-hidden="true"></span><div><h3 id="gwPreparationPhase">Abgleich vorbereiten</h3><p>Die Sensorprüfungen laufen. Bitte Sensor und Programmer verbunden lassen.</p><progress id="gwPreparationProgress" aria-label="Fortschritt der aktuellen Prüfung"></progress><span id="gwPreparationCount"></span></div></div></section>'+ '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span id="gwQuickHint">Verbindungsart und Schnittstelle wählen.</span></div><div class="gw-quick-actions"><label>Verbindung<select id="gwQuickTransport"><option value="usb">USB</option><option value="ble">Bluetooth</option></select></label><label id="gwQuickBoardWrap">Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-task-groups">'+
     '<section class="gw-task-group gw-task-configuration" aria-labelledby="gwTaskHeading-configuration"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">☷</span><div><h3 id="gwTaskHeading-configuration">Sensorabgleich &amp; Konfiguration</h3><p>Sensoren kalibrieren und Einstellungen verändern.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
      '<button type="button" class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Geführte Kalibrierung von AFE bis NVM.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Ausgangssignal neu konfigurieren.</small></button>'+
@@ -1138,6 +1153,7 @@ const ELMOS_GUIDED=(()=>{
   if(!mode)return;
   const s=state();
   renderQuickConnect(s);
+  if(startPreparation&&stage===0&&!connectionOpen&&!nextSensorPending){syncPreparation();return;}
   if(stage===5)syncFitModelVisibility();
   root.classList.toggle('gw-fixed-fit',stage===5&&fixedFitModel());
   root.classList.toggle('gw-fixed-fit-busy',fixedFitBusy);
@@ -1188,6 +1204,7 @@ const ELMOS_GUIDED=(()=>{
   if($('gwPresetLaunch').hidden&&$('gwPresetDialog').open)$('gwPresetDialog').close();
   root.querySelector('.gw-footer').hidden=swapping||connectionOpen;
   root.classList.toggle('gw-logger-mode',loggerPage&&!connectionOpen);
+  $('gwStartPreparation').hidden=true;
   const homePage=stage===0&&!connectionOpen&&!swapping;
   root.classList.toggle('gw-home-mode',homePage);
   $('gwLogPage').hidden=connectionOpen||!loggerPage;
@@ -1237,7 +1254,7 @@ const ELMOS_GUIDED=(()=>{
    $('gwAlarmConfigArea').hidden=!$('gwUseAlarms').checked;
   }
   msg('');
-  updateUI();
+  updateUI();syncPreparation();
  }
  // Keep the guided DOM, active plan and USB session intact while a read-only
  // tool is open. Move the existing calculator, never clone its inputs/listeners.
@@ -1447,8 +1464,15 @@ const ELMOS_GUIDED=(()=>{
  async function openTask(selected){
   if(taskOpening)return;
   taskOpening=true;startWaitCancelled=false;showStartRecovery(null);
-  task=selected;render();
-  try{await next()}finally{taskOpening=false;updateUI()}
+  task=selected;
+  if(selected==='calibration'&&stage===0&&state().chip){startPreparation={label:'Archivordner und Recovery prüfen'};}
+  render();
+  if(startPreparation){syncPreparation();root.scrollIntoView({behavior:'instant',block:'start'});}
+  try{await next()}finally{
+   taskOpening=false;
+   if(startPreparation){startPreparation=null;$('gwStartPreparation').hidden=true;$('gwConnectionToggle').disabled=false;if(stage===0&&!connectionOpen){$('gwPage0').hidden=false;$('gwKicker').textContent='Aufgabenauswahl';$('gwTitle').textContent=steps[0][1];$('gwDesc').textContent=steps[0][2];}}
+   updateUI();
+  }
  }
  async function next(seriesSettings=null,seriesRetryArchiveId=null){
   if(fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
@@ -1483,14 +1507,15 @@ const ELMOS_GUIDED=(()=>{
     if(!seriesSettings){try{if(await offerCalibrationRecovery())return;}catch(e){msg('Recovery: '+e.message,'error');return;}}
     window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
     msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn');
-    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
+    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({onPhase:preparationPhase,seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){preparationPhase(label+' läuft');msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{preparationPhase('Sensor neu starten');showStartRecovery(null);msg('Sensor wird neu gestartet. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
     catch(e){showStartRecovery(null);if(startWaitCancelled&&!seriesSettings){msg('Start abgebrochen.','warn');return;}msg('Neuer Abgleich konnte nicht vorbereitet werden: '+e.message,'error');if(!seriesSettings)showStartRecovery('error');return;}
    }
    if(task==='calibration'&&!seriesSettings){
-    try{await window.ELMOS_GUIDED_API?.offerSeriesPreset?.()}
+    try{preparationPhase('Abgleichvorlage prüfen');await window.ELMOS_GUIDED_API?.offerSeriesPreset?.()}
     catch(e){msg('Vorlage konnte nicht übernommen werden. '+e.message,'error');return}
    }
-   msg('Ausgangskonfiguration wird gesichert: RAM und alle 64 NVM-Wörter lesen. Das kann einen Moment dauern.','warn');
+   preparationPhase('RAM-Ausgangszustand und Prüfprotokoll sichern');
+   msg(task==='calibration'?'Original-NVM bestätigt. RAM-Ausgangszustand und Prüfprotokoll werden gesichert …':'Ausgangskonfiguration wird gesichert: RAM und alle 64 NVM-Wörter lesen. Das kann einen Moment dauern.','warn');
    try{
     if(task==='output'||task==='alarms'){
      const archive=window.ELMOS_ARCHIVE;

@@ -5145,18 +5145,22 @@ if(typeof document!=='undefined') (function UI(){
    const read=options?.labRead||readReg;
    const before=await bootSnapshot(read);await ramGrant();const words=[];
    for(let i=0;i<64;i++){if(port.transport==='ble'&&(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing))throw Error('Bluetooth während NVM-Lesung getrennt. NVM erneut vollständig lesen.');words.push(await nvmReadWord(i*2,read));options?.labProgress?.(i+1,64);progress.update('NVM wird gelesen',i+1,64);$('nvmProgress').textContent=`NVM lesen: ${i+1}/64`;$('backupProgress').textContent=`NVM: ${i+1} / 64 Wörter`}
+   options?.onPhase?.('NVM-Prüfsummen kontrollieren');progress.update('NVM-Prüfsummen kontrollieren');
    const crc=CAL.crc16(words);
    if(crc!==words[63])throw Error(`CRC16 im bestehenden NVM ungültig: berechnet 0x${h(crc,2)}, gelesen 0x${h(words[63],2)}. Programmierung nicht zulässig.`);
    const factoryCRC=CAL.crc8(words),factoryHigh=(words[15]>>>8);
    if(factoryCRC!==factoryHigh)throw Error(`Werks-CRC8 stimmt nicht: 0x${h(factoryCRC)} statt 0x${h(factoryHigh)}. Programmierung gesperrt.`);
-   for(const index of [0,1,15,16,17,18,19,20,22,CAL.SVDD_INDEX,28,63])if(await nvmReadWord(index*2,read)!==words[index])throw Error('NVM bei Wiederholungslesung unstabil (Wort '+index+')');
+   const checkIndices=[0,1,15,16,17,18,19,20,22,CAL.SVDD_INDEX,28,63];let checked=0;
+   options?.onPhase?.('NVM-Kontrolllesungen',0,checkIndices.length);
+   for(const index of checkIndices){if(await nvmReadWord(index*2,read)!==words[index])throw Error('NVM bei Wiederholungslesung unstabil (Wort '+index+')');checked++;progress.update('NVM-Kontrolllesungen',checked,checkIndices.length);options?.onPhase?.('NVM-Kontrolllesungen',checked,checkIndices.length);}
+   options?.onPhase?.('Chip-ID und Bootregister bestätigen');progress.update('Chip-ID und Bootregister bestätigen');
    const after=await bootSnapshot(read);if(!sameBoot(before,after))throw Error('Bootregister haben sich beim NVM-Lesen verändert');
    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||st.sensorLost)
     throw Error('Sensor oder USB-Sitzung während NVM-Lesung geändert');
    if(!debugTrace.originalNvm)debugTrace.originalNvm={words:words.slice(),at:new Date().toISOString(),uid,crc8Verified:true,crc16Verified:true};
    st.nvmBackup=words;st.nvmBackupVerified=true;st.nvmBackupProof={port,session,uid,words,readAt:new Date().toISOString()};st.calImage=null;
    st.liveUserIdProof={port,session,uid,value:words[30]};renderLiveUserId();
-   if((postBoot||expertRead)&&await restoreCalibrationDisplayProfile(words))
+   if((postBoot||expertRead)&&!options?.skipDisplayProfile&&await restoreCalibrationDisplayProfile(words))
     logging('Anzeigebereich aus UID-/NVM-gebundener Referenz wiederhergestellt.');
    expert.refreshOutputReadOnly();expert.refreshEEPROMViewer();
    const shouldArchive=expertRead||(!preview&&$('nvmAutoBackup').checked);
@@ -7778,7 +7782,7 @@ if(typeof document!=='undefined') (function UI(){
    await pause(200);
   }
  }
- async function prepareNewCalibration({onWait,isCancelled,seriesRetryArchiveId=null}={}){
+ async function prepareNewCalibration({onWait,onPhase,isCancelled,seriesRetryArchiveId=null}={}){
   if(newCalibrationBusy)throw Error('Vorbereitung eines neuen Abgleichs läuft bereits.');
   if(!st.chip||!st.port||st.closing)throw Error('Zuerst Sensor verbinden.');
   newCalibrationBusy=true;
@@ -7818,12 +7822,14 @@ if(typeof document!=='undefined') (function UI(){
     if(!manualConfirmed)throw Error('Neustart nicht bestätigt.');
    }
    if(archive?.active)await finishSensorArchive(priorUid);
+   onPhase?.('Sensor neu starten und identifizieren');
    await reinitializeSensor({newCalibrationStart:path});
    if(st.port!==port||st.sessionIndex!==session||!st.chip||st.uid?.hex!==priorUid)throw Error('Sensor nach Neustart nicht mit derselben UID bestätigt. Verbindung prüfen.');
    if(!newCalibrationRestartProven(path,{port,session,uid:priorUid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart,manualConfirmed}))throw Error('Sensorneustart nicht bestätigt. Keine neue Kalibrierung gestartet.');
    st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
-   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
+   if(!await nvmScan({expertRead:true,skipDisplayProfile:port.transport==='ble',onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==priorUid)throw Error('Sensor nach NVM-Lesung gewechselt.');
+   onPhase?.('RAM-Messprofil und Bootregister prüfen');
    const profile=await readCalibrationProfile(),words=st.nvmBackup;
    if(profile[0x1E]!==words[29]||((profile[0x1A]^words[27])&0xf0)!==0)throw Error('Temperatur-AFE im RAM stimmt nach Neustart nicht mit dem NVM überein. Versorgung und Startsequenz prüfen.');
    // Startup recovery may legitimately enable measurement/communication bits.

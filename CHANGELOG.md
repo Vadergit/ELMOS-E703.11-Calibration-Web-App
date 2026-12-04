@@ -1,3 +1,8 @@
+## v0.7.403 – Abgleichvorbereitung sichtbar und BLE-Start gestrafft
+
+- Eigene Vorbereitungsansicht statt Home-Kacheln bis zum Start der Abgleichplanung. Fortschritt für NVM-Wörter, CRC, Kontrolllesung, UID, RAM, ADC und Archiv.
+- Optionale DSP-Anzeigeprofilprüfung beim frischen Bluetooth-Abgleich übersprungen; vollständige NVM-, UID-, Boot-, Messbereitschafts- und Archivprüfungen bleiben erhalten.
+
 ## v0.7.402 – Bluetooth-Wiederverbindung bei offenem, aber unresponsive Adapter
 
 - BLE-Reconnect erkennt auch einen offenen Lesekanal ohne gültige Adapterantwort. Automatische Wiederverbindung bleibt bei aktivierter Einstellung und sicherem Leerlauf mit maximal 15 s Pause zwischen Versuchen aktiv; keine USB-Suche, kein NVM-Schreibretry. Manuelle Trennung und Wechsel auf USB beenden die Wiederverbindung.
