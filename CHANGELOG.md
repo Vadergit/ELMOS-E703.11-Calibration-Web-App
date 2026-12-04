@@ -1,3 +1,7 @@
+## v0.7.397 – Bluetooth in der Hauptversion
+
+- USB/Bluetooth-Auswahl, ESP32-Konfiguration, automatisch gelesene Hardware-ID und Auto-Reconnect in der normalen Hauptversion integriert. Bluetooth benötigt ESP32-Firmware V0.36 für kabellose Konfiguration. Bestehende USB- und NVM-Schutzfunktionen unverändert. Browserfreigabe und Hardwareprüfung beachten.
+
 ## v0.7.392 – Archivzugriff vor Sensoraufgaben
 
 - Der Assistent prüft den Schreibzugriff auf den lokalen Archivordner, bevor er für einen neuen Abgleich, eine Ausgangsänderung oder eine Alarmänderung auf den Sensor zugreift. Die Ordnerfreigabe hat einen eigenen Button, damit Chrome sie auch nach einem Neuladen zuverlässig öffnen kann.
