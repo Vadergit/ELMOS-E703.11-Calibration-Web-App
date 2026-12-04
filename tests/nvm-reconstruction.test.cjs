@@ -238,21 +238,24 @@ test('Missing-data summary is always shown below explanation, not in a hidden di
 test('I2C-calibrated E703.11: inverse S range follows raw ADC domain even when S_O is below -1',()=>{
  // Reproduces the user-reported linear pressure coefficients; factory UID
  // and the rest of the NVM are deliberately omitted from this test fixture.
- const w=knownFilter(Array(64).fill(0));
+ const w=Array(64).fill(0);
  w[16]=0x12D6;w[27]=0x0C80;w[28]=0x1C03;
  w[31]=0xFF6B;w[32]=0x1000;
  w[33]=0xDA10;w[34]=0x4800;
  w[35]=0x4BA1;w[39]=0x48E9;w[51]=0xE57C;
- // The original fixture omits the real filter registers; the legacy
- // numerical reference explicitly assumes a nominal ADC factor of one.
+ // The historical fixture omits the real ADC-filter registers. Use an
+ // explicitly synthetic unity ADC gain for the physical-value check.
  const calc=recon.calculate(w,{pmin:0,pmax:6,ta:25,tb:75,vdd:5,limit:32000,adcGain:1});
  assert.equal(calc.ok,true);
  assert.equal(calc.hasPhysical,true,'Valid DSP pressure endpoints must be invertible within the ADC range');
  assert.ok(Math.abs(calc.rows[0].endpoints[0].adcDigits-(-2771.6928))<0.02);
  assert.ok(Math.abs(calc.rows[0].endpoints[1].adcDigits-22196.6317)<0.02);
  assert.ok(calc.rows[0].endpoints[0].sNorm < -1,'Intermediate normalized S may fall below -1');
- assert.ok(Math.abs(calc.rows[0].zero-0.2242793)<0.001);
- assert.ok(Math.abs(calc.rows[0].span-(-2.0203824))<0.001);
+ // Independent calculation: PGA1=11, PGA2=10, bridge 2.4 V, negative
+ // PGA1 polarity, zero DAC offset, explicitly supplied AADC=1.
+ const toBridge=adc=>-adc/32768*1000/(11*10*2.4);
+ assert.ok(Math.abs(calc.rows[0].zero-toBridge(-2771.6928))<0.001);
+ assert.ok(Math.abs(calc.rows[0].span-(toBridge(22196.6317)-toBridge(-2771.6928)))<0.001);
  assert.equal(calc.tk0,null);assert.equal(calc.tkr,null);
  const s=calc.settings.sF*(-271/32768)+calc.settings.sO;
  const dsp=Math.round((calc.settings.scoeff[0]+calc.settings.scoeff[4]*s)*32768);

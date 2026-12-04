@@ -19,8 +19,8 @@ function makeGuidedConnect(overrides={}){
  const disconnect=async()=>{events.push('disconnect');st.port=null;return true};
  const connect=async port=>{events.push('connect-'+port.label);st.port=port;st.chip=true;st.uid={hex:'111122223333'}};
  const auto=async()=>{events.push('auto')};
- const names=['st','window','navigator','demoEnabled','webSerialAvailable','webSerialMessage','finishSensorArchive','disconnect','erasePoints','lsSet','renderStatus','connect','auto','$'];
- const args=[st,window,navigator,false,()=>true,()=>'',async()=>events.push('finish-archive'),disconnect,()=>events.push('erase-points'),(key,value)=>events.push('save-'+key+'='+value),()=>{},connect,auto,id=>fields[id]];
+ const names=['st','window','navigator','demoEnabled','webSerialAvailable','webSerialMessage','finishSensorArchive','disconnect','erasePoints','lsSet','renderStatus','connect','auto','$','setPreferredTransport','cancelBleRetry','bleRetryBusy','autoReconnectSuppressed','cancelAutoReconnect','reconnectSsp3OnUsb'];
+ const args=[st,window,navigator,false,()=>true,()=>'',async()=>events.push('finish-archive'),disconnect,()=>events.push('erase-points'),(key,value)=>events.push('save-'+key+'='+value),()=>{},connect,auto,id=>fields[id],()=>{},()=>{},false,false,()=>{},false];
  const fn=new Function(...names,source+';return connectGuided;')(...args);
  return {fn,st,fields,events,window};
 }
