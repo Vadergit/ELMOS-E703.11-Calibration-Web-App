@@ -61,7 +61,11 @@
       "entitlementsInherit": "entitlements.beta.mac.plist",
       "notarize": true,
       "type": "distribution",
-      "forceCodeSigning": true
+      "forceCodeSigning": true,
+      "extendInfo": {
+        "NSBluetoothAlwaysUsageDescription": "ELMOS benötigt Bluetooth für die Verbindung zum ESP32-Programmer.",
+        "NSBluetoothPeripheralUsageDescription": "ELMOS benötigt Bluetooth für die Verbindung zum ESP32-Programmer."
+      }
     },
     "linux": {
       "target": [
