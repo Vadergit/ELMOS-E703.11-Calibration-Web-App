@@ -9,7 +9,7 @@
   "scripts": {
     "stage": "node stage.cjs",
     "test": "node --test server.test.cjs updates.test.cjs",
-    "smoke": "electron . --desktop-smoke",
+    "smoke": "node smoke.cjs",
     "dist": "electron-builder --publish never"
   },
   "devDependencies": {

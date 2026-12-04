@@ -8,7 +8,6 @@ const smoke=process.argv.includes('--desktop-smoke');
 if(smoke){
  const profile=process.env.DESKTOP_SMOKE_PROFILE||fs.mkdtempSync(path.join(app.getPath('temp'),'elmos-smoke-'));
  app.setPath('userData',profile);
- if(!process.env.DESKTOP_SMOKE_PROFILE)process.on('exit',()=>fs.rmSync(profile,{recursive:true,force:true}));
 }
 if(smoke)setTimeout(()=>{console.error('Desktop smoke timed out');app.exit(1);},45000).unref();
 let main,server,blocker,info;
