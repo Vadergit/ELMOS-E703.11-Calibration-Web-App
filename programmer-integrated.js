@@ -170,7 +170,6 @@ progressStyle.textContent=`
 section:has(> .advanced-programmer-switch input:checked) .advanced-programmer-panel{display:block;margin:12px 0;padding:12px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:8px}
 section:has(> .advanced-programmer-switch input:checked) tr.advanced-programmer-only{display:table-row}
 .advanced-programmer-diagram{display:block;width:100%;max-width:330px;height:auto;margin:8px auto}
-.pin.debug-tap{--pin-color:#1454a7}
 @media(max-width:820px){#programmerDialog .programmer-layout{grid-template-columns:minmax(0,1fr);gap:12px;}}
 @media(max-width:480px){#programmerDialog .programmer-steps span{font-size:10px;}#programmerDialog .programmer-progress{padding:12px;}}
 `;
@@ -196,7 +195,7 @@ dialog.innerHTML=`<div class="flex" style="justify-content:space-between;align-i
         <tr><th scope="row"><span class="pin scl" aria-hidden="true">3</span>GPIO7</th><td>SCL (Pin 10) · I²C</td></tr>
         <tr><th scope="row"><span class="pin power" aria-hidden="true">4</span>GPIO10</th><td>Optional: Enable am Lastschalter für Sensor-VDD</td></tr>
         <tr><th scope="row"><span class="pin " aria-hidden="true">5</span>GND</th><td>Sensor-GND</td></tr>
-        <tr class="advanced-programmer-only"><th scope="row"><span class="pin debug-tap" aria-hidden="true">6</span>GPIO3</th><td>Über 1 kΩ an GPIO4 · nur Diagnoseeingang</td></tr>
+        <tr class="advanced-programmer-only"><th scope="row">GPIO3</th><td>Über 1 kΩ an GPIO4 · nur Diagnoseeingang</td></tr>
       </tbody>
     </table>
 <div class="advanced-programmer-only advanced-programmer-panel">
@@ -204,7 +203,7 @@ dialog.innerHTML=`<div class="flex" style="justify-content:space-between;align-i
   <svg class="advanced-programmer-diagram" viewBox="0 0 300 144" role="img" aria-label="GPIO4 bleibt mit der geschützten AODO-Schnittstelle verbunden. Ein Abzweig führt über einen 1-Kiloohm-Widerstand an den GPIO3-Eingang." xmlns="http://www.w3.org/2000/svg">
     <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <rect x="8" y="13" width="87" height="118" rx="7" opacity=".6"/>
-      <path d="M95 48H207 M147 48V104 M95 104H111 M183 104H147"/>
+      <path d="M95 48H207 M147 48V104 M95 104H111"/>
       <rect x="111" y="94" width="36" height="20" rx="2"/>
       <circle cx="147" cy="48" r="3" fill="currentColor"/>
       <rect x="207" y="27" width="85" height="42" rx="6" opacity=".75"/>
