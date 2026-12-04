@@ -1,8 +1,9 @@
 'use strict';
-const {app,BrowserWindow,session,dialog,shell,Menu,powerSaveBlocker}=require('electron');
+const {app,BrowserWindow,session,dialog,shell,Menu,powerSaveBlocker,ipcMain}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
 const {start,ORIGIN}=require('./server.cjs');
 const updates=require('./updates.cjs');
+const {createArchiveStorage}=require('./archive-storage.cjs');
 const ONLINE='https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/';
 const smoke=process.argv.includes('--desktop-smoke');
 if(smoke){
@@ -121,6 +122,39 @@ function configureSession(s){
  }
  s.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!trusted(d.url)&&!(/^(data:|blob:|about:)/.test(d.url))}));
 }
+// Only the trusted top-level archive page can use this deliberately narrow IPC API.
+function configureArchive(){
+ const store=createArchiveStorage(path.join(app.getPath('userData'),'desktop-archive-folder.json'));
+ let tail=Promise.resolve();
+ ipcMain.handle('elmos:archive',(event,op,...args)=>{
+  const allowed=()=>!!main&&!main.isDestroyed()&&event.sender===main.webContents&&
+   event.senderFrame===main.webContents.mainFrame&&trusted(event.senderFrame.url)&&new URL(event.senderFrame.url).pathname==='/index.html';
+  if(!allowed())return {ok:false,message:'Nicht autorisierter Archivzugriff.'};
+  const work=tail.then(async()=>{
+   try{
+    if(!allowed())throw Error('Nicht autorisierter Archivzugriff.');
+    let value;
+    if(op==='choose'){
+     let dir;
+     if(smoke){dir=path.join(app.getPath('userData'),'archive-smoke');await fs.promises.mkdir(dir,{recursive:true});}
+     else{
+      const previous=await store.restore();
+      const pick=await dialog.showOpenDialog(main,{title:'ELMOS · Archivordner auswählen',defaultPath:previous?.path||app.getPath('documents'),properties:['openDirectory','createDirectory']});
+      if(pick.canceled||!pick.filePaths.length)return {ok:false,name:'AbortError',message:'Ordnerwahl abgebrochen.'};
+      dir=pick.filePaths[0];
+     }
+     if(!allowed())throw Error('Archivfenster nicht mehr aktiv.');
+     value=await store.choose(dir);
+    }else if(op==='restore')value=await store.restore();
+    else if(['permission','entries','stat','read','write'].includes(op))value=await store[op](...args);
+    else throw Error('Unbekannte Archivfunktion.');
+    return {ok:true,value};
+   }catch(e){return {ok:false,message:'Archivzugriff fehlgeschlagen: '+(e?.message||e),name:e?.name||'Error'};}
+  });
+  tail=work.then(()=>{},()=>{});
+  return work;
+ });
+}
 function awake(enabled){
  if(enabled&&blocker===undefined)blocker=powerSaveBlocker.start('prevent-app-suspension');
  if(!enabled&&blocker!==undefined){powerSaveBlocker.stop(blocker);blocker=undefined;}
@@ -190,6 +224,23 @@ async function runSmoke(win){
  // Never infer physical BLE connectivity or cross-restart reconnect from this smoke test.
  if(!result.bluetoothGetDevices)console.warn('Desktop BLE: requestDevice available; getDevices unavailable. Remembered-device reconnect requires hardware validation.');
  const persisted=process.env.DESKTOP_SMOKE_PERSISTED==='1';
+ const archiveDisk=await win.webContents.executeJavaScript(`(async()=>{
+  const persisted=${persisted};
+  let folder;
+  if(persisted){
+   const deadline=Date.now()+5000;
+   do{folder=window.ELMOS_ARCHIVE.getComparisonReadFolder();if(folder)break;await new Promise(r=>setTimeout(r,50));}while(Date.now()<deadline);
+  }else folder=await window.ELMOS_ARCHIVE.chooseFolder();
+  if(!folder||await folder.queryPermission({mode:'readwrite'})!=='granted')throw Error('Native archive folder unavailable');
+  const handle=await folder.getFileHandle('ELMOS-desktop-smoke.json',{create:!persisted});
+  if(!persisted){
+   const writer=await handle.createWritable();await writer.write('{"archive":"ready"}');await writer.close();
+  }
+  const actual=await (await handle.getFile()).text();
+  const entries=[];for await(const [name] of folder.entries())entries.push(name);
+  return actual==='{"archive":"ready"}'&&entries.includes('ELMOS-desktop-smoke.json');
+ })()`);
+ if(!archiveDisk)throw Error('Native archive read/write smoke failed');
  const offline=await win.webContents.executeJavaScript(`(async()=>{
   const key='elmos-desktop-smoke';
   const storage=${persisted}?localStorage.getItem(key)==='ready':true;
@@ -208,7 +259,7 @@ async function runSmoke(win){
    theme:!!document.documentElement.dataset.themePreset,assets:assets.every(Boolean),blocked};
  })()`);
  if(!Object.values(offline).every(Boolean))throw Error('Desktop offline smoke failed: '+JSON.stringify(offline));
- result={...result,...offline};
+ result={...result,...offline,archiveDisk};
  console.log('Desktop smoke passed: '+JSON.stringify(result));app.exit(0);
 }
 if(!app.requestSingleInstanceLock())app.quit();
@@ -220,7 +271,8 @@ else{
   server=await start(root);
   const s=session.fromPartition('persist:elmos-desktop-v1');configureSession(s);
   app.on('web-contents-created',(_,wc)=>configureContents(wc));
-  main=new BrowserWindow({width:1350,height:900,minWidth:760,minHeight:540,show:!smoke,title:'ELMOS Calibration Studio · BETA',webPreferences:{...webPreferences,session:s}});
+  configureArchive();
+  main=new BrowserWindow({width:1350,height:900,minWidth:760,minHeight:540,show:!smoke,title:'ELMOS Calibration Studio · BETA',webPreferences:{...webPreferences,session:s,preload:path.join(__dirname,'archive-preload.cjs')}});
   main.on('page-title-updated',(event,title)=>{event.preventDefault();if(main&&!main.isDestroyed())main.setTitle(title.replace(/ · BETA$/,'')+' · BETA');});
   main.on('closed',()=>{main=null;app.quit();});
   if(!smoke){awake(true);loadUpdatePrefs();buildMenu();}
