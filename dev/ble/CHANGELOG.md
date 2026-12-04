@@ -1,3 +1,7 @@
+## v0.7.398 – Ansicht bei Bluetooth-Reconnect erhalten
+
+- Automatischer BLE-Reconnect bleibt in der aktuellen Ansicht bzw. im aktuellen Assistentenschritt. Kein automatischer Wechsel zu Verbindung / Diagnose. Messpunkte und NVM-Schreibfreigaben werden weiterhin invalidiert; keine automatische Fortsetzung eines Abgleichs. USB-Trennverhalten unverändert.
+
 ## v0.7.396 – Bluetooth Auto-Reconnect (Beta)
 
 - Bei aktivierter Auto-Connect-Einstellung wird nur der zuletzt bestätigte Bluetooth-Programmer im Leerlauf erneut verbunden (maximal fünf Versuche). Bei aktiven Abgleichen, Logging oder Schreibvorgängen keine automatische Fortsetzung. Nach Neuladen nur bei verfügbarer Browserfreigabe über getDevices. Manuelles Trennen stoppt Reconnect. Hardwaretest ausstehend.

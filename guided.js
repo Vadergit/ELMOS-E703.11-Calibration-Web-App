@@ -1726,9 +1726,18 @@ const ELMOS_GUIDED=(()=>{
  }
  function hasUnfinishedTask(){return !!(mode&&((stage>0&&(stage!==10||!hasVerifiedCompletion()))||nextSensorPending))}
  function hasPendingOperation(){return !!(mode&&(taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
- function onSensorReset({portDisconnected=false}={}){
+ function onSensorReset({portDisconnected=false,preserveView=false}={}){
   if(!mode||nextSensorPending)return;
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
+  if(preserveView){
+   // Automatic BLE recovery invalidates hardware state but is not a navigation action.
+   // Keep stage, task, connection panel, scroll and the user's plan parameters.
+   chipResetPending='ble-reconnect';
+   latestCapture=null;lastCaptureRenderKey=null;captureHighFirst=false;selectedPoint=0;
+   updateUI();
+   if(stage!==0||connectionOpen)msg('Bluetooth unterbrochen. Verbindung wird automatisch wiederhergestellt; bisherige Mess- und Schreibfreigaben sind ungültig.','warn');
+   return;
+  }
   chipResetPending=true;
   if(!portDisconnected){
    // Keep guided view at its current stage while the USB adapter is reachable.
@@ -1748,7 +1757,16 @@ const ELMOS_GUIDED=(()=>{
   // EEPROM/NVM tool was opened from guided, leave that tool visible.
   // The separate "Geführte Startseite" action returns to the task chooser.
   if(!mode||!chipResetPending)return;
+  const preserveView=chipResetPending==='ble-reconnect';
   chipResetPending=false;
+  if(preserveView){
+   // Do not render or change stage: the operator stays in the currently selected view.
+   // Existing source-of-truth guards still require fresh sensor data and approvals.
+   updateUI();
+   if(stage!==0||connectionOpen)msg('Bluetooth wieder verbunden. Sensorzustand neu geprüft; frühere Mess- und Schreibfreigaben wurden nicht übernommen.','success');
+   else msg('');
+   return;
+  }
   plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;
   latestCapture=null;lastCaptureRenderKey=null;stage=0;visited=new Set([0]);
   if(!connectionOpen)render();

@@ -1,3 +1,7 @@
+## v0.7.398 – Ansicht bei Bluetooth-Reconnect erhalten
+
+- Automatischer BLE-Reconnect bleibt in der aktuellen Ansicht bzw. im aktuellen Assistentenschritt. Kein automatischer Wechsel zu Verbindung / Diagnose. Messpunkte und NVM-Schreibfreigaben werden weiterhin invalidiert; keine automatische Fortsetzung eines Abgleichs. USB-Trennverhalten unverändert.
+
 ## v0.7.397 – Bluetooth in der Hauptversion
 
 - ESP32 V0.36 (USB + Bluetooth) ist die vorausgewählte Standardfirmware, sobald alle Installationsdateien verfügbar sind. V0.31 bleibt als USB-Rückfallversion erhalten; Hardwarevalidierung von V0.36 steht noch aus.

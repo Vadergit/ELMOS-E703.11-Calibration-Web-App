@@ -200,10 +200,10 @@ if(typeof document!=='undefined') (function UI(){
     bleRetryPort=target;
     if(st.port){if(!await disconnect())return;}
     if(generation!==bleRetryGeneration||!bleRetrySafe()||st.port)return;
-    erasePoints();st.calfit=null;st.calImage=null;st.programmedSnapshot=null;window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:true});
+    erasePoints();st.calfit=null;st.calImage=null;st.programmedSnapshot=null;window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:true,preserveView:true});
     show('connMsg','Bluetooth wird erneut verbunden ('+tries+'/5) …');
     await connect(target);
-    if(st.port===target&&st.readerAlive&&st.programmerConfirmed){show('connMsg','Bluetooth wieder verbunden. Sensorzustand neu prüfen; alter Abgleich wird nicht fortgesetzt.','success');return;}
+    if(st.port===target&&st.readerAlive&&st.programmerConfirmed){show('connMsg','Bluetooth wieder verbunden. Aktuelle Ansicht bleibt erhalten; Sensorzustand neu prüfen.','success');return;}
     if(st.port===target)await disconnect();
     throw Error('Programmer nicht bestätigt');
    }catch(e){if(generation===bleRetryGeneration){show('connMsg','Bluetooth-Reconnect: '+e.message+(tries>=5?' · Gerät manuell neu verbinden.':''),'warn');if(tries<5)bleRetryTimer=setTimeout(run,Math.min(15000,2000*tries));}}
