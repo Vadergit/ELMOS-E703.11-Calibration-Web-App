@@ -1,0 +1,34 @@
+name: Build BLE firmware beta
+on:
+  push:
+    branches: ['dev/ble-transport']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "NimBLE-Arduino@2.6.0"
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app --libraries firmware/libraries --output-dir build/ble firmware/esp32c3_combined_v032_ble
+      - run: |
+          node --check app.js
+          node --check beta-runtime/app.js
+          node --check ble-transport.js
+          node --check _desktop/main.cjs
+          mkdir -p build/flash
+          cp build/ble/esp32c3_combined_v032_ble.ino.bin build/flash/application.bin
+          cp build/ble/esp32c3_combined_v032_ble.ino.bootloader.bin build/flash/bootloader.bin
+          cp build/ble/esp32c3_combined_v032_ble.ino.partitions.bin build/flash/partitions.bin
+          cp firmware/releases/esp32-c3/v0.10/boot_app0.bin build/flash/boot_app0.bin
+          echo '{"name":"ELMOS ESP32-C3 BLE BETA","version":"0.32-ble-beta","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}' > build/flash/manifest.json
+          (cd build/flash && sha256sum *.bin manifest.json > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-c3-v032-ble-beta
+          path: build/flash/

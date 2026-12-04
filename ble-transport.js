@@ -1,0 +1,41 @@
+'use strict';
+(function(root){
+const SERVICE='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+class BlePort{
+ constructor(device){this.device=device;this.transport='ble';this.readable=null;this.writable=null;this.lost=this.lost.bind(this);}
+ getInfo(){return {transport:'ble',name:this.device.name};}
+ lost(){this.device.removeEventListener('gattserverdisconnected',this.lost);this.tx?.removeEventListener('characteristicvaluechanged',this.receive);this.rx=null;try{this.controller?.error(new Error('Bluetooth getrennt – Sensorzustand erneut prüfen'));}catch{}this.controller=null;}
+ async open(){
+  try{
+   const server=await this.device.gatt.connect(),service=await server.getPrimaryService(SERVICE);
+   this.rx=await service.getCharacteristic(RX);this.tx=await service.getCharacteristic(TX);
+   let handshake='',resolve,reject,timer;
+   const claim=new Promise((r,j)=>{resolve=r;reject=j;timer=setTimeout(()=>j(Error('BLE CLAIM: keine Antwort')),15000);});claim.catch(()=>{});
+   this.receive=e=>{const v=e.target.value,bytes=new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice();
+    if(this.controller){try{this.controller.enqueue(bytes);}catch{}return;}
+    handshake+=new TextDecoder().decode(bytes);if(/(?:^|[\r\n]):\r?\n$/.test(handshake)){
+     if(handshake.includes('# BLE CLAIMED'))resolve();else reject(Error(handshake.trim()));
+    }
+   };
+   this.tx.addEventListener('characteristicvaluechanged',this.receive);
+   this.device.addEventListener('gattserverdisconnected',this.lost);
+   await this.tx.startNotifications();
+   try{await this.send(new TextEncoder().encode('BLE CLAIM\r'));await claim;}finally{clearTimeout(timer);}
+   this.readable=new ReadableStream({start:c=>{this.controller=c;},cancel:()=>{this.controller=null;}});
+   this.writable=new WritableStream({write:bytes=>this.send(bytes)});
+  }catch(e){await this.close();throw e;}
+ }
+ async send(bytes){
+  if(!this.rx||!this.device.gatt.connected)throw Error('Bluetooth nicht verbunden');
+  for(let i=0;i<bytes.length;i+=20)await this.rx.writeValueWithResponse(bytes.slice(i,i+20));
+ }
+ async close(){
+  this.tx?.removeEventListener('characteristicvaluechanged',this.receive);
+  this.device.removeEventListener('gattserverdisconnected',this.lost);
+  try{this.controller?.close();}catch{}this.controller=null;
+  if(this.device.gatt.connected)this.device.gatt.disconnect();
+  this.rx=null;this.tx=null;this.readable=null;this.writable=null;
+ }
+}
+root.ELMOS_BLE={available:()=>!!(root.isSecureContext&&navigator.bluetooth?.requestDevice),choose:async()=>new BlePort(await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]})),BlePort};
+})(typeof window!=='undefined'?window:globalThis);

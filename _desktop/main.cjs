@@ -34,13 +34,14 @@ function configureContents(wc){
   openExternal(url,BrowserWindow.fromWebContents(wc));return {action:'deny'};
  });
  wc.on('will-attach-webview',e=>e.preventDefault());
+ wc.on('select-bluetooth-device',(e,devices,callback)=>{e.preventDefault();if(!trusted(wc.getURL()))return callback('');const matches=devices.filter(d=>/^ELMOS-ESP32-/.test(d.deviceName||''));if(!matches.length)return;const buttons=['Abbrechen',...matches.map(d=>d.deviceName)];dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',message:'ELMOS Bluetooth-Programmer auswählen',buttons,defaultId:0,cancelId:0,noLink:true}).then(r=>callback(matches[r.response-1]?.deviceId||''),()=>callback(''));});
 }
 function configureSession(s){
  const localRequest=(wc,origin,d)=>!!wc&&!wc.isDestroyed()&&trusted(wc.getURL())&&trusted(origin||d?.requestingUrl||d?.securityOrigin||wc.getURL());
- s.setPermissionCheckHandler((wc,p,origin,d)=>localRequest(wc,origin,d)&&((p==='serial'&&d?.isMainFrame!==false)||p==='clipboard-sanitized-write'));
+ s.setPermissionCheckHandler((wc,p,origin,d)=>localRequest(wc,origin,d)&&((p==='serial'&&d?.isMainFrame!==false)||p==='clipboard-sanitized-write'||p==='bluetooth'));
  s.setPermissionRequestHandler((wc,p,callback,d)=>{
   if(!localRequest(wc,d?.requestingUrl||d?.securityOrigin,d))return callback(false);
-  if(p==='serial'||p==='clipboard-sanitized-write')return callback(p!=='serial'||d?.isMainFrame!==false);
+  if(p==='serial'||p==='clipboard-sanitized-write'||p==='bluetooth')return callback(p!=='serial'||d?.isMainFrame!==false);
   if(p==='fileSystem')return dialog.showMessageBox(BrowserWindow.fromWebContents(wc)||main,{type:'question',buttons:['Ablehnen','Erlauben'],defaultId:0,cancelId:0,message:'Zugriff auf die ausgewählte Datei oder den Ordner erlauben?',detail:d?.filePath||'Lokaler Datei- oder Ordnerzugriff'}).then(r=>callback(r.response===1),()=>callback(false));
   callback(false);
  });
