@@ -1484,12 +1484,52 @@ const ELMOS_EXPERT=(()=>{
   }
   initSensorComparison();
 
+  // Presentation only: keep maintenance tools collapsed until explicitly opened.
+  function maintenancePanel(host,heading,subtitle,description,controls,actions,status,diff,kind){
+   if(!document.getElementById('eepromMaintenanceStyles')){
+    const style=document.createElement('style');style.id='eepromMaintenanceStyles';
+    style.textContent=`
+     details.eeprom-maintenance.eeprom-overview{margin:8px 0;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--paper);overflow:hidden}
+     .eeprom-maintenance>summary{display:flex;align-items:center;gap:10px;padding:10px 13px;cursor:pointer;color:var(--ink);list-style:none}
+     .eeprom-maintenance>summary::-webkit-details-marker{display:none}
+     .eeprom-maintenance>summary::after{content:'›';margin-left:auto;font-size:20px;line-height:1;color:var(--muted);transition:transform .15s}
+     .eeprom-maintenance[open]>summary::after{transform:rotate(90deg)}
+     .eeprom-maintenance>summary:focus-visible{outline:2px solid var(--blue);outline-offset:-3px;border-radius:9px}
+     .eeprom-maintenance .maintenance-summary-text{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;min-width:0}
+     .eeprom-maintenance .maintenance-summary-text strong{font-size:14px;color:var(--ink)}
+     .eeprom-maintenance .maintenance-summary-text small{font-weight:500;font-size:12px;color:var(--muted)}
+     .eeprom-maintenance[open]>summary{border-bottom:1px solid var(--line)}
+     .eeprom-maintenance .maintenance-body{padding:10px 13px 12px;display:grid;gap:9px}
+     .eeprom-maintenance .maintenance-body>p{margin:0;line-height:1.45}
+     .eeprom-maintenance .maintenance-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-items:end}
+     .eeprom-maintenance .maintenance-fields label{min-width:0}
+     .eeprom-maintenance .maintenance-fields select,.eeprom-maintenance .maintenance-fields input{min-width:0;width:100%;min-height:35px;padding:6px 8px;margin-top:3px;font-size:13px}
+     .eeprom-maintenance .maintenance-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+     .eeprom-maintenance .maintenance-actions button{padding:7px 10px;min-height:35px;font-size:13px}
+     .eeprom-maintenance .maintenance-actions button.danger:not(:disabled){background:#9e3e34;border-color:#9e3e34;color:#fff}
+     .eeprom-maintenance .maintenance-body>.callout{margin:0;padding:8px 10px;font-size:12px}
+     .eeprom-maintenance .maintenance-body>.monoarea{margin:0;max-height:175px}
+     .eeprom-maintenance[data-kind="reset"] .maintenance-fields{grid-template-columns:minmax(0,1fr)}
+     .eeprom-maintenance[data-kind="reset"] .maintenance-fields label{max-width:470px}
+     @media(max-width:800px){.eeprom-maintenance .maintenance-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+     @media(max-width:530px){.eeprom-maintenance .maintenance-fields{grid-template-columns:1fr}.eeprom-maintenance .maintenance-summary-text{display:grid;gap:2px}}
+    `;
+    document.head.append(style);
+   }
+   const panel=document.createElement('details');panel.className='eeprom-overview eeprom-maintenance';panel.dataset.kind=kind;
+   panel.id=kind==='restore'?'fullEepromRestore':'factoryResetMaintenance';
+   const summary=document.createElement('summary'),title=document.createElement('span'),note=document.createElement('small');
+   title.className='maintenance-summary-text';note.textContent=subtitle;title.append(heading,note);summary.append(title);
+   const body=document.createElement('div');body.className='maintenance-body';
+   controls.className='maintenance-fields';actions.className='maintenance-actions';
+   body.append(description,controls,actions,status,diff);panel.append(summary,body);host.after(panel);
+   return panel;
+  }
   // Separate reset tool: never stages arbitrary data in the calibration path.
   function initFactoryResetPreview(){
    const host=$('eepromStatus');if(!host)return;
    const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
-   const panel=make('section');panel.className='eeprom-overview';
-   const heading=make('h3','Factory Reset · Hardwaretest');
+   const heading=make('strong','Factory Reset · Hardwaretest');
    const description=make('p','Setzt die Kalibrierung auf die dokumentierten Reset-Werte zurück. Standard: vorhandene SPI-/I²C-Konfiguration erhalten, One-Wire dauerhaft aktivieren, 4-ms-Startfenster. Druckabgleich und User-ID gehen verloren. UID, Werkstrimmung und Factory-CRC8 bleiben erhalten. Dauerhaftes One-Wire belegt AODO. Original-SSP3 oder ESP32-C3 über One-Wire am entbehrlichen Prüfsensor. ESP32: Firmware mit User-NVM und bestätigter Kaltstart über GPIO10 erforderlich. Kein automatischer Neustart.');
    description.className='muted small';
    const controls=make('div');controls.className='flex';
@@ -1546,15 +1586,15 @@ const ELMOS_EXPERT=(()=>{
     catch(e){message('Neustartprüfung fehlgeschlagen: '+e.message,'error');}
     finally{lock(false);}
    });
-   controls.append(label,preview,saveBackup,write,verify);panel.append(heading,description,controls,status,diff);host.after(panel);
+   const actions=make('div');controls.append(label);actions.append(preview,saveBackup,write,verify);
+   maintenancePanel(host,heading,'Löscht Druckabgleich und User-ID',description,controls,actions,status,diff,'reset');
   }
   initFactoryResetPreview();
   // Visible even with experts disabled; no calibration points or DSP fit needed.
   function initFullRestore(){
    const host=$('eepromStatus');if(!host)return;
    const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
-   const panel=make('section');panel.id='fullEepromRestore';panel.className='eeprom-overview';
-   const heading=make('h3','EEPROM aus Backup wiederherstellen');
+   const heading=make('strong','EEPROM aus Backup wiederherstellen');
    const desc=make('p','Stellt alle abweichenden Benutzer-NVM-Wörter 16–63 desselben Chips wieder her, auch nach Factory Reset und ohne laufende Druckmessung. UID, Factory-Wörter 0–15, CRC und sichere One-Wire-Startkonfiguration werden geprüft. Kein automatischer Schreibvorgang.');desc.className='muted small';
    const controls=make('div');controls.className='fieldrow';
    const localLabel=make('label','Gespeichertes Backup');const select=make('select');select.id='fullRestoreSelect';localLabel.append(select);
@@ -1642,7 +1682,8 @@ const ELMOS_EXPERT=(()=>{
     catch(e){msg('Neustartprüfung fehlgeschlagen: '+e.message,'error');}
     finally{lock(false);}
    });
-   actions.append(preview,write,verify);panel.append(heading,desc,controls,actions,status,diff);host.after(panel);refreshFullRestoreBackups();
+   actions.append(preview,write,verify);
+   maintenancePanel(host,heading,'Benutzer-NVM · Backup auswählen oder importieren',desc,controls,actions,status,diff,'restore');refreshFullRestoreBackups();
   }
   initFullRestore();
 
