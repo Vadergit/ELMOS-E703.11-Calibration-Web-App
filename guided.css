@@ -683,3 +683,14 @@ html[data-theme="dark"] #guidedWorkspace .gw-task-verification{--task-bg:#1b3535
 html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;--task-border:#64788f;--task-ink:#e0e9f4;--task-accent:#b8cee8;--task-icon:#3b4c60;--task-hover:#3a4d62}
 @media(max-width:790px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#guidedWorkspace.gw-home-mode .gw-main{padding:10px 12px}#guidedWorkspace .gw-task-group-head>div{display:block}}
 @media(max-width:520px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:minmax(0,1fr)}#guidedWorkspace .gw-task-group{padding:9px}#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-height:76px;padding:9px 10px}}
+
+/* Connection hub: keep firmware access visible, diagnostics compact. */
+#guidedWorkspace .gw-connection-layout{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start;gap:12px}
+#guidedWorkspace .gw-connection-diagnostics{grid-column:1/-1}
+#guidedWorkspace .gw-connection-diagnostics summary{cursor:pointer;font-weight:750;line-height:1.5}
+#guidedWorkspace .gw-connection-diagnostics summary .muted{float:right;font-size:12px;font-weight:500}
+#guidedWorkspace .gw-connection-diagnostics[open] summary{margin-bottom:10px}
+#guidedWorkspace .gw-connection-firmware .gw-fields{margin:14px 0}
+#guidedWorkspace .gw-connection-plc-tools{margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#cbddeb)}
+#guidedWorkspace .gw-connection-plc-tools[hidden],#guidedWorkspace #gwConnectionSsp3Hint[hidden]{display:none!important}
+@media(max-width:740px){#guidedWorkspace .gw-connection-layout{grid-template-columns:1fr}#guidedWorkspace .gw-connection-diagnostics summary .muted{float:none;display:block;margin:3px 0 0 18px}}
