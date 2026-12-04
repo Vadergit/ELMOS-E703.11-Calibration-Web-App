@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Create a draft prerelease after successful main CI checks (otherwise download Actions artifacts)"
+        description: "Publish a public BETA prerelease after successful main CI checks (otherwise download Actions artifacts)"
         type: boolean
         default: false
       release_notes:
@@ -67,7 +67,12 @@ jobs:
           node node_modules/electron/install.js
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-          xvfb-run -a npm run smoke
+          sudo apt-get update
+          sudo apt-get install -y dbus dbus-x11 bluez
+          sudo systemctl start dbus
+          sudo systemctl start bluetooth
+          # A real session bus is required even on a headless runner; no physical adapter is assumed.
+          dbus-run-session -- xvfb-run -a npm run smoke
       - name: Smoke test Electron (Windows)
         if: runner.os == 'Windows'
         run: npm run smoke
@@ -142,7 +147,7 @@ jobs:
               if name not in checks: checks[name]=conclusion
           required=['E703.11 offline calibration regression','Automation beta isolation','E703.11 alarm configuration safety','E703.11 temperature AFE planner']
           missing=[n for n in required if checks.get(n)!='success']
-          if missing: raise SystemExit('Draft release blocked; checks not successful: '+', '.join(missing))
+          if missing: raise SystemExit('Beta release blocked; checks not successful: '+', '.join(missing))
           PY
       - uses: actions/checkout@v4
         with:
@@ -153,7 +158,7 @@ jobs:
         with:
           pattern: installers-*
           path: installers
-      - name: Create separate draft prerelease, never replace firmware or existing releases
+      - name: Publish separate public prerelease, never replace firmware or existing releases
         env:
           GH_TOKEN: ${{ github.token }}
           EXTRA_RELEASE_NOTES: ${{ inputs.release_notes }}
@@ -180,4 +185,4 @@ jobs:
             fi
             printf "\n## Hinweise\n\nMain-Commit: %s\n\nBETA – Laborversion, Hardware- und Installationsfreigabe erforderlich. Keine automatische Installation.\n" "$GITHUB_SHA"
           } > release-notes.md
-          gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "ELMOS Desktop BETA $version · Build $GITHUB_RUN_NUMBER" --notes-file release-notes.md
+          gh release create "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "ELMOS Desktop BETA $version · Build $GITHUB_RUN_NUMBER" --notes-file release-notes.md
