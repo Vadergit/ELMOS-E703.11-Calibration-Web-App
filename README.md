@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**Aktueller Main (04.12.2026):** App v0.7.416, ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
+
 **App v0.7.291:** Auto-AFE ist der Standard im geführten Abgleich; bestätigte Ergebnisse bleiben bei unverändertem Sensorprofil beim Wechsel zu Manuell und zurück erhalten. Geräteautomatisierung bleibt separat aktivierbare Beta. [Auto-AFE-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe/auto-afe-ablauf) · [Automatisierte Prüfplatzabläufe](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#automatisierung).
 
 **App v0.7.285:** Geführter Kalibrierabschluss mit einem roten Button: vollständige NVM-Änderungsprüfung und anschliessende Programmierung nur bei bestehender Schreibfreigabe. Klassische Ansicht, separate Alarm-/Ausgangsaufgaben und alle NVM-Sicherheitsprüfungen unverändert.
