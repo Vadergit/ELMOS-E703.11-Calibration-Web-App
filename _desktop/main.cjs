@@ -13,7 +13,9 @@ if(smoke){
 if(smoke)setTimeout(()=>{console.error('Desktop smoke timed out');app.exit(1);},45000).unref();
 let main,server,blocker,info;
 const trusted=url=>{try{return new URL(url).origin===ORIGIN;}catch{return false;}};
-const webPreferences={contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false,spellcheck:false};
+// Chromium exposes Web Bluetooth on Linux as an experimental Blink feature.
+// Enable only this API, not the entire experimental web platform; permission and origin checks remain unchanged.
+const webPreferences={contextIsolation:true,sandbox:true,nodeIntegration:false,webSecurity:true,backgroundThrottling:false,spellcheck:false,...(process.platform==='linux'?{enableBlinkFeatures:'WebBluetooth'}:{})};
 function externalFor(url){
  try{
   const u=new URL(url);
