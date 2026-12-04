@@ -490,7 +490,7 @@ const ELMOS_EXPERT=(()=>{
    try{
     if(!st.uid)await identify();
     $('eepromRead').disabled=true;
-    show('eepromStatus','EEPROM wird vollständig gelesen und mit CRC8/CRC16 geprüft …','warn');
+    show('eepromStatus','EEPROM wird vollständig gelesen und mit CRC8/CRC16 geprüft …');
     const ok=await nvmScan({expertRead:true});
     refreshEEPROMViewer();
     if(!ok)show('eepromStatus',$('backupMsg').textContent||'EEPROM-Lesen fehlgeschlagen. Bitte Chipverbindung und Diagnoselog kontrollieren.','error');
@@ -1489,13 +1489,21 @@ const ELMOS_EXPERT=(()=>{
    if(!document.getElementById('eepromMaintenanceStyles')){
     const style=document.createElement('style');style.id='eepromMaintenanceStyles';
     style.textContent=`
-     details.eeprom-maintenance.eeprom-overview{margin:8px 0;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--paper);overflow:hidden}
-     .eeprom-maintenance>summary{display:flex;align-items:center;gap:10px;padding:10px 13px;cursor:pointer;color:var(--ink);list-style:none}
+     #eepromStatus:not(.warn):not(.error){display:none!important}
+     #eepromStatus.warn,#eepromStatus.error{margin:8px 0;padding:8px 10px}
+     #eepromMaintenanceGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 12px;align-items:stretch}
+     #eepromMaintenanceGrid:has(>details[open]){grid-template-columns:minmax(0,1fr)}
+     details.eeprom-maintenance.eeprom-overview{min-width:0;margin:0;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--paper);overflow:hidden}
+     .eeprom-maintenance>summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:7px 11px;cursor:pointer;color:var(--ink);list-style:none}
+     .eeprom-maintenance:not([open])>summary{height:100%}
+     .eeprom-maintenance:not([open])>.maintenance-body{display:none}
+     .eeprom-maintenance>summary:hover{background:var(--blue-soft,var(--panel-subtle))}
+     @media(max-width:680px){#eepromMaintenanceGrid{grid-template-columns:minmax(0,1fr)}}
      .eeprom-maintenance>summary::-webkit-details-marker{display:none}
      .eeprom-maintenance>summary::after{content:'›';margin-left:auto;font-size:20px;line-height:1;color:var(--muted);transition:transform .15s}
      .eeprom-maintenance[open]>summary::after{transform:rotate(90deg)}
      .eeprom-maintenance>summary:focus-visible{outline:2px solid var(--blue);outline-offset:-3px;border-radius:9px}
-     .eeprom-maintenance .maintenance-summary-text{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;min-width:0}
+     .eeprom-maintenance .maintenance-summary-text{display:grid;gap:1px;min-width:0;line-height:1.35}
      .eeprom-maintenance .maintenance-summary-text strong{font-size:14px;color:var(--ink)}
      .eeprom-maintenance .maintenance-summary-text small{font-weight:500;font-size:12px;color:var(--muted)}
      .eeprom-maintenance[open]>summary{border-bottom:1px solid var(--line)}
@@ -1522,7 +1530,10 @@ const ELMOS_EXPERT=(()=>{
    title.className='maintenance-summary-text';note.textContent=subtitle;title.append(heading,note);summary.append(title);
    const body=document.createElement('div');body.className='maintenance-body';
    controls.className='maintenance-fields';actions.className='maintenance-actions';
-   body.append(description,controls,actions,status,diff);panel.append(summary,body);host.after(panel);
+   body.append(description,controls,actions,status,diff);panel.append(summary,body);
+   let grid=document.getElementById('eepromMaintenanceGrid');
+   if(!grid){grid=document.createElement('div');grid.id='eepromMaintenanceGrid';host.after(grid);}
+   if(kind==='restore')grid.prepend(panel);else grid.append(panel);
    return panel;
   }
   // Separate reset tool: never stages arbitrary data in the calibration path.
