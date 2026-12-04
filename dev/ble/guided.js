@@ -23,6 +23,7 @@ const ELMOS_GUIDED=(()=>{
  let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
  let connectionOpen=false,connectionBusy=false,chipResetPending=false;
+ let bleConfigBusy=false,bleConfigSession=null,bleConfigLoaded=false,bleLoadAttempt=null,loadBleConfig=null;
  const originalCaptureLabels=new Map();
  const subscriptions=[];
  const subscribe=(el,type,handler)=>{el.addEventListener(type,handler);subscriptions.push({el,type,handler})};
@@ -188,7 +189,7 @@ const ELMOS_GUIDED=(()=>{
     '<div class="gw-alert" id="gwConnectionStatus" role="status" hidden></div></section>'+
     '<section class="gw-tile gw-connection-firmware"><h3>Programmer &amp; Firmware</h3><p>Firmware für ESP32-C3 SuperMini und Arduino Pro Micro direkt im Kalibrierassistenten verwalten.</p>'+
     '<div class="gw-fields" aria-label="Erkannter Programmer"><div><small class="muted">Angeschlossener Programmer</small><div><strong id="gwDetectedProgrammer">—</strong></div></div><div><small class="muted">Installierte Firmware</small><div><strong id="gwDetectedFirmware">—</strong></div></div></div>'+
-    '<div class="gw-panel-actions"><button type="button" id="gwConnectionFirmwareOpen">Firmware aktualisieren</button></div><p id="gwConnectionFirmwareHint" class="gw-connection-hint">Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.</p><details id="gwBleConfig"><summary>Bluetooth-Einstellungen</summary><p class="gw-connection-hint">Nur über USB · V0.35 BLE Beta für längere Namen und PIN-freien Standard. Änderungen werden nach ESP32-Neustart aktiv.</p><div class="gw-fields"><label>Gerätename (1–16 Zeichen)<input id="gwBleAlias" maxlength="16" value="ESP32_Elmos" placeholder="ESP32_Elmos" autocomplete="off"></label><label>Hardware-ID<input id="gwBleId" readonly value="—"></label><label>PIN-Schutz<select id="gwBleSecurity"><option value="off" selected>Ohne PIN</option><option value="on">Eigene PIN</option></select></label><label>Neue PIN (6 Ziffern)<input id="gwBleNewPin" disabled type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label></div><p id="gwBleName" class="gw-connection-hint"></p><div class="gw-panel-actions"><button id="gwBleLoadConfig" type="button">Einstellungen lesen</button><button id="gwBleSaveConfig" type="button">Speichern</button><button id="gwConnectionBlePin" type="button">PIN anzeigen</button></div><p id="gwBlePinFeedback" role="status" class="gw-connection-hint" hidden></p><p id="gwBleConfigStatus" role="status" class="gw-connection-hint"></p><p id="gwBleConfigAvailability" class="gw-connection-hint" role="status"></p></details></section>'+
+    '<div class="gw-panel-actions"><button type="button" id="gwConnectionFirmwareOpen">Firmware aktualisieren</button></div><p id="gwConnectionFirmwareHint" class="gw-connection-hint">Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.</p><details id="gwBleConfig"><summary>Bluetooth-Einstellungen</summary><p class="gw-connection-hint">Über USB oder Bluetooth (ab V0.36 BLE Beta). Änderungen werden nach ESP32-Neustart aktiv.</p><div class="gw-fields"><label>Gerätename (1–16 Zeichen)<input id="gwBleAlias" maxlength="16" value="ESP32_Elmos" placeholder="ESP32_Elmos" autocomplete="off"></label><label>Hardware-ID<input id="gwBleId" readonly disabled value="—" style="background:var(--surface-2,#e2e8f0);opacity:.72;cursor:default"></label><label>PIN-Schutz<select id="gwBleSecurity"><option value="off" selected>Ohne PIN</option><option value="on">Eigene PIN</option></select></label><label>Neue PIN (6 Ziffern)<input id="gwBleNewPin" disabled type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label></div><p id="gwBleName" class="gw-connection-hint"></p><div class="gw-panel-actions"><button id="gwBleLoadConfig" type="button">Einstellungen lesen</button><button id="gwBleSaveConfig" type="button">Speichern</button><button id="gwConnectionBlePin" type="button">PIN anzeigen</button></div><p id="gwBlePinFeedback" role="status" class="gw-connection-hint" hidden></p><p id="gwBleConfigStatus" role="status" class="gw-connection-hint"></p><p id="gwBleConfigAvailability" class="gw-connection-hint" role="status"></p></details></section>'+
     '<details id="gwConnectionDiagnostics" class="gw-tile gw-connection-diagnostics"><summary>Verbindungsdiagnose &amp; PLC-Prüfung <span id="gwConnectionDiagnosticState" class="muted"></span></summary>'+
     '<p>Bei Kommunikationsproblemen den Sensor erneut erkennen, Diagnose durchführen oder das USB-Protokoll exportieren.</p>'+
     '<div class="gw-panel-actions"><button id="gwConnectionReinit" type="button">Sensor erneut erkennen</button><button id="gwConnectionLog" type="button">USB-Protokoll herunterladen</button><button id="gwConnectionDiagnose" type="button">Registerdiagnose (nur lesen)</button><button id="gwConnectionStartup" type="button">1-Wire-Lesetest (12 s)</button><button id="gwConnectionSsp3Help" type="button">SSP3-Firmwarehilfe lesen</button></div>'+
@@ -292,22 +293,22 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionFirmwareOpen').addEventListener('click',()=>{
    if(!connectionBusy&&!state().connectionBusy)$('programmerOpen')?.click();
   });
-  let bleConfigBusy=false;
   const syncBleName=()=>{$('gwBleNewPin').disabled=$('gwBleSecurity').value==='off';$('gwBleName').textContent='Bluetooth-Name: '+($('gwBleAlias').value||'ESP32_Elmos')+'_'+($('gwBleId').value==='—'?'[Hardware-ID]':$('gwBleId').value);};
   syncBleName();
   $('gwBleAlias').addEventListener('input',syncBleName);
   $('gwBleSecurity').addEventListener('change',()=>{syncBleName();renderConnectionStatus();});
-  $('gwBleLoadConfig').addEventListener('click',async()=>{
+  loadBleConfig=async()=>{
     if(bleConfigBusy)return;bleConfigBusy=true;const status=$('gwBleConfigStatus');status.textContent='Wird gelesen …';
-    try{const c=await window.ELMOS_GUIDED_API.bleConfiguration();$('gwBleAlias').value=c.ALIAS;$('gwBleId').value=c.ID;$('gwBleSecurity').value=c.PIN==='OFF'?'off':'on';$('gwBleNewPin').value='';syncBleName();status.textContent='Gerät: '+c.NAME+' · '+c.INIT+' · Advertising: '+c.ADVERTISING;}
-    catch(e){status.textContent=e.message;}finally{bleConfigBusy=false;}
-  });
+    const session=state().connectionSession;try{const c=await window.ELMOS_GUIDED_API.bleConfiguration();if(state().connectionSession!==session||!state().usbConnected)return;bleConfigLoaded=true;$('gwBleAlias').value=c.ALIAS;$('gwBleId').value=c.ID;$('gwBleSecurity').value=c.PIN==='OFF'?'off':'on';$('gwBleNewPin').value='';syncBleName();status.textContent='Gerät: '+c.NAME+' · '+c.INIT+' · Advertising: '+c.ADVERTISING;}
+    catch(e){status.textContent=e.message;}finally{bleConfigBusy=false;renderConnectionStatus();}
+  };
+  $('gwBleLoadConfig').addEventListener('click',loadBleConfig);
   $('gwBleSaveConfig').addEventListener('click',async()=>{
-    if(bleConfigBusy)return;const a=$('gwBleAlias').value,p=$('gwBleSecurity').value==='off'?'OFF':$('gwBleNewPin').value,status=$('gwBleConfigStatus');
-    if(!/^[A-Za-z0-9_-]{1,16}$/.test(a)||!(/^\d{6}$/.test(p)||p==='OFF')){status.textContent='Bitte 1–16 Buchstaben/Ziffern, _ oder - verwenden; bei PIN-Schutz sechs Ziffern eingeben.';return;}
+    if(bleConfigBusy)return;const a=$('gwBleAlias').value,p=$('gwBleSecurity').value==='off'?'OFF':($('gwBleNewPin').value||(/^v?0\.36\b/.test(state().programmerInfo?.firmware||'')?'KEEP':'')),status=$('gwBleConfigStatus');
+    if(!/^[A-Za-z0-9_-]{1,16}$/.test(a)||!(/^\d{6}$/.test(p)||p==='OFF'||p==='KEEP')){status.textContent='Bitte 1–16 Buchstaben/Ziffern, _ oder - verwenden; bei PIN-Schutz sechs Ziffern eingeben.';return;}
     if(p==='OFF'&&!window.confirm('Ohne PIN können andere Personen in Funkreichweite den Programmer verbinden. Fortfahren?'))return;
     bleConfigBusy=true;
-    try{await window.ELMOS_GUIDED_API.bleConfiguration({alias:a,pin:p});$('gwBleNewPin').value='';status.textContent='Gespeichert. USB-Verbindung trennen und ESP32 neu starten. Danach neu koppeln.';}
+    try{await window.ELMOS_GUIDED_API.bleConfiguration({alias:a,pin:p});$('gwBleNewPin').value='';status.textContent='Gespeichert. Verbindung trennen und ESP32 neu starten. Bei geänderter PIN gegebenenfalls das Gerät im Betriebssystem vergessen und neu koppeln.';}
     catch(e){status.textContent=e.message;}finally{bleConfigBusy=false;}
   });
   const selectTransport=value=>{if(connectionBusy||state().connectionBusy)return;$('gwConnectionTransport').value=value;$('gwBleFeedback').hidden=true;updateConnectionChoices();renderConnectionStatus();};
@@ -977,13 +978,17 @@ const ELMOS_GUIDED=(()=>{
   $('gwTransportUsb').disabled=$('gwTransportBle').disabled=!!working;
   $('gwTransportHint').textContent=bleSelected&&!bleSupported?'Bluetooth benötigt einen kompatiblen Browser (Chrome oder Edge).':usb&&bleActive!==bleSelected?'Wechsel wird erst beim Verbinden ausgeführt.':bleSelected?'ESP32-C3 kabellos verbinden.':'Programmer über USB verbinden.';
   $('gwConnectionTransport').disabled=!!working;
-  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.(32|33|34|35)\b/.test(s.programmerInfo?.firmware||'');
-  $('gwConnectionBlePin').hidden=$('gwBleSecurity').value==='off'&&/^v?0\.35\b/.test(s.programmerInfo?.firmware||'');
-  const configReady=usb&&!bleActive&&s.bridgeBoard==='ESP32-C3 SuperMini'&&/^v?0\.35\b/.test(s.programmerInfo?.firmware||'');
-  $('gwBleLoadConfig').disabled=$('gwBleSaveConfig').disabled=!!working||!configReady;
-  $('gwBleAlias').disabled=$('gwBleSecurity').disabled=!configReady||!!working;
-  $('gwBleNewPin').disabled=!configReady||!!working||$('gwBleSecurity').value==='off';
-  $('gwBleConfigAvailability').textContent=configReady?'':usb&&!bleActive?'Zum Bearbeiten zuerst Firmware V0.35 BLE Beta installieren.':'Zum Bearbeiten ESP32 über USB verbinden.';
+  $('gwConnectionBlePin').disabled=!!working||!usb||bleActive||s.bridgeBoard!=='ESP32-C3 SuperMini'||!/^v?0\.(32|33|34|35|36)\b/.test(s.programmerInfo?.firmware||'');
+  $('gwConnectionBlePin').hidden=$('gwBleSecurity').value==='off'&&/^v?0\.(35|36)\b/.test(s.programmerInfo?.firmware||'');
+  const configReady=usb&&s.usbReady&&s.programmerConfirmed&&s.bridgeBoard==='ESP32-C3 SuperMini'&&(/^v?0\.36\b/.test(s.programmerInfo?.firmware||'')||!bleActive&&/^v?0\.35\b/.test(s.programmerInfo?.firmware||''));
+  const sessionKey=configReady?s.connectionSession:null;
+  if(bleConfigSession!==sessionKey){bleConfigSession=sessionKey;bleConfigLoaded=false;bleLoadAttempt=null;$('gwBleId').value='—';$('gwBleAlias').value='ESP32_Elmos';$('gwBleSecurity').value='off';$('gwBleNewPin').value='';$('gwBleConfigStatus').textContent='';$('gwBlePinFeedback').hidden=true;$('gwBleName').textContent='Bluetooth-Name: —';}
+  if(configReady&&!working&&!bleConfigBusy&&!bleConfigLoaded&&bleLoadAttempt!==sessionKey){bleLoadAttempt=sessionKey;queueMicrotask(()=>{if(state().connectionSession===sessionKey&&state().usbConnected&&connectionOpen)loadBleConfig?.();});}
+  $('gwBleLoadConfig').disabled=!!working||!configReady||bleConfigBusy;
+  $('gwBleSaveConfig').disabled=!!working||!configReady||!bleConfigLoaded||bleConfigBusy;
+  $('gwBleAlias').disabled=$('gwBleSecurity').disabled=!configReady||!bleConfigLoaded||bleConfigBusy||!!working;
+  $('gwBleNewPin').disabled=!configReady||!bleConfigLoaded||bleConfigBusy||!!working||$('gwBleSecurity').value==='off';
+  $('gwBleConfigAvailability').textContent=configReady?'':usb?'Für diese Verbindung zuerst V0.36 BLE Beta installieren.':'ESP32 über USB oder Bluetooth verbinden.';
   $('gwBleSearchOptions').hidden=!bleSelected;
   $('gwConnectionBleScan').disabled=!!working||!bleSupported;
   $('gwConnectionChoose').hidden=bleSelected||!usb||bleActive;
@@ -1045,7 +1050,7 @@ const ELMOS_GUIDED=(()=>{
    $('gwConnectionDiagnosticResult').hidden=true;
    msg('');
    return true;
-  }catch(error){$('gwConnectionDiagnostics').open=true;const feedback=$('gwBleFeedback');feedback.hidden=false;feedback.textContent='Verbindung fehlgeschlagen: '+String(error.message||error);msg(feedback.textContent,'error');return false}
+  }catch(error){$('gwConnectionDiagnostics').open=true;const feedback=$('gwBleFeedback');feedback.hidden=false;feedback.textContent='Verbindung fehlgeschlagen: '+String(error.message||error)+($('gwConnectionTransport').value==='ble'?' · Bei früherer PIN-Kopplung: Gerät im Betriebssystem vergessen, ESP32 neu starten und erneut suchen.':'');msg(feedback.textContent,'error');return false}
   finally{connectionBusy=false;renderConnectionStatus();renderQuickConnect()}
  }
  async function guidedConnectionDiagnostic(action){

@@ -4332,13 +4332,13 @@ if(typeof document!=='undefined') (function UI(){
  let hideBlePinReply=false;
  async function bleConfiguration(config=null){
   if(demoEnabled||usbConnectBusy||st.closing||st.writing||st.nvmWorking||st.calTask||st.powerCycleRunning||st.reinitRunning||st.magicRunning||st.diagRunning||st.startupRunning||window.ELMOS_TEST_LOGGER?.isBusy())throw Error('Laufenden Vorgang zuerst beenden.');
-  if(!st.port||st.port.transport==='ble'||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||''))throw Error('ESP32 V0.35 über USB verbinden.');
-  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||config.pin==='OFF')))throw Error('Bluetooth-Konfiguration ungültig.');
+  if(!st.port||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.programmerConfirmed||!(/\bv0\.36\b/i.test(debugTrace.versionReply?.raw||'')||st.port.transport!=='ble'&&/\bv0\.35\b/i.test(debugTrace.versionReply?.raw||'')))throw Error('ESP32 V0.36 über USB oder Bluetooth verbinden (V0.35 nur USB).');
+  if(config&&(!/^[A-Za-z0-9_-]{1,16}$/.test(config.alias)||!(/^\d{6}$/.test(config.pin)||(config.pin==='OFF'||config.pin==='KEEP'&&/\bv0\.36\b/i.test(debugTrace.versionReply?.raw||'')))))throw Error('Bluetooth-Konfiguration ungültig.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
-  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');
+  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('Programmer-Verbindung nicht bereit.');
     hideBlePinReply=true;
     if(config){const reply=await exchange('BLE CONFIG '+config.alias+' '+config.pin,3000);if(!reply.includes('# BLE CONFIG SAVED REBOOT_REQUIRED'))throw Error('Speicherung nicht bestätigt.');return true;}
-    const reply=await exchange('BLE STATUS',3000);const values=Object.fromEntries(Array.from(reply.matchAll(/\b([A-Z]+)=([^\s]+)/g),m=>[m[1],m[2]]));if(!values.ID||!values.ALIAS||!values.PIN)throw Error('Bluetooth-Status ungültig.');return values;
+    const reply=await exchange('BLE STATUS',3000);const values=Object.fromEntries(Array.from(reply.matchAll(/\b([A-Z]+)=([^\s]+)/g),m=>[m[1],m[2]]));if(!/^[0-9A-F]{12}$/i.test(values.ID||'')||!values.ALIAS||!values.PIN)throw Error('Bluetooth-Status ungültig.');return values;
   }finally{hideBlePinReply=false;if(resume&&st.port===port&&st.chip&&!st.closing)startLive();}
  }
  async function readGuidedBlePin(){
@@ -4346,7 +4346,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.port)throw Error('Zuerst ESP32 über USB verbinden.');
   if(st.port.transport==='ble'||st.adapterKind!=='bridge'||!st.programmerConfirmed||st.bridgeBoard!=='ESP32-C3 SuperMini')throw Error('ESP32-C3 mit V0.32 über USB verbinden.');
   const resume=st.live&&!st.manualLivePause,port=st.port;stopLive();
-  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
+  try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==port||!st.readerAlive)throw Error('USB-Verbindung nicht bereit.');hideBlePinReply=true;const reply=await exchange('BLE PIN',3000);const pin=reply.match(/# BLE PIN (\d{6}|OFF)/);if(!pin)throw Error('Kein gültiger PIN. BLE-Initialisierung oder Firmware prüfen.');let status='';if(/\bv0\.(33|34|35|36)\b/i.test(st.firmware||'')||/\bv0\.(33|34|35|36)\b/i.test(debugTrace.versionReply?.raw||'')){try{status=(await exchange('BLE STATUS',3000)).split(/\r?\n/).find(l=>l.startsWith('# BLE STATUS'))?.replace('# BLE STATUS ','')||'';}catch(e){status='BLE-Status nicht lesbar';}}return {pin:pin[1],status};}
   finally{hideBlePinReply=false;if(resume&&st.port===port&&st.chip&&!st.closing)startLive();}
  }
  async function readBlePin(){
@@ -8249,7 +8249,7 @@ if(typeof document!=='undefined') (function UI(){
   prepareAndProgramGuidedNvm,
   verificationResults:guidedVerificationResults,
   state:()=>({
-   transport:st.port?(st.port.transport==='ble'?'ble':'usb'):null,chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,adapterAuto:st.adapterAuto,programmerConfirmed:st.programmerConfirmed,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
+   connectionSession:st.sessionIndex,transport:st.port?(st.port.transport==='ble'?'ble':'usb'):null,chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,adapterAuto:st.adapterAuto,programmerConfirmed:st.programmerConfirmed,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
    connectionBusy:!!(usbConnectBusy||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive||st.ramMeasurementStarting),
    connectionMessage:$('connMsg')?.textContent||'',activeArchive:!!window.ELMOS_ARCHIVE?.active,
    // Read-only summary for the guided completion cards; measurements remain owned by the classic workflow.

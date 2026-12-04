@@ -1,3 +1,7 @@
+## v0.7.395 – ESP32 Bluetooth v0.36 Beta
+
+- Hardware-ID automatisch pro Verbindung lesen, unveränderbar und ausgegraut. Konfiguration über USB oder BLE ab V0.36; PIN-Anzeige weiterhin USB. Kopplungen nur bei PIN-Wechsel verwerfen. Bei alter Betriebssystem-Kopplung Gerät vergessen und neu verbinden. Sensor-NVM unverändert. Hardwaretest ausstehend.
+
 ## v0.7.392 – Archivzugriff vor Sensoraufgaben
 
 - Der Assistent prüft den Schreibzugriff auf den lokalen Archivordner, bevor er für einen neuen Abgleich, eine Ausgangsänderung oder eine Alarmänderung auf den Sensor zugreift. Die Ordnerfreigabe hat einen eigenen Button, damit Chrome sie auch nach einem Neuladen zuverlässig öffnen kann.
