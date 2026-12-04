@@ -203,8 +203,6 @@ const ELMOS_EXPERT=(()=>{
      $('expertScaleOffset').value=d.offset===null?'':String(d.offset);
      if(d.pwmPeriod!==null)$('expertPwmPeriod').value=String(d.pwmPeriod);
      $('outputClippingMode').value='keep';
-     $('outputClipLow').value=d.clipping?String(Number(d.clipping[0].toFixed(6))):'';
-     $('outputClipHigh').value=d.clipping?String(Number(d.clipping[1].toFixed(6))):'';
      manualScaling=true;
     }
     refreshOutputReadback();
@@ -550,13 +548,21 @@ const ELMOS_EXPERT=(()=>{
    button.hidden=!$('expertMode').checked||staged||!['1','2','3','4','5'].includes($('expertOutputMode').value);
    button.disabled=!!outputProposalBusy();
   }
+  // Disabled clipping fields are a read-only display, never proposed LIMIT values.
+  function syncClippingDisplay(d){
+   const mode=$('outputClippingMode').value;
+   if(mode==='on')return;
+   const values=mode==='keep'&&d?.limited?d.clipping:null;
+   $('outputClipLow').value=values?String(Number(values[0].toFixed(6))):'';
+   $('outputClipHigh').value=values?String(Number(values[1].toFixed(6))):'';
+  }
   function refreshOutputReadback(){
    const status=$('psscCurrentOutputStatus'),actual=$('psscOutputActual');
    const w=st.calibrationRamWorkspace,temporary=w?.outputApplied&&w.uid===st.uid?.hex&&w.port===st.port&&w.session===st.sessionIndex;
    const r=temporary&&outputReadback?{...outputReadback,gainRaw:0x0C00,offsetRaw:0}:outputReadback;
    const current=r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex;
    const keep=$('outputClippingMode').querySelector('[value="keep"]');
-   if(!current){if(actual)actual.textContent='Ist-Ausgang: noch keine bestätigte Registerlesung für diesen Sensor.';if(status)status.textContent='Keine aktuelle Ausgangsregister-Lesung.';if(keep)keep.textContent='Unverändert lassen';return;}
+   if(!current){if(actual)actual.textContent='Ist-Ausgang: noch keine bestätigte Registerlesung für diesen Sensor.';if(status)status.textContent='Keine aktuelle Ausgangsregister-Lesung.';if(keep)keep.textContent='Unverändert lassen';syncClippingDisplay(null);return;}
    const vdd=Number($('psscVdd').value),limit=currentLimit(),d=decodeOutputReadback(r,vdd,limit);
    const modeLabel=['High-Z','Analog Ratiometric · DAC 0','Analog Ratiometric · DAC 1','Analog Ratiometric · DAC 2','PWM','FM','Alarm','SDA'];
    const v=x=>Number.isFinite(x)?x.toFixed(4)+' V':'—';
@@ -566,8 +572,8 @@ const ELMOS_EXPERT=(()=>{
    if(status)status.textContent='RAM · '+modeLabel[d.mode]+' · scale_en '+(d.scaled?'ein':'aus')+' · AODO_F '+(d.gain===null?'—':d.gain.toFixed(6))+' · AODO_O '+(d.offset===null?'—':d.offset.toFixed(6))+' · CFG_EN=0x'+hx(r.en)+' · CFG_AODO=0x'+hx(r.ao)+' · LIMIT '+(d.clipping?d.clipping.map(v).join(' / '):'nicht gelesen')+' · Hysterese '+(d.hysteresis?.join(' / ')??'—')+'. Keine externe Spannungsmessung.';
    if(temporary&&actual)actual.textContent+=' · Temporäre Prüfskalierung (RAM); Ausgangssollwerte unverändert.';
    if(keep)keep.textContent='Unverändert lassen ('+clipping+')';
+   syncClippingDisplay(d);
    if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
-    if(d.clipping){$('outputClipLow').value=String(Number(d.clipping[0].toFixed(6)));$('outputClipHigh').value=String(Number(d.clipping[1].toFixed(6)));}
     // Only populate valid linear targets. Out-of-range readback remains visible
     // as actual; it cannot become a silently accepted calibration target.
     if(!targetHydrated&&d.endpoint){
