@@ -1,3 +1,7 @@
+## v0.7.396 – Bluetooth Auto-Reconnect (Beta)
+
+- Bei aktivierter Auto-Connect-Einstellung wird nur der zuletzt bestätigte Bluetooth-Programmer im Leerlauf erneut verbunden (maximal fünf Versuche). Bei aktiven Abgleichen, Logging oder Schreibvorgängen keine automatische Fortsetzung. Nach Neuladen nur bei verfügbarer Browserfreigabe über getDevices. Manuelles Trennen stoppt Reconnect. Hardwaretest ausstehend.
+
 ## v0.7.395 – ESP32 Bluetooth v0.36 Beta
 
 - Hardware-ID automatisch pro Verbindung lesen, unveränderbar und ausgegraut. Konfiguration über USB oder BLE ab V0.36; PIN-Anzeige weiterhin USB. Kopplungen nur bei PIN-Wechsel verwerfen. Bei alter Betriebssystem-Kopplung Gerät vergessen und neu verbinden. Sensor-NVM unverändert. Hardwaretest ausstehend.

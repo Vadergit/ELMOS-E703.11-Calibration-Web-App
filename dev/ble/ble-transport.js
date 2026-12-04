@@ -36,5 +36,5 @@ class BlePort{
   this.rx=null;this.tx=null;this.readable=null;this.writable=null;
  }
 }
-root.ELMOS_BLE={available:()=>!!(root.isSecureContext&&navigator.bluetooth?.requestDevice),choose:async({scanAll=false}={})=>new BlePort(await navigator.bluetooth.requestDevice(scanAll?{acceptAllDevices:true,optionalServices:[SERVICE]}:{filters:[{services:[SERVICE]},{namePrefix:'ELMOS-ESP32-'},{namePrefix:'ESP32_Elmos_'}],optionalServices:[SERVICE]})),BlePort};
+root.ELMOS_BLE={available:()=>!!(root.isSecureContext&&navigator.bluetooth?.requestDevice),known:async id=>{if(!id||!navigator.bluetooth?.getDevices)return null;const devices=await navigator.bluetooth.getDevices();const device=devices.find(d=>d.id===id);return device?new BlePort(device):null;},choose:async({scanAll=false}={})=>new BlePort(await navigator.bluetooth.requestDevice(scanAll?{acceptAllDevices:true,optionalServices:[SERVICE]}:{filters:[{services:[SERVICE]},{namePrefix:'ELMOS-ESP32-'},{namePrefix:'ESP32_Elmos_'}],optionalServices:[SERVICE]})),BlePort};
 })(typeof window!=='undefined'?window:globalThis);
