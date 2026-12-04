@@ -624,17 +624,18 @@ const ELMOS_ARCHIVE=(()=>{
   if(r.type==='calibration')return (r.events||[]).some(e=>e.kind==='calibration_point');
   return true;
  }
- function archiveScope(status=$('archiveFilterStatus')?.value||'regular'){
+ function archiveScope(status=$('archiveFilterStatus')?.value||'completed'){
   return S.records.filter(r=>{
-   if(status==='regular'||status==='completed'||status==='failed')return regularArchiveRecord(r);
-   return true;
+   if(status==='regular')return regularArchiveRecord(r);
+   if(status==='completed'||status==='failed')return regularArchiveRecord(r)&&C.displayStatus(r)===status;
+   return status==='all'||C.displayStatus(r)===status;
   });
  }
  function filtered(){
   const term=$('archiveSearch')?.value||'';
   const field=$('archiveSearchField')?.value||'all';
   const type=$('archiveFilterType')?.value||'all';
-  const status=$('archiveFilterStatus')?.value||'regular';
+  const status=$('archiveFilterStatus')?.value||'completed';
   return archiveScope(status).filter(r=>(type==='all'||r.type===type)&&
    (status==='regular'||status==='all'||C.displayStatus(r)===status)&&C.matchesArchiveSearch(r,field,term,field==='all'?readable(r):''));
  }
@@ -1839,7 +1840,7 @@ const ELMOS_ARCHIVE=(()=>{
   '<select id="archiveSearchField" aria-label="Suchfeld"><option value="all">Suchen in: Alle Felder</option><option value="userId">User-ID (NVM) · exakt</option><option value="chipUid">Chip-UID (48 Bit)</option><option value="protocolId">Protokoll-ID (UUID)</option><option value="name">Name / Produkt / Datei</option><option value="date">Datum</option><option value="board">Adapter / Board / Firmware</option><option value="version">Softwareversion</option><option value="operator">Prüfer / Kürzel</option></select>'+
   '<input id="archiveSearch" type="search" aria-label="Suchbegriff" placeholder="Name, UID, Datum, Board oder Softwareversion"><small id="archiveSearchHint" class="ar-muted" role="status" hidden></small>'+
   '<select id="archiveFilterType"><option value="all">Alle Protokolltypen</option><option value="testlog">Test / Logging</option><option value="calibration">Kalibrierung</option><option value="verification">Nachmessung</option><option value="output">Ausgang</option></select>'+
-  '<select id="archiveFilterStatus" aria-label="Ergebnisfilter"><option value="regular">Reguläre Ergebnisse</option><option value="all">Alle inkl. unvollständige</option><option value="completed">Abgeschlossen</option><option value="failed">Fehlerhaft</option><option value="incomplete">Unvollständig</option><option value="interrupted">Unterbrochen</option><option value="aborted">Abgebrochen</option></select></div>'+
+  '<select id="archiveFilterStatus" aria-label="Ergebnisfilter"><option value="regular">Reguläre Ergebnisse</option><option value="all">Alle inkl. unvollständige</option><option value="completed" selected>Abgeschlossen</option><option value="failed">Fehlerhaft</option><option value="incomplete">Unvollständig</option><option value="interrupted">Unterbrochen</option><option value="aborted">Abgebrochen</option></select></div>'+
   '<p class="ar-file-hint">Zwei Messdateien mit den Auswahlfeldern markieren und direkt vergleichen.</p><div class="ar-buttons"><button id="archiveCompare" disabled>0 von 2 Dateien markiert</button></div>'+
   '<div id="archiveRows" class="ar-rows"></div></div><div id="archiveDetails" class="ar-details"><div class="ar-details-placeholder"><h3>Messdatei auswählen</h3><p>Rechts erscheinen Messresultate, Gerätedaten, Signalverlauf und wichtige Ereignisse. Für den Direktvergleich links zwei Dateien markieren.</p></div></div></div>';
  }
@@ -1928,12 +1929,7 @@ const ELMOS_ARCHIVE=(()=>{
   $('archiveSearch').addEventListener('input',()=>{syncArchiveSearchField();renderList()});
   $('archiveSearchField').addEventListener('change',()=>{syncArchiveSearchField();renderList();$('archiveSearch').focus()});
   $('archiveFilterType').addEventListener('change',renderList);
-  $('archiveFilterStatus').addEventListener('change',()=>{
-   // Close previously opened details/comparison when switching visibility scope.
-   S.showDetails=null;++S.detailsToken;
-   $('archiveDetails').replaceChildren(section('Messdatei auswählen','Links ein Protokoll auswählen oder zwei Dateien vergleichen.'));
-   renderList();
-  });
+  $('archiveFilterStatus').addEventListener('change',applyArchiveStatusFilter);
   $('archiveCompare').addEventListener('click',compare);
   modeUI();preview();renderActive();renderList();refreshDetectedCalibrationTool();
   void refreshFolderSettings();
@@ -1950,12 +1946,23 @@ const ELMOS_ARCHIVE=(()=>{
    else note(ui('Archivordner vorgemerkt. Schreibzugriff in den Einstellungen erneut freigeben.','Archive folder remembered. Please re-authorize write access in Settings.'));
   }).catch(()=>{void refreshFolderSettings()});
  }
+ function applyArchiveStatusFilter(){
+  // Close previously opened details/comparison when switching visibility scope.
+  S.showDetails=null;++S.detailsToken;
+  $('archiveDetails').replaceChildren(section('Messdatei auswählen','Links ein Protokoll auswählen oder zwei Dateien vergleichen.'));
+  renderList();
+ }
  function open(view='archive'){
   if(window.ELMOS_TEST_LOGGER?.isBusy()){
    window.ELMOS_TEST_LOGGER.warn('Testaufzeichnung läuft. Bitte zuerst beenden, bevor du die Ansicht wechselst.');
    return;
   }
   S.view=view==='verification'?'verification':'archive';
+  if(S.view==='archive'){
+   $('archiveFilterStatus').value='completed';
+   S.selection=[];
+   applyArchiveStatusFilter();
+  }
   $('archiveWorkspace').classList.toggle('ar-guided-verification',S.view==='verification');
   if(S.view==='verification'){if(!S.record)window.ELMOS_PERSONAL_PROFILE?.applyDefaults();refreshDetectedCalibrationTool();autoCalibrationRange();}
   text('arViewTitle',S.view==='verification'?'Nachmessung':'Kalibrierarchiv');
