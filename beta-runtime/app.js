@@ -5184,7 +5184,9 @@ if(typeof document!=='undefined') (function UI(){
  // Only read-only batches with explicit firmware capability and an exclusive
  // backup/programming scope. Firmware rejects NVM blocks while armed.
  function fastBleNvmAvailable(read=readReg){
-  return read===readReg&&!!st.port&&(st.port.transport==='ble'||debugTrace.bridgeInfo?.capabilities?.includes('NVM_READ_BLOCK_USB_V1'))&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&!!st.uid?.hex&&st.readerAlive&&!st.closing&&!st.sensorLost&&debugTrace.bridgeInfo?.capabilities?.includes('NVM_READ_BLOCK_V1');
+  // USB block reads remain experimental: capability alone is not a hardware qualification.
+  // v0.40 USB stalled at the second block; keep the proven USB single-word path.
+  return read===readReg&&st.port?.transport==='ble'&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&!!st.uid?.hex&&st.readerAlive&&!st.closing&&!st.sensorLost&&debugTrace.bridgeInfo?.capabilities?.includes('NVM_READ_BLOCK_V1');
  }
  async function readProgramNvmImage(onWord,beforeRead=()=>{}){
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
@@ -5239,17 +5241,17 @@ if(typeof document!=='undefined') (function UI(){
    const readBlock=async(start,count)=>{
     assertBleScan();
     if(st.ramWriteScope!=='backup'||!st.calTask||!st.writing||st.nvmWorking||!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||count>8||start+count>64)throw Error('NVM-Blocklesung nicht freigegeben');
-    const reply=await exchange('NVM READ BLOCK '+start+' '+count,18000);
+    let reply;try{reply=await exchange('NVM READ BLOCK '+start+' '+count,18000);}catch(error){throw Error('NVM-Block '+start+'–'+(start+count-1)+': '+String(error.message||error));}
     assertBleScan();
     const m=reply.match(/^# NVM READ BLOCK START=(\d+) COUNT=(\d+) UID=([0-9A-F]{12}) WORDS=([0-9A-F]{4}(?:,[0-9A-F]{4})*)\r?$/m);
-    if(!m||Number(m[1])!==start||Number(m[2])!==count)throw Error('Ungültige NVM-Blockantwort');
+    if(!m||Number(m[1])!==start||Number(m[2])!==count)throw Error('Ungültige NVM-Blockantwort ab Wort '+start+': '+reply.slice(0,180));
     if(m[3]!==uid){identityChanged=true;throw Error('Chip-UID während NVM-Blocklesung geändert');}
     const block=m[4].split(',').map(v=>parseInt(v,16));if(block.length!==count)throw Error('NVM-Block unvollständig');
     block.forEach((v,i)=>debugRead('nvmReads',2*(start+i),v));return block;
    };
    const reportRead=i=>{options?.labProgress?.(i,64);progress.update('NVM wird gelesen',i,64);$('nvmProgress').textContent='NVM lesen: '+i+'/64';$('backupProgress').textContent='NVM: '+i+' / 64 Wörter';};
    if(fastBle){
-    logging('NVM: Blocklesung über USB/BLE mit 8 Wörtern pro Anfrage.');
+    logging('NVM: BLE-Blocklesung mit 8 Wörtern pro Anfrage.');
     for(let i=0;i<64;i+=8){words.push(...await readBlock(i,8));reportRead(i+8);}
    }else for(let i=0;i<64;i++){assertBleScan();words.push(await nvmReadWord(i*2,read));reportRead(i+1);}
    options?.onPhase?.('NVM-Prüfsummen kontrollieren');progress.update('NVM-Prüfsummen kontrollieren');
@@ -7930,7 +7932,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!current()||await readCalibrationUid()!==uid||!current())throw Error('Sensoridentität vor Schnellstart nicht bestätigt.');
   st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
   onPhase?.('Original-NVM lesen');
-  if(!await nvmScan({expertRead:true,fastBleRead:true,skipDisplayProfile:true,onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup()||!current())throw Error('Original-NVM für Schnellstart nicht bestätigt. Sensorverbindung prüfen.');
+  if(!await nvmScan({expertRead:true,fastBleRead:true,skipDisplayProfile:true,onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup()||!current())throw Error('Original-NVM für Schnellstart nicht bestätigt. '+($('backupMsg')?.textContent||'Sensorverbindung prüfen.'));
   const words=st.nvmBackup;
   // Working RAM mappings already used by calibration, boot, output and alarm paths.
   const pairs=[...CAL.PROFILE_REGS,[6,17],[8,18],[10,19],[12,20],[16,22],[0x6A,30],...CAL_REGS.map((a,i)=>[a,31+i]),...[0x9C,0x9E,0xA0,0xA2,0xA4,0xA6,0xA8,0xAA].map((a,i)=>[a,55+i])];

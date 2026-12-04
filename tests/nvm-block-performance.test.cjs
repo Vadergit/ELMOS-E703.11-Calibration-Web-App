@@ -20,13 +20,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
      return '# NVM READ BLOCK START='+start+' COUNT=8 UID='+(mode==='bad-uid'?'000000000000':uid)+' WORDS='+words;
     };
     const read=new Function('st','debugTrace','readReg','nvmReadWord','debugRead','exchange',src.slice(start,end)+';return readProgramNvmImage;')(st,debugTrace,readReg,nvmReadWord,debugRead,exchange);
-    if(mode==='ok'||mode==='legacy'){
+    if(transport==='usb'||mode==='ok'||mode==='legacy'){
      assert.deepEqual(await read((i,v)=>seen.push([i,v])),Array.from({length:64},(_,i)=>i));
-     assert.equal(seen.length,64);assert.equal(commands.length,mode==='legacy'?0:9);
-     if(mode==='ok')assert.equal(commands[0],'NVM DISARM');
+     assert.equal(seen.length,64);assert.equal(commands.length,transport==='usb'||mode==='legacy'?0:9);
+     if(transport==='ble'&&mode==='ok')assert.equal(commands[0],'NVM DISARM');
     }else await assert.rejects(read());
    }
   }
-  console.log(file+': USB/BLE complete read, legacy fallback, invalid UID, incomplete data, disconnect and disarm failure checked');
+  console.log(file+': USB single-word fallback, BLE complete block read, legacy fallback, invalid UID, incomplete data, disconnect and disarm failure checked');
  }
 })().catch(error=>{console.error(error);process.exitCode=1});

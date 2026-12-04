@@ -1,3 +1,8 @@
+## v0.7.411 – USB-NVM-Kompatibilität
+
+- USB-Blocklesung nach Hardwarebefund v0.40 (Stillstand bei 8/64) in der Web-App vorläufig deaktiviert. USB nutzt wieder den bewährten Einzelwortpfad, BLE behält alle Blocklesungen. Keine automatische Wiederholung nach Timeout, keine Änderung an NVM-Schreibschutz oder CRC-Prüfungen.
+- Fehlermeldung beim Abgleich-Schnellstart enthält den eigentlichen NVM-Lesefehler und bei Blocklesung die betroffenen Wortindizes. Regressionstest prüft USB-Fallback auch bei gemeldeter USB-Block-Capability.
+
 ## v0.7.410 – NVM- und Messperformance
 
 - Blocklesung für normale NVM-Scans inklusive Vorschau und Neustartprüfung sowie 64-Wort-Vergleiche vor und nach Programmierung/Factory-Reset. Explizite Schreibsperre vor Programmier-Blocklesung. Einzelwort-Verifikation unmittelbar nach Schreiben sowie CRC-, UID-, Boot- und Gesamtvergleiche bleiben erhalten. Lab-Sonderpfade unverändert.
