@@ -198,7 +198,7 @@ const ELMOS_GUIDED=(()=>{
     '</div></section>'+
    '<div id="gwLogPage" class="gw-page gw-logger-page" hidden></div>'+
    '<dialog id="gwPresetDialog" aria-labelledby="gwPresetTitle"><div class="gw-preset-dialog-heading"><h3 id="gwPresetTitle">Sensor-Presets</h3><button id="gwPresetClose" type="button">Schliessen</button></div><div class="gw-fields gw-3" id="gwConfigFields"></div><div id="gwConfigSource"></div><div id="gwConfigGroups"></div><div class="gw-panel-actions" id="gwConfigActions"></div><div id="gwConfigEffect"></div><div id="gwConfigStatus"></div></dialog>'+
-   '<div id="gwMessage" class="gw-alert" role="status" hidden></div><div id="gwStartRecovery" class="gw-panel-actions" hidden><button id="gwStartRetry" class="primary" type="button">Erneut versuchen</button><button id="gwStartCancel" type="button">Abbrechen</button><button id="gwStartDiagnose" type="button">Verbindung &amp; Diagnose</button></div><footer class="gw-footer"><small id="gwFooterHint">E703.11 · Kalibrierassistent</small><div class="gw-actions"><button id="gwTasks" type="button" hidden>Zur Aufgabenübersicht</button><button id="gwPrevious" type="button">Zurück</button><button id="gwNext" class="primary" type="button">Weiter</button><button id="gwOutputSkipAlarm" class="primary" type="button" hidden disabled>Ohne Alarm- und Fehleränderung weiter zum NVM</button></div></footer></main></div>';
+   '<div id="gwMessage" class="gw-alert" role="status" hidden></div><div id="gwStartRecovery" class="gw-panel-actions" hidden><button id="gwStartRetry" class="primary" type="button">Erneut versuchen</button><button id="gwStartCancel" type="button">Abbrechen</button><button id="gwStartDiagnose" type="button">Verbindung &amp; Diagnose</button></div><footer class="gw-footer"><small id="gwFooterHint">E703.11 · Kalibrierassistent</small><div class="gw-actions"><button id="gwTasks" class="guided-home-top" type="button" hidden title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button><button id="gwPrevious" type="button">Zurück</button><button id="gwNext" class="primary" type="button">Weiter</button><button id="gwOutputSkipAlarm" class="primary" type="button" hidden disabled>Ohne Alarm- und Fehleränderung weiter zum NVM</button></div></footer></main></div>';
  }
  function build(){
   root=$('guidedWorkspace');
@@ -318,7 +318,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionLog').addEventListener('click',()=>guidedConnectionDiagnostic('export'));
   $('gwConnectionMagicConfirm').addEventListener('change',renderConnectionStatus);
   $('gwConnectionMagic').addEventListener('click',()=>guidedConnectionDiagnostic('magic'));
-  $('gwTasks').addEventListener('click',returnToTasks);
+  $('gwTasks').addEventListener('click',()=>window.ELMOS_HOME_NAVIGATION?.requestHome?.());
   $('gwAfeReset').addEventListener('click',()=>{
    afeStatsStart=Date.now();afeGainSignature='';
    updateUI();
@@ -1471,7 +1471,7 @@ const ELMOS_GUIDED=(()=>{
   if(stage===9){if(!s.nvmDone){msg('Noch kein erfolgreicher NVM-Schreibvorgang bestätigt.','warn');return}goto(10);return}
  }
  async function returnToTasks(){
-  if(nextSensorBusy)return;
+  if(nextSensorBusy)return false;
   nextSensorBusy=true;
   const pending=nextSensorPending;
   try{
@@ -1481,8 +1481,10 @@ const ELMOS_GUIDED=(()=>{
    plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;latestCapture=null;lastCaptureRenderKey=null;
    goto(0);
    if(pending)msg(state().chip?'Serie beendet.':'Serie beendet. Aktuell wurde kein Sensor erkannt.',state().chip?'success':'warn');
+   return true;
   }catch(error){
    msg('Abgleich konnte nicht abgeschlossen werden: '+error.message,'error');
+   return false;
   }finally{nextSensorBusy=false;updateUI()}
  }
  async function prepareNextSensor(){
@@ -1653,7 +1655,12 @@ const ELMOS_GUIDED=(()=>{
   window.scrollTo({top:0,behavior:'auto'});
   return true;
  }
- function hasUnfinishedTask(){return !!(mode&&((stage>0&&stage!==10)||nextSensorPending))}
+ function hasVerifiedCompletion(){
+  if(!mode||stage!==10||nextSensorPending||connectionOpen)return false;
+  const s=state();
+  return !s.nvmBusy&&!s.connectionBusy&&ELMOS_GUIDED_PLAN.finishPresentation(s).verified;
+ }
+ function hasUnfinishedTask(){return !!(mode&&((stage>0&&(stage!==10||!hasVerifiedCompletion()))||nextSensorPending))}
  function hasPendingOperation(){return !!(mode&&(taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
  function onSensorReset({portDisconnected=false}={}){
   if(!mode||nextSensorPending)return;
@@ -1725,7 +1732,7 @@ const ELMOS_GUIDED=(()=>{
      $('calUnit').value!==plan.unit)return null;
   return {pCount:plan.pCount,tCount:plan.tCount,fitMode:plan.fitMode};
  }
- return {init,open,close,recoveryState,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
+ return {init,open,close,recoveryState,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
 })();
 if(typeof window!=='undefined')window.ELMOS_GUIDED=ELMOS_GUIDED;
 if(typeof document!=='undefined'){
