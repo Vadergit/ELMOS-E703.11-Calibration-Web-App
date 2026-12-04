@@ -247,7 +247,7 @@ const ELMOS_ARCHIVE=(()=>{
   if(!meta.online)throw Error('Zuerst Sensor verbinden');
   const id=makeId();
   const label=String(metadata?.label||'').trim().slice(0,120)||null;
-  const nearest=S.records.filter(r=>r.chipUID===meta.uid&&r.type==='calibration')
+  const nearest=S.records.filter(r=>r.chipUID===meta.uid&&r.type==='calibration'&&C.hasMeaningfulData(r))
    .sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
   S.record={format:C.FORMAT,schemaVersion:C.VERSION,id,type,startedAt:iso(),endedAt:null,
    status:'running',label,chipUID:meta.uid||null,customUID:meta.customUID||null,
@@ -533,7 +533,7 @@ const ELMOS_ARCHIVE=(()=>{
   try{
    if(!await permitted(false)){note('Archivordner erneut freigeben, um Dateien einzulesen.',true);return}
    const all=[];
-   let corrupt=0,hiddenEmpty=0;
+   let corrupt=0;
    for await(const [name,handle] of S.dir.entries()){
     if(handle.kind!=='file'||!name.toLowerCase().endsWith('.json'))continue;
     try{
@@ -541,8 +541,7 @@ const ELMOS_ARCHIVE=(()=>{
      if(file.size>12*1024*1024)continue;
      const parsed=JSON.parse(await file.text());
      if(C.valid(parsed)){
-      // Preserve existing disk files; only hide empty old sessions.
-      if(!C.hasMeaningfulData(parsed)){hiddenEmpty++;continue}
+      // Keep all valid existing files available for the explicit archive filter.
       parsed._archiveName=name;all.push(parsed);
      }
      else if(/^ELMOS_\d{8}_\d{6}_[A-Z0-9]+_[a-f0-9-]{8,}\.json$/i.test(name))corrupt++;
@@ -552,9 +551,7 @@ const ELMOS_ARCHIVE=(()=>{
    S.resultsCache.clear();
    S.selection=S.selection.filter(id=>S.records.some(r=>r.id===id));
    renderList();
-   note(all.length+' '+(all.length===1?ui('gültiges Prüfprotokoll','valid test report'):ui('gültige Prüfprotokolle','valid test reports'))+
-    ' '+ui('geladen','loaded')+
-    (hiddenEmpty?' · '+hiddenEmpty+' '+ui('leere Altprotokolle ausgeblendet (Dateien unverändert)','empty legacy records hidden (files unchanged)'):'')+
+   note(ui('Archivordner eingelesen','Archive folder loaded')+
     (corrupt?' · '+corrupt+' '+ui('ungültige ELMOS-Dateien prüfen','invalid ELMOS files to review'):'')+'.');
   }catch(e){note('Archiv nicht lesbar: '+e.message,true)}
  }
@@ -619,27 +616,44 @@ const ELMOS_ARCHIVE=(()=>{
   hint.hidden=field!=='userId';
   hint.textContent=invalid?'User-ID: ganze Zahl 0–65535 oder Hex mit 0x.':'Exakte NVM-User-ID, dezimal oder hex. Bei ID-Wechsel werden beide gespeicherten IDs gefunden.';
  }
+ // Archive visibility is independent of storage and recovery.
+ function regularArchiveRecord(r){
+  const status=C.displayStatus(r);
+  if(!['completed','failed'].includes(status)||!C.hasMeaningfulData(r))return false;
+  // A calibration must contain captured points, not just AFE or register changes.
+  if(r.type==='calibration')return (r.events||[]).some(e=>e.kind==='calibration_point');
+  return true;
+ }
+ function archiveScope(status=$('archiveFilterStatus')?.value||'regular'){
+  return S.records.filter(r=>{
+   if(status==='regular'||status==='completed'||status==='failed')return regularArchiveRecord(r);
+   return true;
+  });
+ }
  function filtered(){
   const term=$('archiveSearch')?.value||'';
   const field=$('archiveSearchField')?.value||'all';
   const type=$('archiveFilterType')?.value||'all';
-  const status=$('archiveFilterStatus')?.value||'all';
-  return S.records.filter(r=>(type==='all'||r.type===type)&&
-   (status==='all'||C.displayStatus(r)===status)&&C.matchesArchiveSearch(r,field,term,field==='all'?readable(r):''));
+  const status=$('archiveFilterStatus')?.value||'regular';
+  return archiveScope(status).filter(r=>(type==='all'||r.type===type)&&
+   (status==='regular'||status==='all'||C.displayStatus(r)===status)&&C.matchesArchiveSearch(r,field,term,field==='all'?readable(r):''));
  }
  function renderList(){
   const root=$('archiveRows');if(!root)return;
   const listScroll=root.scrollTop;
   root.replaceChildren();
   const list=filtered();
-  text('archiveCount',list.length+' / '+S.records.length+' Dateien');
+  const scope=archiveScope();
+  const visibleIds=new Set(scope.map(r=>r.id));
+  S.selection=S.selection.filter(id=>visibleIds.has(id));
+  text('archiveCount',list.length+' / '+scope.length+' Dateien');
   const summary=$('archiveOverview');
   if(summary){
    summary.replaceChildren(
-    kpi('Protokolle',num(S.records.length,0),'Im gewählten Ordner'),
-    kpi('Abgleiche',num(S.records.filter(r=>r.type==='calibration').length,0),'Kalibrierungen'),
-    kpi('Messungen',num(S.records.filter(r=>['testlog','verification'].includes(r.type)).length,0),'Tests / Nachmessungen'),
-    kpi('Auffälligkeiten',num(S.records.filter(r=>{
+    kpi('Protokolle',num(scope.length,0),'Aktive Ergebnisansicht'),
+    kpi('Abgleiche',num(scope.filter(r=>r.type==='calibration').length,0),'Kalibrierungen'),
+    kpi('Messungen',num(scope.filter(r=>['testlog','verification'].includes(r.type)).length,0),'Tests / Nachmessungen'),
+    kpi('Auffälligkeiten',num(scope.filter(r=>{
      const x=ANALYSIS.overview(r);return x.errors||x.failedAttempts||
       ['failed','interrupted','incomplete'].includes(C.displayStatus(r));
     }).length,0),'Fehler oder unvollständig')
@@ -1825,7 +1839,7 @@ const ELMOS_ARCHIVE=(()=>{
   '<select id="archiveSearchField" aria-label="Suchfeld"><option value="all">Suchen in: Alle Felder</option><option value="userId">User-ID (NVM) · exakt</option><option value="chipUid">Chip-UID (48 Bit)</option><option value="protocolId">Protokoll-ID (UUID)</option><option value="name">Name / Produkt / Datei</option><option value="date">Datum</option><option value="board">Adapter / Board / Firmware</option><option value="version">Softwareversion</option><option value="operator">Prüfer / Kürzel</option></select>'+
   '<input id="archiveSearch" type="search" aria-label="Suchbegriff" placeholder="Name, UID, Datum, Board oder Softwareversion"><small id="archiveSearchHint" class="ar-muted" role="status" hidden></small>'+
   '<select id="archiveFilterType"><option value="all">Alle Protokolltypen</option><option value="testlog">Test / Logging</option><option value="calibration">Kalibrierung</option><option value="verification">Nachmessung</option><option value="output">Ausgang</option></select>'+
-  '<select id="archiveFilterStatus"><option value="all">Alle Ergebnisse</option><option value="completed">Abgeschlossen</option><option value="failed">Fehlerhaft</option><option value="incomplete">Unvollständig</option><option value="interrupted">Unterbrochen</option><option value="aborted">Abgebrochen</option></select></div>'+
+  '<select id="archiveFilterStatus" aria-label="Ergebnisfilter"><option value="regular">Reguläre Ergebnisse</option><option value="all">Alle inkl. unvollständige</option><option value="completed">Abgeschlossen</option><option value="failed">Fehlerhaft</option><option value="incomplete">Unvollständig</option><option value="interrupted">Unterbrochen</option><option value="aborted">Abgebrochen</option></select></div>'+
   '<p class="ar-file-hint">Zwei Messdateien mit den Auswahlfeldern markieren und direkt vergleichen.</p><div class="ar-buttons"><button id="archiveCompare" disabled>0 von 2 Dateien markiert</button></div>'+
   '<div id="archiveRows" class="ar-rows"></div></div><div id="archiveDetails" class="ar-details"><div class="ar-details-placeholder"><h3>Messdatei auswählen</h3><p>Rechts erscheinen Messresultate, Gerätedaten, Signalverlauf und wichtige Ereignisse. Für den Direktvergleich links zwei Dateien markieren.</p></div></div></div>';
  }
@@ -1913,7 +1927,13 @@ const ELMOS_ARCHIVE=(()=>{
 
   $('archiveSearch').addEventListener('input',()=>{syncArchiveSearchField();renderList()});
   $('archiveSearchField').addEventListener('change',()=>{syncArchiveSearchField();renderList();$('archiveSearch').focus()});
-  for(const id of ['archiveFilterType','archiveFilterStatus'])$(id).addEventListener('change',renderList);
+  $('archiveFilterType').addEventListener('change',renderList);
+  $('archiveFilterStatus').addEventListener('change',()=>{
+   // Close previously opened details/comparison when switching visibility scope.
+   S.showDetails=null;++S.detailsToken;
+   $('archiveDetails').replaceChildren(section('Messdatei auswählen','Links ein Protokoll auswählen oder zwei Dateien vergleichen.'));
+   renderList();
+  });
   $('archiveCompare').addEventListener('click',compare);
   modeUI();preview();renderActive();renderList();refreshDetectedCalibrationTool();
   void refreshFolderSettings();
