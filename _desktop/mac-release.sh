@@ -14,7 +14,7 @@ esac
   exit 1
 }
 require_developer_id() {
-  codesign --verify --strict -R "anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" "$1"
+  codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" "$1"
   local signature
   signature=$(codesign -dv --verbose=4 "$1" 2>&1)
   grep -q '^Authority=Developer ID Application:' <<< "$signature"
