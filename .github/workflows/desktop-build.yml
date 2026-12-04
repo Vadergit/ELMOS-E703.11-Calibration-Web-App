@@ -24,8 +24,6 @@ jobs:
       matrix:
         include:
           - {os: windows-latest, arch: x64, platform: win}
-          - {os: macos-15-intel, arch: x64, platform: mac}
-          - {os: macos-15, arch: arm64, platform: mac}
           - {os: ubuntu-24.04, arch: x64, platform: linux}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
@@ -36,18 +34,23 @@ jobs:
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
-      - uses: actions/checkout@v4
+      - &checkout
+        uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - &node
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install pinned direct build dependencies
+      - &install
+        name: Install pinned direct build dependencies
         run: npm install --no-audit --no-fund
-      - name: Stage the exact Main snapshot and offline firmware libraries
+      - &stage
+        name: Stage the exact Main snapshot and offline firmware libraries
         run: npm run stage
-      - name: Static server tests and syntax
+      - &unit
+        name: Static server tests and syntax
         run: |
           node --check main.cjs
           node --check stage.cjs
@@ -59,40 +62,62 @@ jobs:
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
           xvfb-run -a npm run smoke
-      - name: Smoke test Electron (Windows and macOS)
-        if: runner.os != 'Linux'
+      - name: Smoke test Electron (Windows)
+        if: runner.os == 'Windows'
         run: npm run smoke
       - name: Package without publishing
         run: npm run dist -- --${{ matrix.platform }} --${{ matrix.arch }}
-      - name: Verify and smoke test the actual macOS DMG package
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          dmg="$(find dist -maxdepth 1 -name '*.dmg' -print -quit)"
-          test -n "$dmg"
-          hdiutil verify "$dmg"
-          mount="$(mktemp -d)"
-          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount" 2>/dev/null || true' EXIT
-          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount"
-          bundle="$mount/ELMOS Calibration Studio.app"
-          test -d "$bundle"
-          codesign --verify --deep --strict --verbose=2 "$bundle"
-          codesign -dv --verbose=4 "$bundle" 2>&1 | tee mac-signature.txt
-          grep -q 'Signature=adhoc' mac-signature.txt
-          "$bundle/Contents/MacOS/ELMOS Calibration Studio" --desktop-smoke
-      - name: Collect versioned installers and provenance
+      - &collect
+        name: Collect versioned installers and provenance
         run: |
           mkdir -p release-files
           node -e "const f=require('fs'),p=require('path'),c=require('crypto');const files=f.readdirSync('dist').filter(n=>/\.(exe|dmg|AppImage|deb)$/.test(n));if(!files.length)throw Error('No installers');for(const n of files)f.copyFileSync(p.join('dist',n),p.join('release-files',n));const suffix='${{ matrix.platform }}-${{ matrix.arch }}';f.copyFileSync('web/desktop-build-info.json','release-files/build-info-'+suffix+'.json');f.copyFileSync('package-lock.json','release-files/dependency-lock-'+suffix+'.json');f.writeFileSync('release-files/SHA256SUMS-'+suffix+'.txt',files.map(n=>c.createHash('sha256').update(f.readFileSync(p.join('release-files',n))).digest('hex')+'  '+n).join('\n')+'\n')"
-      - uses: actions/upload-artifact@v4
+      - &upload
+        uses: actions/upload-artifact@v4
         with:
           name: installers-beta-${{ matrix.platform }}-${{ matrix.arch }}
           path: _desktop/release-files/*
           if-no-files-found: error
           retention-days: 30
+  build-macos:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Vadergit/ELMOS-E703.11-Calibration-Web-App'
+    environment: macos-signing
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15-intel, arch: x64, platform: mac}
+          - {os: macos-15, arch: arm64, platform: mac}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 85
+    defaults:
+      run:
+        working-directory: _desktop
+        shell: bash
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *stage
+      - *unit
+      - name: Sign and notarize the application and DMG
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_PEM: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash mac-release.sh package ${{ matrix.arch }}
+      - name: Verify the DMG and run the contained and installed app
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash mac-release.sh verify ${{ matrix.arch }}
+      - *collect
+      - *upload
   release:
     if: github.ref == 'refs/heads/main' && inputs.publish
-    needs: build
+    needs: [build, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

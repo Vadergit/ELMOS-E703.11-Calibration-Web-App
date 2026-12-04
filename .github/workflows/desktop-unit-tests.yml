@@ -2,7 +2,7 @@ name: Desktop wrapper unit tests
 on:
   push:
     branches: [main]
-    paths: ['_desktop/**', '.github/workflows/desktop-unit-tests.yml']
+    paths: ['_desktop/**', '.github/workflows/desktop-unit-tests.yml', '.github/workflows/desktop-build.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,4 +19,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check main.cjs && node --check updates.cjs && npm test
+      - run: node --check main.cjs && node --check stage.cjs && node --check updates.cjs && bash -n mac-release.sh && npm test

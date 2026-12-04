@@ -5,6 +5,11 @@ const {start,ORIGIN}=require('./server.cjs');
 const updates=require('./updates.cjs');
 const ONLINE='https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/';
 const smoke=process.argv.includes('--desktop-smoke');
+if(smoke){
+ const profile=process.env.DESKTOP_SMOKE_PROFILE||fs.mkdtempSync(path.join(app.getPath('temp'),'elmos-smoke-'));
+ app.setPath('userData',profile);
+ if(!process.env.DESKTOP_SMOKE_PROFILE)process.on('exit',()=>fs.rmSync(profile,{recursive:true,force:true}));
+}
 if(smoke)setTimeout(()=>{console.error('Desktop smoke timed out');app.exit(1);},45000).unref();
 let main,server,blocker,info;
 const trusted=url=>{try{return new URL(url).origin===ORIGIN;}catch{return false;}};
@@ -113,8 +118,25 @@ async function runSmoke(win){
   await new Promise(r=>setTimeout(r,250));
  }while(Date.now()<deadline);
  if(!(result.version===info.webVersion&&result.secure&&result.serial&&result.directory&&result.guided&&result.isolated))throw Error('Desktop smoke failed: '+JSON.stringify(result));
- const firmware=await win.webContents.executeJavaScript("Promise.all([fetch('./firmware/releases/esp32-c3/v0.29-combined/manifest.json').then(r=>r.ok),fetch('./desktop-vendor/esptool.js',{method:'HEAD'}).then(r=>r.ok),fetch('./wiki.html').then(r=>r.ok)]).then(a=>a.every(Boolean))");
- if(!firmware)throw Error('Offline assets missing');
+ const persisted=process.env.DESKTOP_SMOKE_PERSISTED==='1';
+ const offline=await win.webContents.executeJavaScript(`(async()=>{
+  const key='elmos-desktop-smoke';
+  const storage=${persisted}?localStorage.getItem(key)==='ready':true;
+  localStorage.setItem(key,'ready');
+  window.ELMOS_ARCHIVE.open();
+  const archive=!document.getElementById('archiveWorkspace').hidden;
+  window.ELMOS_ARCHIVE.close();
+  const assets=await Promise.all([
+   'firmware/releases/esp32-c3/v0.31-combined/manifest.json',
+   'firmware/releases/pro-micro/v0.29/pro-micro-16mhz.hex',
+   'desktop-vendor/esptool.js','wiki.html','wiki-en.html','theme.css'
+  ].map(url=>fetch(url,{method:'HEAD'}).then(response=>response.ok)));
+  const blocked=await fetch('https://example.invalid/').then(()=>false,()=>true);
+  return {storage:storage&&localStorage.getItem(key)==='ready',archive,
+   theme:!!document.documentElement.dataset.themePreset,assets:assets.every(Boolean),blocked};
+ })()`);
+ if(!Object.values(offline).every(Boolean))throw Error('Desktop offline smoke failed: '+JSON.stringify(offline));
+ result={...result,...offline};
  console.log('Desktop smoke passed: '+JSON.stringify(result));app.exit(0);
 }
 if(!app.requestSingleInstanceLock())app.quit();

@@ -55,11 +55,12 @@
         "dmg"
       ],
       "category": "public.app-category.developer-tools",
-      "identity": "-",
       "hardenedRuntime": true,
       "entitlements": "entitlements.beta.mac.plist",
       "entitlementsInherit": "entitlements.beta.mac.plist",
-      "notarize": false
+      "notarize": true,
+      "type": "distribution",
+      "forceCodeSigning": true
     },
     "linux": {
       "target": [
@@ -67,7 +68,10 @@
       ],
       "category": "Utility"
     },
-    "publish": null
+    "publish": null,
+    "dmg": {
+      "sign": true
+    }
   },
   "homepage": "https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/",
   "repository": {
