@@ -17,6 +17,37 @@ const ELMOS_ARCHIVE=(()=>{
  const clone=x=>JSON.parse(JSON.stringify(x));
  const makeId=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'id-'+Date.now()+'-'+Math.random().toString(36).slice(2);
  const safe=x=>x&&typeof x==='object'?clone(x):x;
+ // Desktop-only handle adapter; the online build continues using the browser API.
+ const native=window.ELMOS_DESKTOP_ARCHIVE;
+ function nativeFolder(d){
+  if(!d)return null;
+  const id=d.id;
+  function fileHandle(name){
+   return {kind:'file',name,
+    async getFile(){
+     const meta=await native.stat(id,name,false);
+     return {name,size:meta.size,lastModified:meta.lastModified,text:()=>native.read(id,name)};
+    },
+    async createWritable(options={}){
+     let offset=options.keepExistingData?(await native.stat(id,name,false)).size:null;
+     let closed=false,parts=[];
+     const check=()=>{if(closed)throw Error('Archivdatei ist bereits geschlossen.');};
+     return {
+      async seek(position){check();if(parts.length||offset===null||position!==offset)throw Error('Nur Anhängen am Dateiende wird unterstützt.');},
+      async write(value){check();if(typeof value!=='string')throw Error('Ungültige Archivdaten.');parts.push(value);},
+      async close(){check();await native.write(id,name,parts.join(''),offset);closed=true;parts=[];},
+      async abort(){closed=true;parts=[];}
+     };
+    }
+   };
+  }
+  return {kind:'directory',name:d.name,path:d.path,
+   async queryPermission(options={}){try{return await native.permission(id,options.mode==='readwrite',false);}catch{return 'denied';}},
+   requestPermission(options={}){return native.permission(id,options.mode==='readwrite',true);},
+   async getFileHandle(name,options={}){await native.stat(id,name,!!options.create);return fileHandle(name);},
+   async *entries(){for(const name of await native.entries(id))yield [name,fileHandle(name)];}
+  };
+ }
  async function db(){
   return new Promise((resolve,reject)=>{
    if(!window.indexedDB)return reject(Error('IndexedDB nicht verfügbar'));
@@ -27,6 +58,7 @@ const ELMOS_ARCHIVE=(()=>{
   });
  }
  async function remembered(action,value,key='folder'){
+  if(native&&key==='folder')return action==='read'?nativeFolder(await native.restore()):undefined;
   const d=await db();
   return new Promise((resolve,reject)=>{
    const t=d.transaction('settings',action==='read'?'readonly':'readwrite');
@@ -55,22 +87,23 @@ const ELMOS_ARCHIVE=(()=>{
    summary=$('settingsArchivePathSummary'),choose=$('settingsArchiveChoose'),
    selected=!!S.dir,hasPath=!!S.pathLabel;
   if(input){
-   input.disabled=!selected;
+   input.disabled=!selected||!!native;
    if(!input.matches?.(':focus'))input.value=S.pathLabel||'';
   }
-  if(button)button.disabled=!selected;
+  if(button)button.disabled=!selected||!!native;
   if(choose)choose.textContent=selected?ui('Ändern','Change'):ui('Auswählen','Select');
-  if(details){details.hidden=!selected;if(!selected)details.open=false}
+  if(details){details.hidden=!selected||!!native;if(!selected||native)details.open=false}
   if(summary)summary.textContent=hasPath?ui('Pfad bearbeiten','Edit path'):ui('Pfad hinterlegen','Add full path');
   if(hint){
    hint.dataset.saved=hasPath?'true':'false';
    hint.hidden=!hasPath;
    hint.textContent=hasPath?
-    ui('Pfad (manuell): ','Path (manual): ')+S.pathLabel:'';
+    (native?ui('Speicherort: ','Storage location: '):ui('Pfad (manuell): ','Path (manual): '))+S.pathLabel:'';
    hint.title=hasPath?S.pathLabel:'';
   }
  }
  async function saveFolderPathLabel(){
+  if(native)throw Error(ui('Speicherort über die native Ordnerauswahl ändern.','Change the storage location using the native folder picker.'));
   if(!S.dir)throw Error(ui('Bitte zuerst einen Archivordner auswählen.','Please select an archive folder first.'));
   const input=$('settingsArchivePathInput');
   const path=String(input?.value||'').trim().slice(0,500);
@@ -88,6 +121,7 @@ const ELMOS_ARCHIVE=(()=>{
   return true;
  }
  async function loadFolderPathLabel(dir,revision){
+  if(native){if(S.dir===dir&&revision===folderSelectionRevision){S.pathLabel=dir.path||'';syncFolderPathLabel();}return;}
   let entry=null;
   try{entry=await remembered('read',undefined,'folder-display-path')}catch(_){}
   if(S.dir!==dir||revision!==folderSelectionRevision)return;
@@ -108,7 +142,7 @@ const ELMOS_ARCHIVE=(()=>{
    if(grant)grant.hidden=true;
    return;
   }
-  label.textContent=dir.name;
+  label.textContent=native?dir.path:dir.name;
   accessLabel.textContent=ui('Berechtigung wird geprüft …','Checking permission …');
   let access='prompt';
   try{access=await dir.queryPermission({mode:'readwrite'})}catch(_){}
@@ -128,24 +162,24 @@ const ELMOS_ARCHIVE=(()=>{
  }
  async function chooseFolder(){
   if(folderBusy())throw Error(ui('Eine Aufzeichnung läuft. Bitte zuerst abschliessen, bevor du den Speicherort änderst.','Finish the active recording before changing the storage folder.'));
-  if(!window.isSecureContext||typeof window.showDirectoryPicker!=='function')
+  if(!native&&(!window.isSecureContext||typeof window.showDirectoryPicker!=='function'))
    throw Error(ui('Ordnerzugriff benötigt Chrome oder Edge über HTTPS bzw. localhost.','Folder access requires Chrome or Edge over HTTPS or localhost.'));
   // Open the native folder picker immediately in the click gesture.
-  const dir=await window.showDirectoryPicker({id:'elmos-archive',mode:'readwrite'});
+  const dir=native?nativeFolder(await native.choose()):await window.showDirectoryPicker({id:'elmos-archive',mode:'readwrite'});
   if(folderBusy())throw Error(ui('Während der Ordnerwahl wurde eine Messung gestartet. Der Speicherort bleibt unverändert.','Recording started during folder selection. The storage folder remains unchanged.'));
   ++folderSelectionRevision;
   S.dir=dir;S.folderName=dir.name;
-  S.pathLabel=''; // A different directory must never inherit a stale path label.
+  S.pathLabel=native?dir.path:''; // A different directory must never inherit a stale path label.
   S.records=[];S.selection=[];S.showDetails=null;S.resultsCache.clear();
   renderList();
   text('archiveFolder',dir.name+' · '+ui('lokaler Ordner','local folder'));
   void refreshFolderSettings();
   try{
-   await remembered('write',dir);
-   await remembered('write',{folderName:dir.name,path:''},'folder-display-path');
+   if(!native){await remembered('write',dir);
+   await remembered('write',{folderName:dir.name,path:''},'folder-display-path');}
   }catch(_){/* Persistence is optional; path label remains empty. */}
   note(ui('Archivordner ausgewählt. Andere Dateien bleiben unverändert.','Archive folder selected. Other files remain unchanged.'));
-  text('settingsMsg',ui('Speicherort: ','Storage folder: ')+dir.name);
+  text('settingsMsg',ui('Speicherort: ','Storage folder: ')+(native?dir.path:dir.name));
   await refresh();
   void refreshFolderSettings();
   return dir;
@@ -176,7 +210,7 @@ const ELMOS_ARCHIVE=(()=>{
    const finish=(ok)=>{if(settled)return;settled=true;dialog.close();dialog.remove();if(ok)resolve(true);else reject(Error('Archivordner nicht freigegeben. Vorgang wurde nicht gestartet.'));};
    const run=async(action)=>{if(busy)return;busy=true;choose.disabled=grant.disabled=cancel.disabled=true;error.textContent='';
     try{await action();if(!await permitted(false))throw Error('Schreibzugriff für den Archivordner fehlt.');finish(true);}
-    catch(e){error.textContent=e?.name==='AbortError'?'Ordnerwahl abgebrochen. Bitte einen Ordner auswählen oder den Vorgang abbrechen.':String(e?.message||e);}
+    catch(e){error.textContent=e?.name==='AbortError'?(native?'Ordnerwahl abgebrochen. Bitte einen Ordner auswählen oder den Vorgang abbrechen.':'Ordnerwahl abgebrochen oder Zugriff verweigert. Bitte einen anderen Ordner auswählen oder die Berechtigung prüfen.'):String(e?.message||e);}
     finally{busy=false;choose.disabled=grant.disabled=cancel.disabled=false;grant.hidden=!S.dir;if(S.dir)grant.textContent='«'+S.dir.name+'» freigeben';}
    };
    choose.addEventListener('click',()=>run(chooseFolder));
