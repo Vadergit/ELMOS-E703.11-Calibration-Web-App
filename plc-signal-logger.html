@@ -11,7 +11,7 @@
 <style>
 .logger-toolbar{margin:0 0 8px}.logger-toolbar .primary{font-weight:700;padding:12px 18px}
 .logger-status{margin:8px 0 12px;overflow-wrap:anywhere}
-.logger-hint{font-size:.88em;margin:8px 0 0}
+.logger-hint{font-size:.88em;margin:8px 0 0}.scope-readout{font:13px ui-monospace,monospace;line-height:1.6;padding:8px 10px;border:1px solid #94a3b855;border-radius:6px;overflow-wrap:anywhere;min-height:36px}.scope-legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;margin:8px 0}.scope-legend span{display:flex;align-items:center;gap:6px}.scope-legend i{display:inline-block;width:14px;height:12px;border:1px solid currentColor;border-radius:2px}.scope-legend .tx{background:#2563eb}.scope-legend .rx{background:#b45309}.scope-legend .idle{background:#64748b}#frame{max-width:min(100%,420px)}#scope{cursor:crosshair}#cursor{font-size:.9em}.logger-hint summary{cursor:pointer}
 .controls [hidden]{display:none!important}
 details.logger-expert>summary,details.logger-extra>summary{cursor:pointer;font-weight:600}
 details.logger-expert[open]>summary,details.logger-extra[open]>summary{margin-bottom:12px}
@@ -29,13 +29,13 @@ details.logger-expert[open]>summary,details.logger-extra[open]>summary{margin-bo
 <section aria-label="Aufzeichnung">
 <div class="controls logger-toolbar"><button id="record" class="primary">▶ Aufzeichnung starten</button><button id="export" disabled>↓ JSON exportieren</button><button id="disconnect" disabled>USB trennen</button><progress id="progress" value="0" max="1" aria-label="Fortschritt"></progress></div>
 <p id="status" class="logger-status" role="status" aria-live="polite">Bereit · USB wird beim Start ausgewählt. Firmware V0.41.3 erforderlich.</p>
-<p class="notice logger-hint">Sensor normal anschliessen. Vor der Aufnahme Abgleichdaten sichern und Programmer im Kalibrator trennen. Der Sensor wird einmal neu gestartet; RAM-Daten können verloren gehen. Keine NVM-Programmierung. Bluetooth darf den Programmer nicht gleichzeitig beanspruchen.</p>
+<details class="notice logger-hint"><summary>Hinweis: Sensor-Neustart · Abgleichdaten vorher sichern und Programmer trennen</summary><p>Sensor normal anschliessen. RAM-Daten können verloren gehen. Keine NVM-Programmierung. Bluetooth darf den Programmer nicht gleichzeitig beanspruchen.</p></details>
 </section>
 <section class="logger-scope"><h2>Signalverlauf</h2>
 <div class="controls"><label hidden>Versuch <select id="attempt"></select></label><label>Telegramm <select id="frame"><option value="">Gesamter Handshake</option></select></label><button id="previous" disabled aria-label="Vorheriges Telegramm">‹</button><button id="next" disabled aria-label="Nächstes Telegramm">›</button><button id="fit">Übersicht</button><button id="minus">Zoom −</button><button id="plus">Zoom +</button><label>Position <input id="pan" type="range" min="0" max="1000" value="0"></label></div>
-<canvas id="scope" width="1400" height="360" aria-label="Handshake Zeitdiagramm und digitale Flanken"></canvas>
-<p id="detail" role="status">Noch keine Aufnahme.</p><p id="cursor"></p>
-<p class="muted logger-hint">Übersicht: TX- und RX-Zeitabschnitte. Telegramm auswählen, um die tatsächlich aufgezeichneten digitalen Flanken zu sehen. Zwei Punkte anklicken für Δt. Keine analoge Spannungsmessung; kurze Flanken können fehlen.</p>
+<div class="scope-legend" aria-label="Signalbereiche"><span><i class="idle"></i>Vorlauf</span><span><i class="tx"></i>TX · Programmer</span><span><i class="rx"></i>RX-Fenster · Bus frei</span></div><canvas id="scope" width="1400" height="360" aria-label="Handshake Zeitdiagramm und digitale Flanken"></canvas>
+<p id="detail" role="status">Noch keine Aufnahme.</p><div id="scopeReadout" class="scope-readout"></div><p id="cursor"></p>
+<p class="muted logger-hint">Übersicht: TX- und RX-Zeitabschnitte. Telegramm auswählen, um die tatsächlich aufgezeichneten digitalen Flanken zu sehen. Mausrad: Zoom um den Cursor. Ziehen: Zeitachse verschieben. Über eine Flanke fahren: Zeit und Pulsbreite. Zwei Punkte anklicken: Δt mit Flankenfang. Keine analoge Spannungsmessung; kurze Flanken können fehlen.</p>
 <details class="logger-extra"><summary>Telegrammübersicht</summary><div id="frames" class="tablewrap"></div></details>
 </section>
 <section><h2>Automatische Kommunikationsanalyse</h2><div id="singleSummary" class="stats" aria-live="polite"></div><div id="diagnosis"></div>
@@ -44,4 +44,4 @@ details.logger-expert[open]>summary,details.logger-extra[open]>summary{margin-bo
 </section>
 <section><details id="validationDetails" class="logger-expert"><summary>Erweiterte Diagnose und Validierung · Expertenmodus</summary><p class="notice">Nur am Prüfplatz. Vergleich der Kommunikation mit und ohne GPIO4-Logging. Vier Sensor-Neustarts; RAM-Daten können verloren gehen. Abgleichdaten sichern, Auto-Reconnect gegebenenfalls deaktivieren und Programmer trennen. Keine NVM-Programmierung.</p><div class="controls"><button id="run">Vierfach-Validierung starten</button></div><div id="matrix" class="matrix"></div><p id="verdict" role="status"></p></details></section>
 <footer>Experimentelle digitale Aufzeichnung · Hardware-Validierung erforderlich · USB-Diagnose · keine Garantie lückenloser Flankenerfassung</footer>
-</main><script src="plc-handshake-core.js?v=main2"></script><script src="plc-handshake-stress-core.js?v=main1"></script><script src="plc-handshake.js?v=main3"></script></body></html>
+</main><script src="plc-handshake-core.js?v=main2"></script><script src="plc-handshake-stress-core.js?v=main1"></script><script src="plc-handshake.js?v=main4"></script></body></html>
