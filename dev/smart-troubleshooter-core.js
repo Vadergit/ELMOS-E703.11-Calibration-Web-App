@@ -2,8 +2,8 @@
 const SmartTroubleshooter=(function core(){
  const validUid=x=>/^[0-9A-F]{12}$/.test(x||'')&&(parseInt(x.slice(0,4),16)&0xFFF8)===0x0020&&!/^(?:0{8}|F{8})$/.test(x.slice(4));
  const fields=s=>Object.fromEntries([...s.matchAll(/\b([A-Z][A-Z0-9_]*)=([^\s]+)/g)].map(m=>[m[1],m[2]]));
- const hasError=s=>/^!/m.test(s);
- const parseAccess=s=>{const line=s.split(/\r?\n/).find(x=>x.startsWith('# PLC ACCESS ADDR='));const f=fields(line||'');return !hasError(s)&&/^(6C|7C|6D|7D)$/.test(f.ADDR||'')&&[25000,100000,125000,187500].includes(+f.BAUD)?{baud:+f.BAUD,addr:f.ADDR,ram:f.RAM_RECOVERY==='1'}:null};
+ const hasError=s=>/^\s*!/m.test(s);
+ const parseAccess=s=>{const line=s.split(/\r?\n/).find(x=>x.startsWith('# PLC ACCESS ADDR='));const f=fields(line||'');return !hasError(s)&&/^(6C|7C|6D|7D)$/.test(f.ADDR||'')&&/^[01]$/.test(f.RAM_RECOVERY||'')&&[25000,100000,125000,187500].includes(+f.BAUD)?{baud:+f.BAUD,addr:f.ADDR,ram:f.RAM_RECOVERY==='1'}:null};
  const parseDiag=s=>s.split(/\r?\n/).filter(x=>x.startsWith('# RX ')).map(x=>{const f=fields(x);return {rate:(+(x.match(/RX (\d+) kBd/)||[])[1]===187?187500:+(x.match(/RX (\d+) kBd/)||[])[1]*1000),addr:f.ADDR,level:+f.GPIO4,edges:+f.EDGES,result:f.RESULT,echo:f.ECHO,word:f.WORD}});
  const profiles=[[125000,1500,50,100,0,1,100,0,3],[125000,1500,50,1000,0,1,100,0,3],[100000,1000,100,1000,0,1,100,0,3],[187500,1000,50,1000,0,1,100,0,3],[125000,1500,25,1000,0,1,100,0,3],[125000,350,50,1000,0,1,100,0,3],[125000,1500,50,1000,0,0,100,0,3]];
  // Separate reference path: only programmer baud changes and CRC-protected register reads.
@@ -92,7 +92,7 @@ const SmartTroubleshooter=(function core(){
   return {classification,message,startup:s,ramPlc,temporaryPlc,analogMode,comparisons,ramPeriod:Number.isInteger(r['0E'])?hex(r['0E'],4):null,physicalAnalogVerified:false};
  }
  function cookieMarkers(raw){return raw.split(/\r?\n/).filter(l=>/^# (PLC_(?:BROADCAST_START|SYNC_STAGE|R5_HANDOFF|ADAPTIVE_START|ADAPTIVE_EARLY|LAB_PROMOTE)|LAB RUN)/.test(l)).slice(0,100);}
- async function diagnose(io,{cold=false,reference=false,lab=false}={}){
+ async function diagnose(io,{cold=false,reference=false,lab=false,expectedUid=null,forbiddenUid=null}={}){
   if(!cold)return observe(io,{scan:true});
   const steps=[];let access=null,uid=null,labEvidence=null,labTrials=[];
   const run=async(cmd,timeout)=>io.command(cmd,timeout);
@@ -106,6 +106,7 @@ const SmartTroubleshooter=(function core(){
    if(!a)return null;
    const ids=[];
    for(let i=0;i<3;i++){if(a.baud===125000||a.baud===187500){ids.push(await readUidCurrent(io,a.addr));}else{const r=await run('PLC_UID '+a.baud,6000);const u=(r.match(/# E70311 UID=([0-9A-F]{12})/)||[])[1];ids.push(!hasError(r)&&validUid(u)?u:null);}}
+   for(const id of ids.filter(Boolean)){if((expectedUid&&id!==expectedUid)||(forbiddenUid&&id===forbiddenUid))throw Error('Unerwartete Sensor-UID beim Start: '+id+'. Weitere Startversuche gestoppt.');}
    if(ids[0]&&ids.every(x=>x===ids[0]))return {...a,uid:ids[0],mode,cookieStages:cookieMarkers(raw)};
    io.note('UID nicht stabil',{ids});return null;
   };
@@ -118,6 +119,8 @@ const SmartTroubleshooter=(function core(){
     const evidence=signalEvidence(steps);
     const order=evidence.badCrc||evidence.edges?[1,4,2,3,0,5,6]:[0,1,5,4,2,3,6];
     for(const i of order){const p=profiles[i];const raw=await run('PLC LAB RUN '+p.join(' '),45000);const h=fields(raw.split(/\r?\n/).find(x=>x.startsWith('# LAB RUN ID='))||'');
+     if(h.ID&&h.NVM_WRITES!=='0')throw Error('Lab-Profil ohne bestätigte NVM-Schreibsicherheit.');
+     if(validUid(h.UID)&&((expectedUid&&h.UID!==expectedUid)||(forbiddenUid&&h.UID===forbiddenUid)))throw Error('Unerwartete Sensor-UID im Lab-Profil.');
      const result={profile:p,header:h,oneTrialOnly:true};labTrials.push(result);io.note('Alternatives Magic-Cookie-Startprofil',result);
      if(h.ID&&/^\d+$/.test(h.ID))await run('PLC LAB META '+h.ID,15000);
      if(!hasError(raw)&&h.NVM_WRITES==='0'&&h.PASS==='1'&&h.IDENTITY==='1'&&h.LIVE==='5'&&validUid(h.UID)){labEvidence=result;break}
@@ -129,7 +132,7 @@ const SmartTroubleshooter=(function core(){
   return {access,uid,steps,labEvidence,labTrials,signal:signalEvidence(steps),classification:access?'uid-confirmed':labEvidence?'lab-only':steps.flatMap(s=>s.diag).some(d=>d.edges>0)?'edges-without-verified-uid':'no-verified-reply'};
  }
  async function studyCookieProfiles(io,uid,{repetitions=3}={}){
-  if(!/^[0-9A-F]{12}$/.test(uid)||![1,3].includes(repetitions))throw Error('Magic-Cookie-Testparameter ungültig.');
+  if(!validUid(uid)||![1,3].includes(repetitions))throw Error('Magic-Cookie-Testparameter ungültig.');
   const rows=[];let wrongUid=false;
   for(const p of profiles){
    for(let i=0;i<repetitions;i++){

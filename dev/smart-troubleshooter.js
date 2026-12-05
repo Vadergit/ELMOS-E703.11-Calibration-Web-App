@@ -27,7 +27,7 @@ async function start(){
   note('USB-Verbindung exklusiv übernehmen');port=await host().acquire({reference:report.input.reference});report.context=port.context;reader=port.readable.getReader();writer=port.writable.getWriter();
   const v=await command('.VERSION'),caps=await command('BRIDGE_INFO');if(!/\bv0\.41(?:\.3)?\b(?!\.)/.test(v)||!caps.includes('PLC_GPIO4_IO')||!caps.includes('PLC_RX_DIAG'))throw Error('Firmware oder Fähigkeiten nicht bestätigt.');
   for(let i=0;i<3;i++){if(!(await command('BRIDGE_PING')).includes('# PONG'))throw Error('Programmer antwortet nicht eindeutig.');}
-  if(!(await command('NVM DISARM')).includes('# NVM DISARMED'))throw Error('NVM-Sperre nicht bestätigt.');
+  const locked=await command('NVM DISARM');if(!/^# NVM DISARMED\r?$/m.test(locked)||/^\s*!/m.test(locked)){port.poison();broken=true;throw Error('NVM-Sperre nicht bestätigt.');}
   const cold=port.context.coldAllowed;
   const traceReady=/\bv0\.41\.3\b(?!\.)/.test(v)&&caps.includes('PLC_HANDSHAKE_TRACE_V3')&&cold&&!!window.HandshakeTrace;
   report.traceAvailability={supported:traceReady,requested:report.input.trace,reason:traceReady?'GPIO4-Handshake verfügbar': 'Benötigt v0.41.3, USB, GPIO4 und freigegebene geschaltete Sensorversorgung.'};
@@ -39,7 +39,7 @@ async function start(){
    report.target=report.initialObservation;
    note('Kommunikation bereits vorhanden; keine zusätzlichen Recovery-Starts nötig',{uid:report.target.uid,baud:report.target.access.baud});
   }else{
-   note('Problemsensor automatisch prüfen');report.target=await C.diagnose({command,note},{cold,lab:caps.includes('PLC_LAB_V3')});
+   note('Problemsensor automatisch prüfen');report.target=await C.diagnose({command,note},{cold,lab:caps.includes('PLC_LAB_V3'),forbiddenUid:report.reference?.uid});
   }
   save();
   if(!report.target.uid&&!stop&&report.input.trace&&traceReady){
@@ -51,12 +51,12 @@ async function start(){
    report.gpio4Trace={schema:'ELMOS-HANDSHAKE-TRACE-v2',createdAt:now(),nvmWrites:safe?0:null,version:v,capabilities:caps,runs:[run],source:'smart-troubleshooter-problem-sensor'};
    el('traceExport').disabled=false;note('GPIO4-Aufzeichnung beendet',{safe,ok:run.ok,complete:run.complete,frames:run.frames?.length||0,edges:run.edges?.length||0,error:run.error||null});
    if(!safe){port.poison();broken=true;throw Error('GPIO4-Logger-Ende nicht sicher bestätigt; Bericht exportieren, ESP32 neu starten und Seite neu laden.');}
-   if(run.ok&&!stop){note('Handshake mit Logger erfolgreich; normale Verbindung erneut prüfen');report.traceRecheck=await C.diagnose({command,note},{cold,reference:true});if(report.traceRecheck.uid){report.initialTarget=report.target;report.target=report.traceRecheck;}}
+   if(run.ok&&!stop){note('Handshake mit Logger erfolgreich; normale Verbindung erneut prüfen');report.traceRecheck=await C.diagnose({command,note},{cold,reference:true,forbiddenUid:report.reference?.uid});if(report.traceRecheck.uid){report.initialTarget=report.target;report.target=report.traceRecheck;}}
   }else if(!report.target.uid&&report.input.trace&&!traceReady)note('GPIO4-Aufzeichnung nicht verfügbar',report.traceAvailability);
   if(report.reference?.uid&&report.target.uid===report.reference.uid)throw Error('Referenz- und Problemsensor haben dieselbe UID. Sensorwechsel prüfen.');
   if(!report.target.uid&&!stop){
    const ready=await ask('Optional: Oszilloskop an VDD und GPIO4/AODO anschliessen, Masse korrekt verbinden und Trigger für den nächsten Start vorbereiten. Nur innerhalb der zulässigen Sensor- und Programmerpegel messen. Weiter startet einen erneuten normalen Kommunikationsversuch; USB bleibt verbunden.');
-   if(!ready.skipped){note('Gezielter Messversuch am Problemsensor');report.measuredAttempt=await C.diagnose({command,note},{cold,reference:true});save();if(report.measuredAttempt.uid){report.initialTarget=report.target;report.target=report.measuredAttempt;}if(!stop)await ask('Messwerte des gerade ausgeführten Versuchs eintragen: VDD-Minimum, Ausschaltzeit, GPIO4-Ruhepegel und Antwortflanken.');}
+   if(!ready.skipped){note('Gezielter Messversuch am Problemsensor');report.measuredAttempt=await C.diagnose({command,note},{cold,reference:true,forbiddenUid:report.reference?.uid});save();if(report.measuredAttempt.uid){report.initialTarget=report.target;report.target=report.measuredAttempt;}if(!stop)await ask('Messwerte des gerade ausgeführten Versuchs eintragen: VDD-Minimum, Ausschaltzeit, GPIO4-Ruhepegel und Antwortflanken.');}
   }
   if(report.reference?.uid&&report.target.uid===report.reference.uid)throw Error('Referenz- und Problemsensor haben dieselbe UID. Sensorwechsel prüfen.');
   if(report.target.uid){
@@ -84,7 +84,7 @@ async function start(){
      if(stop)throw Error('Benutzerabbruch');
     }
     note('Wiederverbindungsprüfung mit normalem Start oder RAM-Recovery');
-    report.reconnectStress=await window.ELMOS_NVM_SESSION.reconnectStress({reconnect:()=>C.diagnose({command,note},{cold,reference:false,lab:false}),cancelled:()=>stop,note:r=>note('Wiederverbindung '+r.i+'/'+report.input.reconnectCount,{ok:r.ok,uid:r.uid,method:r.method,durationMs:r.durationMs,baud:r.baud})},{uid:report.target.uid,count:report.input.reconnectCount});
+    report.reconnectStress=await window.ELMOS_NVM_SESSION.reconnectStress({reconnect:()=>C.diagnose({command,note},{cold,reference:false,lab:false,expectedUid:report.target.uid}),cancelled:()=>stop,note:r=>note('Wiederverbindung '+r.i+'/'+report.input.reconnectCount,{ok:r.ok,uid:r.uid,method:r.method,durationMs:r.durationMs,baud:r.baud})},{uid:report.target.uid,count:report.input.reconnectCount});
     report.recheck=report.reconnectStress.last;save();
     if(stop)throw Error('Benutzerabbruch');
     if(report.reconnectStress.verified&&report.recheck?.uid===report.target.uid){
@@ -93,8 +93,8 @@ async function start(){
      report.afterBackup=await C.backup({command,note},report.target.uid);
      if(report.afterBackup.verified){report.afterBackup.integrity=host().verifyNvm(report.afterBackup.reads[0]);report.afterBackup.verified=report.afterBackup.integrity.crc8&&report.afterBackup.integrity.crc16;}
      report.sameNvmAfterCold=!!report.afterBackup.verified&&report.backup.reads[0].every((v,i)=>v===report.afterBackup.reads[0][i]);
-     if(!report.sameNvmAfterCold||!report.ramAfter.verified){report.status='cold-start-verification-incomplete';}
-     else{report.status=report.stress?.verified!==true?'communication-stress-failed':report.target.access.ram||report.recheck.access.ram||report.cookieAssessment.temporaryPlc||report.cookieAfter.temporaryPlc||report.cookieAssessment.startup?.requiresCookie?'ram-assisted-verified':'cold-start-verified';}
+     if(!report.sameNvmAfterCold||!report.ramAfter.complete||!report.ramBefore.complete||!report.cookieAfter.startup?.ok){report.status='cold-start-verification-incomplete';}
+     else{report.status=report.stress?.verified!==true?'communication-stress-failed':report.target.access.ram||report.recheck.access.ram||report.reconnectStress.recoveryCycles>0||report.cookieAssessment.temporaryPlc||report.cookieAfter.temporaryPlc||report.cookieAssessment.startup?.requiresCookie?'ram-assisted-verified':'cold-start-verified';}
      note('RAM und NVM nach Kaltstart verglichen',{sameNvm:report.sameNvmAfterCold,cookie:report.cookieAfter});save();
     }else{report.status='temporary-recovery';}
    }
@@ -107,10 +107,10 @@ async function start(){
   if(stop)throw Error('Benutzerabbruch');
  }catch(e){report.status=stop?'cancelled':'stopped';report.error=e.message;note('Diagnose beendet',{error:e.message});}
  finally{
-  if(port&&!broken&&writer){try{if(!(await command('NVM DISARM',5000,true)).includes('# NVM DISARMED')){port.poison();broken=true;}}catch(_){}}
+  if(port&&!broken&&writer){try{const locked=await command('NVM DISARM',5000,true);if(!/^# NVM DISARMED\r?$/m.test(locked)||/^\s*!/m.test(locked))throw Error('NVM-Sperre nicht eindeutig bestätigt.');}catch(e){port.poison();broken=true;report.cleanupError=e.message;report.status='usb-restart-required';}}
   if(port){try{await port.close()}catch(e){report.cleanupError=e.message;report.status='usb-restart-required';}try{await reader?.cancel()}catch(_){}try{reader?.releaseLock()}catch(_){}try{writer?.releaseLock()}catch(_){}}
-  port=reader=writer=null;report.finishedAt=now();note('Abschlussbericht',{status:report.status});el('result').textContent=({'cold-start-verification-incomplete':'Kaltstart antwortet, aber RAM-Identität oder NVM-Vergleich nicht vollständig bestätigt. Bericht prüfen.','cold-start-verified':'UID, NVM vor/nach Kaltstart, CRC8/CRC16 und normaler Kaltstart bestätigt. Analogspannung nicht gemessen.','ram-assisted-verified':'Wiederverbindung mit RAM-Freigabe bestätigt, NVM unverändert und Lesetest bestanden. Kein direkter Start ohne Recovery erforderlich; keine NVM-Schreibfreigabe.','communication-stress-failed':'NVM erreichbar, aber Lesestressprüfung nicht vollständig bestanden. Keine Freigabe.','temporary-recovery':'UID und NVM erreichbar, normaler Neustart nicht bestätigt. Backup exportieren.','uid-confirmed-limited':'UID stabil; NVM oder Kaltstart nicht vollständig bestätigt.','lab-only':'Diagnoseprofil erfolgreich, normale Verbindung nicht bestätigt.','unresolved':'Keine bestätigte UID. Bericht exportieren; weitere elektrische Diagnose oder SSC Recovery nötig.','usb-restart-required':'USB nicht synchron beendet; Bericht exportieren, ESP32 neu starten, Seite neu laden.'})[report.status]||report.error||report.status;
-  if(report.reconnectStress)el('result').textContent+=' · Wiederverbindungen: '+report.reconnectStress.passed+'/'+report.reconnectStress.requested+'.';
+  port=reader=writer=null;report.finishedAt=now();note('Abschlussbericht',{status:report.status});el('result').textContent=({'cold-start-verification-incomplete':'Kaltstart antwortet, aber RAM-Register, NVM-Vergleich oder gespeichertes Startprofil nicht vollständig bestätigt. Bericht prüfen.','cold-start-verified':'UID, NVM vor/nach Kaltstart, CRC8/CRC16 und normaler Kaltstart bestätigt. Analogspannung nicht gemessen.','ram-assisted-verified':'Wiederverbindung mit RAM-Freigabe bestätigt, NVM unverändert und Lesetest bestanden. Mindestens ein Start benötigte Recovery oder Cookie-Freigabe; kein Nachweis für direkten Start oder NVM-Schreibfreigabe.','communication-stress-failed':'NVM erreichbar, aber Lesestressprüfung nicht vollständig bestanden. Keine Freigabe.','temporary-recovery':'UID und NVM erreichbar, normaler Neustart nicht bestätigt. Backup exportieren.','uid-confirmed-limited':'UID stabil; NVM oder Kaltstart nicht vollständig bestätigt.','lab-only':'Diagnoseprofil erfolgreich, normale Verbindung nicht bestätigt.','unresolved':'Keine bestätigte UID. Bericht exportieren; weitere elektrische Diagnose oder SSC Recovery nötig.','usb-restart-required':'USB nicht synchron beendet; Bericht exportieren, ESP32 neu starten, Seite neu laden.'})[report.status]||report.error||report.status;
+  if(report.reconnectStress)el('result').textContent+=' · Wiederverbindungen: '+report.reconnectStress.passed+'/'+report.reconnectStress.requested+' (davon Recovery: '+report.reconnectStress.recoveryCycles+').';
   if(report.cookieStudy)el('result').textContent+=' · Magic Cookie: '+(report.cookieStudy.bestObserved?'Bestes beobachtetes Profil '+report.cookieStudy.bestObserved.profile.join('/')+' ('+report.cookieStudy.bestObserved.passed+'/3).':'Kein Profil 3/3 erfolgreich.');
   if(report.stress)el('result').textContent+=' · Lesetest: '+report.stress.passed+'/'+report.stress.requested+' bestanden.';
   if(report.sessionComparison)el('result').textContent+=' · RAM-Vergleich: '+report.sessionComparison.unexpected+' Abweichungen, '+report.sessionComparison.missing+' nicht gelesen.';

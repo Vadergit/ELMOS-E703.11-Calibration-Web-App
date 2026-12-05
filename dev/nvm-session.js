@@ -52,13 +52,13 @@ function normalizationPlan(cal,original,ram,opts={}){
  return {eligible:!errors.length,errors,changes,blocked,comparison,writePermission:false};
 }
 async function applyNormalization(io,plan,uid){
- if(!plan?.eligible||!validUid(uid))throw Error('RAM-Normalisierungsplan nicht freigegeben.');
+ if(!plan?.eligible||!validUid(uid)||plan.comparison?.uid!==uid||plan.comparison?.comparisonComplete!==true)throw Error('RAM-Normalisierungsplan nicht freigegeben.');
  const check=async()=>{if(await io.uid()!==uid)throw Error('Sensoridentität nicht bestätigt.');};
  const applied=[];
  if(!Array.isArray(plan.changes)||new Set(plan.changes.map(c=>c.address)).size!==plan.changes.length)throw Error('RAM-Plan enthält doppelte oder ungültige Register.');
  await check();
  for(const c of plan.changes)if(!writable.includes(c.address)||!word(c.from)||!word(c.to)||await io.read(c.address)!==c.from)throw Error('RAM vor Normalisierung geändert oder Register nicht freigegeben.');
- if(!plan.changes.length)return {applied,verified:true};
+ if(!plan.changes.length){await check();return {applied,verified:true};}
  await io.idle();
  for(const c of plan.changes){
   await check();
@@ -69,6 +69,7 @@ async function applyNormalization(io,plan,uid){
  }
  await io.start();await check();
  for(const c of applied)if(await io.read(c.address)!==c.to)throw Error('RAM nach Messstart verändert.');
+ await check();
  return {applied,verified:true};
 }
 async function reconnectStress(io,{uid,count=1}={}){
@@ -78,12 +79,12 @@ async function reconnectStress(io,{uid,count=1}={}){
   if(io.cancelled?.())break;
   const t=io.now?io.now():Date.now();
   last=await io.reconnect();
-  const ok=last?.uid===uid;
+  const ok=last?.uid===uid&&!!last?.access&&last.access.uid===uid&&[25000,100000,125000,187500].includes(last.access.baud)&&['PLC START','PLC RECOVER START'].includes(last.access.mode);
   const row={i:i+1,ok,uid:last?.uid||null,baud:last?.access?.baud||null,method:last?.access?.ram?'ram-assisted':last?.access?.mode||null,cookieStages:last?.access?.cookieStages||[],durationMs:Math.max(0,(io.now?io.now():Date.now())-t),result:last};
   rows.push(row);io.note?.(row);
   if(!ok)break;
  }
- return {requested:count,completed:rows.length,passed:rows.filter(r=>r.ok).length,verified:rows.length===count&&rows.every(r=>r.ok),rows,last};
+ return {requested:count,completed:rows.length,passed:rows.filter(r=>r.ok).length,verified:rows.length===count&&rows.every(r=>r.ok),recoveryCycles:rows.filter(r=>r.ok&&(r.result.access.ram===true||r.result.access.mode==='PLC RECOVER START')).length,rows,last};
 }
 function verifyTarget(cal,original,target,{allowTimedOneWire=false,declaredChanges=null}={}){
  if(!original||!Array.isArray(target)||target.length!==64||!target.every(word))throw Error('NVM-Zielabbild ungültig.');
