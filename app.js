@@ -3496,7 +3496,7 @@ if(typeof document!=='undefined') (function UI(){
   if(pending)await pending.catch(()=>{});
   return smartEligibility();
  }
- let smartR5ReferenceUid=null;
+ let smartR5ReferenceUid=null,smartR5AutoSearch=null;
  function smartR5Eligibility(){
   if(hasUnresolvedNvmJournal())return 'Offener NVM-Schreibzustand: zuerst lesend klären. Kein R5-Neustart.';
   if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre unklar. ESP32 neu starten und USB neu verbinden.';
@@ -3505,7 +3505,7 @@ if(typeof document!=='undefined') (function UI(){
   const result=recoveryEligibility();
   return result.allowed?'':result.message;
  }
- function smartOpenR5(referenceUid){
+ function smartOpenR5(referenceUid,autoSearch=false){
   const reason=smartR5Eligibility();if(reason)throw Error(reason);
   if(!$('smartTroubleshooterDialog')?.open)throw Error('Geführte Problemlösung nicht geöffnet.');
   smartR5ReferenceUid=/^002[0-7][0-9A-F]{8}$/.test(referenceUid||'')?referenceUid:null;
@@ -3513,8 +3513,17 @@ if(typeof document!=='undefined') (function UI(){
   // remain mutually exclusive; closing never reconnects the physical port.
   openSscRecovery();
   if(!$('sscRecoveryDialog')?.open){smartR5ReferenceUid=null;throw Error('R5-Ansicht konnte nicht geöffnet werden.');}
+  if(autoSearch===true){
+   const frame=$('sscRecoveryFrame');
+   smartR5AutoSearch={port:st.port,session:st.sessionIndex,expires:Date.now()+30000};
+   frame.src='recovery.html?embedded=1&v=beta7p-smart-auto1';
+  }
   $('smartTroubleshooterDialog').close();
   return true;
+ }
+ function consumeSmartAutoSearch(){
+  const proof=smartR5AutoSearch;smartR5AutoSearch=null;
+  return !!(proof&&proof.port===st.port&&proof.session===st.sessionIndex&&Date.now()<=proof.expires&&$('sscRecoveryDialog')?.open&&!$('smartTroubleshooterDialog')?.open&&!smartR5Eligibility());
  }
  function smartResumeAfterClose(){
   renderStatus();
@@ -3597,7 +3606,7 @@ if(typeof document!=='undefined') (function UI(){
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
-    dialog.close();smartR5ReferenceUid=null;recoveryManualRequest=null;recoveryRetryProof=null;$('sscRecoveryOverride').disabled=false;$('sscRecoveryOverride').textContent='Instabile Verbindung für Recovery freigeben';
+    dialog.close();smartR5ReferenceUid=null;smartR5AutoSearch=null;recoveryManualRequest=null;recoveryRetryProof=null;$('sscRecoveryOverride').disabled=false;$('sscRecoveryOverride').textContent='Instabile Verbindung für Recovery freigeben';
     if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive){st.iface='plc';$('iface').value='plc';lsSet('elmos8-iface','plc');await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}}
     if(st.chip&&!st.manualLivePause)startLive();else if(!st.chip||!st.uid?.hex)scheduleAutoReconnect();renderStatus();
    };
@@ -3616,7 +3625,7 @@ if(typeof document!=='undefined') (function UI(){
   // probe finish normally; its finally block cannot schedule another one.
   cancelAutoReconnect();renderStatus();
  }
- window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,forbiddenUid:()=>smartR5ReferenceUid,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
+ window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,forbiddenUid:()=>smartR5ReferenceUid,consumeSmartAutoSearch,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ssc-recovery]');if(b){e.preventDefault();openSscRecovery();}});
 
  async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;if(recoveryReceive(value))continue;let txt=new TextDecoder().decode(value);if(!hideBlePinReply)rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
