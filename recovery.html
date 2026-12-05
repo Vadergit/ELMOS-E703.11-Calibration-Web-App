@@ -2,17 +2,27 @@
 :root{color-scheme:light dark;font:14px/1.55 system-ui,sans-serif;--bg:light-dark(#f5f7f9,#14202b);--paper:light-dark(#fff,#1c2d3b);--ink:light-dark(#25354a,#e8f2f7);--muted:light-dark(#68778b,#b1c2ce);--line:light-dark(#dce4ed,#435a6a);--blue:light-dark(#2867a6,#116f9c)}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}main{max-width:980px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:27px;margin:8px 0}a{color:var(--blue)}article{background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:24px;margin-top:16px}.warn{border-left:4px solid #b97820;background:light-dark(#fff2db,#3e301a);color:light-dark(#70440b,#ffdea4);padding:13px 16px;border-radius:8px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}button{font:inherit;font-weight:650;border:1px solid var(--line);border-radius:9px;padding:10px 15px;cursor:pointer;background:var(--paper);color:var(--ink)}button.primary{background:var(--blue);color:white;border-color:var(--blue)}button:disabled{opacity:.45;cursor:not-allowed}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}.metric{padding:14px;border:1px solid var(--line);border-radius:9px}.metric strong{display:block;font-size:23px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.metric small,.note{color:var(--muted)}#status{font-weight:650}progress{width:100%;height:12px;accent-color:var(--blue)}pre{white-space:pre-wrap;overflow-wrap:anywhere;height:290px;overflow:auto;background:#19283b;color:#d3e6ed;padding:13px;border-radius:8px;font:12px/1.6 ui-monospace,monospace}label{display:flex;align-items:baseline;gap:8px;margin:12px 0}details{margin:12px 0}a.nav{padding:8px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;font-weight:650}@media(max-width:550px){main{padding:14px}article{padding:16px}.metrics{gap:5px}.metric{padding:8px}.metric strong{font-size:18px}}
 </style>
 <style>.result{margin:20px 0;border:1px solid var(--line);border-radius:10px;padding:17px}.result h2{margin:0 0 10px;font-size:18px}.result table{width:100%;border-collapse:collapse;text-align:left}.result th,.result td{padding:9px 6px;border-bottom:1px solid var(--line);vertical-align:top}.result th{font-weight:600}.result td{font-variant-numeric:tabular-nums}.stage{color:var(--muted);font-size:13px;margin-top:8px}.warn{font-size:13px}.primary{min-width:200px} [hidden]{display:none!important}pre{height:245px;margin:8px 0 0}
-.activity{margin:14px 0 10px;padding:12px 14px;border:1px solid var(--line);border-radius:9px;display:grid;gap:6px}
+.activity{position:sticky;top:0;z-index:3;margin:14px 0 10px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;display:grid;gap:7px;background:var(--paper)}
+.activity[data-state="running"],.activity[data-state="waiting"]{box-shadow:0 3px 12px #0002}
+.activity-top #activityTitle{font-size:16px}
+.activity-track{display:none;height:5px;border-radius:6px;overflow:hidden;background:var(--line)}
+.activity[data-state="running"] .activity-track,.activity[data-state="waiting"] .activity-track{display:block}
+.activity-track::after{content:"";display:block;width:32%;height:100%;border-radius:6px;background:var(--blue);animation:r5-activity-slide 1.4s ease-in-out infinite alternate}
+.activity[data-state="waiting"] .activity-track::after{background:#d18c29}
+@keyframes r5-activity-slide{from{transform:translateX(-15%)}to{transform:translateX(225%)}}
+@media(prefers-reduced-motion:reduce){.activity-track::after{animation:none;width:100%}}
+.activity[data-state="review"]{border-color:#d18c29}
+.activity[data-state="review"] .activity-dot{background:#d18c29}
 .activity-top{display:flex;align-items:center;gap:10px;font-weight:650}
-.activity-dot{width:12px;height:12px;flex:none;border-radius:50%;background:var(--muted)}
-.activity[data-state="running"] .activity-dot{background:transparent;border:2px solid var(--line);border-top-color:var(--blue);animation:activity-spin .85s linear infinite}
-.activity[data-state="waiting"] .activity-dot,.activity[data-state="stalled"] .activity-dot{background:#d18c29}
+.activity-dot{width:25px;height:25px;flex:none;border-radius:50%;background:var(--muted)}
+.activity[data-state="running"] .activity-dot,.activity[data-state="waiting"] .activity-dot{background:transparent;border:3px solid var(--line);border-top-color:var(--blue);animation:activity-spin .85s linear infinite}
+.activity[data-state="waiting"] .activity-dot{border-top-color:#d18c29}.activity[data-state="stalled"] .activity-dot{background:#d18c29}
 .activity[data-state="done"] .activity-dot{background:#27966b}
 .activity[data-state="error"] .activity-dot{background:#c65a48}
 .activity[data-state="waiting"],.activity[data-state="stalled"]{border-color:#d18c29}
 .activity-meta{display:flex;gap:8px 20px;flex-wrap:wrap;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 #activityDetail{font-size:13px}#activityWarning{font-size:13px;color:light-dark(#83500a,#ffcc82)}
-@keyframes activity-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.activity[data-state="running"] .activity-dot{animation:none;background:var(--blue)}}
+@keyframes activity-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.activity[data-state="running"] .activity-dot,.activity[data-state="waiting"] .activity-dot{animation:none}}
 #recoveryConfirm{width:min(480px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;margin:auto;padding:22px;border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--ink);box-shadow:0 12px 40px #0004}
 #recoveryConfirm::backdrop{background:#101c2b99}
 #recoveryConfirm h2{font-size:19px;margin:0 0 12px}
@@ -31,7 +41,7 @@
 <article><div class="warn"><strong>Nur Troubleshooting · nicht für Produktion</strong><br>Die Suche verändert das NVM nicht. Eine Reparatur erfordert danach eine separate Freigabe. One-Wire (PLC) wird dauerhaft aktiviert und das Startfenster auf 200 ms gesetzt. AODO bleibt auch ohne Programmer belegt. Nach dem Recovery muss der Ausgang neu konfiguriert werden. Nur entbehrliche Testhardware verwenden. Recovery nicht garantiert; der SSC kann unzugänglich werden oder beschädigt werden. Unterstützt wird ausschliesslich der ESP32-C3 SuperMini mit Kombi-Firmware mit R5-Recovery (R5-Protokoll 0.20–0.31, auch in kompatibler v0.41/0.41.3). SSP3 und Pro Micro werden nicht unterstützt. Während des Schreibens nicht trennen.</div>
 <div id="availability" class="note" role="status" aria-live="polite" style="margin:12px 0 0;font-weight:600"></div><div class="row"><button id="start" class="primary" disabled>Sensor suchen &amp; NVM prüfen</button><button id="download" disabled>Recovery-Log herunterladen</button><button id="cancelSearch" type="button" hidden>Suche abbrechen</button></div>
 <div id="status" role="status" aria-live="polite">Recovery übernimmt den bestehenden USB-Port des Kalibrierassistenten.</div>
-<div id="activity" class="activity" data-state="idle"><div class="activity-top"><span class="activity-dot" aria-hidden="true"></span><span id="activityTitle">Bereit</span></div><div id="activityDetail">Noch kein Recovery-Vorgang gestartet.</div><div class="activity-meta"><span id="elapsed">Laufzeit: –</span><span id="stepElapsed">Schritt: –</span><span id="lastRx">Letzter USB-Empfang: –</span><span id="rxCount">Empfangene Zeilen: 0</span></div><div id="activityWarning" role="status" aria-live="polite" hidden></div></div><div id="stage" class="stage">Sensor erkennen → NVM prüfen → Kommunikation reparieren → Neustart prüfen</div><progress id="progress" max="5" value="0"></progress>
+<div id="activity" class="activity" data-state="idle"><div class="activity-top"><span class="activity-dot" aria-hidden="true"></span><span id="activityTitle" role="status" aria-live="polite">Bereit</span></div><div class="activity-track" aria-hidden="true"></div><div id="activityDetail">Noch kein Recovery-Vorgang gestartet.</div><div class="activity-meta"><span id="elapsed">Laufzeit: –</span><span id="stepElapsed">Schritt: –</span><span id="lastRx">Letzter USB-Empfang: –</span><span id="rxCount">Empfangene Zeilen: 0</span></div><div id="activityWarning" role="status" aria-live="polite" hidden></div></div><div id="stage" class="stage">Sensor erkennen → NVM prüfen → Kommunikation reparieren → Neustart prüfen</div><progress id="progress" max="5" value="0"></progress>
 <section class="result" id="result" hidden><h2 id="headline">Ergebnis</h2><p id="explanation"></p><table><tbody id="facts"></tbody></table><p id="outputReconfigure" class="warn" role="status" hidden><strong>Ausgang neu konfigurieren</strong><br>One-Wire (PLC) ist dauerhaft aktiv, das Startfenster beträgt 200 ms. Der Ausgang muss vor der weiteren Verwendung neu konfiguriert werden.</p><p id="next" class="note"></p></section>
 <section class="result" id="repairReview" hidden><h2>Reparatur bestätigen</h2><p id="repairReviewText"></p><p class="note">Bis hierhin wurde kein NVM-Schreibbefehl gesendet. Reparatur aktiviert dauerhaft One-Wire und reserviert AODO.</p><div class="row"><button id="repairApply" class="primary" type="button">Reparatur freigeben</button><button id="repairCancel" type="button">Ohne Schreiben beenden</button></div></section><section aria-label="Technisches Protokoll"><h2 style="font-size:16px;margin:18px 0 4px">Technisches Protokoll</h2><pre id="tail" tabindex="0">Noch kein Test gestartet.</pre></section>
 <p class="note"><a href="firmware-update.html?v=combined030">Kombi-Firmware installieren</a></p>
@@ -91,7 +101,7 @@ function renderActivity(now=Date.now()){
  const lineWait=Math.max(0,now-Math.max(lastLineAt||0,phaseAt||now));
  const silent=active&&phase!=='connecting'&&phase!=='review'&&waitMs>=8000;
  const stalled=active&&phase!=='connecting'&&phase!=='review'&&(waitMs>=20000||lineWait>=20000);
- let label=active?'Vorgang aktiv':success&&confirmedExit&&!unsafe?'Abgeschlossen':phase==='failed'||unsafe?'Prüfung erforderlich':started?'Vorgang beendet':'Bereit';
+ let label=active?'Recovery läuft …':success&&confirmedExit&&!unsafe?'Abgeschlossen':phase==='failed'||unsafe?'Prüfung erforderlich':started?'Vorgang beendet':'Bereit';
  let state=active?'running':success&&confirmedExit&&!unsafe?'done':phase==='failed'||unsafe?'error':'idle';
  let detail='',warning='';
  if(phase==='connecting')detail='Warte auf USB-Port-Auswahl und Verbindung.';
@@ -99,7 +109,7 @@ function renderActivity(now=Date.now()){
  else if(phase==='search'&&!uid)detail='Kommunikationsvarianten prüfen · Versuch '+trial;
  else if(phase==='search')detail='Original-NVM lesen · '+Object.keys(first).length+' / 64 Wörter empfangen.';
  else if(phase==='plan')detail='NVM erneut lesen und Reparaturplan prüfen · '+Object.keys(base).length+' / 64 Wörter des bestätigten Abbilds empfangen.';
- else if(phase==='review')detail='UID und NVM geprüft · warte auf Reparaturfreigabe.';
+ else if(phase==='review'){state='review';label='Benutzeraktion erforderlich';detail='UID und NVM geprüft · warte auf Reparaturfreigabe.';}
   else if(phase==='repair')detail=nvmVerified?'Ziel-NVM geprüft · warte auf Neustart- und Kommunikationsnachweis.':'Reparaturbefehl gesendet · '+repairWords+' / '+changes.length+' geänderte Wörter bestätigt. Interne Lese-/CRC-Prüfungen können ohne weitere Meldung laufen.';
  else if(phase==='exiting'||phase==='closing')detail='Standardmodus und USB-Freigabe bestätigen.';
  else if(success)detail=confirmedExit?'Wiederherstellung und Moduswechsel bestätigt.':'Wiederherstellung bestätigt, USB-Freigabe nicht bestätigt.';
@@ -107,7 +117,7 @@ function renderActivity(now=Date.now()){
  else if(phase==='failed'||started)detail='Keine aktive Recovery-Anforderung. Siehe Ergebnis und Protokoll.';
  else detail='Noch kein Recovery-Vorgang gestartet.';
  if(silent||stalled){state=stalled?'stalled':'waiting';label=stalled?'Keine Fortschrittsbestätigung':'Warte auf ESP32-Antwort';warning=(waitMs>=8000?'Seit '+Math.floor(waitMs/1000)+' s keine USB-Daten. ':'Seit '+Math.floor(lineWait/1000)+' s keine vollständige Protokollzeile. ')+(stalled?'Ein Stillstand ist möglich; der tatsächliche Firmware-Zustand ist unbekannt. ':'Der ESP32 könnte intern noch arbeiten. ')+(writeSent?'Sensor und USB nicht trennen. Keine Reparatur erneut starten.':'Noch kein Reparaturbefehl gesendet. Nicht neu laden, solange die Sitzung offen ist.')+' Recovery-Log kann jederzeit heruntergeladen werden.';}
- $('activity').dataset.state=state;$('activityTitle').textContent=label;$('activityDetail').textContent=detail;
+ $('activity').dataset.state=state;if($('activityTitle').textContent!==label)$('activityTitle').textContent=label;if($('activityDetail').textContent!==detail)$('activityDetail').textContent=detail;
  $('elapsed').textContent='Laufzeit: '+(runAt?elapsedText((finishedAt||now)-runAt):'–');
  $('stepElapsed').textContent='Schritt: '+(active?elapsedText(now-phaseAt):'–');
  $('lastRx').textContent='Letzter USB-Empfang: '+(lastRxAt?(active?'vor '+Math.floor(Math.max(0,now-lastRxAt)/1000)+' s':new Date(lastRxAt).toLocaleTimeString('de-CH')):'–');
