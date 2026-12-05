@@ -19,7 +19,7 @@ test('exclusive firmware handover closes original port before installer and rest
  assert.match(run,/await connect\(port\)/);
  assert.match(run,/exchange\('\.VERSION'/);
  assert.match(run,/finally\{\s*programmerBusy=false/);
- assert.match(app,/return !stabilityReconnectHold[^;]*&&!programmerBusy&&!recoveryBlocked\(\)/);
+ assert.match(app,/return !hasUnresolvedNvmJournal\(\)&&!stabilityReconnectHold[^;]*&&!programmerBusy&&!recoveryBlocked\(\)/);
 });
 test('flasher checks chip, avoids eraseAll, and offers bootloader permission only when needed',()=>{
  const js=read('programmer-integrated.js');
@@ -209,16 +209,17 @@ test('v0.28 rollback installer has all published files and matching SHA256',()=>
 
 test('SSC Recovery dialog pauses Auto-Connect before acquiring the serial lease',()=>{
  const app=read('app.js'),start=app.indexOf(' function mayAutoReconnect(){'),end=app.indexOf(' function autoReconnectBlocked(){',start);
- const evaluate=new Function('open','enabled','leased','busy',`
+ const evaluate=new Function('open','enabled','leased','busy','journal',`
  const $=id=>({open:id==='sscRecoveryDialog'&&open});const st={port:{},programmerConfirmed:true};
  const stabilityReconnectHold=false,programmerBusy=busy,programmerViewOpen=false,recoveryNeedsRefresh=false,uiReady=true,autoReconnectEnabled=enabled,autoReconnectSuppressed=false,demoEnabled=false;
- const recoveryBlocked=()=>leased,programmerAwaitingFirmware=()=>false,webSerialAvailable=()=>true,preferredTransport=()=> 'usb';
+ const hasUnresolvedNvmJournal=()=>!!journal,recoveryBlocked=()=>leased,programmerAwaitingFirmware=()=>false,webSerialAvailable=()=>true,preferredTransport=()=> 'usb';
  ${app.slice(start,end)};return mayAutoReconnect();`);
  assert.equal(evaluate(false,true,false,false),true);
  assert.equal(evaluate(true,true,false,false),false);
  assert.equal(evaluate(false,false,false,false),false);
  assert.equal(evaluate(false,true,true,false),false);
  assert.equal(evaluate(false,true,false,true),false);
+ assert.equal(evaluate(false,true,false,false,true),false);
  const dialog=app.slice(app.indexOf(' function openSscRecovery(){'),app.indexOf(' window.ELMOS_SSC_RECOVERY='));
  assert.match(dialog,/showModal\(\);[\s\S]*cancelAutoReconnect\(\);renderStatus\(\)/);
  assert.match(dialog,/dialog\.close\(\);[\s\S]*scheduleAutoReconnect\(\)/);

@@ -26,7 +26,11 @@ for(const file of ['app.js','beta-runtime/app.js']){
   const conn=source.slice(source.indexOf(' async function connectOperation('),source.indexOf(' async function disconnect()'));
   assert.ok(conn.indexOf('st.programmerConfirmed=true')<conn.indexOf('await selectChipInterface()'));
   assert.ok(conn.indexOf('programmerHandshakeMatches')<conn.indexOf('st.programmerConfirmed=true'));
-  assert.ok(source.includes("!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text)"));
+  if(file==='app.js'){
+   assert.ok(source.includes("!st.programmerConfirmed&&!disarmRecovery&&!['.VERSION','BRIDGE_INFO'].includes(text)"));
+   assert.match(source,/const disarmRecovery=text==='NVM DISARM'&&st\.nvmDisarmRecoveryPort===requestedPort&&st\.nvmArmUnsafePort===requestedPort&&st\.readerAlive&&nvmSessionBetaSupported\(\)/);
+   assert.match(source,/if\(!requestedPort\|\|st\.port!==requestedPort\|\|st\.sessionIndex!==requestedSession/);
+  }else assert.ok(source.includes("!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text)"));
  });
 }
 

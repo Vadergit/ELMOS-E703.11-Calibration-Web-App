@@ -1,0 +1,26 @@
+name: Main recovery integration
+on:
+  push:
+    branches: [main, integration/main-recovery-beta7p]
+    paths:
+      - '*.js'
+      - '*.html'
+      - 'tests/main-*.test.cjs'
+      - '.github/workflows/main-recovery-integration.yml'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  main-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate integrated runtime syntax
+        run: |
+          for file in app.js archive.js calibration-recovery.js expert.js guided-auto-afe.js guided.js home-navigation.js nvm-session.js smart-troubleshooter-core.js smart-troubleshooter.js; do node --check "$file" || exit 1; done
+      - name: Test Main NVM session, recovery checkpoints and Smart USB
+        run: node --test tests/main-nvm-session.test.cjs tests/main-recovery-entrypoints.test.cjs tests/main-smart-troubleshooter.test.cjs

@@ -93,7 +93,7 @@
   return meta.at;
  }
  function retire(storage,expected,{at=new Date().toISOString(),reason}={}){
-  if(!['nvm-verified','new-calibration'].includes(reason)||typeof at!=='string'||!Number.isFinite(Date.parse(at))||new Date(at).toISOString()!==at)throw Error('Ungültiger Recovery-Abschluss.');
+  if(!['nvm-verified','new-calibration','discarded','points-invalidated'].includes(reason)||typeof at!=='string'||!Number.isFinite(Date.parse(at))||new Date(at).toISOString()!==at)throw Error('Ungültiger Recovery-Abschluss.');
   const previous=retiredThrough(storage,expected);
   if(previous>=at)return;
   const key=retiredKey(expected),raw=JSON.stringify({at,reason});
@@ -118,6 +118,42 @@
   const valid=w=>Array.isArray(w)&&w.length===64&&w.every(v=>Number.isInteger(v)&&v>=0&&v<=65535);
   if(!valid(words))throw Error('Aktuelles NVM nicht vollständig bestätigt.');
   const found=[],stale=[];for(const entry of entries){const original=entry.body.snapshot.draft?.words;(valid(original)&&original.every((v,i)=>v===words[i])?found:stale).push(entry);}return {found,stale};
+ }
+ function selectActive(entries,active){
+  if(active)return [active];
+  // No silent fallback to an earlier calibration if the latest fails validation.
+  return entries.length?[entries[0]]:[];
+ }
+ function resumeStage({stage,complete,afeRestored=false,pointCount=0}){
+  if(!pointCount)return afeRestored?4:Math.min(3,Math.max(1,Number(stage)||3));
+  if(!complete)return 4;
+  return Number(stage)>=5?5:4;
+ }
+ function validateDspEvidence(saved,current){
+  if(!saved||saved.version!==1||!current)return null;
+  for(const key of ['uid','words','points','fit','hardware','settings'])if(!sameValue(saved[key],current[key]))return null;
+  const cfg=saved.settings,records=saved.records;
+  if(!cfg||!Number.isInteger(cfg.count)||cfg.count<1||cfg.count>10||!Number.isFinite(cfg.tolerance)||cfg.tolerance<=0||
+    !Number.isFinite(cfg.pmin)||!Number.isFinite(cfg.pmax)||cfg.pmax<=cfg.pmin||!Number.isFinite(cfg.limit)||cfg.limit<=0||
+    !Array.isArray(cfg.refs)||cfg.refs.length!==cfg.count||!Array.isArray(records)||records.length>cfg.count)return null;
+  const span=cfg.pmax-cfg.pmin,accepted=[];
+  for(const p of records){
+   if(!p||!Number.isInteger(p.slot)||p.slot<0||p.slot>=cfg.count||accepted.some(x=>x.slot===p.slot)||
+      !Number.isFinite(p.pressure)||p.pressure<cfg.pmin||p.pressure>cfg.pmax||!Number.isFinite(p.temperature)||p.temperature< -40||p.temperature>125||
+      !sameValue([p.pressure,p.temperature],cfg.refs[p.slot])||!Number.isInteger(p.actual)||p.actual< -32768||p.actual>32767||
+      !Number.isInteger(p.statusSync)||!(p.statusSync&8)||(p.statusSync&0x400)||!Number.isFinite(p.expected)||!Number.isFinite(p.errorBar))return null;
+   const target=2*cfg.limit*(p.pressure-cfg.pmin)/span-cfg.limit,deviation=(p.actual-target)/(2*cfg.limit)*span;
+   if(Math.abs(target-p.expected)>1e-8||Math.abs(deviation-p.errorBar)>1e-8||Math.abs(deviation)>cfg.tolerance)return null;
+   if(accepted.some(x=>Math.abs(x.pressure-p.pressure)<=span*.1&&Math.abs(x.temperature-p.temperature)<10))return null;
+   if(cfg.temperatureCheck&&(!Number.isFinite(cfg.tempTolerance)||cfg.tempTolerance<=0||!Number.isInteger(p.measuredTemp)||p.measuredTemp<=-32768||p.measuredTemp>=32767||!Number.isFinite(p.temperatureErrorC)||Math.abs(p.temperatureErrorC)>cfg.tempTolerance))return null;
+   accepted.push(p);
+  }
+  return accepted;
+ }
+ function outputResumeStage({stage,outputConfirmed,alarmSkipped}){
+  if(!outputConfirmed||Number(stage)<8)return 7;
+  if(Number(stage)>=9&&alarmSkipped)return 9;
+  return 8;
  }
  function sameValue(a,b){try{checkJson(a);checkJson(b);return canonical(a)===canonical(b)}catch(_){return false}}
  // Only documented frontend controls, through existing guarded RAM methods.
@@ -144,5 +180,5 @@
   if(!addresses.every(a=>current[a]===saved[a]))throw Error('Gesamtes AFE-/Filterprofil nicht bestätigt.');
   return current;
  }
- return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd,retire,matchingOriginal});
+ return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd,retire,matchingOriginal,selectActive,resumeStage,retiredThrough,validateDspEvidence,outputResumeStage});
 });

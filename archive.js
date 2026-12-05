@@ -5,7 +5,52 @@ const ELMOS_ARCHIVE=(()=>{
  const $=id=>document.getElementById(id);
  const S={dir:null,record:null,records:[],filename:null,writeQueue:Promise.resolve(),selection:[],step:0,
   measuring:false,finishing:false,finishedReview:null,showDetails:null,lastError:'',folderName:'',draft:null,view:'archive',detailsToken:0,resultsCache:new Map(),debugLines:[],debugDropped:0,lastStreamMetaFlush:0,pressureEntryBefore:'percent',pressureUnitBefore:'bar',autoRangeUid:null,pendingPhotos:[],photoPanels:null,pathLabel:''};
- let folderSelectionRevision=0;
+ let folderSelectionRevision=0,verificationResuming=false;
+ function verificationDrafts(uid){
+  return S.records.filter(r=>r.type==='verification'&&r.chipUID===uid&&['interrupted','running'].includes(r.status)&&r.plan?.steps?.length&&r.verificationConfig&&r.events.some(e=>e.kind==='measurement'));
+ }
+ function renderVerificationResume(){
+  const button=$('arResumeVerification');if(!button)return;
+  const meta=bridge()?.meta?.(),draft=meta?.online&&meta.uid?verificationDrafts(meta.uid)[0]:null;
+  button.hidden=S.view!=='verification'||!!S.record||!!S.finishedReview;
+  button.disabled=verificationResuming||!meta?.online;
+  button.textContent=verificationResuming?'Prüfprotokoll wird geprüft …':draft?'Nachmessung wieder aufnehmen · '+new Set(draft.events.filter(e=>e.kind==='measurement').map(e=>e.data?.stepIndex??e.stepIndex)).size+' / '+draft.plan.steps.length+' Prüfpunkte':'Unterbrochene Nachmessung suchen und fortsetzen';
+ }
+ async function resumeVerification(){
+  if(verificationResuming||S.record||S.measuring||S.finishing)return;
+  const meta=bridge()?.meta?.();
+  if(!meta?.online||!meta.uid)throw Error('Zuerst denselben Sensor verbinden.');
+  verificationResuming=true;renderVerificationResume();
+  try{
+   note('Archiv und gespeicherte Prüfpunkte werden gelesen …');
+   await prepareCalibrationFolder();
+   await refresh();
+   const candidates=verificationDrafts(meta.uid);
+   if(!candidates.length)throw Error('Keine unterbrochene Nachmessung mit Messpunkten für diese Sensor-UID gefunden.');
+   const saved=candidates[0],cfg=saved.verificationConfig;
+   if(!saved.initial?.nvm?.crc8Validated||!saved.initial?.nvm?.crc16Validated||saved.initial.nvm.words?.length!==64)
+    throw Error('Original-NVM des Prüfprotokolls nicht bestätigt. Messdaten bleiben im Archiv; keine automatische Fortsetzung.');
+   if(!confirm('Nachmessung vom '+when(saved.startedAt)+' mit demselben Sensor und unveränderten Prüfbedingungen fortsetzen? Bereits erfasste Prüfpunkte bleiben erhalten.'))return;
+   note('Sensor-UID, Original-NVM und AFE/DSP-Profil werden geprüft …');
+   await bridge().verifyResume(saved.initial,meta.uid);
+   if(S.record||bridge()?.meta?.()?.uid!==meta.uid)throw Error('Sensor oder aktiver Vorgang geändert.');
+   // Preserve the original record, file name, measurement attempts and plan.
+   const r=clone(saved),name=r._archiveName||C.filename(r);delete r._archiveName;
+   const measured=new Set(r.events.filter(e=>e.kind==='measurement').map(e=>e.data?.stepIndex??e.stepIndex));
+   const next=r.plan.steps.findIndex((_,i)=>!measured.has(i));
+   for(const [id,value] of Object.entries({arSensorType:cfg.sensorType,arReferenceKind:cfg.referenceKind,arPressureUnit:cfg.pressureUnit,arAmbientPressure:cfg.ambientPressure,arSamples:cfg.samples,arReferenceSource:cfg.referenceSource,arTempScale:cfg.tempScale,arTempOffset:cfg.tempOffset})){
+    if($(id)&&value!=null)$(id).value=String(value);
+   }
+   // Legacy settings may not be stored. Never silently reuse a temperature conversion approval.
+   $('arTempConversionConfirmed').checked=false;
+   if(cfg.tempConversionConfirmed)note('Temperaturumrechnung bei Bedarf erneut bestätigen.');
+   r.status='running';r.endedAt=null;r.events.push({at:iso(),kind:'verification_resumed',data:{uid:meta.uid,previousMeasurements:measured.size}});
+   S.record=r;S.filename=name;S.finishedReview=null;S.step=next<0?r.plan.steps.length:next;
+   $('arPointKey').value='-1';
+   try{await flush();}catch(error){S.record=null;S.filename=null;throw error;}
+   renderActive();note('Nachmessung wieder aufgenommen · '+measured.size+' von '+r.plan.steps.length+' Prüfpunkten erhalten. Prüfbedingungen und gegebenenfalls Temperaturumrechnung erneut bestätigen.');
+  }finally{verificationResuming=false;renderVerificationResume();}
+ }
  const iso=()=>new Date().toISOString();
  const text=(id,value)=>{if($(id))$(id).textContent=String(value)};
  const note=(value,bad=false)=>{S.lastError=bad?String(value):'';text('archiveStatus',value);if($('archiveStatus'))$('archiveStatus').style.color=bad?'var(--red)':'var(--muted)'};
@@ -502,7 +547,7 @@ const ELMOS_ARCHIVE=(()=>{
    S.record.events.push({at:iso(),kind:'debug_tail',data:{lines:S.debugLines.splice(0),dropped:S.debugDropped}});
   window.dispatchEvent(new CustomEvent('elmos-archive-interrupted',{detail:{reason}}));
   const interruptedRecord=S.record;
-  void flush().then(()=>{if(S.record!==interruptedRecord)return;S.record=null;S.filename=null;renderActive();return refresh()}).catch(()=>{});
+  void flush().then(()=>{if(S.record!==interruptedRecord)return;S.record=null;S.filename=null;renderActive();return refresh()}).then(()=>{if(interruptedRecord.type==='verification')note('Nachmessung unterbrochen. Gespeicherte Prüfpunkte im Archiv erhalten. Denselben Sensor verbinden und Nachmessung wieder aufnehmen.');}).catch(error=>{note('Unterbrechung: Archiv konnte nicht gespeichert werden. Daten bleiben im Arbeitsspeicher; Archivzugriff prüfen. '+error.message,true);});
  }
  function downloadCalibrationComplete(record){
   if(!window.ELMOS_CALIBRATION_COMPLETE?.eligible(record))
@@ -586,7 +631,7 @@ const ELMOS_ARCHIVE=(()=>{
    S.records=all.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
    S.resultsCache.clear();
    S.selection=S.selection.filter(id=>S.records.some(r=>r.id===id));
-   renderList();
+   renderList();renderVerificationResume();
    note(ui('Archivordner eingelesen','Archive folder loaded')+
     (corrupt?' · '+corrupt+' '+ui('ungültige ELMOS-Dateien prüfen','invalid ELMOS files to review'):'')+'.');
   }catch(e){note('Archiv nicht lesbar: '+e.message,true)}
@@ -1581,6 +1626,7 @@ const ELMOS_ARCHIVE=(()=>{
  }
  function renderActive(){
   const r=S.record;
+  renderVerificationResume();
   const visible=!!r&&(S.view!=='archive'||r.type!=='verification');
   $('arActive').hidden=!visible;
   const finished=S.view==='verification'&&!!S.finishedReview&&!r;
@@ -1680,6 +1726,7 @@ const ELMOS_ARCHIVE=(()=>{
  async function measure(){
   const r=S.record;
   if(!r||r.type!=='verification'||S.measuring||!r.plan)return;
+  if(r.status!=='running')return note('Unterbrochene Prüfung zuerst sicher speichern und wieder aufnehmen.',true);
   const step=r.plan.steps[S.step];if(!step)return;
   const p=Number($('arRefPressure').value);
   const tValue=$('arRefTemp').value.trim();
@@ -1706,6 +1753,7 @@ const ELMOS_ARCHIVE=(()=>{
   try{
    if(bridge()?.meta?.()?.uid!==r.chipUID)throw Error('Anderer Sensor verbunden: Die Chip-UID stimmt nicht mit dem gestarteten Prüfprotokoll überein.');
    const sample=await bridge().measure(count);
+   if(S.record!==r||r.status!=='running'||!bridge()?.meta?.()?.online||bridge()?.meta?.()?.uid!==r.chipUID)throw Error('Verbindung während Messung unterbrochen. Dieser Versuch wird nicht als gültiger Prüfpunkt übernommen.');
    const cfg=r.verificationConfig||{};
    // The bridge supplies the same unrounded % as the live display.
    const value=sample.sensorPercent,sourceKind=sample.dspReference?.source;
@@ -1778,7 +1826,7 @@ const ELMOS_ARCHIVE=(()=>{
    // Advance only after the measurement event was persisted successfully. Keep final save explicit.
    S.step=Math.min(S.step+1,r.plan.steps.length);
   }catch(e){
-   try{await event('error',{stage:'verification_measurement',stepIndex:S.step,attempt:attempts+1,message:e.message,rawSamples:e.rawSamples||null,partialReadErrors:e.partialReadErrors||null})}
+   try{if(S.record===r)await event('error',{stage:'verification_measurement',stepIndex:S.step,attempt:attempts+1,message:e.message,rawSamples:e.rawSamples||null,partialReadErrors:e.partialReadErrors||null})}
    catch(_){}
    note('Messung fehlgeschlagen: '+e.message,true);
   }finally{S.measuring=false;renderStep()}
@@ -1828,7 +1876,8 @@ const ELMOS_ARCHIVE=(()=>{
   }
   S.record.verificationMetadata=optionalVerificationMetadata();
   S.record.calibrationTool=calibrationToolFromMeta(bridge()?.meta?.());
-  S.record.verificationConfig={toleranceEnabled:enabled,pressureTolerancePercent:percent,pressureSpan:span,
+  S.record.verificationConfig={samples:Number($('arSamples').value),referenceSource:$('arReferenceSource').value,tempScale:Number($('arTempScale').value),tempOffset:Number($('arTempOffset').value),tempConversionConfirmed:!!$('arTempConversionConfirmed').checked,
+   toleranceEnabled:enabled,pressureTolerancePercent:percent,pressureSpan:span,
    calibrationMin:calibrated.min,calibrationMax:calibrated.max,
    pressureEntryMode:S.draft.pressureEntryMode,inputPressurePath:S.draft.originalPressurePath,
    digitalReadout:'Digitaler Sensorwert',
@@ -1920,7 +1969,10 @@ const ELMOS_ARCHIVE=(()=>{
   });
   $('archiveRefresh').addEventListener('click',()=>refresh());
   $('archiveStartCalibration').addEventListener('click',()=>ensureCalibration().then(()=>note('Kalibrierprotokoll gestartet. Jetzt wie gewohnt abgleichen.')).catch(e=>note(e.message,true)));
-  $('arStart').addEventListener('click',()=>startVerification().catch(e=>note(e.message,true)));
+  const resumeButton=el('button','Unterbrochene Nachmessung suchen und fortsetzen','primary ar-action-primary');resumeButton.id='arResumeVerification';resumeButton.type='button';$('arStart').before(resumeButton);
+  resumeButton.addEventListener('click',()=>resumeVerification().catch(e=>note('Wiederaufnahme: '+e.message,true)));
+  window.setInterval(()=>{if(!$('archiveWorkspace').hidden&&S.view==='verification')renderVerificationResume()},750);
+  $('arStart').addEventListener('click',()=>{if(verificationResuming)return;startVerification().catch(e=>note(e.message,true))});
   for(const id of ['arCalMin','arCalMax','arPressurePath','arTempPath','arFixedPressure',
    'arFixedTemp','arCycles','arAmbientPressure','arToleranceP','arToleranceT']){
    $(id)?.addEventListener('input',()=>clearPlannerError(id));
