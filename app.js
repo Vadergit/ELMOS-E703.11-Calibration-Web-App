@@ -245,7 +245,7 @@ if(typeof document!=='undefined') (function UI(){
   // BLE reconnects an already confirmed adapter's sensor, never a USB port.
   const ble=preferredTransport()==='ble'||st.port?.transport==='ble';
   const transportReady=ble?!!(st.port?.transport==='ble'&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply):webSerialAvailable();
-  return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
+  return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&!$('plcSignalLoggerDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -3021,10 +3021,92 @@ if(typeof document!=='undefined') (function UI(){
  window.ELMOS_PLC_STABILITY=Object.freeze({acquire:acquireStabilityPort,eligibility:stabilityEligibility,settings:()=>({coldAllowed:!!st.sensorPowerEnabled,firmware:debugTrace.versionReply?.raw||''})});
  document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-stability]')){e.preventDefault();toggleSettings(false);openStability();}});
 
+
+ // Embedded communication logger: exclusive lease of the existing USB session.
+ function signalLoggerEligibility(){
+  if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed)return 'Zuerst ESP32-C3 im Kalibrator über USB verbinden.';
+  if(st.port.transport==='ble')return 'Die Firmware unterstützt den Kommunikationslogger nur über USB.';
+  if(st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.bridgeSinglePin)return 'ESP32-C3 im PLC-/1-Wire-GPIO4-Modus verbinden.';
+  if(!debugTrace.bridgeInfo?.capabilities?.includes('PLC_HANDSHAKE_TRACE_V3'))return 'Logger benötigt die kompatible Firmware V0.41.3.';
+  if(!st.sensorPowerEnabled)return 'Sensor-Neustart über den Programmer muss am Prüfplatz freigegeben sein.';
+  if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
+  return '';
+ }
+ async function acquireSignalLoggerPort(){
+  const reason=signalLoggerEligibility();if(reason)throw Error(reason);
+  const physical=st.port,session=st.sessionIndex,wasLive=st.live;
+  recoveryAcquiring=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;cancelAutoReconnect();clearTimeout(postConnectProfileTimer);
+  try{
+   stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
+   if(st.port!==physical||st.sessionIndex!==session||!st.readerAlive||st.responseWait||recoveryBusy()||shouldConfirmPageLeave(st))throw Error('Diagnosezugriff nicht frei.');
+   const lease={kind:'signal-logger',physical,controller:null,tail:'',entered:false,exit:false,rxError:false,pending:false,headerSafe:false,endSeen:false,failed:false};
+   const readable=new ReadableStream({start(c){lease.controller=c},cancel(){lease.controller=null}});
+   const writable=new WritableStream({async write(bytes){
+    if(recoveryLease!==lease||st.port!==physical||st.sessionIndex!==session||!st.readerAlive||!physical.writable||lease.pending||lease.failed)throw Error('Logger-USB-Sitzung nicht sicher verfügbar.');
+    const command=new TextDecoder().decode(bytes);
+    if(!/^(?:\.VERSION|BRIDGE_INFO|PLC LAB HS INFO|PLC LAB HS RUN [02])\r$/.test(command))throw Error('Logger-Befehl nicht freigegeben.');
+    const run=/^PLC LAB HS RUN ([02])\r$/.exec(command);
+    lease.pending=true;lease.tail='';lease.headerSafe=false;lease.endSeen=false;lease.runMode=run?Number(run[1]):null;
+    if(run){lease.entered=true;lease.exit=false;}
+    try{const w=physical.writable.getWriter();try{await w.write(bytes)}finally{w.releaseLock()}}catch(e){lease.failed=true;throw e}
+   }});
+   recoveryLease=lease;recoveryAcquiring=false;
+   logging('Kommunikationslogger: vorhandene USB-Sitzung exklusiv übernommen; Live-Abfragen pausiert.');
+   return {readable,writable,async close(){
+    if(recoveryLease!==lease)return;
+    if(lease.pending||lease.failed||lease.rxError||(lease.entered&&!lease.exit)){
+     stabilityReconnectHold=true;cancelAutoReconnect();
+     show('connMsg','Logger-Ende nicht sicher bestätigt. Bericht exportieren, ESP32 neu starten und Kalibrator neu laden. USB bleibt bis dahin gesperrt.','error');
+     throw Error('Logger-Ende nicht bestätigt. Bericht exportieren, ESP32 neu starten und Kalibrator neu laden.');
+    }
+    recoveryLease=null;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;
+    if(lease.entered){
+     stabilityReconnectHold=true;cancelAutoReconnect();
+     if(st.chip)markSensorUnavailable('Kommunikationslogger beendet; Sensorfreigabe neu prüfen.');
+     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,plcAddressVerified:false,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,liveUserIdProof:null,calibrationPreflight:null,calStaged:false,calVerified:false,calImage:null,nvmDone:false});
+     cancelAutoReconnect();renderStatus();show('connMsg','Kommunikationslogger beendet. USB bleibt verbunden. Sensor am selben Anschluss neu initialisieren.','success');
+    }else if(wasLive&&st.chip&&!st.manualLivePause)startLive();
+   }};
+  }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(wasLive&&st.chip&&!st.manualLivePause)startLive();throw e}
+ }
+ function signalLoggerLine(l,line){
+  if(!l.pending)return;
+  if(l.runMode!==null){
+   if(line.startsWith('# HS MODE=')){const f=Object.fromEntries([...line.matchAll(/([A-Z_0-9]+)=([^\s]+)/g)].map(m=>[m[1],m[2]]));l.headerSafe=Number(f.MODE)===l.runMode&&f.RESTORED==='1'&&f.CLEANUP==='ESP_OK'&&f.NVM_WRITES==='0';}
+   if(line==='# HS END')l.endSeen=true;
+   if(line.includes('HS_REBOOT_REQUIRED'))l.failed=true;
+  }
+  if(line===':'){
+   l.pending=false;
+   if(l.runMode!==null){l.exit=l.headerSafe&&l.endSeen&&!l.failed;if(!l.exit)l.failed=true;}
+  }
+ }
+ function openSignalLogger(){
+  // Opening/importing captures is possible without hardware; acquisition checks eligibility.
+  let dialog=$('plcSignalLoggerDialog');
+  if(!dialog){
+   dialog=document.createElement('dialog');dialog.id='plcSignalLoggerDialog';dialog.style.cssText='width:min(1500px,98vw);max-width:98vw;height:94vh;max-height:94vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;overflow:hidden;background:var(--paper,#fff);color:var(--ink)';
+   dialog.innerHTML='<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:8px 12px;flex-wrap:wrap"><span style="margin-right:auto;font-weight:600">Kommunikationslogger · vorhandene USB-Verbindung</span><button type="button" id="plcSignalLoggerReinit">Sensor neu initialisieren &amp; zurück</button><button type="button" id="plcSignalLoggerClose">Zurück zum Kalibrator</button></div><iframe id="plcSignalLoggerFrame" title="Kommunikationslogger" src="plc-signal-logger.html?embedded=1&amp;v=1.6.0" style="display:block;width:100%;height:calc(100% - 60px);border:0"></iframe>';
+   document.body.append(dialog);
+   const close=async(reinit)=>{
+    if(recoveryBlocked()||$('plcSignalLoggerFrame')?.contentWindow?.ELMOS_LOGGER_BUSY?.()){alert('Aufzeichnung läuft oder USB-Ende nicht bestätigt. Bei einem Sicherheitsstopp Bericht exportieren, ESP32 neu starten und Kalibrator neu laden.');return;}
+    dialog.close();
+    if(reinit&&st.port&&st.readerAlive&&st.port.transport!=='ble'&&!st.chip&&stabilityReconnectHold)await reinitializeSensorOperation();
+    else if(st.chip&&!st.manualLivePause)startLive();
+    renderStatus();
+   };
+   $('plcSignalLoggerClose').addEventListener('click',()=>void close(false));
+   $('plcSignalLoggerReinit').addEventListener('click',()=>void close(true));
+   dialog.addEventListener('cancel',e=>{e.preventDefault();void close(false)});
+  }
+  cancelAutoReconnect();if(!dialog.open)dialog.showModal();
+ }
+ window.ELMOS_PLC_SIGNAL_LOGGER=Object.freeze({acquire:acquireSignalLoggerPort,eligibility:signalLoggerEligibility,open:openSignalLogger});
+ document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-signal-logger]')){e.preventDefault();openSignalLogger();}});
  function recoveryReceive(bytes){
   const l=recoveryLease;if(!l)return false;
   l.tail+=new TextDecoder().decode(bytes);
-  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;}
+  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;if(l.kind==='signal-logger')signalLoggerLine(l,line);}
   if(l.tail.length>8192)l.tail=l.tail.slice(-8192);
   if(l.controller)try{l.controller.enqueue(bytes.slice())}catch(e){l.controller=null;}
   return true;
