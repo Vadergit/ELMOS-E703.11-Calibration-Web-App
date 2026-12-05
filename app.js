@@ -551,6 +551,8 @@ if(typeof document!=='undefined') (function UI(){
  // Background probes must not publish a provisional chip connection before UID verification.
  function confirmedSensorForUi(){return !!st.chip&&(!autoReconnectBusy||!!st.uid?.hex)}
  function activeTransportLabel(port=st.port){return port?.transport==='ble'?'Bluetooth':'USB';}
+ // The reconnect banner offers Smart USB only after an explicit failed manual attempt in this port session.
+ let manualSensorReinitFailedSession=null,manualSensorReinitPending=false;
  function renderSensorReconnect(){
   const banner=$('sensorReconnectBanner'),button=$('sensorReconnectButton'),message=$('sensorReconnectMessage');
   if(!banner||!button||!message)return;
@@ -558,6 +560,7 @@ if(typeof document!=='undefined') (function UI(){
   const ble=st.port?.transport==='ble',transport=activeTransportLabel();
   const visible=!demoEnabled&&!!st.port&&!confirmedSensorForUi()&&!st.readOnlySensor&&!st.closing;
   banner.hidden=!visible;
+  if(!visible||manualSensorReinitFailedSession!==st.sessionIndex)manualSensorReinitFailedSession=null;
   if(!visible)return;
   if(autoInfo){
    const recoveryOpen=!!$('sscRecoveryDialog')?.open;
@@ -586,12 +589,12 @@ if(typeof document!=='undefined') (function UI(){
   if(message.textContent!==statusText)message.textContent=statusText;
   const smart=$('sensorReconnectTroubleshooter');
   if(smart){
-   const supported=smartBannerSupported();
+   const supported=smartBannerSupported()&&manualSensorReinitFailedSession===st.sessionIndex&&!manualSensorReinitPending;
    smart.hidden=!supported;
    smart.disabled=!supported||working||usbConnectBusy||postConnectProfileBusy||!!recoveryBlocked()||programmerBusy||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
    smart.title=smart.disabled?'Laufende Initialisierung oder Diagnose zuerst abschliessen.':'Geführte Fehlersuche am bestehenden USB-Port starten.';
   }
-  button.disabled=working||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
+  button.disabled=manualSensorReinitPending||working||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
   button.textContent=working?'Initialisierung läuft …':
    st.adapterNoReply?(ble?'Bluetooth neu verbinden':'USB-Port neu öffnen'):'Sensor neu initialisieren';
  }
@@ -4836,10 +4839,18 @@ if(typeof document!=='undefined') (function UI(){
   if(!uiReady)return show('connMsg','Softwareinitialisierung nicht abgeschlossen. Seite vollständig neu laden.','error');
   return withProgress('Sensor wird initialisiert',()=>reinitializeSensorOperation(options),true);
  }
- async function reinitializeSensorOperation({newCalibrationStart=null}={}){
+ async function reinitializeSensorFromBanner(){
+  if(manualSensorReinitPending)return;
+  if(st.adapterNoReply)return reopenSsp3Port();
+  manualSensorReinitPending=true;manualSensorReinitFailedSession=null;renderSensorReconnect();
+  try{return await reinitializeSensor({manualBannerAttempt:true});}
+  finally{manualSensorReinitPending=false;renderSensorReconnect();}
+ }
+ async function reinitializeSensorOperation({newCalibrationStart=null,manualBannerAttempt=false}={}){
   if(recoveryBlocked())throw Error('SSC Recovery aktiv');
   const port=st.port;
   if(!port||st.closing||st.reinitRunning)return;
+  const attemptSession=st.sessionIndex;
   // Manual recovery has priority over background auto probes. Stop future
   // retries, allow the active serial exchange to finish, then run the proven
   // manual reinitialization path on the same port.
@@ -4853,6 +4864,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }
   cancelAutoReconnect();
+  if(st.port!==port||st.sessionIndex!==attemptSession||st.closing)return;
   if(st.calTask||st.writing||st.nvmWorking||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting){
    show('connMsg','Neuinitialisierung erst nach Abschluss des laufenden Chipvorgangs möglich.','warn');return;
   }
@@ -4905,6 +4917,7 @@ if(typeof document!=='undefined') (function UI(){
    logging('E703.11 ohne Seitenneuladen erneut erkannt.');
   }catch(e){
    st.chip=false;st.sensorLost=!st.adapterNoReply;stopLive();
+   if(manualBannerAttempt&&st.port===port&&st.sessionIndex===attemptSession&&!st.closing&&!st.readOnlySensor&&smartBannerSupported())manualSensorReinitFailedSession=attemptSession;
    logging('Sensor-Neuinitialisierung fehlgeschlagen: '+String(e.message||e));
    show('connMsg',st.adapterNoReply?
     'SSP3 meldet keine Antwort auf .VERSION. Dies betrifft bereits den USB-Programmieradapter. Bitte «SSP3-Port neu öffnen» wählen; bei erneutem Fehlschlag FTDI/COM-Port prüfen.':
@@ -8555,7 +8568,7 @@ if(typeof document!=='undefined') (function UI(){
     Array.from($('baud').options).some(option=>option.value===confirmedSsp3Baud))
   $('baud').value=confirmedSsp3Baud;
  $('startRamMeasurement').addEventListener('click',()=>startRamMeasurement());
- $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>{setPreferredTransport('usb');return auto()});$('disconnect').addEventListener('click',()=>{cancelBleRetry();lsSet(bleRememberKey,'');autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>st.adapterNoReply?reopenSsp3Port():reinitializeSensor());
+ $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>{setPreferredTransport('usb');return auto()});$('disconnect').addEventListener('click',()=>{cancelBleRetry();lsSet(bleRememberKey,'');autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>reinitializeSensorFromBanner());
  $('sensorReconnectExport').addEventListener('click',()=>$('plcStartupLogExport').click());
  for(const [id,step] of [['brSupplyDown',-1],['brSupplyUp',1]]){
   $(id).addEventListener('click',()=>{
