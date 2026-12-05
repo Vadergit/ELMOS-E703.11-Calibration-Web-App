@@ -178,7 +178,7 @@ section:has(> .advanced-programmer-switch input:checked) tr.advanced-programmer-
       <span slot="not-allowed">Öffne diese Seite über HTTPS oder localhost.</span>
     </esp-web-install-button>
     </div></details>
-    <label class="advanced-programmer-switch"><input type="checkbox" role="switch" aria-label="Advanced Programmer (GPIO3 Debug-Tap)"><span><strong>Advanced Programmer</strong><small>Optionaler GPIO3 Debug-Tap</small></span></label>
+    <p class="note">GPIO4-Kommunikationsanalyse ohne zusätzliche Verdrahtung: <a href="plc-signal-logger.html">Kommunikationsanalyse öffnen</a>.</p>
     <figure>
       <div class="image-area">
         <div class="board-photo esp-photo">
@@ -200,33 +200,10 @@ section:has(> .advanced-programmer-switch input:checked) tr.advanced-programmer-
         <tr><th scope="row"><span class="pin scl" aria-hidden="true">3</span>GPIO7</th><td>SCL (Pin 10) · I²C</td></tr>
         <tr><th scope="row"><span class="pin power" aria-hidden="true">4</span>GPIO10</th><td>Optional: Enable am Lastschalter für Sensor-VDD</td></tr>
         <tr><th scope="row"><span class="pin " aria-hidden="true">5</span>GND</th><td>Sensor-GND</td></tr>
-        <tr class="advanced-programmer-only"><th scope="row">GPIO3</th><td>Über 1 kΩ an GPIO4 · nur Diagnoseeingang</td></tr>
+        
       </tbody>
     </table>
-    <div class="advanced-programmer-only advanced-programmer-panel">
-  <strong>Debug-Tap · GPIO4 → GPIO3</strong>
-  <svg class="advanced-programmer-diagram" viewBox="0 0 300 144" role="img" aria-label="GPIO4 bleibt mit der geschützten AODO-Schnittstelle verbunden. Ein Abzweig führt über einen 1-Kiloohm-Widerstand an den GPIO3-Eingang." xmlns="http://www.w3.org/2000/svg">
-    <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="8" y="13" width="87" height="118" rx="7" opacity=".6"/>
-      <path d="M95 48H207 M147 48V104 M95 104H111"/>
-      <rect x="111" y="94" width="36" height="20" rx="2"/>
-      <circle cx="147" cy="48" r="3" fill="currentColor"/>
-      <rect x="207" y="27" width="85" height="42" rx="6" opacity=".75"/>
-    </g>
-    <g fill="currentColor" font-family="system-ui,sans-serif" font-size="11">
-      <text x="51" y="31" text-anchor="middle" font-weight="700">ESP32-C3</text>
-      <text x="87" y="52" text-anchor="end" font-weight="700">GPIO4</text>
-      <text x="87" y="108" text-anchor="end" font-weight="700">GPIO3</text>
-      <text x="129" y="87" text-anchor="middle" font-weight="700">1 kΩ</text>
-      <text x="249" y="43" text-anchor="middle">AODO</text>
-      <text x="249" y="57" text-anchor="middle">Schutzstufe</text>
-      <text x="156" y="124">Nur Eingang</text>
-    </g>
-  </svg>
-  <p class="note">GPIO4 bleibt der One-Wire-Sende- und Empfangspin. GPIO3 liest die digitalen Signalflanken bei Diagnoseaufnahmen mit. Den 1-kΩ-Widerstand nur am geschützten 3,3-V-Logiksignal anschliessen; keine direkte 5-V-Verbindung. Vor dem Umbau USB und Sensorversorgung trennen.</p>
-  <p class="note">Der Schalter zeigt nur die Verdrahtung. Die Aufnahme startet im PLC Diagnostic Lab mit aktiviertem Tap und kompatibler Firmware. Digitale Flanken und Timing sind sichtbar, aber keine analogen Spannungen, Überschwinger oder vollständige Oszilloskop-Messungen. Vor dem Lab USB im Kalibrierassistenten freigeben und Abgleichdaten sichern.</p>
-  <p class="note"><a href="plc-diagnostic-lab-advanced.html" target="_blank" rel="noopener">PLC Diagnostic Lab · Erweitert öffnen</a></p>
-</div>
+    
     <p class="note">Sensorversorgung und Signalpegel: 3,3 V. Bei I²C-Auswahl über NCS/SA0 den Sensor-Pin 9 mit GND verbinden.</p>
     <p><a href="docs/ESP32_C3_PLC_TEST.md">Anschlussplan und Firmware-Stand</a></p>
   </section>

@@ -49,14 +49,5 @@ function summary(runs){
  if(runs.some(r=>!r.complete))return 'Handshakes erfolgreich; Aufzeichnung unvollständig. Keine Freigabe.';
  return 'Vier Handshakes erfolgreich; weitere Wiederholungen und externe Referenz zur Freigabe erforderlich.';
 }
-function legacySummary(runs){
- if(runs.length===1&&runs[0].mode===2)return runs[0].ok?(runs[0].complete?'GPIO4-Aufnahme erfolgreich.':'Handshake OK, Aufzeichnung unvollständig.'):'GPIO4-Handshake fehlgeschlagen. Signalverlauf prüfen; A/B/C/D zur Ursachenabgrenzung verwenden.';
- if(runs.length!==4)return 'Vergleich noch nicht vollständig.';
- const a=runs[0];if(!a.ok)return 'A fehlgeschlagen: Referenz ohne Logger nicht erfolgreich. Einfluss des Loggers nicht bewertbar.';
- if(runs.some(r=>!r.ok))return 'Abweichung: Mindestens ein Logging-Modus konnte den Handshake nicht erfolgreich abschliessen.';
- if(runs.some(r=>r.uid!==a.uid))return 'Sensoridentität weicht ab – Vergleich ungültig.';
- if(runs.some(r=>!r.complete))return 'Alle Handshakes erfolgreich; mindestens eine Aufzeichnung ist unvollständig. Keine Freigabe der Messmethode.';
- return 'Alle vier Handshakes erfolgreich. Weitere Wiederholungen und Oszilloskop-Referenz zur Freigabe erforderlich.';
-}
 const api={names,fields,parse,tracks,compare,summary};if(typeof module==='object'&&module.exports)module.exports=api;else root.HandshakeTrace=api;
 })(globalThis);

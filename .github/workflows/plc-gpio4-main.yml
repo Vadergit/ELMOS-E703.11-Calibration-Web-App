@@ -1,0 +1,24 @@
+name: Main GPIO4 communication analysis
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  gpio4-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check scripts
+        run: |
+          node --check plc-handshake.js
+          node --check plc-handshake-core.js
+          node --check plc-handshake-stress-core.js
+          node --check programmer-integrated.js
+          node --check guided.js
+      - name: Run GPIO4 and existing DEV parser tests
+        run: node --test tests/plc-gpio4-main.test.cjs dev/plc-handshake-core.test.cjs
