@@ -1166,7 +1166,7 @@ const ELMOS_GUIDED=(()=>{
   if(tile.querySelector('small').textContent!==detail)tile.querySelector('small').textContent=detail;
   tile.querySelector('.gw-choice-icon').textContent=info?'↻':'◉';
   tile.classList.toggle('gw-recovery-available',!!info);
-  if(stage===0&&!connectionOpen)tile.disabled=!!info&&(!!s.connectionPreparing||!!s.connectionBusy||connectionBusy||taskOpening);
+  if(stage===0&&!connectionOpen)tile.disabled=!!info&&taskOpening;
  }
  function updateUI(){
   if(!mode)return;
@@ -1373,7 +1373,7 @@ const ELMOS_GUIDED=(()=>{
   if(s.demo||s.points.length)return false;
   if(s.activeArchive&&api.hasRecoveryCheckpoint?.())throw Error('Unterbrochenes Prüfprotokoll wird noch gespeichert. Wiederaufnahme erneut wählen; Messpunkte bleiben erhalten.');
   if(s.activeArchive)return false;
-  const {found,invalid,unverified}=await api.findRecoverySnapshots();
+  const {found,invalid,unverified}=await api.findRecoverySnapshots(text=>{preparationPhase(text);msg(text,'warn')});
   if(!found.length){if(invalid.length)throw Error('Eine Recovery-Datei dieser UID ist beschädigt. Sie wurde nicht gelöscht.');if(api.hasRecoveryCheckpoint?.())throw Error('Gesicherte Messpunkte vorhanden, aber das Original-NVM konnte nicht passend bestätigt werden. Entwurf bleibt erhalten.');return false;}
   const latest=found[0],snapshot=latest.body.snapshot,draft=snapshot.draft,p=snapshot.guided?.plan;
   const dialog=$('guidedRecoveryOffer');
@@ -1496,10 +1496,12 @@ const ELMOS_GUIDED=(()=>{
   if(taskOpening)return;
   taskOpening=true;startWaitCancelled=false;showStartRecovery(null);
   task=selected;
-  if(selected==='calibration'&&stage===0&&state().chip){startPreparation={label:'Archivordner und Recovery prüfen'};}
+  if(selected==='calibration'&&stage===0&&state().chip){startPreparation={label:window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()?'Gesicherte Messpunkte prüfen – Wiederaufnahme':'Archivordner und Recovery prüfen'};}
   render();
   if(startPreparation){syncPreparation();root.scrollIntoView({behavior:'instant',block:'start'});}
-  try{await next()}finally{
+  try{await next()}catch(error){
+   msg('Abgleich konnte nicht geöffnet werden: '+String(error?.message||error)+'. Gesicherte Messpunkte bleiben erhalten.','error');showStartRecovery('error');
+  }finally{
    taskOpening=false;
    if(startPreparation){startPreparation=null;$('gwStartPreparation').hidden=true;$('gwConnectionToggle').disabled=false;if(stage===0&&!connectionOpen){$('gwPage0').hidden=false;$('gwKicker').textContent='Aufgabenauswahl';$('gwTitle').textContent=steps[0][1];$('gwDesc').textContent=steps[0][2];}}
    updateUI();
@@ -1532,10 +1534,10 @@ const ELMOS_GUIDED=(()=>{
      await archive.prepareCalibrationFolder();
      const current=state();
      if(!current.chip||current.uid!==s.uid)throw Error('Sensorverbindung hat sich geändert. Bitte Aufgabe erneut starten.');
-    }catch(e){msg(e.message,'error');return}
+    }catch(e){msg(e.message,'error');if(task==='calibration')showStartRecovery('error');return}
    }
    if(task==='calibration'){
-    if(!seriesSettings){try{if(await offerCalibrationRecovery())return;}catch(e){msg('Recovery: '+e.message,'error');return;}}
+    if(!seriesSettings){try{if(await offerCalibrationRecovery())return;}catch(e){msg('Recovery: '+e.message,'error');showStartRecovery('error');return;}}
     window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
     msg('Sensorverbindung wird geprüft. Original-NVM und RAM werden frisch ausgelesen …','warn');
     try{await window.ELMOS_GUIDED_API.prepareNewCalibration({onPhase:preparationPhase,seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){preparationPhase(label+' läuft');msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{preparationPhase('Sensorverbindung prüfen');showStartRecovery(null);msg('Sensorverbindung wird geprüft. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}

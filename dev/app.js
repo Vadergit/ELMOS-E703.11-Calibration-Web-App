@@ -9448,7 +9448,7 @@ if(typeof document!=='undefined') (function UI(){
   try{window.ELMOS_CALIBRATION_RECOVERY?.retire(localStorage,{hardwareUid:uid,demo:false},{reason});}
   catch(error){logging('Recovery-Zwischensicherungen nicht deaktiviert: '+error.message);}
  }
- async function findRecoverySnapshots(){
+ async function findRecoverySnapshots(onProgress=()=>{}){
   const R=window.ELMOS_CALIBRATION_RECOVERY;
   if(!R||demoEnabled||!st.chip||!st.port||!st.uid?.hex)return {found:[],invalid:[]};
   const uid=st.uid.hex,port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
@@ -9462,20 +9462,25 @@ if(typeof document!=='undefined') (function UI(){
    if(!guided?.plan){
     // Legacy checkpoints lack a guided matrix. Only use the still-matching
     // current UI; never guess pressure/temperature slots after a reload.
-    if(!R.sameValue(draft.reference,calibrationReferenceSnapshot()))
-     throw Error('Gesicherte Messpunkte vorhanden, aber der alte Entwurf enthält keinen vollständigen geführten Messplan. In der klassischen Ansicht Referenzplan prüfen und «Messpunkte wiederherstellen» wählen. Entwurf bleibt erhalten.');
-    guided=window.ELMOS_GUIDED?.recoveryState?.();
+    const ref=draft.reference;
+    // Legacy linear pressure-only draft: the two physical slots and model
+    // are unambiguous in the stored references, independent of current UI.
+    if(Number(ref?.calPointCount)===2&&Number(ref.calSOrder)===1&&Number(ref.calTOrder)===0&&ref.calFitMode==='full'&&Number(ref.calLoTemp)===Number(ref.calHiTemp)&&draft.points.every(p=>p.kind==='lo'||p.kind==='hi')){
+     const p=ELMOS_GUIDED_PLAN.create({pCount:2,tCount:1,pmin:ref.pmin,pmax:ref.pmax,unit:ref.calUnit,temperatures:[Number(ref.calLoTemp)],orderS:1,orderT:0,fitMode:'full',samples:$('calSampleCount').value,outputLimit:$('calDspLimit').value});
+     guided={stage:4,plan:p,source:ref.calTempSource,pointFields:[]};
+    }else if(R.sameValue(ref,calibrationReferenceSnapshot()))guided=window.ELMOS_GUIDED?.recoveryState?.();
+    else throw Error('Alter Entwurf ohne eindeutigen geführten Messplan. In der klassischen Ansicht Referenzplan prüfen und «Messpunkte wiederherstellen» wählen. Entwurf bleibt erhalten.');
    }
    if(!guided?.plan||guided.plan.total!==Number(draft.reference?.calPointCount)||guided.source!==draft.reference?.calTempSource)
     throw Error('Gesicherter Messplan nicht eindeutig. Klassische Wiederherstellung verwenden. Entwurf bleibt erhalten.');
-   const archiveId=draft.archiveId;
+   const archiveId=draft.archiveId||null;
    const calibrationUuid=typeof archiveId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(archiveId)?archiveId:crypto.randomUUID();
    const raw=await R.seal({hardwareUid:uid,calibrationUuid,savedAt:draft.at,appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,
     snapshot:{guided:{...guided,stage:Math.max(4,Number(guided.stage)||4)},draft,points:draft.points,uiSettings:draft.uiSettings||null,archiveId}});
    indexed.found.unshift({raw,body:await R.open(raw,{hardwareUid:uid,demo:false})});
   }
   if(!indexed.found.length&&!indexed.invalid.length)return indexed;
-  if(newCalibrationBlocker())throw Error('Sensorvorgang aktiv. Recovery-Suche erneut versuchen.');
+  await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:()=>st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing,onWait:label=>onProgress(label?'Warte auf '+label+' …':'Sensor ist bereit. Original-NVM wird geprüft …')});
   stopLive();st.calTask=true;
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
