@@ -1,3 +1,9 @@
+## v0.7.419 – Geführte Problemlösung und R5-Stillstandserkennung (05.12.2026)
+
+- Kompakte geführte USB-Diagnose mit automatischer R5-Suche nach erfolglosen Standardprüfungen. Permanente NVM-Reparatur weiterhin nur mit separater Freigabe.
+- R5-Versuchszähler unterstützt kompakte Firmware-Meldungen. Nach 30 Sekunden ohne USB-Fortschritt wird ein Suchabbruch angefordert; bei fehlender Bestätigung bleibt USB gesperrt. Manueller Abbruch ergänzt.
+- ESP32-C3 v0.41 bleibt Standard; Firmware unverändert. Hardwaretest und Ursache des Stillstands bei Versuch 45 noch offen.
+
 ## v0.7.411 – USB-NVM-Kompatibilität
 
 - USB-Blocklesung nach Hardwarebefund v0.40 (Stillstand bei 8/64) in der Web-App vorläufig deaktiviert. USB nutzt wieder den bewährten Einzelwortpfad, BLE behält alle Blocklesungen. Keine automatische Wiederholung nach Timeout, keine Änderung an NVM-Schreibschutz oder CRC-Prüfungen.
