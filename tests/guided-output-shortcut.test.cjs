@@ -34,9 +34,9 @@ function taskStartHarness(task,prepareFolder,currentUid='sensor'){
   prepareStandaloneOutput:async()=>{events.push('nvm')}
  };
  const code=g.slice(g.indexOf(' async function next(seriesSettings'),g.indexOf(' async function returnToTasks('));
- const run=new Function('stage','task','fixedFitBusy','window','state','msg','offerCalibrationRecovery','showStartRecovery','goto',code+';return next;')(
+ const run=new Function('stage','task','fixedFitBusy','window','state','msg','offerCalibrationRecovery','showStartRecovery','goto','preparationPhase','startWaitCancelled',code+';return next;')(
   0,task,false,{ELMOS_ARCHIVE:archive,ELMOS_GUIDED_API:api},()=>({chip:true,uid,currentNvmBackup:true}),
-  (message,kind)=>{if(kind==='error')events.push(message)},async()=>false,()=>{},step=>{events.push('step:'+step)}
+  (message,kind)=>{if(kind==='error')events.push(message)},async()=>false,()=>{},step=>{events.push('step:'+step)},()=>{},false
  );
  return {events,run};
 }
