@@ -2820,6 +2820,9 @@ if(typeof document!=='undefined') (function UI(){
   if(!nvmReason&&alarmPlanSelected&&!alarmOnly)nvmReason='Alarmänderungen zuerst im RAM übernehmen und erfolgreich rücklesen.';
   if(!nvmReason&&alarmOnly&&!$('nvmAutoBackup').checked)nvmReason='Alarm-NVM: Automatische Sicherung des Original-EEPROM aktivieren.';
   if(!nvmReason)nvmReason=psscNvmBlock(st.calImage?.before,st.calImage?.after,restoring,outputOnly,alarmOnly,!!st.calImage?.recoveryCombined);
+  const pending=nvmPendingWrite(st.uid?.hex);
+  if(pending)nvmReason='Ungeklärter NVM-Schreibversuch. Zuerst «NVM-Schreibzustand prüfen» ausführen. Kein Neustart.';
+  const recover=$('nvmPendingCheck');if(recover){recover.hidden=!pending;recover.disabled=!pending||!st.chip||!st.port||!st.readerAlive||st.closing||st.sensorLost||st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||!!st.nvmArmUnsafePort;}
   const approvalGranted=nvmReason==='';
   const experimentalRecoveryOutput=outputOnly&&
    (st.psscRamRecovery||(st.regs[0x06]===0x6C04&&st.nvmBackup?.[17]!==0x6C04));
@@ -5775,6 +5778,7 @@ if(typeof document!=='undefined') (function UI(){
   // Restricted, never public raw-register interface. Only for controlled calibration/NVM transaction.
   if(!st.calTask||!st.port||!st.chip||!st.ramWriteScope)throw Error('Technischer Wartungszugriff nur während gewählter Schreib-/Backup-Aktion erlaubt');
   if(!Number.isInteger(word)||word<0||word>65535||!Number.isInteger(addr)||addr%2)throw Error('Ungültige Registerdaten');
+  if(nvmPendingWrite(st.uid?.hex)&&addr===0x4E&&(word&0xFF00)===0xA300&&st.ramWriteScope!=='nvm')throw Error('Ungeklärter NVM-Schreibversuch. Keine weitere Programmierung.');
   if(st.ramWriteScope==='bridge-v2'){
    // V2 only accepts the explicitly authorized, per-transaction idle/start or original/target config word.
    const nvmReadOnly=addr===0x4e&&(word&0xff80)===0x4c00&&(word&1)===0;
@@ -6767,7 +6771,7 @@ if(typeof document!=='undefined') (function UI(){
    renderFlowState();
   }
   // Navigate only after a verified write and completion of all maintenance/UI cleanup.
-  if(result?.verified&&st.nvmDone&&!st.nvmArmUnsafePort){
+  if(result?.verified&&st.nvmDone&&!st.nvmArmUnsafePort&&!nvmPendingWrite(st.uid?.hex)){
    try{
     // Reuse the guarded cold-start operation only for the active guided NVM step.
     if(window.ELMOS_GUIDED?.wantsAutomaticPostBoot?.()&&!ELMOS_GUIDED_PLAN.skipsPostBoot({adapter:st.adapterKind,demo:demoEnabled})&&(st.sensorPowerEnabled||demoEnabled)){
@@ -7030,6 +7034,55 @@ if(typeof document!=='undefined') (function UI(){
   st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;st.calImage=null;
   const error=Error(message+' Nächster Schritt: '+advice);error.nvmDiagnosis=evidence;throw error;
  }
+ function nvmPendingKey(uid){return 'elmos-dev-nvm-pending-v1:'+uid;}
+ function nvmPendingWrite(uid){
+  if(demoEnabled||!uid)return null;
+  try{const raw=localStorage.getItem(nvmPendingKey(uid));return raw?JSON.parse(raw)||{invalid:true}:null;}catch(_){return {invalid:true};}
+ }
+ function persistNvmPending(uid,record){
+  const key=nvmPendingKey(uid),raw=record?JSON.stringify(record):null;
+  if(record)localStorage.setItem(key,raw);else localStorage.removeItem(key);
+  if(localStorage.getItem(key)!==raw)throw Error('NVM-Recovery-Journal nicht dauerhaft gespeichert.');
+ }
+ // Read-only recovery: never send ARM, A300, CRC update or a power-cycle.
+ async function checkPendingNvmWrite(){
+  const uid=st.uid?.hex,record=nvmPendingWrite(uid),port=st.port,session=st.sessionIndex;
+  if(!record||!port||!st.chip||!st.readerAlive||st.closing||st.sensorLost||st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.nvmArmUnsafePort)return;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
+  const guard=()=>{if(!current())throw Error('Sensor-/USB-Sitzung geändert.');};
+  const evidence={schema:'ELMOS-NVM-RECOVERY-v1',uid,record,classification:'unknown',at:new Date().toISOString()};
+  let released=false;
+  st.manualLivePause=true;stabilityReconnectHold=true;cancelAutoReconnect();stopLive();st.calTask=true;st.writing=true;st.ramWriteScope='backup';renderFlowState();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(!nvmSessionBetaSupported()||record.schema!==1||record.uid!==uid)throw Error('Journal oder unterstützte USB-Sitzung nicht bestätigt.');
+   const api=window.ELMOS_NVM_SESSION,original=api.verifyOriginal(CAL,uid,record.original);
+   api.verifyOriginal(CAL,uid,record.target);
+   guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
+   const disarm=await exchange('NVM DISARM');if(!/^# NVM DISARMED\r?$/m.test(disarm))throw Error('NVM-Schreibsperre nicht bestätigt.');released=true;
+   await ramGrant();await nvmWaitIdle(18000);
+   const readImage=async()=>{const words=[];for(let i=0;i<64;i++){guard();words.push(await nvmReadWord(i*2));show('nvmRecheckMsg','Schreibzustand lesend prüfen: '+(i+1)+'/64','warn');}guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID nach Lesung geändert.');return words;};
+   const first=await readImage(),second=await readImage();evidence.first=first;evidence.observed=second;
+   if(!api.same(first,second))throw Error('Kontrolllesungen unterscheiden sich.');
+   evidence.crc8=CAL.crc8(second)===(second[15]>>>8);evidence.crc16=CAL.crc16(second)===second[63];
+   if(!second.slice(0,16).every((v,i)=>v===original.words[i]))throw Error('Factory-/Identitätswörter unterscheiden sich.');
+   evidence.classification=api.same(second,record.original)?'original':api.same(second,record.target)?'target':second.every((v,i)=>v===record.original[i]||v===record.target[i])?'mixed':'unknown';
+   if(evidence.classification==='original'&&evidence.crc8&&evidence.crc16){
+    persistNvmPending(uid,null);st.calImage=null;st.manualLivePause=false;stabilityReconnectHold=false;
+    show('nvmRecheckMsg','Original-NVM zweimal vollständig bestätigt. Kein persistenter Unterschied. Verbindung & NVM-Freigabe erneut prüfen; Messpunkte bleiben erhalten.','success');
+   }else if(evidence.classification==='target'&&evidence.crc8&&evidence.crc16){
+    show('nvmRecheckMsg','Ziel-NVM zweimal bestätigt. Nicht erneut schreiben! Abschluss-/Archivprüfung und elektrischen Ausgang separat klären. Diagnose wurde exportiert.','warn');
+   }else{
+    show('nvmRecheckMsg','NVM-Zustand: '+evidence.classification+'. Kein Neustart und keine erneute Programmierung. Original, Ziel und beide Lesungen im Diagnoseexport sichern.','error');
+   }
+  }catch(e){evidence.error=String(e.message||e);show('nvmRecheckMsg','NVM-Recovery nicht bestätigt: '+evidence.error+' Kein Neustart oder Schreibversuch.','error');}
+  finally{
+   if(!released&&current()){st.nvmArmUnsafePort=port;st.programmerConfirmed=false;}
+   st.ramWriteScope=null;st.calTask=false;st.writing=false;
+   debugAppend('events',{kind:'nvmPendingRecovery',result:evidence});download('ELMOS_NVM_RECOVERY_'+Date.now()+'.json',JSON.stringify(evidence,null,2));renderStatus();
+   if(!st.manualLivePause&&st.chip&&!st.closing)startLive();
+  }
+ }
  async function nvmProgramOperation(progress){
   if(st.nvmWorking||st.writing)return;
   let chipProgrammingStarted=false;
@@ -7040,6 +7093,7 @@ if(typeof document!=='undefined') (function UI(){
    if(outputOnly&&st.outputOnlyPlan.limit!==expert.currentOutputLimit())
     throw Error('DSP-Endwert für den Ausgang erneut bestätigen und Ausgangsänderung vormerken.');
    const id=st.uid?.hex;
+   if(nvmPendingWrite(id))throw Error('Ungeklärter NVM-Schreibversuch: zuerst NVM-Schreibzustand lesend prüfen.');
    if(!id||st.uid.ser0!==st.nvmBackup[0]||st.uid.ser1!==st.nvmBackup[1])throw Error('48-Bit-Chip-UID muss vor dem Schreiben verifiziert werden');
    const initial=st.calImage.before,modified=st.calImage.after;
    if(nvmSessionBetaSupported()){
@@ -7233,6 +7287,8 @@ if(typeof document!=='undefined') (function UI(){
     validateDevTemperatureConfiguration({source:selectedTemperatureSource(),afe0:actualAfe0,afe2:actualAfe2,cfgEn:actualEn},await bootSnapshot(),st.ptcHardware?.biasMode);
     if(selectedTemperatureSource()==='bridge'&&(await readReg(0x66)!==initial[11]||await readReg(0x68)!==initial[12]))throw Error('DEV: Werkstrimm im RAM wurde verändert. NVM-Schreiben gesperrt.');
    }
+   // Journal must be durable before ARM or the first persistent command.
+   if(nvmSessionBetaSupported()&&st.calImage.changes.length)persistNvmPending(id,{schema:1,uid:id,original:initial.slice(),target:modified.slice(),operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',at:new Date().toISOString()});
    // Only USER region access is authorized; NEVER unlock factory calibration area.
    nvmWriteFeedback('Chip bestätigt, NVM-Schreibfreigabe wird angefordert …');
    if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
@@ -7286,6 +7342,7 @@ if(typeof document!=='undefined') (function UI(){
    if(await readCalibrationUid()!==id)throw Error('Chip-UID nach NVM-Programmierung geändert.');
    const cm=await readReg(0x46);if(cm&(1<<6))throw Error('Chip meldet CM CRC Fehler');
    if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach Programmierung abweichend');
+   if(nvmSessionBetaSupported()&&nvmPendingWrite(id)){try{persistNvmPending(id,null);}catch(e){logging('NVM vollständig verifiziert, Journalabschluss fehlgeschlagen: '+e.message);}}
    const verifiedOutputLimit=outputOnly?st.outputOnlyPlan?.limit:st.calfit?.outputLimit;
    st.nvmDone=true;st.calibrationRamWorkspace=null;st.temperatureBaseline=null;st.nvmBackup=after;st.nvmBackupVerified=true;
    // Display only: do not grant NVM write permission or change the backup proof.
@@ -7351,6 +7408,7 @@ if(typeof document!=='undefined') (function UI(){
    ca('nvmMsg','NVM-Vorgang fehlgeschlagen: '+e.message+'.'+suffix,'error');
    nvmWriteFeedback('NVM nicht erfolgreich gespeichert: '+e.message+'.'+suffix,'error');
    logging('NVM FEHLER: '+e.message);
+   if(nvmPendingWrite(st.uid?.hex)){st.calImage=null;st.manualLivePause=true;stabilityReconnectHold=true;cancelAutoReconnect();}
   }
   finally{
    // A failed RAM-lock command must not leave the UI permanently in "busy" state.
@@ -8115,6 +8173,7 @@ if(typeof document!=='undefined') (function UI(){
   $('nvmBackupDownload').addEventListener('click',downloadNvmBackup);
  $('nvmPrepare').addEventListener('click',prepareNvm);
  $('nvmRecheck').addEventListener('click',recheckNvmWithoutRestart);
+ const pendingButton=document.createElement('button');pendingButton.type='button';pendingButton.id='nvmPendingCheck';pendingButton.textContent='NVM-Schreibzustand prüfen (ohne Neustart)';pendingButton.hidden=true;pendingButton.addEventListener('click',()=>void checkPendingNvmWrite());$('nvmRecheckActions')?.append(pendingButton);
  // Backup ist aus Sicherheitsgründen bei jedem neuen Browserdurchlauf standardmässig aktiviert.
  $('nvmAutoBackup').checked=true;
  $('nvmAutoBackup').addEventListener('change',renderFlowState);
