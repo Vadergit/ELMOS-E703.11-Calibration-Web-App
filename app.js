@@ -320,9 +320,9 @@ if(typeof document!=='undefined') (function UI(){
 
  // Support snapshot only: never issue a serial command or change a calibration.
 
- // Bounded browser-side command history. No additional bus operations, no GPIO sampling.
- const SESSION_LOG_VERSION='1.0.0',SESSION_LOG_LIMIT=1500,SESSION_ERROR_LIMIT=8;
- let sessionLog=[],sessionFaults=[],sessionDropped=0,sessionSeq=0,sessionFaultDropped=0,sessionLogEnabled=true;
+ // Error-triggered browser-side capture. No additional bus operations, no GPIO sampling.
+ const SESSION_LOG_VERSION='1.1.0',SESSION_LOG_LIMIT=328,SESSION_ERROR_LIMIT=8,SESSION_CAPTURE_MS=30000,SESSION_CAPTURE_COMMANDS=40;
+ let sessionLog=[],sessionFaults=[],sessionDropped=0,sessionSeq=0,sessionFaultDropped=0,sessionLogEnabled=true,sessionCapture=null;
  function sessionPhase(command=''){
   if(st.nvmWorking||st.nvmAttempting)return 'NVM-Programmierung';
   if(/^NVM READ\b/i.test(command))return 'NVM-Lesen';
@@ -341,31 +341,55 @@ if(typeof document!=='undefined') (function UI(){
   const secret=/^\s*BLE\b/i.test(text);
   return {id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:sessionPhase(text),command:secret?'BLE [geschützt]':String(text).slice(0,512),secret,timeoutMs:timeout,queueMs:Math.max(0,Math.round((performance.now()-queuedAt)*10)/10),started:performance.now(),sent:false};
  }
+ function sessionCaptureActive(now=Date.now()){
+  if(!sessionLogEnabled||!sessionCapture)return false;
+  if(now>=sessionCapture.deadline||sessionCapture.session!==st.sessionIndex||sessionCapture.transport!==activeTransportLabel()||sessionCapture.remaining<=0){
+   sessionCapture.record.closedReason=now>=sessionCapture.deadline?'Zeitlimit':sessionCapture.remaining<=0?'Befehlslimit':'Verbindung gewechselt';sessionCapture=null;return false;
+  }
+  return true;
+ }
+ function sessionStopCapture(reason){if(sessionCapture){sessionCapture.record.closedReason=reason;sessionCapture=null}}
  function sessionPush(row){
-  sessionLog.push(row);if(sessionLog.length>SESSION_LOG_LIMIT){sessionLog.shift();sessionDropped++}
-  if(row.status==='Fehler'){
-   sessionFaults.push({fault:row,context:sessionLog.slice(-40)});
-   if(sessionFaults.length>SESSION_ERROR_LIMIT){sessionFaults.shift();sessionFaultDropped++}
+  if(!sessionLogEnabled||demoEnabled)return;
+  const now=Date.now(),active=sessionCaptureActive(now);
+  if(!active&&row.status!=='Fehler')return;
+  if(!active){
+   const fault={id:row.id,session:row.session,transport:row.transport,trigger:row,followUp:[],startedAt:row.at,deadline:new Date(now+SESSION_CAPTURE_MS).toISOString(),closedReason:null};
+   sessionFaults.push(fault);
+   if(sessionFaults.length>SESSION_ERROR_LIMIT){
+    const removed=sessionFaults.shift();sessionFaultDropped++;
+    const oldId=removed.id,oldLength=sessionLog.length;sessionLog=sessionLog.filter(x=>x.captureId!==oldId);sessionDropped+=oldLength-sessionLog.length;
+   }
+   sessionCapture={record:fault,session:row.session,transport:row.transport,deadline:now+SESSION_CAPTURE_MS,remaining:SESSION_CAPTURE_COMMANDS};
+   sessionLog.push({...row,captureId:fault.id,role:'Auslöser'});
+  }else{
+   const cap=sessionCapture;
+   const entry={...row,captureId:cap.record.id,role:'Folgebefehl'};
+   cap.record.followUp.push(entry);sessionLog.push(entry);cap.remaining--;
+   if(cap.remaining<=0)sessionStopCapture('Befehlslimit');
   }
  }
  function sessionFinish(row,answer,error){
   if(!row)return;
   try{
+   // Successful normal commands are not retained outside an incident window.
+   if(!error&&!sessionCaptureActive())return;
    const {started,secret,...safe}=row;
    const raw=error?.adapterReply??answer;
    sessionPush({...safe,durationMs:Math.max(0,Math.round((performance.now()-started)*10)/10),status:error?'Fehler':typeof answer==='string'?'Antwort erhalten':'Keine Antwort erfasst',reply:secret?'[geschützt]':typeof raw==='string'?raw.slice(0,2048):'',replyTruncated:!secret&&typeof raw==='string'&&raw.length>2048,error:error?(secret?'BLE-Befehl fehlgeschlagen (Details geschützt)':String(error.message||error).slice(0,512)):null});
   }catch(_){/* Diagnostics must never affect command completion. */}
  }
- function sessionProtocolFailure(addr,error){
+ function sessionValidationFailure(command,error,reply='',phase=null){
   if(!sessionLogEnabled||demoEnabled)return;
-  try{sessionPush({id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:sessionPhase(),command:'Register 0x'+h(addr)+' · Antwortprüfung',status:'Fehler',sent:false,queueMs:null,durationMs:null,reply:'',error:String(error.message||error).slice(0,512),kind:'protocol-validation'})}catch(_){}
+  try{sessionPush({id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:phase||sessionPhase(command),command:String(command).slice(0,512),status:'Fehler',sent:false,queueMs:null,durationMs:null,reply:typeof reply==='string'?reply.slice(0,2048):'',replyTruncated:typeof reply==='string'&&reply.length>2048,error:String(error.message||error).slice(0,512),kind:'protocol-validation'})}catch(_){}
  }
- function sessionSnapshot(){return {schema:'ELMOS-SESSION-LOG-v1',version:SESSION_LOG_VERSION,exportedAt:new Date().toISOString(),enabled:sessionLogEnabled,limits:{commands:SESSION_LOG_LIMIT,faults:SESSION_ERROR_LIMIT,contextPerFault:40},dropped:sessionDropped,faultsDropped:sessionFaultDropped,entries:sessionLog.slice(),faults:sessionFaults.slice(),limitations:['Browser-Programmer-Kommunikation; keine GPIO-Flanken oder direkte Sensorantwortgarantie. Bereich wird aus Befehl und aktivem App-Zustand abgeleitet.','Antwort erhalten bedeutet nicht automatisch CRC oder Registerinhalt verifiziert.','Laufzeiten inklusive Transport, Adapterbearbeitung und Browser-Scheduling; nicht die PLC-Bitzeit.','SSP3-Sonderbursts und exklusive GPIO4-Diagnosen sind separat protokolliert.','Nur RAM im Browser; Reload löscht den Verlauf. BLE-Kommandos und Antworten sind geschützt.']}}
+ function sessionProtocolFailure(addr,error,command,reply){sessionValidationFailure(command||('Register 0x'+h(addr)+' · Antwortprüfung'),error,reply)}
+ function sessionSnapshot(){const active=sessionCaptureActive();return {schema:'ELMOS-SESSION-LOG-v2',version:SESSION_LOG_VERSION,exportedAt:new Date().toISOString(),enabled:sessionLogEnabled,active,limits:{commands:SESSION_LOG_LIMIT,faults:SESSION_ERROR_LIMIT,followUpPerFault:SESSION_CAPTURE_COMMANDS,captureMs:SESSION_CAPTURE_MS},dropped:sessionDropped,faultsDropped:sessionFaultDropped,entries:sessionLog.slice(),faults:sessionFaults.slice(),limitations:['Nur Fehler und begrenzte Folgekommunikation werden gespeichert; keine Historie erfolgreicher Befehle im Normalbetrieb.','Folgebefehle sind zeitlich zugeordnet, nicht zwingend Wiederholungen.','Browser-Programmer-Kommunikation; keine GPIO-Flanken oder direkte Sensorantwortgarantie.','Antwort erhalten bedeutet nicht automatisch CRC oder Registerinhalt verifiziert.','Keine zusätzlichen Lese- oder Schreibbefehle durch den Logger.','SSP3-Sonderbursts und exklusive GPIO4-Diagnosen sind separat protokolliert.','Nur RAM im Browser; Reload löscht den Verlauf. BLE-Kommandos und Antworten sind geschützt.']}}
  function openSessionLogger(){
   let d=$('sessionLoggerDialog');
   if(!d){
    d=document.createElement('dialog');d.id='sessionLoggerDialog';d.style.cssText='width:min(1350px,96vw);max-width:96vw;max-height:92vh;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)';
-   d.innerHTML='<div class="between"><h2 style="margin:0">Sitzungslogger · v1.0.0</h2><button id="sessionLogClose" type="button">Zurück</button></div><p>Passiver Verlauf der normalen USB-/Bluetooth-Befehle. Für AFE-, NVM-, Mess-, Verbindungs- und Timing-Probleme. Keine zusätzlichen Sensorbefehle, kein Portwechsel, keine GPIO-Flanken. Ein Antwortstatus bestätigt nicht automatisch die CRC.</p><div class="flex"><label><input type="checkbox" id="sessionLogEnabled"> Aufzeichnung im Hintergrund (Standard: aktiv)</label><button id="sessionLogRefresh" type="button">Aktualisieren</button><button id="sessionLogExport" type="button">JSON exportieren</button><button id="sessionLogClear" type="button">Verlauf löschen</button></div><div class="flex"><label>Bereich <select id="sessionLogPhase"><option value="">Alle</option></select></label><label>Suche <input id="sessionLogSearch" placeholder="Befehl, Register, Fehler"></label><label><input id="sessionLogOnlyFaults" type="checkbox"> Nur Fehler</label></div><p id="sessionLogSummary" role="status"></p><p class="muted small">Neueste 300 passende Einträge. Export enthält bis zu 1500 Befehle und die letzten 8 Fehler mit bis zu 40 vorherigen Einträgen. Daten können Sensor-/Kalibrierwerte enthalten; nur gezielt weitergeben.</p><div style="overflow:auto;max-height:50vh"><table style="width:100%;font-size:12px;table-layout:auto"><thead><tr><th>Zeit / Sitzung</th><th>Transport / Bereich</th><th>TX · Befehl</th><th>RX · Antwort / Fehler</th><th>Queue / Befehlsdauer</th></tr></thead><tbody id="sessionLogRows"></tbody></table></div>';
+   d.innerHTML='<div class="between"><h2 style="margin:0">Fehlerlogger · v1.1.0</h2><button id="sessionLogClose" type="button">Zurück</button></div><p>Automatische Fehleraufzeichnung für USB und Bluetooth. Im Normalbetrieb werden keine erfolgreichen Befehle gespeichert. Erst bei einem Kommunikations- oder Prüfungsfehler werden der Auslöser und die nächsten Befehle, inklusive vorhandener Wiederholungen, erfasst. Keine zusätzlichen Befehle, keine GPIO-Flanken.</p><div class="flex"><label><input type="checkbox" id="sessionLogEnabled"> Fehlertrigger bereit (Standard: ein)</label><button id="sessionLogRefresh" type="button">Aktualisieren</button><button id="sessionLogExport" type="button">JSON exportieren</button><button id="sessionLogClear" type="button">Verlauf löschen</button></div><div class="flex"><label>Bereich <select id="sessionLogPhase"><option value="">Alle</option></select></label><label>Suche <input id="sessionLogSearch" placeholder="Befehl, Register, Fehler"></label><label><input id="sessionLogOnlyFaults" type="checkbox"> Nur Fehler</label></div><p id="sessionLogSummary" role="status"></p><p class="muted small">Je Fehleraufnahme maximal 30 Sekunden oder 40 Folgebefehle, je nachdem was zuerst erreicht wird. Bis zu acht Aufnahmen bleiben im Speicher; danach wird die älteste ersetzt. Daten können Sensor-/Kalibrierwerte enthalten; nur gezielt weitergeben.</p><div style="overflow:auto;max-height:50vh"><table style="width:100%;font-size:12px;table-layout:auto"><thead><tr><th>Zeit / Sitzung</th><th>Transport / Bereich</th><th>TX · Befehl</th><th>RX · Antwort / Fehler</th><th>Queue / Befehlsdauer</th></tr></thead><tbody id="sessionLogRows"></tbody></table></div>';
    document.body.append(d);
    const render=()=>{
     $('sessionLogEnabled').checked=sessionLogEnabled;
@@ -373,19 +397,19 @@ if(typeof document!=='undefined') (function UI(){
     select.replaceChildren(new Option('Alle',''),...Array.from(new Set(sessionLog.map(x=>x.phase))).sort().map(v=>new Option(v,v)));select.value=[...select.options].some(o=>o.value===selected)?selected:'';
     const q=$('sessionLogSearch').value.trim().toLowerCase(),phase=select.value,only=$('sessionLogOnlyFaults').checked;
     const rows=sessionLog.filter(x=>(!phase||x.phase===phase)&&(!only||x.status==='Fehler')&&(!q||[x.command,x.reply,x.error,x.phase,x.transport].join(' ').toLowerCase().includes(q)));
-    $('sessionLogSummary').textContent=(sessionLogEnabled?'Aufzeichnung aktiv':'Aufzeichnung pausiert')+' · '+sessionLog.length+' Einträge · '+sessionLog.filter(x=>x.status==='Fehler').length+' Fehler im Verlauf · '+sessionFaults.length+' gesicherte Fehlerkontexte · '+sessionDropped+' ältere Einträge verworfen · '+rows.length+' Treffer';
+    $('sessionLogSummary').textContent=(!sessionLogEnabled?'Fehlertrigger aus':sessionCaptureActive()?'Fehleraufnahme läuft':'Bereit · keine laufende Aufnahme')+' · '+sessionFaults.length+' Fehleraufnahmen · '+sessionLog.length+' Einträge · '+sessionFaultDropped+' ältere Aufnahmen verworfen · '+rows.length+' Treffer';
     const body=$('sessionLogRows');body.replaceChildren();
     for(const x of rows.slice(-300).reverse()){
      const tr=body.insertRow();if(x.status==='Fehler')tr.style.fontWeight='600';
-     for(const v of [x.at+' / '+x.session,x.transport+' · '+x.phase,x.command,x.status+' · '+(x.error||x.reply||'–'),x.durationMs==null?'–':x.queueMs+' / '+x.durationMs+' ms']){
+     for(const v of [x.at+' / '+x.session,x.transport+' · '+x.phase+' · Aufnahme '+x.captureId,x.command,x.role+' · '+x.status+' · '+(x.error||x.reply||'–'),x.durationMs==null?'–':x.queueMs+' / '+x.durationMs+' ms']){
       const td=tr.insertCell();td.textContent=v;td.style.cssText='vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;max-width:390px;padding:6px';
      }
     }
    };
    $('sessionLogRefresh').onclick=render;$('sessionLogPhase').onchange=render;$('sessionLogSearch').oninput=render;$('sessionLogOnlyFaults').onchange=render;
-   $('sessionLogEnabled').onchange=()=>{sessionLogEnabled=$('sessionLogEnabled').checked;render()};
+   $('sessionLogEnabled').onchange=()=>{sessionLogEnabled=$('sessionLogEnabled').checked;if(!sessionLogEnabled)sessionStopCapture('Manuell deaktiviert');render()};
    $('sessionLogExport').onclick=()=>download('ELMOS_SESSION_LOG_'+Date.now()+'.json',JSON.stringify(sessionSnapshot(),null,2));
-   $('sessionLogClear').onclick=()=>{if(!window.confirm('Sitzungsverlauf und Fehlerkontexte löschen?'))return;sessionLog=[];sessionFaults=[];sessionDropped=0;sessionFaultDropped=0;render()};
+   $('sessionLogClear').onclick=()=>{if(!window.confirm('Sitzungsverlauf und Fehlerkontexte löschen?'))return;sessionStopCapture('Gelöscht');sessionLog=[];sessionFaults=[];sessionDropped=0;sessionFaultDropped=0;render()};
    $('sessionLogClose').onclick=()=>d.close();
   }
   $('sessionLogRefresh').click();if(!d.open)d.showModal();
@@ -1848,13 +1872,13 @@ if(typeof document!=='undefined') (function UI(){
    const reply=await exchange(cmd,8000);
    if(!current())throw Error('RAM-Blocklesung: Sensorverbindung geändert');
    const m=reply.match(/^# RAMR ([0-9A-F]{8}(?:,[0-9A-F]{8})*)\r?$/m);
-   if(!m)throw Error('RAM-Blocklesung: ungültige Antwort');
+   if(!m){const e=Error('RAM-Blocklesung: ungültige Antwort');sessionValidationFailure(cmd,e,reply);throw e;}
    const frames=m[1].split(',');
-   if(frames.length!==chunk.length)throw Error('RAM-Blocklesung: Antwort unvollständig');
+   if(frames.length!==chunk.length){const e=Error('RAM-Blocklesung: Antwort unvollständig');sessionValidationFailure(cmd,e,reply);throw e;}
    const parsed=frames.map((f,j)=>{
     const a=parseInt(f.slice(0,2),16),word=parseInt(f.slice(2,6),16),crc=parseInt(f.slice(6),16);
     const expected=P.crc8PLC([a,P.crc4([slave|1,a,0],20),0x02,word>>>8,word&255]);
-    if(a!==chunk[j]||crc!==expected)throw Error('RAM-Blocklesung: Adresse oder CRC8 ungültig');
+    if(a!==chunk[j]||crc!==expected){const e=Error('RAM-Blocklesung: Adresse oder CRC8 ungültig');sessionValidationFailure(cmd,e,reply);throw e;}
     return {a,word,crc,expected};
    });
    for(const {a,word,crc,expected} of parsed){
@@ -3697,7 +3721,7 @@ if(typeof document!=='undefined') (function UI(){
       ': empfangen 0x'+h(bytes[2])+', erwartet 0x'+h(crc8Expected));
    }catch(e){
     Object.assign(frame,{status:'malformed',error:e.message});
-    sessionProtocolFailure(addr,e);
+    sessionProtocolFailure(addr,e,command,reply);
     logging('1-Wire 0x'+h(addr)+': ungültiges Antwortformat: '+e.message);
     throw e
    }
@@ -5370,11 +5394,11 @@ if(typeof document!=='undefined') (function UI(){
    if(fastBleRamAvailable()){
     const [afe,...words]=await readRegisterList([R_AFE,...LOCKED]);
     actual=afe;
-    if(actual!==next)throw Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));
+    if(actual!==next){const e=Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));sessionValidationFailure('AFE-RAM Rücklesen 0x'+h(R_AFE),e,'Soll 0x'+h(next,2)+' / Ist 0x'+h(actual,2),'AFE / RAM');throw e;}
     if(!sameBoot(beforeBoot,Object.fromEntries(LOCKED.map((a,i)=>[a,words[i]]))))throw Error('Bootregister nach AFE-Übernahme verändert');
    }else{
     actual=await readReg(R_AFE);
-    if(actual!==next)throw Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));
+    if(actual!==next){const e=Error('AFE-Rücklesefehler: Soll 0x'+h(next,2)+' Ist 0x'+h(actual,2));sessionValidationFailure('AFE-RAM Rücklesen 0x'+h(R_AFE),e,'Soll 0x'+h(next,2)+' / Ist 0x'+h(actual,2),'AFE / RAM');throw e;}
     if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach AFE-Übernahme verändert');
    }
    st.afe=actual;
@@ -5952,6 +5976,7 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){
    logging('NVM-Backup: '+e.message);
    standardDisplayRange=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;expert.refreshEEPROMViewer();
+   if(started)sessionValidationFailure('NVM-Backup / Prüfung',e,'','NVM-Lesen');
    ca('nvmMsg','NVM-Backup fehlgeschlagen: '+e.message,'error');
    ca('backupMsg','NVM-Backup fehlgeschlagen: '+e.message,'error');
   }
