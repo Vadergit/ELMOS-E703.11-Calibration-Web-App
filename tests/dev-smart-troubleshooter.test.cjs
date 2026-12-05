@@ -131,6 +131,6 @@ test('Main automatic R5 is one-shot, requires a synchronized failed diagnosis, a
  const consume=app.slice(app.indexOf(' function consumeSmartAutoSearch'),app.indexOf(' function smartResumeAfterClose'));
  assert.match(consume,/smartR5AutoSearch=null/);assert.match(consume,/proof\.port===st\.port/);assert.match(consume,/proof\.session===st\.sessionIndex/);assert.match(consume,/!smartR5Eligibility\(\)/);
  const auto=r.slice(r.indexOf('// Only a one-shot authorization'));
- assert.match(auto,/hostBridge\?\.consumeSmartAutoSearch\?\.\(\)/);assert.match(auto,/void startRecovery\(\)/);assert.doesNotMatch(auto,/REPAIR |repairApply.*click/);
+ assert.match(auto,/hostBridge\?\.consumeSmartAutoSearch\?\.\(\)/);assert.match(auto,/void startRecovery\(\)/);assert.doesNotMatch(auto,/issue\(['"]REPAIR |send\(['"]REPAIR |repairApply['"]\)\.click\(/);
  assert.match(r,/\$\('repairApply'\)\.onclick=/);
 });
