@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'dev/plc-signal-*'
+      - 'dev/plc-handshake*'
       - '.github/workflows/dev-plc-signal-logger.yml'
   workflow_dispatch:
 permissions:
@@ -17,4 +18,5 @@ jobs:
         with:
           node-version: '22'
       - run: node --check dev/plc-signal-logger.js
-      - run: node --test dev/plc-signal-core.test.cjs
+      - run: node --test dev/plc-signal-core.test.cjs dev/plc-handshake-core.test.cjs
+      - run: node --check dev/plc-handshake.js
