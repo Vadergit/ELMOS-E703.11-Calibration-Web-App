@@ -1,5 +1,127 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**Aktueller Main (04.12.2026):** App v0.7.416, ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
+
+## Development Roadmap – geplante Weiterentwicklungen
+
+**Stand: 05.12.2026** · Zentrale Checkliste für die weitere Entwicklung. Offene Punkte sind geplant und noch nicht als abgeschlossen oder hardwarevalidiert zu verstehen.
+
+- [ ] **1. 🚀 Geschwindigkeits- und Performance-Optimierung (hohe Priorität)**
+  - [ ] Bluetooth-Kommunikation weiter beschleunigen
+  - [ ] USB-Kommunikation weiter optimieren
+  - [ ] NVM-/EEPROM-Lesevorgänge beschleunigen
+  - [ ] NVM-Schreib- und Verifikationsvorgänge optimieren
+  - [ ] Messintervalle und Live-Messwerte verbessern
+  - [ ] AFE-Optimierung beschleunigen
+  - [ ] Berechnungszeiten reduzieren
+  - [ ] Unnötige Kommunikations- und Lesevorgänge eliminieren
+  - [ ] Ladezeiten und Seitenwechsel optimieren
+  - [ ] Performance zwischen USB und Bluetooth messen und vergleichen
+  - [ ] Kommunikationsstabilität, Datenintegrität und bestehende Sicherheitsprüfungen sicherstellen
+
+- [ ] **2. 🎨 UI- und Design-Optimierung (hohe Priorität)**
+  - [ ] Gesamte Benutzeroberfläche aufräumen
+  - [ ] Einheitliches Design über alle Seiten sicherstellen
+  - [ ] Buttons, Icons, Abstände und Bedienelemente vereinheitlichen
+  - [ ] Navigation und Benutzerführung verbessern
+  - [ ] Unnötige und doppelte Elemente entfernen
+  - [ ] Komplexe Einstellungen sinnvoll gruppieren
+  - [ ] Status-, Fehler- und Warnmeldungen vereinheitlichen
+  - [ ] Helle und dunkle Designs weiter optimieren
+  - [ ] Responsive Darstellung verbessern
+
+- [ ] **3. 🛠️ Fehlerhandling und gezielte Fehlerbehebung (hohe Priorität)**
+  - [ ] Zentrales, einheitliches Fehlerhandling für alle Ansichten und Abläufe entwickeln
+  - [ ] Sämtliche Fehler eindeutig mit Fehlercode, verständlichem Titel und betroffener Funktion kennzeichnen
+  - [ ] Konkreten fehlgeschlagenen Arbeitsschritt und betroffene Parameter, Register oder Messwerte anzeigen, soweit bekannt
+  - [ ] Soll- und Istwerte, Grenzwerte sowie erwarteten und tatsächlichen Zustand bei Prüfabweichungen anzeigen
+  - [ ] Bestätigte Fehlerursachen von möglichen Ursachen und unbekannten Fehlern klar unterscheiden
+  - [ ] Fehler, Warnungen und Hinweise nach Schweregrad sowie erforderlicher Benutzeraktion unterscheiden
+  - [ ] Konkrete Handlungsempfehlungen anzeigen: Was muss korrigiert, geprüft oder wiederholt werden?
+  - [ ] Direkte Navigation zum betroffenen Arbeitsschritt, Parameter oder Diagnosebereich anbieten (z. B. «Zur Fehlerbehebung»)
+  - [ ] Betroffene Eingabefelder und Einstellungen hervorheben und bei Bedarf automatisch den passenden Bereich öffnen
+  - [ ] Fehlgeschlagene Teilschritte gezielt wiederholen können, ohne den gesamten Abgleich unnötig neu zu starten
+  - [ ] Gültige Messwerte und bisherige Fortschritte erhalten, sofern Sensoridentität und Ausgangszustand weiterhin verifiziert sind
+  - [ ] USB-, Bluetooth-, AFE-, Berechnungs-, NVM-/CRC-, Verifikations- und Automatisierungsfehler gezielt behandeln
+  - [ ] Bei unklarem NVM-Schreibzustand zuerst sicher rücklesen und prüfen; keine unkontrollierte Wiederholung von Schreibbefehlen
+  - [ ] Technische Details und Diagnoseprotokolle bei Bedarf ausklappbar und exportierbar machen
+  - [ ] Fehlercodes mit passenden Wiki-Artikeln und Anleitungen zur Fehlerbehebung verknüpfen
+  - [ ] Fehlerfälle und Recovery-Abläufe systematisch in Web- und Desktop-App testen; bestehende Sicherheitsprüfungen beibehalten
+
+- [ ] **4. 🔧 Klassische Abgleichansicht überarbeiten**
+  - [ ] Klassische Abgleichansicht neu strukturieren
+  - [ ] Bedienoberfläche übersichtlicher gestalten
+  - [ ] Parameter und Funktionen sinnvoll gruppieren
+  - [ ] Bestehende Funktionen erweitern
+  - [ ] Manuellen Abgleich flexibler gestalten
+  - [ ] Bedienkonzept mit dem geführten Abgleich harmonisieren
+
+- [ ] **5. ⚙️ Expertenmodus erweitern**
+  - [ ] Expertenmodus für den klassischen Abgleich erweitern
+  - [ ] Expertenmodus für den geführten Abgleich erweitern
+  - [ ] Sämtliche kundenseitig konfigurierbaren Sensorparameter zugänglich machen
+  - [ ] Erweiterte AFE- und DSP-Einstellungen integrieren
+  - [ ] Erweiterte Kommunikationsparameter zugänglich machen
+  - [ ] Parameter für manuelle Optimierungen freigeben
+  - [ ] Tooltips und Parameterbeschreibungen ergänzen
+  - [ ] Kritische Einstellungen absichern; geschützte Werksdaten und bestehende Schreibschutzmechanismen erhalten
+  - [ ] Standardansicht weiterhin einfach und übersichtlich halten
+
+- [ ] **6. 🤖 Automatisierung des Sensorabgleichs erweitern**
+  - [ ] Automatisierten Druckabgleich weiterentwickeln
+  - [ ] Vollautomatischen Temperaturabgleich ermöglichen
+  - [ ] Externe Temperaturkammern integrieren (z. B. CTS)
+  - [ ] Externe Peltier-Elemente und Temperaturregler integrieren
+  - [ ] Steuerung externer Geräte über ESP32 oder separate Schnittstellen ermöglichen
+  - [ ] Automatische Temperaturstabilisierung implementieren
+  - [ ] Temperatur- und Drucksequenzen frei konfigurierbar machen
+  - [ ] Automatisierte kombinierte Druck- und Temperaturkalibrierung ermöglichen
+  - [ ] Automatische Nachmessung und Verifikation erweitern
+  - [ ] Automatisierte Prüfprotokolle erstellen
+
+- [ ] **7. 🔌 Universelle Programmer-Firmware**
+  - [ ] Bestehende Programmer-Firmwares analysieren und zusammenführen
+  - [ ] Einheitliche, modulare ESP32-Firmware-Architektur entwickeln
+  - [ ] Gemeinsame Kommunikationsfunktionen modularisieren
+  - [ ] Unterschiedliche SSCs und Kommunikationsprotokolle unterstützen
+  - [ ] Automatische Programmer- und Geräteerkennung erweitern
+  - [ ] Einheitliches Firmware-Versionsmanagement implementieren
+  - [ ] Gemeinsame Firmware-Update-Funktion entwickeln
+  - [ ] Integration in ein übergeordnetes Global SSC Calibration Tool (Arbeitstitel) vorbereiten
+
+- [ ] **8. 💻 Desktop-App (Beta – grundsätzlich funktionsfähig)**
+  - [x] Eigenständige Desktop-App erstellt
+  - [x] Plattformübergreifende Desktop-Version umgesetzt
+  - [ ] Umfangreiche Tests unter macOS
+  - [ ] Umfangreiche Tests unter Windows
+  - [ ] Umfangreiche Tests unter Linux
+  - [ ] USB- und Bluetooth-Kommunikation testen
+  - [ ] Lokale Dateiverwaltung und Speicherfunktionen testen
+  - [ ] Offline-Funktionalität vollständig überprüfen
+  - [ ] Update-Mechanismus und Release-Prozess testen
+  - [ ] Beta-Feedback sammeln und Fehler beheben
+  - [ ] Erste stabile öffentliche Version veröffentlichen
+
+- [ ] **9. 📚 Wiki und Dokumentation**
+  - [ ] Bestehendes Wiki ausbauen und neu strukturieren
+  - [ ] Schnellstartanleitung erstellen
+  - [ ] Geführten und klassischen Abgleich dokumentieren
+  - [ ] Expertenparameter ausführlich beschreiben
+  - [ ] Programmer-Hardware und Firmware dokumentieren
+  - [ ] Advanced Programmer und Diagnosefunktionen dokumentieren
+  - [ ] USB- und Bluetooth-Verbindungen dokumentieren
+  - [ ] Automatisierungsfunktionen dokumentieren
+  - [ ] Desktop-App und Installation dokumentieren
+  - [ ] Fehlerbehebung und Troubleshooting erweitern
+  - [ ] Technische Hintergründe und Kalibrierungsalgorithmen beschreiben
+  - [ ] Mobile Darstellung des Wikis verbessern
+
+**Langfristiges Ziel:** Eine universelle ESP32-basierte Programmer-Plattform für unterschiedliche Signal Conditioning ICs (SSCs), mit der diese programmiert, konfiguriert, geprüft und kalibriert werden können. Der ELMOS E703.11 Web-Kalibrierassistent dient als Grundlage und Referenzimplementierung.
+
+*Diese Roadmap wird laufend erweitert und an den aktuellen Entwicklungsstand angepasst.*
+
+---
+
 **App v0.7.291:** Auto-AFE ist der Standard im geführten Abgleich; bestätigte Ergebnisse bleiben bei unverändertem Sensorprofil beim Wechsel zu Manuell und zurück erhalten. Geräteautomatisierung bleibt separat aktivierbare Beta. [Auto-AFE-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe/auto-afe-ablauf) · [Automatisierte Prüfplatzabläufe](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#automatisierung).
 
 **App v0.7.285:** Geführter Kalibrierabschluss mit einem roten Button: vollständige NVM-Änderungsprüfung und anschliessende Programmierung nur bei bestehender Schreibfreigabe. Klassische Ansicht, separate Alarm-/Ausgangsaufgaben und alle NVM-Sicherheitsprüfungen unverändert.

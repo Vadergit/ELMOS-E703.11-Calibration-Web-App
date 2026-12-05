@@ -47,7 +47,110 @@ const ELMOS_EXPERT=(()=>{
    return {s0:lo,s1:hi,fit};
   }catch(_){return null;}
  }
- function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null}){
+ function factoryResetPreview(CAL,before,profile='preserve'){
+ const word=v=>Number.isInteger(v)&&v>=0&&v<=65535;
+ if(!Array.isArray(before)||before.length!==64||!before.every(word)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('Original-NVM oder CRC ungültig');
+ if(!['preserve','dfn14','bare','dual'].includes(profile))throw Error('Unbekanntes Reset-Profil');
+ // Elmos DS 25DS0170E.04, Table 6.6.1-1, pp. 81-83. Index = CM byte address / 2.
+ const after=before.slice(0,16).concat(Array(48).fill(0));
+ const defaults={16:0x1214,17:0x6C06,18:profile==='dfn14'?0x4000:0xC000,19:0x099F,20:0x100F,22:0x0880,24:0x48A0,25:0x2E56,26:0x04B4,27:0x0C80,28:0x0800,29:0x1154,32:0x1000,51:0x0F4D,52:0xBC8E,53:0xFC54};
+ for(const [i,value] of Object.entries(defaults))after[Number(i)]=value;
+ // Default reset keeps interface/address/pin selection; only PLC prerequisites
+ // are intentionally enabled and the finite startup setting stays 4 ms.
+ if(profile==='preserve'){
+  after[17]=before[17]|4;
+  after[18]=before[18]&~0x3000;
+  after[19]=before[19]|0x0980;
+ }
+ after[63]=CAL.crc16(after);
+ if(!after.every(word)||before.slice(0,16).some((v,i)=>after[i]!==v)||CAL.crc8(after)!==(before[15]>>>8)||!CAL.oneWireStartupStatus(after).ok)throw Error('Factory-Schutz oder Schnittstellenprüfung fehlgeschlagen');
+ return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
+}
+ // Full user-area restoration is an explicit operation, separate from calibration.
+ function fullRestorePreview(CAL,before,backup,uid,isolatedFilterTest=false){
+  const validWords=w=>Array.isArray(w)&&w.length===64&&w.every(x=>Number.isInteger(x)&&x>=0&&x<=65535)&&CAL.crc8(w)===(w[15]>>>8)&&CAL.crc16(w)===w[63];
+  const identity=w=>w.slice(0,2).reverse().map(x=>x.toString(16).toUpperCase().padStart(4,'0')).join('');
+  if(!validWords(before)||!validWords(backup?.words))throw Error('Original-NVM oder Backup: 64 Wörter / CRC8 / CRC16 ungültig.');
+  if(!/^002[0-7][0-9A-F]{8}$/.test(uid)||backup.uid!==uid||identity(before)!==uid.slice(4)||identity(backup.words)!==uid.slice(4))throw Error('Backup gehört nicht zu dieser Chip-UID.');
+  if(before.slice(0,16).some((v,i)=>v!==backup.words[i]))throw Error('Factory-Wörter 0–15 weichen ab. Wiederherstellung gesperrt.');
+  const after=before.slice(0,16).concat(backup.words.slice(16));
+  const startup=CAL.oneWireStartupStatus(after);
+  if(!startup.ok)throw Error('Backup würde den One-Wire-Start gefährden: '+startup.errors.join('; '));
+  // Only the isolated CFG_PADS2 filter test may keep a longer existing
+  // startup window. A restore or any other boot change retains the 4 ms rule.
+  if(isolatedFilterTest&&(before.some((v,i)=>i!==20&&i!==63&&v!==after[i])||((before[20]^after[20])&~0x1000)!==0))throw Error('Filtertest darf nur CFG_PADS2 Bit 12 und CRC16 ändern.');
+  if(!isolatedFilterTest&&!startup.permanent&&startup.startupWindow!==0)throw Error('Backup benötigt permanentes One-Wire oder das 4-ms-Startfenster. Abweichendes Startprofil nicht freigegeben.');
+  if(!CAL.oneWireStartupStatus(before).ok)throw Error('Aktueller One-Wire-Start nicht sicher. Zuerst Kommunikation diagnostizieren.');
+  if(!((after[28]&0x0800))||(after[27]&3)===3||![0,2].includes(after[16]&3))throw Error('Backup enthält keine sichere AFE-/ADC-Konfiguration.');
+  const address=(((after[17]>>8)&0x7E)|((after[19]&0x1000)?0x80:0));
+  if(![0x6C,0x7C].includes(address))throw Error('Backup enthält eine nicht unterstützte PLC-Adresse.');
+  return {after,changes:after.flatMap((value,i)=>value===before[i]?[]:[{index:i,before:before[i],after:value}])};
+ }
+ // Only restore the SPI/I2C mode and its boot selection from a same-chip
+ // backup. Release AODO for analog operation and retain the 4 ms standard.
+ function communicationRestorePreview(CAL,before,backup,uid){
+  const valid=w=>Array.isArray(w)&&w.length===64&&w.every(v=>Number.isInteger(v)&&v>=0&&v<=65535)&&CAL.crc8(w)===(w[15]>>>8)&&CAL.crc16(w)===w[63];
+  const identity=w=>w.slice(0,2).reverse().map(v=>v.toString(16).toUpperCase().padStart(4,'0')).join('');
+  if(!valid(before)||!valid(backup?.words))throw Error('Original-NVM oder Backup: 64 Wörter / CRC ungültig.');
+  if(!/^002[0-7][0-9A-F]{8}$/.test(uid)||backup.uid!==uid||identity(before)!==uid.slice(4)||identity(backup.words)!==uid.slice(4))throw Error('Backup gehört nicht zur Chip-UID.');
+  if(before.slice(0,16).some((v,i)=>v!==backup.words[i]))throw Error('Factory-Wörter weichen ab.');
+  if(![1,2,3].includes((before[16]>>>9)&7))throw Error('Nur bei vorhandenem Analogausgang verfügbar.');
+  const words=before.slice();
+  words[17]=(before[17]&~7)|(backup.words[17]&3);
+  words[18]=(before[18]&~0xF000)|(backup.words[18]&0xC000);
+  words[63]=CAL.crc16(words);
+  const result=fullRestorePreview(CAL,before,{uid,words},uid);
+  if(result.changes.some(x=>![17,18,63].includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
+  return result;
+ }
+ // Explicit analog-only diagnostic: no imported backup, fixed 4 ms and
+ // no pin-based interface selection. All unrelated bits remain unchanged.
+ function directAnalogCommunicationPreview(CAL,before,uid,enableI2c=false,filterEnabled=null){
+  if(!Array.isArray(before)||before.length!==64||!before.every(w=>Number.isInteger(w)&&w>=0&&w<=65535)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('Aktuelles NVM oder CRC ungültig.');
+  if(![1,2,3].includes((before[16]>>>9)&7))throw Error('Vorhandener Analogausgang erforderlich; keine Ausgangsskalierung wird geändert.');
+  const words=before.slice();
+  if(typeof filterEnabled==='boolean'){
+   // CFG_PADS2 / NVM 20, bit 12: 0 = active, 1 = disabled.
+   // Match the existing EEPROM decoder; preserve all other bits.
+   // Preserve the current startup window; fullRestorePreview checks that it is safe.
+   words[20]=filterEnabled?(before[20]&~0x1000):(before[20]|0x1000);
+  }else if(enableI2c===true){
+   // Isolated reproduction: change only bit 1, never adjust the startup register.
+   if(![0x6C00,0x6C02].includes(before[17])||before[18]!==0xC000)throw Error('I²C-Reproduktion benötigt NVM 17 = 0x6C00 (oder bereits 0x6C02) und NVM 18 = 0xC000. Keine Änderung geschrieben.');
+   words[17]|=2;
+  }else{
+   words[17]&=~7; // spi_i2c=00, plc_en=0
+   words[18]=(words[18]&~0xF000)|0xC000; // startup_com=11, startup_plc=00
+  }
+  words[63]=CAL.crc16(words);
+  const result=fullRestorePreview(CAL,before,{uid,words},uid,typeof filterEnabled==='boolean');
+  if(result.changes.some(x=>!(typeof filterEnabled==='boolean'?[20,63]:enableI2c===true?[17,63]:[17,18,63]).includes(x.index)))throw Error('Unerlaubte Kommunikationsänderung.');
+  return result;
+ }
+ // Backup provenance is the actual connected adapter at capture, not the selected UI preference.
+ function backupProgrammer(st){
+  if(st.mode!=='usb')return 'Programmer unbekannt';
+  if(st.adapterKind==='ssp3')return 'SSP3';
+  if(st.adapterKind==='bridge'){
+   if(/ESP32/i.test(st.bridgeBoard||''))return 'ESP32-C3';
+   if(/Pro Micro|ATmega32U4/i.test(st.bridgeBoard||''))return 'Pro Micro';
+   return 'DIY-Bridge (Typ nicht bestätigt)';
+  }
+  return 'Programmer unbekannt';
+ }
+ function backupSourceLabel(entry){
+  if(entry.source==='SSP3-EEPROM-Lesung'&&!entry.programmer)return 'EEPROM-Lesung (ältere Programmer-Angabe nicht verifiziert)';
+  return entry.source||'NVM';
+ }
+ function sameBackupImage(a,b){
+  return !!a&&!!b&&a.uid===b.uid&&Array.isArray(a.words)&&Array.isArray(b.words)&&a.words.length===64&&b.words.length===64&&a.words.every((v,i)=>v===b.words[i]);
+ }
+ function retainBackupSelection(previous,candidates){
+  if(!previous)return null;
+  return candidates.find(x=>sameBackupImage(x.entry,previous.entry)&&x.entry.created===previous.entry.created)
+   ||candidates.find(x=>sameBackupImage(x.entry,previous.entry))||null;
+ }
+ function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -63,12 +166,14 @@ const ELMOS_EXPERT=(()=>{
    try{const list=JSON.parse(lsGet('elmos-backups-v2')||'[]');return Array.isArray(list)?list.filter(valid).slice(0,50):[]}catch(_){return []}
   }
   const forChip=()=>st.uid?all().filter(b=>b.uid===st.uid.hex):[];
+  let refreshFullRestoreBackups=()=>{};
   function renderBackups(){
    const s=$('expertBackupSelect'),backups=forChip(),was=s.value;s.replaceChildren();
    const o=document.createElement('option');o.value='';o.textContent=backups.length?'Letztes abweichendes Backup automatisch wählen':'Kein Backup zu diesem Chip';s.appendChild(o);
-   backups.forEach((b,i)=>{const x=document.createElement('option');x.value=String(i);x.textContent=new Date(b.created).toLocaleString('de-CH')+' · '+b.uid+' · '+(b.source||'NVM');s.appendChild(x)});
+   backups.forEach((b,i)=>{const x=document.createElement('option');x.value=String(i);x.textContent=new Date(b.created).toLocaleString('de-CH')+' · '+b.uid+' · '+backupSourceLabel(b);s.appendChild(x)});
    if(backups.some((_,i)=>String(i)===was))s.value=was;
    $('expertUidStatus').textContent=st.uid?'Chip-UID: '+st.uid.hex+' · VERSION 0x'+hx(st.uid.version)+' · '+backups.length+' Backup(s) lokal vorhanden':'48-Bit-Chipkennung noch nicht gelesen.';
+   refreshFullRestoreBackups();
   }
   async function identify(){
    if(!st.chip||!st.port)throw Error('Kein echter Chip verbunden');
@@ -98,8 +203,6 @@ const ELMOS_EXPERT=(()=>{
      $('expertScaleOffset').value=d.offset===null?'':String(d.offset);
      if(d.pwmPeriod!==null)$('expertPwmPeriod').value=String(d.pwmPeriod);
      $('outputClippingMode').value='keep';
-     $('outputClipLow').value=d.clipping?String(Number(d.clipping[0].toFixed(6))):'';
-     $('outputClipHigh').value=d.clipping?String(Number(d.clipping[1].toFixed(6))):'';
      manualScaling=true;
     }
     refreshOutputReadback();
@@ -111,7 +214,7 @@ const ELMOS_EXPERT=(()=>{
   async function onDetect(){try{await identify()}catch(e){st.uid=null;renderBackups();show('expertUidStatus','Chipkennung konnte nicht gelesen werden: '+e.message,'warn')}}
   function save(words,source='NVM gelesen'){
    if(!st.uid||st.uid.ser0!==words[0]||st.uid.ser1!==words[1]||!valid({uid:st.uid.hex,words}))return false;
-   const entry={format:'E70311-CM64-v2',uid:st.uid.hex,created:new Date().toISOString(),source,words:words.slice()};
+   const entry={format:'E70311-CM64-v2',uid:st.uid.hex,created:new Date().toISOString(),source,programmer:backupProgrammer(st),interface:st.iface||null,words:words.slice()};
    const old=all(),identical=old.find(b=>b.uid===entry.uid&&b.words.every((w,i)=>w===words[i]));
    lsSet('elmos-backups-v2',JSON.stringify([entry,...old.filter(x=>x!==identical)].slice(0,50)));
    renderBackups();
@@ -375,7 +478,7 @@ const ELMOS_EXPERT=(()=>{
    overviewRam=null;overviewRamAt=null;
    const ok=!!st.nvmBackupVerified&&!!st.nvmBackup;
    if(ok){
-    const saved=save(st.nvmBackup,'SSP3-EEPROM-Lesung');
+    const saved=save(st.nvmBackup,backupProgrammer(st)+'-EEPROM-Lesung');
     dump();refreshOutputReadOnly();
     if(!saved)show('expertUidStatus','NVM gelesen, aber 48-Bit-UID nicht bestätigt. Backup nur manuell exportieren, nicht automatisch einem Chip zuordnen.','warn')
    }else dump()
@@ -385,10 +488,10 @@ const ELMOS_EXPERT=(()=>{
    try{
     if(!st.uid)await identify();
     $('eepromRead').disabled=true;
-    show('eepromStatus','EEPROM wird vollständig gelesen und mit CRC8/CRC16 geprüft …','warn');
+    show('eepromStatus','EEPROM wird vollständig gelesen und mit CRC8/CRC16 geprüft …');
     const ok=await nvmScan({expertRead:true});
     refreshEEPROMViewer();
-    if(!ok)show('eepromStatus','EEPROM-Lesen fehlgeschlagen. Bitte Chipverbindung und Diagnoselog kontrollieren.','error');
+    if(!ok)show('eepromStatus',$('backupMsg').textContent||'EEPROM-Lesen fehlgeschlagen. Bitte Chipverbindung und Diagnoselog kontrollieren.','error');
     return !!ok;
    }catch(e){show('eepromStatus','EEPROM-Lesen fehlgeschlagen: '+e.message,'error');show('expertRestoreMsg','EEPROM-Lesen fehlgeschlagen: '+e.message,'error');return false}
    finally{$('eepromRead').disabled=!st.port||!st.chip||st.calTask||st.writing||st.nvmWorking;}
@@ -411,7 +514,7 @@ const ELMOS_EXPERT=(()=>{
     low:$('outputClipLow').valueAsNumber,high:$('outputClipHigh').valueAsNumber,
     vdd:Number($('psscVdd').value)}:undefined});
 
-  let manualScaling=false,modeChoiceEdited=false,outputEdited=false,outputReadback=null,lastOutputUid=null,targetHydrated=false,targetNote='';
+  let manualScaling=false,modeChoiceEdited=false,outputEdited=false,outputReadback=null,lastOutputUid=null,targetHydrated=false,targetNote='',lastClippingMode='keep';
   const isAnalog=mode=>['1','2','3'].includes(String(mode));
   // A manual endpoint is an output calculation reference, not a calibration profile.
   // Never carry it to another UID, port or connection session.
@@ -445,13 +548,21 @@ const ELMOS_EXPERT=(()=>{
    button.hidden=!$('expertMode').checked||staged||!['1','2','3','4','5'].includes($('expertOutputMode').value);
    button.disabled=!!outputProposalBusy();
   }
+  // Disabled clipping fields are a read-only display, never proposed LIMIT values.
+  function syncClippingDisplay(d){
+   const mode=$('outputClippingMode').value;
+   if(mode==='on')return;
+   const values=mode==='keep'&&d?.limited?d.clipping:null;
+   $('outputClipLow').value=values?String(Number(values[0].toFixed(6))):'';
+   $('outputClipHigh').value=values?String(Number(values[1].toFixed(6))):'';
+  }
   function refreshOutputReadback(){
    const status=$('psscCurrentOutputStatus'),actual=$('psscOutputActual');
    const w=st.calibrationRamWorkspace,temporary=w?.outputApplied&&w.uid===st.uid?.hex&&w.port===st.port&&w.session===st.sessionIndex;
    const r=temporary&&outputReadback?{...outputReadback,gainRaw:0x0C00,offsetRaw:0}:outputReadback;
    const current=r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex;
    const keep=$('outputClippingMode').querySelector('[value="keep"]');
-   if(!current){if(actual)actual.textContent='Ist-Ausgang: noch keine bestätigte Registerlesung für diesen Sensor.';if(status)status.textContent='Keine aktuelle Ausgangsregister-Lesung.';if(keep)keep.textContent='Unverändert lassen';return;}
+   if(!current){if(actual)actual.textContent='Ist-Ausgang: noch keine bestätigte Registerlesung für diesen Sensor.';if(status)status.textContent='Keine aktuelle Ausgangsregister-Lesung.';if(keep)keep.textContent='Unverändert lassen';syncClippingDisplay(null);return;}
    const vdd=Number($('psscVdd').value),limit=currentLimit(),d=decodeOutputReadback(r,vdd,limit);
    const modeLabel=['High-Z','Analog Ratiometric · DAC 0','Analog Ratiometric · DAC 1','Analog Ratiometric · DAC 2','PWM','FM','Alarm','SDA'];
    const v=x=>Number.isFinite(x)?x.toFixed(4)+' V':'—';
@@ -461,8 +572,8 @@ const ELMOS_EXPERT=(()=>{
    if(status)status.textContent='RAM · '+modeLabel[d.mode]+' · scale_en '+(d.scaled?'ein':'aus')+' · AODO_F '+(d.gain===null?'—':d.gain.toFixed(6))+' · AODO_O '+(d.offset===null?'—':d.offset.toFixed(6))+' · CFG_EN=0x'+hx(r.en)+' · CFG_AODO=0x'+hx(r.ao)+' · LIMIT '+(d.clipping?d.clipping.map(v).join(' / '):'nicht gelesen')+' · Hysterese '+(d.hysteresis?.join(' / ')??'—')+'. Keine externe Spannungsmessung.';
    if(temporary&&actual)actual.textContent+=' · Temporäre Prüfskalierung (RAM); Ausgangssollwerte unverändert.';
    if(keep)keep.textContent='Unverändert lassen ('+clipping+')';
+   syncClippingDisplay(d);
    if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
-    if(d.clipping){$('outputClipLow').value=String(Number(d.clipping[0].toFixed(6)));$('outputClipHigh').value=String(Number(d.clipping[1].toFixed(6)));}
     // Only populate valid linear targets. Out-of-range readback remains visible
     // as actual; it cannot become a silently accepted calibration target.
     if(!targetHydrated&&d.endpoint){
@@ -918,7 +1029,7 @@ const ELMOS_EXPERT=(()=>{
     show('expertRestoreMsg','Vor dem Export komplettes NVM und die UID lesen.','error');return
    }
    const created=new Date().toISOString();
-   const entry={format:'E70311-CM64-v2',uid:st.uid.hex,created,source:'Manueller Export',words:st.nvmBackup.slice(),version:st.uid.version};
+   const entry={format:'E70311-CM64-v2',uid:st.uid.hex,created,source:'Manueller Export · '+backupProgrammer(st),programmer:backupProgrammer(st),interface:st.iface||null,words:st.nvmBackup.slice(),version:st.uid.version};
    const stamp=created.replace(/[-:.Z]/g,'').replace('T','_');
    download('ELMOS_NVM_'+stamp+'_'+st.uid.hex+'_'+st.nvmBackup[63].toString(16).toUpperCase().padStart(4,'0')+'.json',JSON.stringify(entry,null,2));
   }
@@ -956,24 +1067,21 @@ const ELMOS_EXPERT=(()=>{
    if(isAnalog(mode)&&!deferAnalogScaling)calculateAnalogScaling();
    renderOutputMode();invalidateOutputPlan();
   }
+  function fillClippingDefaults(reset){
+   const vdd=$('psscVdd').valueAsNumber;
+   const supply=Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5?vdd:5;
+   for(const [id,ratio] of [['outputClipLow',.05],['outputClipHigh',.95]]){
+    const field=$(id);
+    if(reset||field.value.trim()==='')field.value=String(Number((supply*ratio).toFixed(5)));
+   }
+  }
   function renderOutputMode(){
    const mode=$('expertOutputMode').value;
    const clippingEnabled=isAnalog(mode)&&$('outputClippingMode').value==='on';
    $('outputClippingFields').hidden=!isAnalog(mode);
-   // The grey 0.5 V / 4.5 V placeholders are not values. On first
-   // activation put the actual 10–90 % VDD defaults in both inputs.
-   // Never overwrite a previously entered limit when re-rendering.
-   if(clippingEnabled){
-    const vdd=$('psscVdd').valueAsNumber;
-    for(const [id,ratio,placeholder] of [['outputClipLow',.1,.5],['outputClipHigh',.9,4.5]]){
-     const field=$(id);
-     if(field.value.trim()===''){
-      const target=$(id==='outputClipLow'?'psscS0':'psscS1').valueAsNumber;
-      const reference=Number.isFinite(target)?target:Number.isFinite(vdd)&&vdd>0?vdd*ratio:placeholder;
-      field.value=String(Number(reference.toFixed(5)));
-     }
-    }
-   }
+   // Fill missing limits with 5–95 % VDD; do not overwrite profile or manual values on render.
+   if(clippingEnabled)fillClippingDefaults(false);
+   lastClippingMode=$('outputClippingMode').value;
    $('outputClipLow').disabled=$('outputClipHigh').disabled=!clippingEnabled;
    syncClippingValidity();
    $('expertPwmPeriodField').hidden=mode!=='4';
@@ -1030,7 +1138,14 @@ const ELMOS_EXPERT=(()=>{
   }
   $('expertScaleEnable').addEventListener('change',()=>{outputEdited=true;manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
   for(const id of ['expertScaleGain','expertScaleOffset'])$(id).addEventListener('change',()=>{outputEdited=true;manualScaling=true;renderOutputPreview();invalidateOutputPlan()});
-  for(const id of ['outputClippingMode','outputClipLow','outputClipHigh'])
+  $('outputClippingMode').addEventListener('input',()=>{
+   const next=$('outputClippingMode').value,r=outputReadback;
+   const activeReadback=!!(r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex&&(r.en&128));
+   if(next==='on'&&lastClippingMode!=='on'&&isAnalog($('expertOutputMode').value)&&
+      (lastClippingMode==='off'||!activeReadback))fillClippingDefaults(true);
+   outputEdited=true;renderOutputMode();invalidateOutputPlan();
+  });
+  for(const id of ['outputClipLow','outputClipHigh'])
    $(id).addEventListener('input',()=>{outputEdited=true;renderOutputMode();invalidateOutputPlan()});
   $('expertPwmPeriod').addEventListener('change',invalidateOutputPlan);
   renderOutputMode();
@@ -1053,24 +1168,28 @@ const ELMOS_EXPERT=(()=>{
    const slots=[null,null,null];let count=2,busy=false,exportSections=[];const fileErrors=[null,null,null];
    const dialog=el('section');dialog.id='sensorCompareDialog';dialog.hidden=true;dialog.setAttribute('aria-labelledby','sensorCompareTitle');
    const style=el('style');style.textContent='html.sensor-compare-active .content,html.sensor-compare-active #guidedWorkspace,html.sensor-compare-active #compactWorkspace,html.sensor-compare-active #guidedNvmWorkspace,html.sensor-compare-active #archiveWorkspace{display:none!important}html.sensor-compare-active body{overflow:auto!important}#sensorCompareDialog{width:100%;max-width:1500px;margin:16px auto;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)}#sensorCompareDialog .sc-id{display:inline-block;font-size:12px;font-weight:600;color:var(--muted);margin-left:8px}#sensorCompareDialog .sc-export{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}#scPrintReport{display:none}@media print{html body.sc-print{overflow:visible!important;height:auto!important}body.sc-print>*:not(#scPrintReport){display:none!important}body.sc-print #scPrintReport{display:block!important;color:#182a39;background:#fff;font:10pt Arial,sans-serif}#scPrintReport .sc-print-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16pt;border-bottom:1px solid #c8d4df;margin-bottom:12pt;padding-bottom:6pt}#scPrintReport .sc-print-header>div{flex:1;min-width:0}#scPrintReport .sc-print-logo{display:block;width:auto;height:auto;max-width:32%;object-fit:contain;flex:0 1 auto;margin-left:auto}#scPrintReport h1{font-size:19pt;margin:0 0 5pt}#scPrintReport h2{font-size:13pt;margin-top:14pt}#scPrintReport table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:12pt}#scPrintReport th,#scPrintReport td{border:1px solid #c8d4df;padding:4pt;text-align:left;overflow-wrap:anywhere}#scPrintReport thead{display:table-header-group}#scPrintReport tr{break-inside:avoid}#scPrintReport th{background:#e8eff5}#scPrintReport .sc-diff{background:#fff0b4;font-weight:bold;print-color-adjust:exact;-webkit-print-color-adjust:exact}#scPrintReport .sc-group{background:#e8eff5;font-weight:bold;print-color-adjust:exact;-webkit-print-color-adjust:exact}}.sc-head,.sc-tools,.sc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sc-head{justify-content:space-between}.sc-head h2{margin:0}.sc-slots{display:grid;grid-template-columns:repeat(var(--sc-count),minmax(0,1fr));gap:10px;margin:12px 0}.sc-slot{border:1px solid var(--line);border-radius:9px;padding:12px;min-width:0}.sc-slot h3{margin:0 0 8px}.sc-slot p{overflow-wrap:anywhere;margin:8px 0;white-space:pre-line}.sc-slot .sc-actions{align-items:stretch}.sc-slot .sc-actions button{font-size:12px}.sc-scroll{overflow:auto;border:1px solid var(--line);border-radius:8px;margin:9px 0 16px}.sc-table{table-layout:fixed;min-width:520px;width:100%}.sc-table th:first-child{width:34%}.sc-table td{overflow-wrap:anywhere}.sc-section th{background:var(--panel-subtle,var(--paper));font-weight:750}.sc-raw{max-height:54vh}.sc-raw thead th{position:sticky;top:0;background:var(--paper);z-index:1}.sc-missing{color:var(--muted)}#sensorCompareDialog .sc-error{color:var(--red,#a1313f)}#sensorCompareDialog .sc-file-error{padding:10px 12px;border:1px solid currentColor;border-radius:7px;margin:10px 0 4px;line-height:1.45;font-size:13px;overflow-wrap:anywhere}#sensorCompareDialog .sc-file-error strong{display:block;margin-bottom:3px}@media(max-width:700px){#sensorCompareDialog{padding:12px}.sc-slots{grid-template-columns:1fr}}';
+   style.textContent+='#sensorCompareDialog .sc-search[hidden]{display:none!important}#sensorCompareDialog .sc-search-filters{display:grid;grid-template-columns:minmax(180px,230px) minmax(200px,320px) minmax(150px,210px) minmax(150px,190px);gap:8px;align-items:center;max-width:974px;margin:8px 0}#sensorCompareDialog .sc-search-filters>input,#sensorCompareDialog .sc-search-filters>select{width:100%;min-width:0;max-width:100%;margin:0;height:36px;min-height:36px;padding:6px 9px;font-size:13px;box-sizing:border-box}#sensorCompareDialog .sc-search .sc-actions>button{min-height:34px;padding:6px 11px;font-size:12px}#sensorCompareDialog .sc-search .sc-scroll{margin-bottom:8px}@media(max-width:1050px){#sensorCompareDialog .sc-search-filters{grid-template-columns:repeat(2,minmax(0,1fr));max-width:650px}}@media(max-width:540px){#sensorCompareDialog .sc-search-filters{grid-template-columns:minmax(0,1fr);max-width:100%}}';
+   style.textContent+='#sensorCompareDialog .sc-loaded-label{display:inline-block;border:1px solid currentColor;border-radius:5px;padding:2px 6px;margin-left:8px;color:var(--green,#23754d);font-size:11px;font-weight:700;vertical-align:middle}#sensorCompareDialog .sc-search-feedback{padding:7px 10px;border:1px solid var(--line);border-radius:7px;margin:8px 0;font-size:13px}#sensorCompareDialog .sc-search-feedback[data-state="success"]{border-color:var(--green,#23754d);color:var(--green,#23754d)}#sensorCompareDialog .sc-search-feedback[data-state="error"]{border-color:var(--red,#a1313f);color:var(--red,#a1313f)}';
    dialog.append(style);
    const head=el('div',undefined,'sc-head'),title=el('h2','Sensoren vergleichen');title.id='sensorCompareTitle';
    function leave(){if(busy)return false;if(searchScanning){++searchRun;searchScanning=false;renderSearch();}dialog.hidden=true;document.documentElement.classList.remove('sensor-compare-active');window.scrollTo(0,0);return true;}
    const close=button('Zurück zum EEPROM Viewer',leave);
-   const home=button('Aufgabenauswahl',()=>{if(leave())window.ELMOS_HOME_NAVIGATION?.requestHome?.()});
+   const home=button('Home',()=>{if(leave())window.ELMOS_HOME_NAVIGATION?.requestHome?.()},'guided-home-top');
+   const setHomeLabel=b=>{b.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span>';b.title='Zur Aufgabenauswahl';b.setAttribute('aria-label','Home');};setHomeLabel(home);
    head.append(title,close,home);dialog.append(head,el('p','Zwei Sensoren direkt vergleichen, optional einen dritten hinzufügen. Daten bleiben beim Sensorwechsel und beim Verlassen dieser Ansicht erhalten (bis zum Neuladen der App). Keine NVM-Programmierung oder Übernahme von Einstellungen.','muted small'));
    const slotArea=el('div',undefined,'sc-slots'),tools=el('div',undefined,'sc-tools'),status=el('p','', 'callout');
    status.setAttribute('role','status');status.setAttribute('aria-live','polite');
    const only=el('input');only.type='checkbox';const filter=el('label');filter.append(only,document.createTextNode(' Nur Unterschiede anzeigen'));only.addEventListener('change',renderTables);
    const add=button('+ Sensor 3',()=>{count=3;render()});
    const remove=button('Sensor 3 ausblenden',()=>{count=2;render()});
-   const clear=button('Vergleich leeren',()=>{if(window.confirm('Alle geladenen Vergleichsdaten entfernen?')){slots.fill(null);fileErrors.fill(null);status.textContent='Vergleich geleert.';render()}});
+   const clear=button('Vergleich leeren',()=>{if(window.confirm('Alle geladenen Vergleichsdaten entfernen?')){slots.fill(null);fileErrors.fill(null);setSearchFeedback();status.textContent='Vergleich geleert.';render()}});
    const csv=button('CSV',()=>exportReport('csv')),excel=button('Excel (.xlsx)',()=>exportReport('xlsx')),pdf=button('PDF / Drucken',()=>exportReport('pdf'));
    const exports=el('div',undefined,'sc-export');exports.append(csv,excel,pdf);
    tools.append(add,remove,filter,clear,exports);const tables=el('div');dialog.append(slotArea,tools,status,tables);document.querySelector('.wrap').append(dialog);
    function openPage(origin='viewer'){
     if(busy||st.writing||st.nvmWorking||st.calTask)return false;
-    close.textContent=origin==='home'?'Zurück zur Aufgabenauswahl':'Zurück zum EEPROM Viewer';
+    close.classList.toggle('guided-home-top',origin==='home');
+    if(origin==='home')setHomeLabel(close);else{close.textContent='Zurück zum EEPROM Viewer';close.removeAttribute('title');close.removeAttribute('aria-label');}
     home.hidden=origin==='home';
     dialog.hidden=false;document.documentElement.classList.add('sensor-compare-active');render();window.scrollTo(0,0);return true;
    }
@@ -1082,9 +1201,11 @@ const ELMOS_EXPERT=(()=>{
    },true);
 
    // Independent, read-only search. Never change the configured archive directory.
-   const searchPanel=el('section',undefined,'sc-slot');searchPanel.hidden=true;
+   const searchPanel=el('section',undefined,'sc-slot sc-search');searchPanel.hidden=true;
    const searchTitle=el('h3','Kalibrationsdateien suchen'),searchInfo=el('p','Archivordner oder anderen lokalen Ordner durchsuchen.','muted small');
-   const searchControls=el('div',undefined,'sc-actions'),searchFilters=el('div',undefined,'sc-actions'),searchList=el('div'),searchCount=el('p','','muted small');
+   const searchControls=el('div',undefined,'sc-actions'),searchFilters=el('div',undefined,'sc-search-filters'),searchList=el('div'),searchCount=el('p','','muted small');
+   const searchFeedback=el('div',undefined,'sc-search-feedback');searchFeedback.hidden=true;searchFeedback.setAttribute('role','status');searchFeedback.setAttribute('aria-live','polite');
+   function setSearchFeedback(message='',state='pending'){searchFeedback.textContent=message;searchFeedback.dataset.state=state;searchFeedback.hidden=!message;}
    searchCount.setAttribute('role','status');searchCount.setAttribute('aria-live','polite');
    const searchField=el('select'),searchInput=el('input'),searchType=el('select'),searchTarget=el('select');
    const option=(select,value,label)=>{const o=el('option',label);o.value=value;select.append(o)};
@@ -1097,10 +1218,11 @@ const ELMOS_EXPERT=(()=>{
    const folderSearch=button('Ordner wählen',async()=>{try{if(!window.showDirectoryPicker)throw Error('Ordnerzugriff benötigt Chrome oder Edge über HTTPS.');const dir=await window.showDirectoryPicker({id:'elmos-sensor-comparison',mode:'read'});if(!searchPanel.hidden&&!dialog.hidden)await scanSearch(dir,false)}catch(e){if(e.name!=='AbortError')searchInfo.textContent=e.message}});
    const refreshSearch=button('Aktualisieren',()=>void scanSearch(searchDir,false));
    const cancelSearch=button('Abbrechen',()=>{++searchRun;searchScanning=false;searchInfo.textContent='Suche abgebrochen · bisherige Treffer bleiben sichtbar.';renderSearch()});
-   const closeSearch=button('Suche schliessen',()=>{++searchRun;searchScanning=false;searchPanel.hidden=true});
+   function hideSearch(){const wasOpen=!searchPanel.hidden;++searchRun;searchScanning=false;searchPanel.hidden=true;setSearchFeedback();return wasOpen;}
+   const closeSearch=button('Suche schliessen',()=>{if(!busy)hideSearch()});
    searchControls.append(archiveSearch,folderSearch,refreshSearch,cancelSearch,closeSearch);
-   searchFilters.append(searchField,searchInput,searchType,searchTarget);searchFilters.style.marginTop='8px';
-   searchPanel.append(searchTitle,searchControls,searchInfo,searchFilters,searchCount,searchList);
+   searchFilters.append(searchField,searchInput,searchType,searchTarget);
+   searchPanel.append(searchTitle,searchControls,searchInfo,searchFilters,searchFeedback,searchCount,searchList);
    dialog.insertBefore(searchPanel,tools);
    function searchTargets(i){
     const old=searchTarget.value;searchTarget.replaceChildren();
@@ -1161,7 +1283,7 @@ const ELMOS_EXPERT=(()=>{
     const rows=searchRows.filter(r=>(searchType.value==='all'||r.meta.kind===searchType.value)&&ELMOS_ARCHIVE_CORE.matchesComparisonFile(r.meta,field,term));
     const pageSize=30,maxPage=Math.max(0,Math.ceil(rows.length/pageSize)-1);searchPage=Math.min(searchPage,maxPage);
     searchCount.textContent=(invalid?'Sensor-ID muss 0–65535 oder Hex mit 0x sein. · ':'')+rows.length+' / '+searchRows.length+' vergleichbare Dateien'+(searchSkipped?' · '+searchSkipped+' nicht lesbar oder nicht vergleichbar':'')+(searchScanning?' · Suche läuft …':'');
-    archiveSearch.disabled=folderSearch.disabled=searchScanning||busy;refreshSearch.disabled=!searchDir||searchScanning||busy;cancelSearch.hidden=!searchScanning;
+    archiveSearch.disabled=folderSearch.disabled=searchScanning||busy;refreshSearch.disabled=!searchDir||searchScanning||busy;cancelSearch.hidden=!searchScanning;closeSearch.disabled=busy;
     searchList.replaceChildren();
     if(!rows.length){searchList.append(el('p',searchScanning?'Dateien werden geprüft …':'Keine passenden Dateien gefunden.','muted small'));return}
     const wrap=el('div',undefined,'sc-scroll'),table=el('table',undefined,'eeprom-overview-table'),head=el('thead'),tr=el('tr');
@@ -1176,16 +1298,17 @@ const ELMOS_EXPERT=(()=>{
      const uid=el('td',m.uids.join(' · ')||'—');if(m.dut.length)uid.append(el('div','DUT: '+m.dut.join(' · '),'small'));
      const kind=el('td',m.kind);if(m.protocol.length)kind.append(el('div',m.protocol.join(' · '),'small'));
      if(m.tags.length||m.addresses.length)kind.append(el('div',[...m.tags,...m.addresses].join(' · '),'small'));
-     const action=el('td'),load=button('Laden',async()=>{
-      const i=Number(searchTarget.value);if(busy||searchScanning||i>=count)return;
-      try{const file=await row.handle.getFile();if(!dialog.hidden&&!searchPanel.hidden)await loadComparisonFile(i,file)}catch(e){status.textContent='Datei nicht verfügbar: '+e.message}
-     });load.disabled=busy||searchScanning;action.append(load);line.append(f,id,uid,kind,action);body.append(line);
+     const action=el('td');
+     const load=button('Laden',()=>{const i=Number(searchTarget.value);if(busy||searchScanning||i>=count||dialog.hidden||searchPanel.hidden)return;void loadComparisonFile(i,null,row)});
+     load.disabled=busy||searchScanning;action.append(load);
+     line.append(f,id,uid,kind,action);body.append(line);
     }
     table.append(body);wrap.append(table);searchList.append(wrap);
     if(maxPage){const nav=el('div',undefined,'sc-actions'),prev=button('Zurück',()=>{searchPage--;renderSearch()}),next=button('Weiter',()=>{searchPage++;renderSearch()});prev.disabled=searchPage===0;next.disabled=searchPage===maxPage;nav.append(prev,el('span','Seite '+(searchPage+1)+' / '+(maxPage+1)),next);searchList.append(nav)}
    }
    for(const control of [searchField,searchType])control.addEventListener('change',()=>{searchPage=0;renderSearch()});
    searchInput.addEventListener('input',()=>{searchPage=0;renderSearch()});
+   searchTarget.addEventListener('change',renderSearch);
    searchTargets(0);
    const userId=d=>isWord(d?.words?.[30])?String(d.words[30])+' (0x'+hx(d.words[30])+')':null;
    const currentData=()=>slots.slice(0,count).map(v=>v?.variants[v.selected]||null);
@@ -1272,7 +1395,7 @@ const ELMOS_EXPERT=(()=>{
    async function live(i){
     if(busy)return;
     if(!st.port||!st.chip||st.mode!=='usb'||st.calTask||st.writing||st.nvmWorking||st.calImage||st.afeWriteActive||st.closing||st.reinitRunning||st.powerCycleRunning){status.textContent='Echten Sensor verbinden und laufende Vorgänge bzw. vorgemerkte Änderungen zuerst abschliessen.';return;}
-    busy=true;status.textContent='Sensor '+(i+1)+': NVM wird frisch gelesen und geprüft …';render();
+    busy=true;setSearchFeedback();status.textContent='Sensor '+(i+1)+': NVM wird frisch gelesen und geprüft …';render();
     try{
      const port=st.port,session=st.sessionIndex;
      // Re-identify instead of trusting the previous sensor UID.
@@ -1281,32 +1404,40 @@ const ELMOS_EXPERT=(()=>{
      if(!await readNvm()||!overviewValid()||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid)throw Error('Keine bestätigte NVM-Lesung für diesen Sensor.');
      const words=checkedNvm(st.nvmBackup,uid);
      fileErrors[i]=null;slots[i]={name:'Angeschlossener Sensor',variants:[{kind:'Live · NVM-Schnappschuss',uid,at:new Date().toISOString(),words,nvm:true}],selected:0};
-     status.textContent='Sensor '+(i+1)+' gespeichert. Zum Wechsel anderen Sensor verbinden und im nächsten Vergleichsplatz lesen. Bisherige Vergleichsplätze bleiben erhalten.';
+     status.textContent='✓ Sensor '+(i+1)+' gespeichert. Zum Wechsel anderen Sensor verbinden und im nächsten Vergleichsplatz lesen. Bisherige Vergleichsplätze bleiben erhalten.';
+     if(hideSearch())window.scrollTo(0,0);
     }catch(e){status.textContent='Lesen fehlgeschlagen: '+e.message+' · bisheriger Vergleichsplatz bleibt unverändert.';}
     finally{busy=false;render();}
    }
-   async function loadComparisonFile(i,f){
+   async function loadComparisonFile(i,f,row=null){
     if(busy||i<0||i>=count)return;
-      busy=true;fileErrors[i]=null;status.textContent='Sensor '+(i+1)+': Datei wird geprüft …';render();
+      const label=row?.meta.path||f?.name||'Datei';
+      busy=true;fileErrors[i]=null;status.textContent='Sensor '+(i+1)+': Datei wird geprüft …';
+      if(row)setSearchFeedback('Sensor '+(i+1)+': Datei wird geprüft …');else setSearchFeedback();
+      render();
       try{
+       if(row)f=await row.handle.getFile();
        if(f.size>30*1024*1024)throw Error('Datei zu gross (max. 30 MB).');
        const variants=parseText(await f.text(),f.name);
        if(!Array.isArray(variants)||!variants.length)throw Error('Keine vergleichbaren Sensordaten vorhanden.');
-       slots[i]={name:f.name,variants,selected:0};status.textContent='Sensor '+(i+1)+': Datei geladen.';
+       slots[i]={name:f.name,variants,selected:0};
+       status.textContent='✓ Sensor '+(i+1)+': Datei erfolgreich geladen.';
+       if(hideSearch())window.scrollTo(0,0);
       }catch(e){
        const detail=e instanceof SyntaxError?'Dateiformat nicht lesbar oder kein unterstütztes JSON-Abbild.':String(e?.message||e);
-       fileErrors[i]={name:f.name,detail};
+       fileErrors[i]={name:label,detail};
        status.textContent='Sensor '+(i+1)+': Datei nicht geladen. Bitte eine andere Datei wählen.';
+       if(row)setSearchFeedback('Sensor '+(i+1)+': Datei nicht geladen. '+detail+' · Bisherige Daten bleiben erhalten.','error');
       }finally{busy=false;render();}
    }
    function render(){
     slotArea.style.setProperty('--sc-count',String(count));slotArea.replaceChildren();
     add.hidden=count===3;remove.hidden=count===2;for(const b of [close,home,add,remove,clear])b.disabled=busy;
     for(let i=0;i<count;i++){
-     const card=el('section',undefined,'sc-slot'),v=slots[i],active=v?.variants[v.selected];const heading=el('h3','Sensor '+(i+1));const id=userId(active);if(id!==null)heading.append(el('span','Benutzer-ID: '+id,'sc-id'));card.append(heading);
+     const card=el('section',undefined,'sc-slot'),v=slots[i],active=v?.variants[v.selected];const heading=el('h3','Sensor '+(i+1));const id=userId(active);if(id!==null)heading.append(el('span','Benutzer-ID: '+id,'sc-id'));if(active)heading.append(el('span','✓ Geladen','sc-loaded-label'));card.append(heading);
      const actions=el('div',undefined,'sc-actions'),input=el('input');input.type='file';input.accept='.json,.hex,.xml,.log,.txt';input.hidden=true;
      const load=button('Datei laden',()=>input.click()),read=button('Aktuellen Sensor lesen (NVM)',()=>void live(i),'primary');
-     const del=button('Entfernen',()=>{slots[i]=null;fileErrors[i]=null;render()});del.disabled=busy||!v;load.disabled=read.disabled=busy;
+     const del=button('Entfernen',()=>{slots[i]=null;fileErrors[i]=null;setSearchFeedback();render()});del.disabled=busy||!v;load.disabled=read.disabled=busy;
      input.addEventListener('change',()=>{const f=input.files?.[0];input.value='';if(f)void loadComparisonFile(i,f)});
      const find=button('Datei suchen',()=>showSearch(i));find.disabled=busy;find.hidden=typeof ELMOS_ARCHIVE_CORE?.comparisonFileMeta!=='function';
      actions.append(read,load,find,del,input);card.append(actions);
@@ -1361,6 +1492,221 @@ const ELMOS_EXPERT=(()=>{
   }
   initSensorComparison();
 
+  // Presentation only: keep maintenance tools collapsed until explicitly opened.
+  function maintenancePanel(host,heading,subtitle,description,controls,actions,status,diff,kind){
+   if(!document.getElementById('eepromMaintenanceStyles')){
+    const style=document.createElement('style');style.id='eepromMaintenanceStyles';
+    style.textContent=`
+     #eepromStatus:not(.warn):not(.error){display:none!important}
+     #eepromStatus.warn,#eepromStatus.error{margin:8px 0;padding:8px 10px}
+     #eepromMaintenanceGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 12px;align-items:stretch}
+     #eepromMaintenanceGrid:has(>details[open]){grid-template-columns:minmax(0,1fr)}
+     details.eeprom-maintenance.eeprom-overview{min-width:0;margin:0;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--paper);overflow:hidden}
+     .eeprom-maintenance>summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:7px 11px;cursor:pointer;color:var(--ink);list-style:none}
+     .eeprom-maintenance:not([open])>summary{height:100%}
+     .eeprom-maintenance:not([open])>.maintenance-body{display:none}
+     .eeprom-maintenance>summary:hover{background:var(--blue-soft,var(--panel-subtle))}
+     @media(max-width:680px){#eepromMaintenanceGrid{grid-template-columns:minmax(0,1fr)}}
+     .eeprom-maintenance>summary::-webkit-details-marker{display:none}
+     .eeprom-maintenance>summary::after{content:'›';margin-left:auto;font-size:20px;line-height:1;color:var(--muted);transition:transform .15s}
+     .eeprom-maintenance[open]>summary::after{transform:rotate(90deg)}
+     .eeprom-maintenance>summary:focus-visible{outline:2px solid var(--blue);outline-offset:-3px;border-radius:9px}
+     .eeprom-maintenance .maintenance-summary-text{display:grid;gap:1px;min-width:0;line-height:1.35}
+     .eeprom-maintenance .maintenance-summary-text strong{font-size:14px;color:var(--ink)}
+     .eeprom-maintenance .maintenance-summary-text small{font-weight:500;font-size:12px;color:var(--muted)}
+     .eeprom-maintenance[open]>summary{border-bottom:1px solid var(--line)}
+     .eeprom-maintenance .maintenance-body{padding:10px 13px 12px;display:grid;gap:9px}
+     .eeprom-maintenance .maintenance-body>p{margin:0;line-height:1.45}
+     .eeprom-maintenance .maintenance-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;align-items:end}
+     .eeprom-maintenance .maintenance-fields label{min-width:0}
+     .eeprom-maintenance .maintenance-fields select,.eeprom-maintenance .maintenance-fields input{min-width:0;width:100%;min-height:35px;padding:6px 8px;margin-top:3px;font-size:13px}
+     .eeprom-maintenance .maintenance-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+     .eeprom-maintenance .maintenance-actions button{padding:7px 10px;min-height:35px;font-size:13px}
+     .eeprom-maintenance .maintenance-actions button.danger:not(:disabled){background:#9e3e34;border-color:#9e3e34;color:#fff}
+     .eeprom-maintenance .maintenance-body>.callout{margin:0;padding:8px 10px;font-size:12px}
+     .eeprom-maintenance .maintenance-body>.monoarea{margin:0;max-height:175px}
+     .eeprom-maintenance[data-kind="reset"] .maintenance-fields{grid-template-columns:minmax(0,1fr)}
+     .eeprom-maintenance[data-kind="reset"] .maintenance-fields label{max-width:470px}
+     @media(max-width:800px){.eeprom-maintenance .maintenance-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+     @media(max-width:530px){.eeprom-maintenance .maintenance-fields{grid-template-columns:1fr}.eeprom-maintenance .maintenance-summary-text{display:grid;gap:2px}}
+    `;
+    document.head.append(style);
+   }
+   const panel=document.createElement('details');panel.className='eeprom-overview eeprom-maintenance';panel.dataset.kind=kind;
+   panel.id=kind==='restore'?'fullEepromRestore':'factoryResetMaintenance';
+   const summary=document.createElement('summary'),title=document.createElement('span'),note=document.createElement('small');
+   title.className='maintenance-summary-text';note.textContent=subtitle;title.append(heading,note);summary.append(title);
+   const body=document.createElement('div');body.className='maintenance-body';
+   controls.className='maintenance-fields';actions.className='maintenance-actions';
+   body.append(description,controls,actions,status,diff);panel.append(summary,body);
+   let grid=document.getElementById('eepromMaintenanceGrid');
+   if(!grid){grid=document.createElement('div');grid.id='eepromMaintenanceGrid';host.after(grid);}
+   if(kind==='restore')grid.prepend(panel);else grid.append(panel);
+   return panel;
+  }
+  // Separate reset tool: never stages arbitrary data in the calibration path.
+  function initFactoryResetPreview(){
+   const host=$('eepromStatus');if(!host)return;
+   const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
+   const heading=make('strong','Factory Reset · Hardwaretest');
+   const description=make('p','Setzt die Kalibrierung auf die dokumentierten Reset-Werte zurück. Standard: vorhandene SPI-/I²C-Konfiguration erhalten, One-Wire dauerhaft aktivieren, 4-ms-Startfenster. Druckabgleich und User-ID gehen verloren. UID, Werkstrimmung und Factory-CRC8 bleiben erhalten. Dauerhaftes One-Wire belegt AODO. Original-SSP3 oder ESP32-C3 über One-Wire am entbehrlichen Prüfsensor. ESP32: Firmware mit User-NVM und bestätigter Kaltstart über GPIO10 erforderlich. Kein automatischer Neustart.');
+   description.className='muted small';
+   const controls=make('div');controls.className='flex';
+   const label=make('label','Reset-Profil ');
+   const select=make('select');select.setAttribute('aria-label','Factory-Reset-Profil');
+   for(const [value,title] of [['preserve','Standard · SPI/I²C und Startauswahl erhalten'],['dual','Explizit · One-Wire dauerhaft + I²C fest'],['dfn14','Explizit · DFN14 (SPI/I²C per Pin)'],['bare','Explizit · Bare die']]){
+    const option=make('option',title);option.value=value;select.append(option);
+   }
+   label.append(select);
+   const preview=make('button','Factory Reset vorbereiten');preview.type='button';
+   const saveBackup=make('button','Original-Backup exportieren');saveBackup.type='button';saveBackup.disabled=true;
+   const write=make('button','Factory Reset ins NVM schreiben');write.type='button';write.className='danger';write.disabled=true;
+   const verify=make('button','Nach Neustart prüfen');verify.type='button';
+   const status=make('div','Original-SSP3 oder ESP32-C3 verbinden und Reset vorbereiten.');status.className='callout';status.setAttribute('role','status');
+   const diff=make('pre');diff.className='monoarea';diff.hidden=true;
+   let proof=null,busy=false;
+   const message=(txt,kind='')=>{status.textContent=txt;status.className='callout '+kind;};
+   const invalidate=()=>{proof=null;diff.hidden=true;diff.textContent='';saveBackup.disabled=true;write.disabled=true;};
+   const trusted=()=>st.mode==='usb'&&st.port&&st.chip&&st.uid&&st.nvmBackupVerified&&st.nvmBackupProof?.port===st.port&&st.nvmBackupProof?.session===st.sessionIndex&&st.nvmBackupProof?.uid===st.uid.hex&&st.nvmBackupProof?.words===st.nvmBackup&&st.uid.ser0===st.nvmBackup[0]&&st.uid.ser1===st.nvmBackup[1];
+   const current=()=>trusted()&&proof&&proof.uid===st.uid.hex&&proof.session===st.sessionIndex&&proof.port===st.port&&proof.words===st.nvmBackup&&proof.profile===select.value;
+   function lock(on){busy=on;preview.disabled=select.disabled=verify.disabled=on;saveBackup.disabled=on||!current();write.disabled=on||!current()||!proof?.plan.changes.length||!factoryResetEligible()||!factoryResetWrite;}
+   select.addEventListener('change',()=>{invalidate();message('Neue Vorschau erforderlich.');});
+   preview.addEventListener('click',async()=>{
+    if(busy)return;
+    invalidate();lock(true);
+    try{
+     if(!factoryResetEligible(false))throw Error('Original-SSP3 oder ESP32-C3 mit User-NVM über One-Wire verbinden. Laufende Abgleiche/Protokolle zuerst beenden.');
+     if(!await readNvm()||!trusted()||!factoryResetEligible(false))throw Error('Aktuelles Chip-Backup oder Voraussetzungen fehlen.');
+     const before=st.nvmBackup.slice(),plan=factoryResetPreview(CAL,before,select.value);
+     if(!archiveCurrentNvm('Vor Factory-Reset-Vorschau'))throw Error('Original-Backup konnte nicht gesichert werden.');
+     proof={uid:st.uid.hex,session:st.sessionIndex,port:st.port,words:st.nvmBackup,profile:select.value,before,plan};
+     diff.textContent=['CM-Adresse · Original → Ziel',...plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after))].join('\n');
+     diff.hidden=false;
+     message(plan.changes.length?plan.changes.length+' abweichende Wörter. 16 Factory-Wörter unverändert. '+(factoryResetEligible()?'NVM-Schreiben nach ausdrücklicher Bestätigung möglich.':'Schreiben gesperrt: ESP32-Kaltstart über GPIO10 bestätigen, erneut verbinden und Vorschau erstellen.'):'Sensor entspricht bereits diesem Reset-Profil.',plan.changes.length?'warn':'success');
+    }catch(e){message('Vorschau nicht möglich: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   saveBackup.addEventListener('click',()=>{if(!current()){invalidate();message('Sensor geändert. Neue Vorschau erstellen.','warn');return;}exportCurrent();});
+   write.addEventListener('click',async()=>{
+    if(busy||!current()||!factoryResetEligible()||!factoryResetWrite){invalidate();message('Schreibfreigabe fehlt. Neue Vorschau erstellen.','error');return;}
+    if(!window.confirm('Factory Reset dauerhaft schreiben?\nChip-UID: '+proof.uid+'\n'+select.selectedOptions[0].textContent+'\nDruckkalibrierung und User-ID werden gelöscht. Bei einem Fehler kann der Sensor nicht mehr erreichbar sein. Nur entbehrlichen Testsensor verwenden und Versorgung stabil halten.'))return;
+    const p=proof;lock(true);invalidate();
+    try{
+     const result=await factoryResetWrite({profile:p.profile,uid:p.uid,port:p.port,session:p.session,before:p.before,after:p.plan.after});
+     message(result.unchanged?'Keine Änderung erforderlich.':result.written+' NVM-Wörter geschrieben und 64/64 rückgelesen; CRC8/16 und Werksdaten bestätigt. Sensor jetzt kontrolliert aus- und einschalten, erneut verbinden und «Nach Neustart prüfen» wählen.','success');
+    }catch(e){message('Factory Reset fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   verify.addEventListener('click',async()=>{
+    if(busy||!factoryResetVerify)return;
+    if(!window.confirm('Wurde der Testsensor tatsächlich vollständig aus- und wieder eingeschaltet und erneut verbunden?'))return;
+    invalidate();lock(true);
+    try{await factoryResetVerify();message('Reset nach bestätigtem Neustart: UID, alle 64 NVM-Wörter, CRC8/16 und RAM-Register geprüft. I²C separat elektrisch testen.','success');}
+    catch(e){message('Neustartprüfung fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   const actions=make('div');controls.append(label);actions.append(preview,saveBackup,write,verify);
+   maintenancePanel(host,heading,'Löscht Druckabgleich und User-ID',description,controls,actions,status,diff,'reset');
+  }
+  initFactoryResetPreview();
+  // Visible even with experts disabled; no calibration points or DSP fit needed.
+  function initFullRestore(){
+   const host=$('eepromStatus');if(!host)return;
+   const make=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;};
+   const heading=make('strong','EEPROM aus Backup wiederherstellen');
+   const desc=make('p','Stellt alle abweichenden Benutzer-NVM-Wörter 16–63 desselben Chips wieder her, auch nach Factory Reset und ohne laufende Druckmessung. UID, Factory-Wörter 0–15, CRC und sichere One-Wire-Startkonfiguration werden geprüft. Kein automatischer Schreibvorgang.');desc.className='muted small';
+   const controls=make('div');controls.className='fieldrow';
+   const localLabel=make('label','Gespeichertes Backup');const select=make('select');select.id='fullRestoreSelect';localLabel.append(select);
+   const fileLabel=make('label','Oder Backup-JSON importieren');const file=make('input');file.type='file';file.accept='.json,application/json';file.id='fullRestoreImport';fileLabel.append(file);
+   const modeLabel=make('label','Umfang der Wiederherstellung');const restoreMode=make('select');restoreMode.id='fullRestoreMode';
+   for(const [value,title] of [['full','Gesamter Benutzerbereich'],['communication','Nur SPI/I²C-Startkonfiguration · Analog + 4 ms']]){const opt=make('option',title);opt.value=value;restoreMode.append(opt);}
+   modeLabel.append(restoreMode);controls.append(localLabel,fileLabel,modeLabel);
+   const actions=make('div');actions.className='flex';
+   const button=(id,txt)=>{const b=make('button',txt);b.id=id;b.type='button';return b;};
+   const preview=button('fullRestorePreview','Backup vergleichen'),write=button('fullRestoreWrite','EEPROM wiederherstellen'),verify=button('fullRestoreVerify','Nach Neustart prüfen');
+   write.className='danger';write.disabled=true;
+   const status=make('div','Sensor verbinden und Backup auswählen.');status.className='callout';status.setAttribute('role','status');
+   const diff=make('pre');diff.className='monoarea';diff.hidden=true;
+   let proof=null,imported=null,busy=false,candidates=[];
+   const msg=(txt,kind='')=>{status.textContent=txt;status.className='callout '+kind;};
+   const invalidate=()=>{proof=null;write.disabled=true;diff.hidden=true;diff.textContent='';};
+   const trusted=()=>st.mode==='usb'&&st.port&&st.chip&&st.uid&&st.nvmBackupVerified&&st.nvmBackupProof?.port===st.port&&st.nvmBackupProof?.session===st.sessionIndex&&st.nvmBackupProof?.uid===st.uid.hex&&st.nvmBackupProof?.words===st.nvmBackup;
+   const current=()=>trusted()&&proof&&proof.uid===st.uid.hex&&proof.session===st.sessionIndex&&proof.port===st.port&&proof.words===st.nvmBackup;
+   const lock=on=>{busy=on;preview.disabled=select.disabled=file.disabled=verify.disabled=restoreMode.disabled=on;write.disabled=on||!current()||!proof?.plan.changes.length||!factoryResetEligible()||!fullRestoreWrite;};
+   refreshFullRestoreBackups=()=>{
+    const chosen=select.value,previous=candidates.find(x=>x.key===chosen);
+    candidates=forChip().map((entry,i)=>({entry,key:'local:'+entry.created+':'+entry.words[63]+':'+i,label:new Date(entry.created).toLocaleString('de-CH')+' · '+backupSourceLabel(entry)}));
+    try{
+     const uid=st.uid?.hex,record=uid&&JSON.parse(lsGet('elmos-factory-reset-v1:'+uid)||'null');
+     if(record?.uid===uid&&Array.isArray(record.before)){
+      const entry={uid,words:record.before,created:record.startedAt,source:'Original vor Factory Reset'};
+      if(valid(entry))candidates.unshift({entry,key:'pre-reset',label:'Original vor Factory Reset · '+new Date(entry.created).toLocaleString('de-CH')});
+     }
+    }catch(_){}
+    select.replaceChildren();const empty=make('option','Backup bewusst auswählen');empty.value='';select.append(empty);
+    for(const c of candidates){const opt=make('option',c.label);opt.value=c.key;select.append(opt);}
+    if(previous){const match=retainBackupSelection(previous,candidates);if(match)select.value=match.key;}
+    if(imported){const opt=make('option','Import · '+imported.name+' · '+imported.entry.uid);opt.value='import';select.append(opt);if(chosen==='import'&&imported.entry.uid===st.uid?.hex)select.value='import';}
+   };
+   select.addEventListener('change',()=>{invalidate();msg('Backup ausgewählt. Vor dem Schreiben vergleichen.');});
+   restoreMode.addEventListener('change',()=>{invalidate();msg(restoreMode.value==='communication'?'Nur NVM 17/18 und CRC16 können sich ändern. Aktuelle Kalibrierung bleibt erhalten.':'Gesamter Benutzerbereich wird verglichen.');});
+   file.addEventListener('change',async()=>{
+    invalidate();imported=null;select.value='';const chosen=file.files?.[0];if(!chosen){refreshFullRestoreBackups();return;}
+    lock(true);
+    try{
+     const json=JSON.parse(await chosen.text());
+     const entry=json.schema==='elmos-factory-reset-v1'?{uid:json.uid,words:json.before,created:json.startedAt}:json;
+     if(!valid(entry))throw Error('Keine gültige EEPROM-Backup-Datei mit UID, 64 Wörtern und beiden CRCs.');
+     imported={name:chosen.name,entry};refreshFullRestoreBackups();select.value='import';
+     msg('Backup geladen: '+entry.uid+'. Noch nichts am Chip geändert.','success');
+    }catch(e){refreshFullRestoreBackups();msg('Import fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   preview.addEventListener('click',async()=>{
+    if(busy)return;invalidate();const chosen=select.value==='import'?imported?.entry:candidates.find(x=>x.key===select.value)?.entry;
+    lock(true);
+    try{
+     if(!chosen)throw Error('Zuerst ein Backup auswählen oder importieren.');
+     if(!factoryResetEligible(false))throw Error('Original-SSP3 oder ESP32-C3 über PLC verbinden; Sensorregister müssen lesbar sein. Laufende Abgleiche und Protokolle zuerst beenden.');
+     if(chosen.uid!==st.uid?.hex)throw Error('Backup-UID entspricht nicht dem verbundenen Sensor.');
+     if(!await readNvm()||!trusted()||!factoryResetEligible(false))throw Error('Aktuelles NVM konnte nicht vollständig geprüft werden.');
+     const before=st.nvmBackup.slice(),communicationOnly=restoreMode.value==='communication',plan=communicationOnly?communicationRestorePreview(CAL,before,chosen,st.uid.hex):fullRestorePreview(CAL,before,chosen,st.uid.hex);
+     proof={uid:st.uid.hex,port:st.port,session:st.sessionIndex,words:st.nvmBackup,before,backup:{uid:chosen.uid,words:chosen.words.slice()},communicationOnly,plan};
+     diff.textContent=['Chip-UID: '+proof.uid,'Factory 0–15: identisch · CRC8/16: OK',
+      'Referenz: '+new Date(chosen.created).toLocaleString('de-CH')+' · '+backupSourceLabel(chosen),
+      (communicationOnly?'Nur Kommunikation · Ist → Ziel (Kalibrierdaten bleiben erhalten)':'CM-Adresse · Ist → Backup'),
+      ...(communicationOnly?[17,18,63].map(i=>'NVM '+i+' · '+nvmName(i)+' · 0x'+hx(before[i])+' → 0x'+hx(plan.after[i])+(before[i]===plan.after[i]?' · unverändert':'')):
+       plan.changes.map(c=>'0x'+hx(c.index*2)+' · 0x'+hx(c.before)+' → 0x'+hx(c.after)))].join('\n');
+     diff.hidden=false;
+     msg(plan.changes.length?plan.changes.length+' abweichende Benutzerwörter. '+(factoryResetEligible()?'Wiederherstellung nach Bestätigung möglich.':'Schreibfreigabe fehlt: ESP32-Kaltstart über GPIO10 bestätigen und erneut vergleichen.'):(communicationOnly?'Kommunikationskonfiguration entspricht bereits dem Ziel: Analog + 4 ms. Kein Schreiben erforderlich.':'EEPROM entspricht bereits dem Backup.'),plan.changes.length?'warn':'success');
+    }catch(e){msg('Vergleich fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   write.addEventListener('click',async()=>{
+    if(busy)return;
+    if(!current()||!factoryResetEligible()||!fullRestoreWrite){invalidate();msg('Sensor oder Schreibfreigabe geändert. Erneut vergleichen.','error');return;}
+    if(!window.confirm((proof.communicationOnly?'Nur SPI/I²C-Startkonfiguration wiederherstellen und Analogausgang mit 4 ms freigeben? Kalibrierung bleibt erhalten.':'EEPROM aus Backup dauerhaft wiederherstellen?')+'\nChip-UID: '+proof.uid+'\n'+proof.plan.changes.length+' Benutzerwörter. Factory-Daten bleiben unverändert. Versorgung stabil halten.'))return;
+    const p=proof;lock(true);invalidate();
+    try{
+     const result=await fullRestoreWrite({uid:p.uid,port:p.port,session:p.session,before:p.before,backup:p.backup,communicationOnly:p.communicationOnly,after:p.plan.after});
+     msg(result.unchanged?'EEPROM ist bereits identisch.':result.written+' Wörter wiederhergestellt und 64/64 rückgelesen. CRC8/16 bestätigt. Sensor kontrolliert neu starten, erneut verbinden und «Nach Neustart prüfen» wählen.','success');
+    }catch(e){msg('Wiederherstellung fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   verify.addEventListener('click',async()=>{
+    if(busy||!fullRestoreVerify)return;
+    if(!window.confirm('Sensor vollständig aus- und wieder eingeschaltet und erneut verbunden?'))return;
+    invalidate();lock(true);
+    try{await fullRestoreVerify();msg('Wiederhergestelltes EEPROM nach Neustart: UID, alle 64 Wörter und CRC8/16 bestätigt. Live-Messwerte und Ausgang separat prüfen.','success');}
+    catch(e){msg('Neustartprüfung fehlgeschlagen: '+e.message,'error');}
+    finally{lock(false);}
+   });
+   actions.append(preview,write,verify);
+   maintenancePanel(host,heading,'Benutzer-NVM · Backup auswählen oder importieren',desc,controls,actions,status,diff,'restore');refreshFullRestoreBackups();
+  }
+  initFullRestore();
+
+
   $('eepromRead').addEventListener('click',readNvm);
   $('eepromExport').addEventListener('click',exportCurrent);
   $('eepromSearch').addEventListener('input',refreshEEPROMViewer);
@@ -1376,6 +1722,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,decodeOutputReadback,suggestAnalogTargets}
+ return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection,directAnalogCommunicationPreview}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;

@@ -1,0 +1,20 @@
+name: DEV PLC signal logger tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dev/plc-signal-*'
+      - '.github/workflows/dev-plc-signal-logger.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check dev/plc-signal-logger.js
+      - run: node --test dev/plc-signal-core.test.cjs

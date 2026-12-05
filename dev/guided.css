@@ -684,35 +684,37 @@ html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;
 @media(max-width:790px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#guidedWorkspace.gw-home-mode .gw-main{padding:10px 12px}#guidedWorkspace .gw-task-group-head>div{display:block}}
 @media(max-width:520px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:minmax(0,1fr)}#guidedWorkspace .gw-task-group{padding:9px}#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-height:76px;padding:9px 10px}}
 
-/* DEV modular workspace: normal document flow, shared guided components. */
-#modularWorkspace[hidden],#modularWorkspace [hidden]{display:none!important}
-#modularWorkspace{min-height:calc(100vh - 124px);margin:15px auto 0;max-width:1220px;color:var(--ink)}
-#modularWorkspace .gw-main{padding:27px 32px 18px}
-#modularWorkspace .gw-desc{margin-bottom:14px}
-#modularWorkspace .gw-progressbar{margin:14px 0 19px}
-#modularWorkspace .gw-sideitem{cursor:pointer}
-#modularWorkspace .gw-sideitem:disabled{cursor:default;opacity:.55}
-#modularWorkspace .mc-identity-strip{display:grid;gap:4px;padding:10px 12px;margin:0 0 14px;border:1px solid var(--line);border-radius:9px;background:var(--paper);font-size:12px;overflow-wrap:anywhere}
-#mcIdentity{font-weight:650}#mcConnection{color:var(--muted)}
-#modularWorkspace .mc-overview-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-#modularWorkspace .mc-choice{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:6px;min-height:110px}
-#modularWorkspace .mc-module-state{font-size:11px;color:var(--muted);margin-top:auto}
-#modularWorkspace .mc-tile+.mc-tile{margin-top:12px}
-#modularWorkspace .mc-row{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
-#modularWorkspace .mc-row+ .mc-row{margin-top:12px}
-#modularWorkspace .mc-row label{display:flex;flex-direction:column;gap:5px;font-size:12px}
-#modularWorkspace input[type=number]{width:112px;max-width:100%}
-#modularWorkspace input[type=file]{max-width:220px}
-#modularWorkspace #mcProjects{max-width:min(100%,440px)}
-#modularWorkspace .mc-scroll{overflow:auto}
-#modularWorkspace table{width:100%;font-size:13px;border-collapse:collapse}
-#modularWorkspace th,#modularWorkspace td{padding:9px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
-#modularWorkspace .gw-alert{margin:12px 0 0}
-#modularWorkspace progress{accent-color:#2867a6;margin-bottom:8px}
-html[data-theme=dark] #modularWorkspace .gw-shell,html[data-theme=dark] #modularWorkspace .gw-tile,html[data-theme=dark] #modularWorkspace .gw-choice{background:var(--paper);color:var(--ink);border-color:var(--line)}
-html[data-theme=dark] #modularWorkspace .gw-sidebar{background:var(--paper);border-color:var(--line)}
-html[data-theme=dark] #modularWorkspace .gw-title,html[data-theme=dark] #modularWorkspace .gw-tile h3,html[data-theme=dark] #modularWorkspace .gw-choice strong{color:var(--ink)}
-@media(max-width:850px){#modularWorkspace .gw-main{padding:16px}#modularWorkspace .mc-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:480px){#modularWorkspace .mc-overview-grid{grid-template-columns:1fr}#modularWorkspace .gw-heading-row{flex-wrap:wrap}}
+/* Connection hub: keep firmware access visible, diagnostics compact. */
+#guidedWorkspace .gw-connection-layout{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start;gap:12px}
+#guidedWorkspace .gw-connection-diagnostics{grid-column:1/-1}
+#guidedWorkspace .gw-connection-diagnostics summary{cursor:pointer;font-weight:750;line-height:1.5}
+#guidedWorkspace .gw-connection-diagnostics summary .muted{float:right;font-size:12px;font-weight:500}
+#guidedWorkspace .gw-connection-diagnostics[open] summary{margin-bottom:10px}
+#guidedWorkspace .gw-connection-firmware .gw-fields{margin:14px 0}
+#guidedWorkspace .gw-connection-plc-tools{margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#cbddeb)}
+#guidedWorkspace .gw-connection-plc-tools[hidden],#guidedWorkspace #gwConnectionSsp3Hint[hidden]{display:none!important}
+@media(max-width:740px){#guidedWorkspace .gw-connection-layout{grid-template-columns:1fr}#guidedWorkspace .gw-connection-diagnostics summary .muted{float:none;display:block;margin:3px 0 0 18px}}
 
-#modularWorkspace .mc-identity-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}#modularWorkspace .mc-identity-actions button{padding:5px 9px;font-size:11px}
+/* Compact USB / Bluetooth selector, guided connection. */
+#guidedWorkspace .gw-transport-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+#guidedWorkspace .gw-transport-heading h3{margin:0}
+#guidedWorkspace .gw-transport-state{display:inline-flex;align-items:center;gap:7px;font-size:12px}
+#guidedWorkspace .gw-transport-dot{width:8px;height:8px;border-radius:50%;background:#8a98a8;flex:none}
+#guidedWorkspace .gw-transport-dot[data-state="connected"]{background:#24845d}
+#guidedWorkspace .gw-transport-dot[data-state="pending"]{background:#b98226}
+#guidedWorkspace .gw-transport-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border:1px solid var(--line,#cbddeb);border-radius:10px;background:var(--card,transparent)}
+#guidedWorkspace .gw-transport-switch button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;min-width:0;background:transparent;border:1px solid transparent;border-radius:7px;font-weight:700;color:inherit}
+#guidedWorkspace .gw-transport-switch button[aria-pressed="true"]{background:#23679d;color:white;border-color:#23679d}
+#guidedWorkspace .gw-transport-switch button svg{width:18px;height:18px;flex:none}
+#guidedWorkspace .gw-transport-switch button small{font-size:9px;opacity:.78;font-weight:600}
+#guidedWorkspace .gw-transport-switch button:focus-visible{outline:2px solid #5299ce;outline-offset:2px}
+#guidedWorkspace .gw-transport-actions{margin-top:14px;gap:8px}
+#guidedWorkspace .gw-transport-more{margin-top:14px;border-top:1px solid var(--line,#cbddeb);padding-top:10px}
+#guidedWorkspace .gw-transport-more summary{font-size:12px;cursor:pointer;font-weight:600}
+#guidedWorkspace #gwBleConfig{margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#cbddeb)}
+#guidedWorkspace #gwConnectionTransport[hidden],#guidedWorkspace #gwConnectionAdapterWrap[hidden],#guidedWorkspace #gwConnectionChoose[hidden],#guidedWorkspace #gwBleSearchOptions[hidden],#guidedWorkspace #gwConnectionBlePin[hidden]{display:none!important}
+#guidedWorkspace .gw-transport-switch button:disabled{opacity:.55}
+@media(max-width:420px){#guidedWorkspace .gw-transport-switch button{gap:4px;padding:6px;font-size:12px}}
+
+/* Dedicated preparation view: no task chooser during sensor startup. */
+.gw-start-preparation[hidden]{display:none!important}.gw-preparation-card{display:flex;align-items:flex-start;gap:18px;max-width:680px;margin:20px auto;padding:26px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}.gw-preparation-card>div{flex:1;min-width:0}.gw-preparation-card h3{margin:0 0 8px}.gw-preparation-card p{margin:0 0 18px}.gw-preparation-card progress{width:100%;height:12px;accent-color:var(--blue)}#gwPreparationCount{display:block;margin-top:8px;font-variant-numeric:tabular-nums}.gw-preparation-spinner{display:inline-block;flex:0 0 30px;width:30px;height:30px;border:3px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:gw-preparation-spin .9s linear infinite}@keyframes gw-preparation-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.gw-preparation-spinner{animation:none}}

@@ -17,6 +17,39 @@ const ELMOS_ARCHIVE=(()=>{
  const clone=x=>JSON.parse(JSON.stringify(x));
  const makeId=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'id-'+Date.now()+'-'+Math.random().toString(36).slice(2);
  const safe=x=>x&&typeof x==='object'?clone(x):x;
+ // Desktop-only handle adapter; the online build continues using the browser API.
+ const native=typeof window!=='undefined'?window.ELMOS_DESKTOP_ARCHIVE:null;
+ function nativeFolder(d,relative=''){
+  if(!d)return null;
+  const id=d.id;
+  const prefix=relative?relative+'/':'';
+  function fileHandle(name){
+   const key=prefix+name;
+   return {kind:'file',name,
+    async getFile(){
+     const meta=await native.stat(id,key,false);
+     return {name,size:meta.size,lastModified:meta.lastModified,text:()=>native.read(id,key)};
+    },
+    async createWritable(options={}){
+     let offset=options.keepExistingData?(await native.stat(id,key,false)).size:null;
+     let closed=false,parts=[];
+     const check=()=>{if(closed)throw Error('Archivdatei ist bereits geschlossen.');};
+     return {
+      async seek(position){check();if(parts.length||offset===null||position!==offset)throw Error('Nur Anhängen am Dateiende wird unterstützt.');},
+      async write(value){check();if(typeof value!=='string')throw Error('Ungültige Archivdaten.');parts.push(value);},
+      async close(){check();await native.write(id,key,parts.join(''),offset);closed=true;parts=[];},
+      async abort(){closed=true;parts=[];}
+     };
+    }
+   };
+  }
+  return {kind:'directory',name:relative?relative.split('/').pop():d.name,path:d.path,
+   async queryPermission(options={}){try{return await native.permission(id,options.mode==='readwrite',false);}catch{return 'denied';}},
+   requestPermission(options={}){return native.permission(id,options.mode==='readwrite',true);},
+   async getFileHandle(name,options={}){await native.stat(id,prefix+name,!!options.create);return fileHandle(name);},
+   async *entries(){for(const entry of await native.entries(id,relative))yield [entry.name,entry.kind==='directory'?nativeFolder(d,prefix+entry.name):fileHandle(entry.name)];}
+  };
+ }
  async function db(){
   return new Promise((resolve,reject)=>{
    if(!window.indexedDB)return reject(Error('IndexedDB nicht verfügbar'));
@@ -27,6 +60,7 @@ const ELMOS_ARCHIVE=(()=>{
   });
  }
  async function remembered(action,value,key='folder'){
+  if(native&&key==='folder')return action==='read'?nativeFolder(await native.restore()):undefined;
   const d=await db();
   return new Promise((resolve,reject)=>{
    const t=d.transaction('settings',action==='read'?'readonly':'readwrite');
@@ -55,22 +89,23 @@ const ELMOS_ARCHIVE=(()=>{
    summary=$('settingsArchivePathSummary'),choose=$('settingsArchiveChoose'),
    selected=!!S.dir,hasPath=!!S.pathLabel;
   if(input){
-   input.disabled=!selected;
+   input.disabled=!selected||!!native;
    if(!input.matches?.(':focus'))input.value=S.pathLabel||'';
   }
-  if(button)button.disabled=!selected;
+  if(button)button.disabled=!selected||!!native;
   if(choose)choose.textContent=selected?ui('Ändern','Change'):ui('Auswählen','Select');
-  if(details){details.hidden=!selected;if(!selected)details.open=false}
+  if(details){details.hidden=!selected||!!native;if(!selected||native)details.open=false}
   if(summary)summary.textContent=hasPath?ui('Pfad bearbeiten','Edit path'):ui('Pfad hinterlegen','Add full path');
   if(hint){
    hint.dataset.saved=hasPath?'true':'false';
    hint.hidden=!hasPath;
    hint.textContent=hasPath?
-    ui('Pfad (manuell): ','Path (manual): ')+S.pathLabel:'';
+    (native?ui('Speicherort: ','Storage location: '):ui('Pfad (manuell): ','Path (manual): '))+S.pathLabel:'';
    hint.title=hasPath?S.pathLabel:'';
   }
  }
  async function saveFolderPathLabel(){
+  if(native)throw Error(ui('Speicherort über die native Ordnerauswahl ändern.','Change the storage location using the native folder picker.'));
   if(!S.dir)throw Error(ui('Bitte zuerst einen Archivordner auswählen.','Please select an archive folder first.'));
   const input=$('settingsArchivePathInput');
   const path=String(input?.value||'').trim().slice(0,500);
@@ -88,6 +123,7 @@ const ELMOS_ARCHIVE=(()=>{
   return true;
  }
  async function loadFolderPathLabel(dir,revision){
+  if(native){if(S.dir===dir&&revision===folderSelectionRevision){S.pathLabel=dir.path||'';syncFolderPathLabel();}return;}
   let entry=null;
   try{entry=await remembered('read',undefined,'folder-display-path')}catch(_){}
   if(S.dir!==dir||revision!==folderSelectionRevision)return;
@@ -108,7 +144,7 @@ const ELMOS_ARCHIVE=(()=>{
    if(grant)grant.hidden=true;
    return;
   }
-  label.textContent=dir.name;
+  label.textContent=native?dir.path:dir.name;
   accessLabel.textContent=ui('Berechtigung wird geprüft …','Checking permission …');
   let access='prompt';
   try{access=await dir.queryPermission({mode:'readwrite'})}catch(_){}
@@ -128,24 +164,24 @@ const ELMOS_ARCHIVE=(()=>{
  }
  async function chooseFolder(){
   if(folderBusy())throw Error(ui('Eine Aufzeichnung läuft. Bitte zuerst abschliessen, bevor du den Speicherort änderst.','Finish the active recording before changing the storage folder.'));
-  if(!window.isSecureContext||typeof window.showDirectoryPicker!=='function')
+  if(!native&&(!window.isSecureContext||typeof window.showDirectoryPicker!=='function'))
    throw Error(ui('Ordnerzugriff benötigt Chrome oder Edge über HTTPS bzw. localhost.','Folder access requires Chrome or Edge over HTTPS or localhost.'));
   // Open the native folder picker immediately in the click gesture.
-  const dir=await window.showDirectoryPicker({id:'elmos-archive',mode:'readwrite'});
+  const dir=native?nativeFolder(await native.choose()):await window.showDirectoryPicker({id:'elmos-archive',mode:'readwrite'});
   if(folderBusy())throw Error(ui('Während der Ordnerwahl wurde eine Messung gestartet. Der Speicherort bleibt unverändert.','Recording started during folder selection. The storage folder remains unchanged.'));
   ++folderSelectionRevision;
   S.dir=dir;S.folderName=dir.name;
-  S.pathLabel=''; // A different directory must never inherit a stale path label.
+  S.pathLabel=native?dir.path:''; // A different directory must never inherit a stale path label.
   S.records=[];S.selection=[];S.showDetails=null;S.resultsCache.clear();
   renderList();
   text('archiveFolder',dir.name+' · '+ui('lokaler Ordner','local folder'));
   void refreshFolderSettings();
   try{
-   await remembered('write',dir);
-   await remembered('write',{folderName:dir.name,path:''},'folder-display-path');
+   if(!native){await remembered('write',dir);
+   await remembered('write',{folderName:dir.name,path:''},'folder-display-path');}
   }catch(_){/* Persistence is optional; path label remains empty. */}
   note(ui('Archivordner ausgewählt. Andere Dateien bleiben unverändert.','Archive folder selected. Other files remain unchanged.'));
-  text('settingsMsg',ui('Speicherort: ','Storage folder: ')+dir.name);
+  text('settingsMsg',ui('Speicherort: ','Storage folder: ')+(native?dir.path:dir.name));
   await refresh();
   void refreshFolderSettings();
   return dir;
@@ -161,6 +197,35 @@ const ELMOS_ARCHIVE=(()=>{
   text('settingsMsg',ui('Schreibzugriff erteilt: ','Write access granted: ')+dir.name);
   await refresh();
   return true;
+ }
+ // The native picker must run directly from a user gesture, never after sensor I/O.
+ function requestCalibrationFolder(){
+  return new Promise((resolve,reject)=>{
+   const dialog=document.createElement('dialog');
+   dialog.id='calibrationArchiveFolderDialog';
+   dialog.setAttribute('aria-labelledby','calibrationArchiveFolderTitle');
+   dialog.style.cssText='max-width:460px;width:calc(100% - 32px);padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);box-sizing:border-box';
+   dialog.innerHTML='<h2 id="calibrationArchiveFolderTitle">Archivordner erforderlich</h2><p>Wo sollen die Abgleich- und Prüfprotokolle gespeichert werden? Bitte einen Ordner auswählen oder den bestehenden Ordner freigeben.</p><p id="calibrationArchiveFolderError" role="alert" aria-live="polite"></p><div class="flex"><button type="button" class="primary" data-folder-action="choose">Ordner auswählen</button><button type="button" data-folder-action="grant">Bestehenden Ordner freigeben</button><button type="button" data-folder-action="cancel">Abbrechen</button></div>';
+   const choose=dialog.querySelector('[data-folder-action="choose"]'),grant=dialog.querySelector('[data-folder-action="grant"]'),cancel=dialog.querySelector('[data-folder-action="cancel"]'),error=dialog.querySelector('#calibrationArchiveFolderError');
+   grant.hidden=!S.dir;if(S.dir)grant.textContent='«'+S.dir.name+'» freigeben';
+   let busy=false,settled=false;
+   const finish=(ok)=>{if(settled)return;settled=true;dialog.close();dialog.remove();if(ok)resolve(true);else reject(Error('Archivordner nicht freigegeben. Vorgang wurde nicht gestartet.'));};
+   const run=async(action)=>{if(busy)return;busy=true;choose.disabled=grant.disabled=cancel.disabled=true;error.textContent='';
+    try{await action();if(!await permitted(false))throw Error('Schreibzugriff für den Archivordner fehlt.');finish(true);}
+    catch(e){error.textContent=e?.name==='AbortError'?'Ordnerwahl abgebrochen. Bitte einen Ordner auswählen oder den Vorgang abbrechen.':String(e?.message||e);}
+    finally{busy=false;choose.disabled=grant.disabled=cancel.disabled=false;grant.hidden=!S.dir;if(S.dir)grant.textContent='«'+S.dir.name+'» freigeben';}
+   };
+   choose.addEventListener('click',()=>run(chooseFolder));
+   grant.addEventListener('click',()=>run(grantFolderAccess));
+   cancel.addEventListener('click',()=>finish(false));
+   dialog.addEventListener('cancel',e=>{e.preventDefault();if(!busy)finish(false);});
+   document.body.append(dialog);dialog.showModal();
+  });
+ }
+ async function prepareCalibrationFolder(){
+  if(await permitted(false))return true;
+  if(folderBusy())throw Error('Ein Prüfprotokoll läuft. Bitte zuerst abschliessen und den Archivordner freigeben.');
+  return requestCalibrationFolder();
  }
  async function ensureFolder(){
   if(!S.dir)await chooseFolder();
@@ -218,7 +283,7 @@ const ELMOS_ARCHIVE=(()=>{
   if(!meta.online)throw Error('Zuerst Sensor verbinden');
   const id=makeId();
   const label=String(metadata?.label||'').trim().slice(0,120)||null;
-  const nearest=S.records.filter(r=>r.chipUID===meta.uid&&r.type==='calibration')
+  const nearest=S.records.filter(r=>r.chipUID===meta.uid&&r.type==='calibration'&&C.hasMeaningfulData(r))
    .sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
   S.record={format:C.FORMAT,schemaVersion:C.VERSION,id,type,startedAt:iso(),endedAt:null,
    status:'running',label,chipUID:meta.uid||null,customUID:meta.customUID||null,
@@ -504,7 +569,7 @@ const ELMOS_ARCHIVE=(()=>{
   try{
    if(!await permitted(false)){note('Archivordner erneut freigeben, um Dateien einzulesen.',true);return}
    const all=[];
-   let corrupt=0,hiddenEmpty=0;
+   let corrupt=0;
    for await(const [name,handle] of S.dir.entries()){
     if(handle.kind!=='file'||!name.toLowerCase().endsWith('.json'))continue;
     try{
@@ -512,8 +577,7 @@ const ELMOS_ARCHIVE=(()=>{
      if(file.size>12*1024*1024)continue;
      const parsed=JSON.parse(await file.text());
      if(C.valid(parsed)){
-      // Preserve existing disk files; only hide empty old sessions.
-      if(!C.hasMeaningfulData(parsed)){hiddenEmpty++;continue}
+      // Keep all valid existing files available for the explicit archive filter.
       parsed._archiveName=name;all.push(parsed);
      }
      else if(/^ELMOS_\d{8}_\d{6}_[A-Z0-9]+_[a-f0-9-]{8,}\.json$/i.test(name))corrupt++;
@@ -523,9 +587,7 @@ const ELMOS_ARCHIVE=(()=>{
    S.resultsCache.clear();
    S.selection=S.selection.filter(id=>S.records.some(r=>r.id===id));
    renderList();
-   note(all.length+' '+(all.length===1?ui('gültiges Prüfprotokoll','valid test report'):ui('gültige Prüfprotokolle','valid test reports'))+
-    ' '+ui('geladen','loaded')+
-    (hiddenEmpty?' · '+hiddenEmpty+' '+ui('leere Altprotokolle ausgeblendet (Dateien unverändert)','empty legacy records hidden (files unchanged)'):'')+
+   note(ui('Archivordner eingelesen','Archive folder loaded')+
     (corrupt?' · '+corrupt+' '+ui('ungültige ELMOS-Dateien prüfen','invalid ELMOS files to review'):'')+'.');
   }catch(e){note('Archiv nicht lesbar: '+e.message,true)}
  }
@@ -590,27 +652,45 @@ const ELMOS_ARCHIVE=(()=>{
   hint.hidden=field!=='userId';
   hint.textContent=invalid?'User-ID: ganze Zahl 0–65535 oder Hex mit 0x.':'Exakte NVM-User-ID, dezimal oder hex. Bei ID-Wechsel werden beide gespeicherten IDs gefunden.';
  }
+ // Archive visibility is independent of storage and recovery.
+ function regularArchiveRecord(r){
+  const status=C.displayStatus(r);
+  if(!['completed','failed'].includes(status)||!C.hasMeaningfulData(r))return false;
+  // A calibration must contain captured points, not just AFE or register changes.
+  if(r.type==='calibration')return (r.events||[]).some(e=>e.kind==='calibration_point');
+  return true;
+ }
+ function archiveScope(status=$('archiveFilterStatus')?.value||'completed'){
+  return S.records.filter(r=>{
+   if(status==='regular')return regularArchiveRecord(r);
+   if(status==='completed'||status==='failed')return regularArchiveRecord(r)&&C.displayStatus(r)===status;
+   return status==='all'||C.displayStatus(r)===status;
+  });
+ }
  function filtered(){
   const term=$('archiveSearch')?.value||'';
   const field=$('archiveSearchField')?.value||'all';
   const type=$('archiveFilterType')?.value||'all';
-  const status=$('archiveFilterStatus')?.value||'all';
-  return S.records.filter(r=>(type==='all'||r.type===type)&&
-   (status==='all'||C.displayStatus(r)===status)&&C.matchesArchiveSearch(r,field,term,field==='all'?readable(r):''));
+  const status=$('archiveFilterStatus')?.value||'completed';
+  return archiveScope(status).filter(r=>(type==='all'||r.type===type)&&
+   (status==='regular'||status==='all'||C.displayStatus(r)===status)&&C.matchesArchiveSearch(r,field,term,field==='all'?readable(r):''));
  }
  function renderList(){
   const root=$('archiveRows');if(!root)return;
   const listScroll=root.scrollTop;
   root.replaceChildren();
   const list=filtered();
-  text('archiveCount',list.length+' / '+S.records.length+' Dateien');
+  const scope=archiveScope();
+  const visibleIds=new Set(scope.map(r=>r.id));
+  S.selection=S.selection.filter(id=>visibleIds.has(id));
+  text('archiveCount',list.length+' / '+scope.length+' Dateien');
   const summary=$('archiveOverview');
   if(summary){
    summary.replaceChildren(
-    kpi('Protokolle',num(S.records.length,0),'Im gewählten Ordner'),
-    kpi('Abgleiche',num(S.records.filter(r=>r.type==='calibration').length,0),'Kalibrierungen'),
-    kpi('Messungen',num(S.records.filter(r=>['testlog','verification'].includes(r.type)).length,0),'Tests / Nachmessungen'),
-    kpi('Auffälligkeiten',num(S.records.filter(r=>{
+    kpi('Protokolle',num(scope.length,0),'Aktive Ergebnisansicht'),
+    kpi('Abgleiche',num(scope.filter(r=>r.type==='calibration').length,0),'Kalibrierungen'),
+    kpi('Messungen',num(scope.filter(r=>['testlog','verification'].includes(r.type)).length,0),'Tests / Nachmessungen'),
+    kpi('Auffälligkeiten',num(scope.filter(r=>{
      const x=ANALYSIS.overview(r);return x.errors||x.failedAttempts||
       ['failed','interrupted','incomplete'].includes(C.displayStatus(r));
     }).length,0),'Fehler oder unvollständig')
@@ -1788,7 +1868,7 @@ const ELMOS_ARCHIVE=(()=>{
   }
  }
  function UI(){
-  return '<div class="ar-top"><div><h2 id="arViewTitle">Kalibrierarchiv</h2><p id="arViewSubtitle">Vollständig lokal · archivierte Abgleiche, Tests und Prüfprotokolle durchsuchen</p></div><button type="button" id="archiveClose" class="guided-home-top">↩ Aufgabenauswahl</button></div>'+
+  return '<div class="ar-top"><div><h2 id="arViewTitle">Kalibrierarchiv</h2><p id="arViewSubtitle">Vollständig lokal · archivierte Abgleiche, Tests und Prüfprotokolle durchsuchen</p></div><button type="button" id="archiveClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div>'+
   '<div class="ar-bar"><button id="archiveChoose" class="primary">Archivordner auswählen</button><span id="archiveFolder">Noch kein Archivordner gewählt</span><button id="archiveRefresh">Ordner einlesen</button><button id="archiveStartCalibration">Abgleich protokollieren</button></div>'+
   '<p id="archiveStatus" role="status">Bitte einen lokalen Ordner auswählen. Fremde Dateien im Ordner werden ignoriert.</p>'+
   "\n<div class=\"ar-active\" id=\"arActive\" hidden>\n  <div class=\"ar-guide-progress\" id=\"arGuideProgress\" aria-live=\"polite\">\n    <strong id=\"arOverallProgress\">Prüffortschritt</strong><div class=\"ar-progress-track\"><span id=\"arProgressFill\"></span></div><span id=\"arOverallVerdict\">–</span>\n  </div>\n  <div class=\"ar-step-strip\" id=\"arStepStrip\" aria-label=\"Prüfpunkte direkt auswählen\"></div>\n  <div class=\"ar-workspace-grid\">\n    <section class=\"ar-wizard-card\">\n      <h3 id=\"arActiveState\"></h3>\n      <div id=\"arMeasureControls\" hidden>\n        <div class=\"ar-wizard-head\"><div><div class=\"ar-wizard-title\"><span class=\"ar-number-pill\">2</span><span id=\"arStepHeading\">Prüfpunkt</span></div>\n        <p class=\"ar-wizard-subtitle\" id=\"arStepDescription\"></p></div></div>\n        <input id=\"arPointKey\" type=\"hidden\" value=\"-1\">\n        <p class=\"ar-measure-intro\">Stelle den Prüfdruck am Kalibrator ein und starte die Messung, sobald die Bedingungen stabil sind.</p>\n        <div class=\"ar-target-pressure\" id=\"arTargetPressure\" role=\"status\" aria-live=\"polite\"><small>Solldruck am Prüfstand</small><strong id=\"arTargetPressureValue\">–</strong></div>\n        <div class=\"ar-ref-inputs\">\n          <label id=\"arRefPressureLabel\">Referenzdruck<input id=\"arRefPressure\" type=\"number\" step=\"any\"></label>\n          <label id=\"arRefTempLabel\">Referenztemperatur (°C)<input id=\"arRefTemp\" type=\"number\" step=\"any\"></label>\n        </div>\n        <div id=\"arMeasuredValue\" class=\"ar-measured-value pending\" role=\"status\" aria-live=\"polite\">\n          <span class=\"ar-measured-label\">Gemessener Sensorwert</span>\n          <strong id=\"arMeasuredNumber\">Noch keine Messung</strong>\n          <small id=\"arMeasuredContext\">Der letzte Messwert erscheint direkt nach der Aufnahme.</small>\n        </div>\n        <button id=\"arMeasure\" class=\"primary ar-action-primary\" type=\"button\">Messpunkt aufnehmen</button>\n        <p id=\"arAttemptNote\"></p>\n        <p id=\"arEvaluationHint\" class=\"ar-inline-tip\"></p>\n        <div class=\"ar-point-actionbar\"><button id=\"arPrevious\" type=\"button\">← Vorheriger Punkt</button><button id=\"arNext\" type=\"button\">Nächster Punkt →</button></div>\n        <details class=\"ar-more\" id=\"arEvaluationSettings\"><summary>Weitere Messeinstellungen</summary>\n          <p class=\"ar-inline-tip\">Die Toleranzen werden vor dem Prüfstart festgelegt.</p>\n          <div class=\"ar-grid\">\n            <label>Maximale Druckabweichung (% FS)<input id=\"arToleranceP\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0.2\"></label>\n            <label>Druck-Messspanne (Full Scale)<input id=\"arPressureSpan\" type=\"number\" min=\"0\" step=\"any\" value=\"10\"></label><label>Einheit der Druckreferenz<select id=\"arPressureUnit\"><option value=\"bar\">bar</option><option value=\"mbar\">mbar</option><option value=\"kPa\">kPa</option><option value=\"psi\">psi</option><option value=\"%\">%</option></select></label>\n            <label>Temperaturtoleranz (°C)<input id=\"arToleranceT\" type=\"number\" min=\"0\" step=\"any\" value=\"1\"></label>\n            <label>Samples pro Versuch<input id=\"arSamples\" type=\"number\" min=\"1\" max=\"100\" value=\"12\"></label>\n            <label>Referenzquelle<input id=\"arReferenceSource\" placeholder=\"z. B. Druckkalibrator oder Klimakammer\"></label>\n          </div>\n          <label class=\"ar-check\"><input id=\"arTempConversionConfirmed\" type=\"checkbox\"> Temperaturumrechnung DSP_T → °C wurde unabhängig überprüft.</label>\n          <div class=\"ar-grid\">\n            <label>DSP_T-Skalierung (Digits / °C)<input id=\"arTempScale\" type=\"number\" step=\"any\" value=\"387.88\"></label>\n            <label>DSP_T-Offset (Digits)<input id=\"arTempOffset\" type=\"number\" step=\"any\" value=\"-16485\"></label>\n          </div>\n          <p class=\"ar-muted-explain\">Temperaturkoeffizienten sind Prüfstandsvorgaben und müssen vor einer Toleranzbewertung unabhängig validiert werden. Rohwerte werden immer gespeichert.</p>\n        </details>\n      </div>\n      <div class=\"ar-bottom-actions ar-buttons\">\n        <button id=\"arEndVerification\" hidden>Prüfung abschliessen und speichern</button>\n        <button id=\"arEndCalibration\">Vorgang abschliessen</button>\n        <button id=\"arAbort\">Abbrechen und archivieren</button>\n        <button id=\"arSaveCurrent\">Zwischenstand speichern</button>\n      </div>\n    </section>\n    <section class=\"ar-wizard-card\"><div id=\"arResultChart\"></div></section>\n  </div>\n</div>\n<section class=\"ar-finished-summary\" id=\"arFinishedSummary\" hidden>\n  <div class=\"ar-wizard-card\">\n    <div class=\"ar-finished-heading\"><div><span class=\"ar-finished-kicker\">PRÜFPROTOKOLL GESPEICHERT</span>\n    <h2 id=\"arFinishedTitle\">Zusammenfassung der Nachmessung</h2>\n    <p id=\"arFinishedSubtitle\"></p></div>\n    <div class=\"ar-finish-toolbar\">\n  <button type=\"button\" class=\"primary\" id=\"arExportPdf\">Prüfprotokoll als PDF speichern</button>\n  <button type=\"button\" id=\"arExportCsv\">CSV herunterladen</button>\n  <button type=\"button\" id=\"arReturnHome\">Zur Hauptseite</button>\n</div></div>\n    <div id=\"arFinishedStats\" class=\"ar-finished-stats\"></div>\n<div id=\"arFinishedMetadata\" class=\"ar-finished-metadata\"></div>\n    <div id=\"arFinishedChart\" class=\"ar-finished-chart\"></div>\n    <h3>Alle Prüfpunkte und Ergebnisse</h3>\n    <div class=\"ar-finished-table-scroll\"><table class=\"ar-finished-table\">\n      <thead><tr><th>Punkt</th><th>Referenz</th><th>Gemessen</th><th>Abweichung</th><th>Ergebnis</th></tr></thead>\n      <tbody id=\"arFinishedRows\"></tbody></table></div>\n    <p id=\"arFinishedFootnote\" class=\"ar-muted-explain\"></p>\n    <div class=\"ar-finished-actions\">\n  <button id=\"arExportPdfBottom\" type=\"button\" class=\"primary\">Prüfprotokoll als PDF speichern</button>\n  <button id=\"arReturnHomeBottom\" type=\"button\">Zur Hauptseite</button>\n</div>\n  </div>\n</section>\n<div class=\"ar-planner\" id=\"arPlanner\">\n  <div class=\"ar-wizard-head\"><div><div class=\"ar-wizard-title\"><span class=\"ar-number-pill\">1</span>Prüfablauf festlegen</div>\n  <p class=\"ar-plan-lead\">Wähle eine Prüfart. Du kannst die vorgegebenen Messpunkte übernehmen oder individuell anpassen.</p></div></div>\n  <div class=\"ar-plan-setup\">\n    <section class=\"ar-wizard-card ar-plan-main\">\n      <label>Name der Nachmessung (optional)\n        <input id=\"arVerificationName\" maxlength=\"120\" placeholder=\"z. B. Endprüfung Charge 104 oder Prüfung nach Temperaturzyklus\">\n        <small>Wird als PDF-Titel und im Archiv verwendet. Ohne Name wird die Prüfart als Titel angezeigt.</small>\n      </label>\n      <div class=\"ar-grid ar-identification-fields\">\n        <label>Auftrag / Projekt (optional)<input id=\"arVerificationProject\" maxlength=\"150\" placeholder=\"z. B. Projekt 104\"></label>\n        <label>Produkt / Prüfling (optional)<input id=\"arVerificationDutName\" maxlength=\"160\" placeholder=\"z. B. Drucksensor 10 bar\"></label>\n        <label>DUT-Nr. (optional)<input id=\"arVerificationDutNumber\" maxlength=\"100\" placeholder=\"z. B. DUT-0042\"></label>\n      </div>\n      <label>Was möchtest du prüfen?\n        <select id=\"arMode\"><option value=\"combined\">Druck und Temperatur</option><option value=\"pressure\">Nur Druck</option><option value=\"temperature\">Nur Temperatur</option></select>\n      </label>\n      <div class=\"ar-grid\">\n        <label id=\"arPressurePathLabel\">Druckreihe (hin und zurück, kommagetrennt)<input id=\"arPressurePath\" value=\"0, 2.5, 5, 7.5, 10, 7.5, 5, 2.5, 0\"></label>\n        <label id=\"arTempPathLabel\">Temperaturreihe (°C)<input id=\"arTempPath\" value=\"10, 40, 90, 40, 10\"></label>\n        <label>Wiederholungen (Zyklen)<input id=\"arCycles\" type=\"number\" min=\"1\" max=\"30\" value=\"1\"></label>\n      </div>\n      <div class=\"ar-grid ar-fixed-meta\">\n  <label id=\"arFixedPressureLabel\">Konstanter Prüfdruck<input id=\"arFixedPressure\" type=\"number\" step=\"any\" value=\"5\"></label>\n  <label id=\"arFixedTempLabel\">Umgebungstemperatur (optional, °C)<input id=\"arFixedTemp\" type=\"number\" step=\"any\" placeholder=\"optional\"></label>\n</div>\n<div class=\"ar-grid\" id=\"arPressureReferenceSettings\">\n  <label>Sensortyp<select id=\"arSensorType\"><option value=\"gauge\">Relativdrucksensor (Überdruck)</option><option value=\"absolute\">Absolutdrucksensor</option></select></label>\n  <label>Referenzdruck vom Kalibrator<select id=\"arReferenceKind\"><option value=\"gauge\">Relativdruck (gegen Umgebung)</option><option value=\"absolute\">Absolutdruck</option></select></label>\n</div>\n<label id=\"arAmbientPressureLabel\" class=\"ar-ambient-field\" hidden>Gemessener Umgebungsdruck (gleiche Einheit wie Prüfdruck)\n  <input id=\"arAmbientPressure\" type=\"number\" min=\"0.00001\" step=\"any\" value=\"1.01325\">\n  <small>Wird verwendet, wenn der Kalibrator Relativdruck und der Sensor Absolutdruck angibt (oder umgekehrt). 1,01325 bar ist nur ein Beispiel – den tatsächlichen Umgebungsdruck eingeben.</small>\n</label>\n<p id=\"arPressureFormula\" class=\"ar-inline-tip\"></p>\n      <div class=\"ar-plan-preview\"><p id=\"arPlanStatus\"></p><div class=\"ar-plan-always-visible\"><strong>Alle geplanten Prüfpunkte</strong><pre class=\"ar-plan\" id=\"arPlanPreview\"></pre></div></div>\n      \n    </section>\n    <section class=\"ar-wizard-card\">\n      <h3>So funktioniert die Nachmessung</h3>\n      <p class=\"ar-inline-tip\">1. Stelle Druck und Temperatur am Prüfstand ein.</p>\n      <p class=\"ar-inline-tip\">2. Wenn die Bedingungen stabil sind, nimm den Prüfpunkt auf.</p>\n      <p class=\"ar-inline-tip\">3. Prüfe die gemessenen Sensorwerte und Abweichungen im Diagramm. Eine Toleranzbewertung kann optional aktiviert werden.</p>\n      <p class=\"ar-inline-tip\">Danach führt dich die Anwendung zum nächsten Punkt. Alle Versuche werden im lokalen Archiv gespeichert.</p>\n      <p id=\"arStartValidationStatus\" class=\"ar-start-validation-status\" role=\"alert\" hidden></p>\n      <button id=\"arStart\" class=\"primary ar-action-primary\">Nachmessung starten</button>\n      <div class=\"ar-calibration-tool\">\n        <span class=\"ar-calibration-tool-kicker\">Kalibrierwerkzeug · automatisch erkannt</span>\n        <strong id=\"arDetectedCalibrationTool\">Wird beim Verbinden erkannt</strong>\n        <small id=\"arDetectedCalibrationToolDetails\">Web-App und angeschlossener Kommunikationsadapter werden automatisch protokolliert. Externe Druck- und Temperaturmessmittel bitte bei Bedarf unten ergänzen.</small>\n      </div>\n      <details class=\"ar-optional-documentation\" id=\"arVerificationDocumentation\">\n        <summary>Weitere Protokollangaben (optional)</summary>\n        <p>Alle Angaben sind freiwillig und werden zusammen mit den Messungen archiviert.</p>\n        <div class=\"ar-grid\">\n          <label>Prüfer<input id=\"arVerificationOperator\" maxlength=\"120\" placeholder=\"Name oder Kürzel\"></label>\n          <label>Prüfort / Prüfstand<input id=\"arVerificationLocation\" maxlength=\"160\" placeholder=\"z. B. Labor 1\"></label>\n          <label>Prüfmittel / Zertifikatsreferenz<input id=\"arVerificationCertificate\" maxlength=\"200\" placeholder=\"z. B. Zertifikat-ID\"></label>\n        </div>\n        <label>Verwendete externe Messmittel (ein Eintrag pro Zeile)\n          <textarea id=\"arVerificationInstruments\" rows=\"3\" maxlength=\"3000\" placeholder=\"Gerät, Hersteller, Modell, Seriennummer ...\"></textarea>\n        </label>\n        <label>Zusätzliche Informationen / Bemerkungen\n          <textarea id=\"arVerificationNotes\" rows=\"3\" maxlength=\"4000\" placeholder=\"Prüfaufbau, besondere Bedingungen, Abweichungen ...\"></textarea>\n        </label>\n      </details>\n      <p class=\"ar-muted-explain\">Druckkalibrator und Klimakammer werden nicht automatisch gesteuert. Die Sollwerte müssen manuell eingestellt werden.</p>\n    </section>\n  </div>\n</div>\n"+
@@ -1796,7 +1876,7 @@ const ELMOS_ARCHIVE=(()=>{
   '<select id="archiveSearchField" aria-label="Suchfeld"><option value="all">Suchen in: Alle Felder</option><option value="userId">User-ID (NVM) · exakt</option><option value="chipUid">Chip-UID (48 Bit)</option><option value="protocolId">Protokoll-ID (UUID)</option><option value="name">Name / Produkt / Datei</option><option value="date">Datum</option><option value="board">Adapter / Board / Firmware</option><option value="version">Softwareversion</option><option value="operator">Prüfer / Kürzel</option></select>'+
   '<input id="archiveSearch" type="search" aria-label="Suchbegriff" placeholder="Name, UID, Datum, Board oder Softwareversion"><small id="archiveSearchHint" class="ar-muted" role="status" hidden></small>'+
   '<select id="archiveFilterType"><option value="all">Alle Protokolltypen</option><option value="testlog">Test / Logging</option><option value="calibration">Kalibrierung</option><option value="verification">Nachmessung</option><option value="output">Ausgang</option></select>'+
-  '<select id="archiveFilterStatus"><option value="all">Alle Ergebnisse</option><option value="completed">Abgeschlossen</option><option value="failed">Fehlerhaft</option><option value="incomplete">Unvollständig</option><option value="interrupted">Unterbrochen</option><option value="aborted">Abgebrochen</option></select></div>'+
+  '<select id="archiveFilterStatus" aria-label="Ergebnisfilter"><option value="regular">Reguläre Ergebnisse</option><option value="all">Alle inkl. unvollständige</option><option value="completed" selected>Abgeschlossen</option><option value="failed">Fehlerhaft</option><option value="incomplete">Unvollständig</option><option value="interrupted">Unterbrochen</option><option value="aborted">Abgebrochen</option></select></div>'+
   '<p class="ar-file-hint">Zwei Messdateien mit den Auswahlfeldern markieren und direkt vergleichen.</p><div class="ar-buttons"><button id="archiveCompare" disabled>0 von 2 Dateien markiert</button></div>'+
   '<div id="archiveRows" class="ar-rows"></div></div><div id="archiveDetails" class="ar-details"><div class="ar-details-placeholder"><h3>Messdatei auswählen</h3><p>Rechts erscheinen Messresultate, Gerätedaten, Signalverlauf und wichtige Ereignisse. Für den Direktvergleich links zwei Dateien markieren.</p></div></div></div>';
  }
@@ -1884,7 +1964,8 @@ const ELMOS_ARCHIVE=(()=>{
 
   $('archiveSearch').addEventListener('input',()=>{syncArchiveSearchField();renderList()});
   $('archiveSearchField').addEventListener('change',()=>{syncArchiveSearchField();renderList();$('archiveSearch').focus()});
-  for(const id of ['archiveFilterType','archiveFilterStatus'])$(id).addEventListener('change',renderList);
+  $('archiveFilterType').addEventListener('change',renderList);
+  $('archiveFilterStatus').addEventListener('change',applyArchiveStatusFilter);
   $('archiveCompare').addEventListener('click',compare);
   modeUI();preview();renderActive();renderList();refreshDetectedCalibrationTool();
   void refreshFolderSettings();
@@ -1901,12 +1982,23 @@ const ELMOS_ARCHIVE=(()=>{
    else note(ui('Archivordner vorgemerkt. Schreibzugriff in den Einstellungen erneut freigeben.','Archive folder remembered. Please re-authorize write access in Settings.'));
   }).catch(()=>{void refreshFolderSettings()});
  }
+ function applyArchiveStatusFilter(){
+  // Close previously opened details/comparison when switching visibility scope.
+  S.showDetails=null;++S.detailsToken;
+  $('archiveDetails').replaceChildren(section('Messdatei auswählen','Links ein Protokoll auswählen oder zwei Dateien vergleichen.'));
+  renderList();
+ }
  function open(view='archive'){
   if(window.ELMOS_TEST_LOGGER?.isBusy()){
    window.ELMOS_TEST_LOGGER.warn('Testaufzeichnung läuft. Bitte zuerst beenden, bevor du die Ansicht wechselst.');
    return;
   }
   S.view=view==='verification'?'verification':'archive';
+  if(S.view==='archive'){
+   $('archiveFilterStatus').value='completed';
+   S.selection=[];
+   applyArchiveStatusFilter();
+  }
   $('archiveWorkspace').classList.toggle('ar-guided-verification',S.view==='verification');
   if(S.view==='verification'){if(!S.record)window.ELMOS_PERSONAL_PROFILE?.applyDefaults();refreshDetectedCalibrationTool();autoCalibrationRange();}
   text('arViewTitle',S.view==='verification'?'Nachmessung':'Kalibrierarchiv');
@@ -1923,7 +2015,7 @@ const ELMOS_ARCHIVE=(()=>{
   S.finishedReview=null;
  }
  return {init,open,openVerification:()=>open('verification'),close,begin,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,setPhotos,flush,finalise,interrupted,
-  chooseFolder,grantFolderAccess,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
+  chooseFolder,grantFolderAccess,prepareCalibrationFolder,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
   getComparisonReadFolder:()=>S.dir,
   get active(){return !!S.record},get current(){return S.record},get view(){return S.view},
   get isMeasuring(){return S.measuring},get isFinishing(){return S.finishing},refresh};

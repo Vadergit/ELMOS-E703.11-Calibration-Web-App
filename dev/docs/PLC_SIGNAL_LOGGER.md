@@ -1,0 +1,9 @@
+# DEV Kommunikationslogger
+
+Main-Web-App synchronisiert auf 0.7.416, DEV-Kennzeichnung 0.7.416-dev-trace1. DEV-exklusive Dateien und bestehende modulare Skripte bleiben erhalten. Produktive App und Standard-Firmware V0.41 nicht geändert. 
+
+Aufruf: DEV → Einstellungen → PLC-Prüfung → Kommunikationslogger. USB exklusiv verwenden. V0.41.1 installieren (DEV-Firmwareseite, erst nach erfolgreicher Veröffentlichung). Sensor vor Flashen trennen. GPIO3 optional über 1 kΩ auf der 3,3-V-Logikseite. Warmmessungen benötigen eine bereits kommunikationsbereite Sensorverbindung. Kaltstartmodus nutzt bestehendes GPIO3-Polling und kann RAM-Daten verändern; keine NVM-Schreibbefehle. Firmware meldet Rohdaten und CRC; Bildschirmdarstellung ist digital, keine analoge Messung. 
+
+RMT-Zeitbasis beginnt am Erfassungspuffer; Dual-Abgleich nutzt einen konstanten Offset und markiert nicht zugeordnete Randflanken. ±1 µs ist eine provisorische Zuordnungstoleranz, kein Freigabekriterium. Vergleich kann gemeinsame Fehler nicht ausschliessen. GPIO3-Polling kann ausserhalb der Messfenster Flanken verpassen. Kaltstart zeichnet nur verfügbare alte Polling-Fenster auf. RMT warm: nur Register 0x38; kein universelles Dauerlogging, keine beliebigen Kalibrierungsbefehle, kein automatischer Vorfehler-Ringpuffer, kein BLE-Trace. Stop-on-error speichert nur die gerade im Logger selbst ausgelöste Messung. Fehler außerhalb der Messung werden nicht erfasst. Hardware-Validierung mit unabhängiger Referenz bleibt erforderlich.
+
+Export: JSON, CSV mit nativen Zeitbasen, PNG des sichtbaren Diagramms. JSON/Rohtext offline öffnen. Kein Produktions-PASS aus Vergleich.

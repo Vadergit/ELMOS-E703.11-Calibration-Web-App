@@ -88,3 +88,10 @@ Ohne Web-App kann im seriellen Monitor mit 115200 Baud und Zeilenende `Newline` 
 Mit `PLC RX DIAG` prüft die Bridge bei der aktuell gewählten Baudrate beide Adressen lesend. `ECHO=BOTH` bedeutet, dass GPIO6 beim eigenen Senden beide Pegel gesehen hat. `EDGES` zählt die Signalwechsel nach Freigabe der Leitung. Erst `CRC_OK` bestätigt ein gültiges Antworttelegramm.
 
 Beim Kompilieren mit Arduino CLI die gemeinsame Bibliothek mit `--libraries firmware/libraries` einbinden. In der Arduino IDE kann `firmware/libraries/ElmosI2c` in den Arduino-Bibliotheksordner kopiert werden.
+
+
+## Advanced Programmer: optionaler GPIO3-Debug-Tap
+
+GPIO4 bleibt der bidirektionale One-Wire-Pin. Für den digitalen Diagnoseabgriff GPIO3 über einen **1 kΩ**-Widerstand mit GPIO4 auf der geschützten 3,3-V-Logikseite verbinden. GPIO3 wird bei der Tap-Aufnahme als Eingang ohne interne Pull-Widerstände konfiguriert. Keine direkte 5-V-Verbindung; vor dem Umbau Versorgung trennen. Der Widerstand ist keine Pegelwandlung.
+
+Der Schalter **Advanced Programmer** auf der DIY-Firmware-Seite zeigt den Zusatzaufbau, aktiviert aber keine Firmware-Funktion. Die digitale Flankenaufzeichnung erfolgt im [erweiterten PLC Diagnostic Lab](../plc-diagnostic-lab-advanced.html) mit Tap und kompatibler Firmware. Abgleichdaten sichern und den USB-Port vorher freigeben. Analoge Spannung, Signalform und Überschwinger werden nicht gemessen. Der Standard-Programmer bleibt ohne GPIO3-Verbindung voll nutzbar.

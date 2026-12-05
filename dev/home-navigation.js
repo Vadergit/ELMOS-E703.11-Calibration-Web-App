@@ -15,8 +15,13 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   const measuring=!!safety.measuring||!!archive()?.isMeasuring;
   const automationBusy=!!window.ELMOS_AUTO_RUN?.isBusy?.()||!!window.ELMOS_AUTO_TEST?.isBusy?.()||!!window.ELMOS_CLIMATE?.isBusy?.();
   const critical=!!safety.critical||!!archive()?.isFinishing||!!guided()?.hasPendingOperation?.()||automationBusy;
+  const record=archive()?.current;
+  // An open archive record can belong to an already verified, finished
+  // calibration. Never treat that record as an abortable draft.
+  const completed=!critical&&!recording&&!measuring&&!!guided()?.hasVerifiedCompletion?.()&&
+   (!archive()?.active||(['calibration','output'].includes(record?.type)&&!!record?.chipUID&&record.chipUID===api()?.state?.()?.uid));
   const unfinished=!!archive()?.active||!!guided()?.hasUnfinishedTask?.()||recording||measuring;
-  return {critical,recording,measuring,unfinished,archiveType:archive()?.current?.type||null};
+  return {critical,recording,measuring,unfinished,completed,archiveType:record?.type||null};
  }
  function displayProblem(message){
   const e=$('guidedHomeConfirmMessage');
@@ -56,14 +61,32 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   closeDialog();
   return true;
  }
+ async function completeAndNavigate(target){
+  if(navigating||!situation().completed)return false;
+  navigating=true;
+  try{
+   api()?.closeSettings?.();
+   // Same regular finalisation as the former footer task-overview button:
+   // persist the completed archive before clearing local calibration inputs.
+   if(!await guided()?.returnToTasks?.())return false;
+   return target==='classic'?classicNow():homeNow();
+  }catch(error){
+   window.alert('Abgleich konnte nicht abgeschlossen werden: '+String(error.message||error));
+   return false;
+  }finally{navigating=false;}
+ }
  function requestTarget(target){
-  if(navigating)return false;
-  if(window.ELMOS_MODULAR?.isOpen?.())return window.ELMOS_MODULAR.home(target);
+  if(navigating||api()?.state?.()?.connectionPreparing)return false;
   targetView=target;
   const s=situation(),dialog=$('guidedHomeConfirm');
+  if(s.completed){void completeAndNavigate(target);return false;}
   if(!s.critical&&!s.unfinished)return target==='classic'?classicNow():homeNow();
   if(!dialog)return false;
-  const abort=$('guidedHomeAbort'),stay=$('guidedHomeStay');
+  const abort=$('guidedHomeAbort'),stay=$('guidedHomeStay'),save=$('guidedHomeSave');
+  const recoverable=!s.critical&&s.archiveType==='calibration'&&!!api()?.recoveryAvailable?.();
+  if(save){save.hidden=!recoverable;save.disabled=!recoverable;}
+  abort?.classList?.toggle('primary',!recoverable);
+  const title=$('guidedHomeConfirmTitle');if(title)title.textContent=recoverable?'Abgleich wirklich verlassen?':'Zur geführten Startseite?';
   const destination=target==='classic'?'klassischen Ansicht':'geführten Aufgabenauswahl';
   if(stay)stay.textContent='Vorgang fertig machen';
   if(abort){
@@ -80,6 +103,11 @@ const ELMOS_HOME_NAVIGATION=(()=>{
     s.measuring?'Messung':'angefangener Vorgang';
    displayProblem('Aktive Aufgabe: '+kind+'. Möchtest du den Vorgang abbrechen und zur '+destination+' wechseln? Bereits gespeicherte Messwerte bleiben im Archiv. Eine laufende Leseantwort wird sicher beendet; der Sensor wird nicht getrennt. Temporäre DSP-/AODO-Werte werden nach Möglichkeit verifiziert wiederhergestellt. Andere RAM-Einstellungen (z. B. AFE) bleiben bestehen. Es erfolgt kein neues NVM-Schreiben.'+(api()?.navigationSafety?.()?.nvmDone?' Bereits programmierte NVM-Daten im Sensor bleiben unverändert.':''));
   }
+  if(recoverable){
+   if(stay)stay.textContent='Abbrechen';
+   if(abort)abort.textContent='Ohne Speichern verlassen';
+   displayProblem('Der Abgleich ist noch nicht abgeschlossen. Möchtest du den aktuellen Stand für eine spätere Wiederherstellung sichern? Die Datei wird der Hardware-UID zugeordnet. Es erfolgt kein NVM-Schreiben.');
+  }
   if(!dialog.open)dialog.showModal();
   return false;
  }
@@ -95,13 +123,14 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   }
   throw Error('Die aktuelle Leseoperation ist noch nicht beendet. Bitte die Messung prüfen und erneut versuchen.');
  }
- async function abortAndGoHome(){
+ async function abortAndGoHome(saveRecovery=false){
   if(navigating)return false;
   if(situation().critical)return requestHome();
-  const abort=$('guidedHomeAbort'),stay=$('guidedHomeStay'),status=$('guidedHomeConfirmStatus');
+  const abort=$('guidedHomeAbort'),stay=$('guidedHomeStay'),status=$('guidedHomeConfirmStatus'),save=$('guidedHomeSave');
   navigating=true;
   if(abort)abort.disabled=true;
   if(stay)stay.disabled=true;
+  if(save)save.disabled=true;
   if(status){status.hidden=false;status.textContent='Vorgang wird sicher beendet und archiviert …'}
   try{
    if(logger()?.isBusy?.()){
@@ -113,6 +142,11 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    }
    if(situation().critical||situation().measuring||logger()?.isBusy?.())
     throw Error('Ein Vorgang ist noch aktiv. Es wurde nichts verworfen.');
+   if(saveRecovery){
+    if(!api()?.recoveryAvailable?.()||!api()?.saveRecoverySnapshot)throw Error('Recovery nicht verfügbar. Der Abgleich wurde nicht verworfen.');
+    if(status)status.textContent='Recovery-Datei wird gesichert …';
+    await api().saveRecoverySnapshot(guided()?.recoveryState?.()||null);
+   }
    const abortedType=archive()?.active?archive().current?.type:null;
    if(archive()?.active)await archive().finalise('aborted',{snapshot:null});
    // Also clear classic-mode calibration points: the guided view may have
@@ -128,6 +162,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    navigating=false;
    if(abort)abort.disabled=false;
    if(stay)stay.disabled=false;
+   if(save)save.disabled=false;
   }
  }
  function requestDialogHome(button){
@@ -148,6 +183,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   $('guidedHomeTop')?.addEventListener('click',()=>requestHome());
   $('guidedHomeStay')?.addEventListener('click',closeDialog);
   $('guidedHomeAbort')?.addEventListener('click',()=>{void abortAndGoHome()});
+  $('guidedHomeSave')?.addEventListener('click',()=>{void abortAndGoHome(true)});
   $('guidedHomeConfirm')?.addEventListener('cancel',event=>{
    if(navigating)event.preventDefault();
   });

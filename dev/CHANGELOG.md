@@ -1,3 +1,181 @@
+## v0.7.411 – USB-NVM-Kompatibilität
+
+- USB-Blocklesung nach Hardwarebefund v0.40 (Stillstand bei 8/64) in der Web-App vorläufig deaktiviert. USB nutzt wieder den bewährten Einzelwortpfad, BLE behält alle Blocklesungen. Keine automatische Wiederholung nach Timeout, keine Änderung an NVM-Schreibschutz oder CRC-Prüfungen.
+- Fehlermeldung beim Abgleich-Schnellstart enthält den eigentlichen NVM-Lesefehler und bei Blocklesung die betroffenen Wortindizes. Regressionstest prüft USB-Fallback auch bei gemeldeter USB-Block-Capability.
+
+## v0.7.410 – NVM- und Messperformance
+
+- Blocklesung für normale NVM-Scans inklusive Vorschau und Neustartprüfung sowie 64-Wort-Vergleiche vor und nach Programmierung/Factory-Reset. Explizite Schreibsperre vor Programmier-Blocklesung. Einzelwort-Verifikation unmittelbar nach Schreiben sowie CRC-, UID-, Boot- und Gesamtvergleiche bleiben erhalten. Lab-Sonderpfade unverändert.
+- Firmware v0.40 TEST unterstützt dieselbe NVM-Blocklesung auch über USB (neue Capability); ältere Firmware unverändert. v0.39 nutzt BLE-Optimierung bereits ohne Flashen.
+- BLE-RAM-Sammellesungen für Messprofil, Auto-AFE, Druckmesspunkte und Neustartvergleich. Abtastzahl, Frischeprüfung und Wartezeiten der Messpunktaufnahme bleiben erhalten. Automatischer Live-Takt berücksichtigt Kommunikationsdauer (mindestens 80 ms Pause); Fehler-Backoff und manuelle Intervalle unverändert. Hardwaremessung ausstehend.
+
+## v0.7.409 – Verbindungsfortschritt bis zur tatsächlichen Bereitschaft
+
+- Ein durchgehender Fortschrittsdialog umfasst Adapter-/Sensorerkennung und optionale Anzeigeprofilprüfung. Status und Home bleiben während des Verbindungsaufbaus eindeutig; keine Abbruchwarnung für den normalen Verbindungsabschluss.
+- BLE-Anzeigeprofilprüfung auf 4 s Budget zwischen vollständigen Befehlen begrenzt; USB behält 30 s. Kein Abbruch mitten in einem Befehl; bei nicht bestätigtem Profil bleiben Digits sichtbar. Dauer des gesamten Verbindungsaufbaus im Diagnoseprotokoll.
+- Firmware v0.39 unverändert; Bluetooth-Konfiguration akzeptiert v0.39 auch in der geführten Ansicht.
+
+## v0.7.408 – Bedingter Abgleich-Schnellstart
+
+- ESP32-C3 / PLC über USB und BLE: Bereits bestätigten Kaltstart derselben Sitzung und UID wiederverwenden, wenn kein alter Abgleichzustand vorliegt. Alle 64 NVM-Wörter frisch mit CRC und Kontrolllesung prüfen; Mess-, Boot-, DSP-, Ausgangs- und Alarm-RAM mit dem Original vergleichen. Nur dokumentierte Start-/ADC-Übergänge zulässig. Bei RAM-Abweichung regulärer Neustart, bei Kommunikations- oder Identitätsfehler Abbruch. NVM-Schreibfreigaben bleiben unverändert.
+- Vorbereitungsanzeige unterscheidet Schnellstart und Neustart; Dauer inklusive NVM wird im Diagnoseprotokoll erfasst. Firmware v0.39 unverändert; Hardwaretest ausstehend.
+
+## v0.7.407 – BLE-Performance v0.39 TEST
+
+- UID-, Boot-, RAM-Profil-, Filter- und Archivregister werden bei bestätigter RAM_READ_BATCH_V1-Capability gebündelt. Reihenfolge, einzelne PLC-CRC8, Sitzungsprüfungen und alle NVM-Schreibsperren bleiben erhalten. Kein automatischer Retry bei ungültiger Blockantwort.
+- Firmware v0.39 fordert 15–30 ms BLE-Verbindungsintervall an; Host entscheidet. USB, ältere Firmware und Lab-Lesefunktionen behalten Einzelabfragen. Fortschrittsdialog während sichtbarer Abgleichvorbereitung unterdrückt.
+- Firmware-Testbuild in Main/Dev-Installern mit Verfügbarkeitsprüfung; v0.36 bleibt Standard. Hardwaremessung und Build ausstehend.
+
+## v0.7.406 – BLE-NVM-Kontrolllesungen bündeln
+
+- Bei bestätigter v0.38-Blocklese-Capability werden unmittelbar aufeinanderfolgende NVM-Kontrollwörter in derselben Reihenfolge gemeinsam gelesen. Alle ursprünglichen Einzelwertvergleiche, UID-, CRC- und Bootprüfungen bleiben erhalten. USB und ältere Firmware bleiben unverändert. Hardware-Zeitvergleich ausstehend.
+
+## v0.7.404 – Optionale schnelle BLE-NVM-Blocklesung
+
+- Mit ESP32 V0.38 TEST und bestätigter Capability NVM_READ_BLOCK_V1 liest die frische Kalibrierung in Blöcken von acht Wörtern. Wiederholungslesungen, CRC8/CRC16, UID und Bootregister bleiben Pflicht. Ältere Firmware und Lab-Pfade bleiben unverändert.
+
+## v0.7.403 – Abgleichvorbereitung sichtbar und BLE-Start gestrafft
+
+- Eigene Vorbereitungsansicht statt Home-Kacheln bis zum Start der Abgleichplanung. Fortschritt für NVM-Wörter, CRC, Kontrolllesung, UID, RAM, ADC und Archiv.
+- Optionale DSP-Anzeigeprofilprüfung beim frischen Bluetooth-Abgleich übersprungen; vollständige NVM-, UID-, Boot-, Messbereitschafts- und Archivprüfungen bleiben erhalten.
+
+## v0.7.402 – Bluetooth-Wiederverbindung bei offenem, aber unresponsive Adapter
+
+- BLE-Reconnect erkennt auch einen offenen Lesekanal ohne gültige Adapterantwort. Automatische Wiederverbindung bleibt bei aktivierter Einstellung und sicherem Leerlauf mit maximal 15 s Pause zwischen Versuchen aktiv; keine USB-Suche, kein NVM-Schreibretry. Manuelle Trennung und Wechsel auf USB beenden die Wiederverbindung.
+- Sensor-only-Reconnect und Adapter-Reconnect werden getrennt behandelt; fehlgeschlagener Adapter-Handshake löst den Adapter-Reconnect aus.
+
+## v0.7.401 – Ruhiger Bluetooth-Reconnect
+
+- Automatische BLE-Wiederverbindung ohne blockierenden Fortschrittsdialog und mit Ansichtserhalt auch bei reinem Sensorverlust. Optionale NVM-Anzeigeprofilprüfung wird beim automatischen Adapter-Reconnect zurückgestellt (Digits bis bestätigter Profilprüfung).
+- Abbruch ausstehender BLE-Antworten bei Verbindungsverlust, Sitzungsprüfung für wartende Befehle, mindestens 4 s Antwortbudget und sofortiger Abbruch einer unterbrochenen NVM-Lesung. Keine automatische Wiederholung von Schreibbefehlen. CRC8/CRC16/UID-Prüfungen unverändert.
+- Live-Messschleifen besitzen eine Generation, damit Stop/Start keine zusätzlichen Timer erzeugt.
+
+## v0.7.400 – Bluetooth-Sensor-Auto-Reconnect
+
+- Automatische Sensor-Neuinitialisierung funktioniert auch bei weiterhin verbundener, bestätigter Bluetooth-Bridge. Keine USB-Portsuche bei Bluetooth-Auswahl. Die bestehende Opt-in-Einstellung und Schreibschutzregeln bleiben erhalten.
+- BLE-Wiederverbindungsversuche warten bei vorübergehend belegter Kommunikation, statt den Retry stillschweigend abzubrechen. Status und Diagnose benennen die tatsächliche Verbindungsart. Keine automatische Fortsetzung von Abgleichen oder NVM-Schreibvorgängen.
+
+## v0.7.399 – Verbindungsart merken
+
+- USB/Bluetooth-Auswahl wird unabhängig vom gekoppelten Gerät lokal gespeichert und auf der Aufgabenauswahl sowie unter Verbindung & Diagnose wiederhergestellt. Bei Bluetooth kein automatischer USB-Verbindungsversuch. Startseite zeigt passende Verbindungsschaltfläche; Auto-Reconnect weiterhin abhängig von Browserfreigabe und Einstellung.
+
+## v0.7.398 – Ansicht bei Bluetooth-Reconnect erhalten
+
+- Automatischer BLE-Reconnect bleibt in der aktuellen Ansicht bzw. im aktuellen Assistentenschritt. Kein automatischer Wechsel zu Verbindung / Diagnose. Messpunkte und NVM-Schreibfreigaben werden weiterhin invalidiert; keine automatische Fortsetzung eines Abgleichs. USB-Trennverhalten unverändert.
+
+## v0.7.397 – Bluetooth in der Hauptversion
+
+- ESP32 V0.36 (USB + Bluetooth) ist die vorausgewählte Standardfirmware, sobald alle Installationsdateien verfügbar sind. V0.31 bleibt als USB-Rückfallversion erhalten; Hardwarevalidierung von V0.36 steht noch aus.
+
+- USB/Bluetooth-Auswahl, ESP32-Konfiguration, automatisch gelesene Hardware-ID und Auto-Reconnect in der normalen Hauptversion integriert. Bluetooth benötigt ESP32-Firmware V0.36 für kabellose Konfiguration. Bestehende USB- und NVM-Schutzfunktionen unverändert. Browserfreigabe und Hardwareprüfung beachten.
+
+## v0.7.392 – Archivzugriff vor Sensoraufgaben
+
+- Der Assistent prüft den Schreibzugriff auf den lokalen Archivordner, bevor er für einen neuen Abgleich, eine Ausgangsänderung oder eine Alarmänderung auf den Sensor zugreift. Die Ordnerfreigabe hat einen eigenen Button, damit Chrome sie auch nach einem Neuladen zuverlässig öffnen kann.
+
+## ESP32-C3 Firmware v0.31 – One-Wire-Kaltstart
+
+- Im Kalibrator unter «DIY-Programmer-Firmware» und im separaten Installer auswählbar.
+- GPIO4 startet mit der Broadcast-Magic-Cookie-Sequenz. Bei Bedarf übernimmt die verzögert geprüfte R5-RAM-Freigabe mit einer Sekunde Ausschaltpause. Der Verbindungsaufbau schreibt kein Sensor-EEPROM.
+- Die Neustartprüfung nutzt den normalen PLC-Kaltstart und berücksichtigt die bestätigte R5-RAM-Freigabe beim Bootregistervergleich. Sie prüft weiterhin Chip-UID, alle EEPROM-Wörter und beide CRCs.
+- Der betroffene E703.11 bestand zehn Kaltstarts mit ratiometrischem Ausgang und 4 ms Startfenster. Alle 64 EEPROM-Wörter wurden anschliessend unverändert zurückgelesen.
+
+## v0.7.391 – Wiederholbare SSC-Recovery-Suche
+
+- Nach bestätigtem Recovery-Exit ohne Reparaturbefehl kann die Suche am gleichen Port/in derselben Sitzung erneut gestartet werden. Live/Auto-Connect bleiben pausiert. Nach Reparatur oder unbestätigtem Exit keine automatische Freigabe; Rückkehr und erneute Identifikation erforderlich.
+- Fehlermeldung unterscheidet UID, Anzahl NVM-Wörter, CRC-Prüfung und Firmware-Abschluss. Keine Änderung der Firmware oder Schreibschutzlogik. Hardwareprüfung ausstehend.
+
+## v0.7.390 – SSC Recovery bei instabiler Verbindung
+
+- SSC-Recovery-Dialog pausiert Live-Messung und Auto-Connect. Explizite, port- und sitzungsgebundene Freigabe für instabile Verbindung; laufende Schreibvorgänge und ungesicherte Messpunkte bleiben geschützt. Vor Übernahme wird die Befehlswarteschlange geleert und die alte Sensoridentität verworfen. Separate NVM-Reparaturbestätigung unverändert.
+- Auch in separater DEV MATRIX3 verfügbar; Hardwareprüfung ausstehend.
+
+## v0.7.389 – Einzeltests entfernt und EEPROM-Identität abgesichert
+
+- Manuelle I²C-/SPI- und Filter-Testbuttons im EEPROM Viewer entfernt. Bestehender PLC-Labortest und R5-Recovery bleiben verfügbar.
+- EEPROM-Lesung prüft die aktuelle Hardware-UID vor und nach der Lesung sowie die Seriennummer im NVM, bevor eine Verifikation oder Zuordnung erfolgt. Sensorwechsel verwirft alte Freigaben; keine automatische NVM-Programmierung. Konkrete Lesefehler werden im Viewer angezeigt.
+- Automatische NVM-Kombinationsmatrix mit R5-Wiederherstellung noch nicht implementiert; Hardwareprüfung ausstehend.
+
+## v0.7.388 – I²C-Filtertest unabhängig vom Startfenster
+
+- Isolierter CFG_PADS2-Bit-12-Test akzeptiert vorhandene sichere 4/10/200-ms-Startfenster oder permanentes One-Wire. Keine Änderung des Startfensters oder anderer Register.
+- Ausnahme ausschliesslich für den Filtertest; allgemeine Wiederherstellung, UID/CRC, AFE-/ADC- und Kommunikationsschutz unverändert. Gesperrt bleibt eine Konfiguration ohne erreichbaren One-Wire-Start. Hardwaretest ausstehend.
+
+## v0.7.387 – I²C-Signalfilter isoliert testen
+
+- EEPROM Viewer: Signalfilter aktivieren/deaktivieren als direkter Hardwaretest (CFG_PADS2, NVM 20, Bit 12; 0 = aktiv). Nur dieses Bit und CRC16 dürfen sich ändern. NVM 17, 4-ms-Startfenster und Kalibrierung bleiben erhalten.
+- Bestehende UID-/CRC-Prüfung, internes Transaktionsjournal, Schreibfreigabe und Rücklesen aller 64 Wörter bleiben aktiv. Kein manueller Backup-Import/Export oder automatischer Neustart. Nur entbehrliche Testsensoren; Hardwaretest ausstehend.
+- Bitzuordnung entspricht bestehender EEPROM-Registerauswertung; Herstellerdokument nicht unabhängig verifiziert.
+
+## v0.7.386 – I²C-Fehler gezielt reproduzieren
+
+- Neuer direkter Schreibbutton im EEPROM Viewer: I²C aktivieren, NVM 17 von 0x6C00 auf 0x6C02 setzen. Voraussetzung NVM 18 = 0xC000. Nur NVM 17 und CRC16 dürfen sich ändern; 4 ms, AFE/DSP, Ausgang und alle übrigen Daten bleiben unverändert.
+- Kein manueller Backup-Import/Export. Bestehender UID-/CRC-Schutz, ESP32-Schreibfreigabe, internes Transaktionsjournal und Rückleseprüfung bleiben aktiv. Kein automatischer Neustart. Bereits gesetzter Zielwert wird nicht erneut geschrieben.
+- Bestehender Deaktivierungsbutton bleibt erhalten. Nur entbehrliche Testhardware; Kommunikationsverlust nach Neustart möglich. Hardwaretest ausstehend.
+
+## v0.7.385 – Direkter Analog-Kommunikationstest ohne Backup-Auswahl
+
+- EEPROM Viewer: einzelner expliziter Schreibbutton für SPI/I²C aus, permanentes PLC aus, startup_com=11 und startup_plc=00 (4 ms). Nur NVM 17, 18 und CRC16 können sich ändern; Adresse, übrige Bits, AFE/DSP, Ausgangsskalierung und Factory-Wörter bleiben erhalten.
+- Kein manuelles Backup, Import oder Datei-Download. Intern bleiben das UID-/CRC-geprüfte aktuelle Abbild, der lokale Transaktionsjournal und vollständiges Rücklesen verpflichtend. Bestehende ESP32-Kaltstart- und Schreibfreigaben unverändert. Keine automatische Wiederholung oder Neustart.
+- Nur für Testhardware mit bereits konfiguriertem Analogausgang. Hardwaretest ausstehend. Firmware unverändert.
+
+## v0.7.384 – EEPROM-Backup-Auswahl und Programmer-Herkunft korrigiert
+
+- Neue EEPROM-Lesungen und manuelle Exporte enthalten den tatsächlich erkannten Programmer und die Schnittstelle. Alte pauschale SSP3-Angaben ohne Programmer-Metadaten werden als nicht verifiziert gekennzeichnet.
+- Backup-Auswahl bleibt bei erneuter Lesung eines identischen Abbilds auch mit geändertem Zeitstempel erhalten (UID und alle 64 Wörter müssen übereinstimmen). Keine automatische Auswahl eines abweichenden Abbilds.
+- Kommunikationsvorschau zeigt NVM 17, 18 und 63 auch bei null Änderungen; klarer Hinweis, dass kein Schreiben notwendig ist. Schreibfreigaben, 4-ms-Standard und Firmware unverändert.
+
+## v0.7.383 – SPI-/I²C-Startkonfiguration erhalten
+
+- Factory Reset erhält standardmässig den vorhandenen SPI-/I²C-Modus, Adresse und startup_com; permanentes PLC wird für den Reset aktiviert und startup_plc bleibt 4 ms. Explizite Herstellerprofile bleiben verfügbar.
+- EEPROM Viewer bietet gezielte Wiederherstellung der ursprünglichen SPI-/I²C-Startkonfiguration aus einem UID-/CRC-geprüften Backup, mit Analogausgang und 4-ms-Startfenster. Nur NVM 17, 18 und CRC16 dürfen sich ändern; AFE/DSP und Factory-Daten bleiben unverändert. Bestehender Schreibschutz und Rückleseprüfung bleiben erhalten.
+- Kein Firmwarewechsel. Hardwaretest und vollständige Regression ausstehend; Ursache des Kommunikationsverlusts noch nicht bewiesen.
+
+## v0.7.382 – Abgleich-Zwischensicherungen nach Abschluss deaktivieren
+
+- Nach vollständig bestätigtem NVM-Schreiben eines Abgleichs werden ältere Zwischensicherungen derselben Hardware-UID deaktiviert, auch wenn die spätere Neustartprüfung fehlschlägt. Das ist keine Hardwarefreigabe. Ein erfolgreich vorbereiteter neuer Abgleich deaktiviert ebenfalls ältere Entwürfe dieser UID. JSON-Dateien und lokale Sicherungen bleiben unverändert erhalten.
+- Vor dem Wiederaufnahmeangebot wird das aktuelle NVM mit UID und CRC geprüft. Entwürfe mit abweichendem Original-NVM werden nicht angeboten; andere Sensoren bleiben unberührt. Bei nicht bestätigter Lesung ist die Wiederaufnahme gesperrt.
+- Keine Änderung an NVM-Schreibfreigaben, Startup-Registern oder Firmware. Hardwaretest ausstehend.
+
+## v0.7.381 – Recovery: verifiziertes NVM trotz fehlender END-Meldung weiterprüfen
+
+- Wenn die Firmware alle 64 Wörter, UID und CRC8/CRC16 bestätigt und die lokale Abbildprüfung erfolgreich ist, kann nach ausbleibender END-Zeile eine erneute reine Leseprüfung (REPAIR PLAN) gestartet werden. Keine automatische Reparatur oder NVM-Schreibfreigabe.
+- Doppelte Plananforderungen, unvollständige Abbilder, CRC-Fehler und unklare Schreibzustände bleiben gesperrt.
+- Acht simulierte Prüffälle bestanden. Hardwaretest ausstehend; Ursache möglicher verlorener USB-Protokollzeilen nicht abschliessend geklärt. ESP32-Firmware unverändert.
+
+## v0.7.380 – Recovery: Auto-Connect während des geöffneten Fensters pausieren
+
+- Beim Öffnen des SSC-Recovery-Fensters werden geplante Auto-Connect-Versuche abgebrochen. Ein bereits laufender Versuch darf kontrolliert abschliessen; danach werden keine neuen Versuche gestartet, solange das Fenster geöffnet ist.
+- USB-Reconnect-Ereignisse starten während des Recovery-Fensters keine zusätzliche Initialisierung. Status zeigt die Pause und gegebenenfalls den noch laufenden letzten Versuch an.
+- Nach Schliessen wird Auto-Connect gemäss persönlicher Einstellung wieder freigegeben. Bestehende USB-, NVM- und Abgleichdatenschutz-Sperren bleiben unverändert.
+- ESP32-Firmware unverändert; Hardwareprüfung ausstehend.
+
+## v0.7.379 – Sensorbezogenes One-Wire-Recovery und Clipping-Standardwerte
+
+- Offene Recovery-Schreibzustände werden pro Chip-UID gespeichert; alte Sicherungen bleiben erhalten. Ein offener Vorgang eines anderen Sensors blockiert die neue Sensorsuche nicht.
+- Sensorsuche und vollständige UID-/CRC-/NVM-Prüfung erfolgen ohne NVM-Schreibbefehl. Bei einem offenen Vorgang desselben Sensors wird das NVM mit dem gespeicherten Original und Ziel verglichen; abweichende Abbilder bleiben gesperrt.
+- Reparaturplan und separate ausdrückliche Schreibfreigabe vor einer dauerhaften Kommunikationsreparatur. Hinweise zur R5-kompatiblen ESP32-Firmware aktualisiert; keine Firmware-Änderung.
+- Beim Aktivieren zuvor inaktiven analogen Clippings werden 5–95 % VDD eingesetzt (0.25/4.75 V bei 5 V). Aktive individuelle Grenzwerte bleiben erhalten.
+- Acht simulierte Recovery-Prüffälle bestanden; Hardwareprüfung und vollständige Regression ausstehend. Der Kommunikationsverlust nach der Umstellung auf den 4-ms-Startmodus ist noch nicht behoben.
+
+## v0.7.371 – RAM-Funktionstest klar vor Abgleichbeginn kennzeichnen
+
+- Uninitialisierte ESP32-Sensoren ohne regulären Firmware-Kaltstartnachweis vor Abgleichbeginn ausdrücklich als RAM-Funktionstest bestätigen; Abbruch ohne neue Messungen möglich.
+- NVM-Vorbereitung zeigt den tatsächlichen Kaltstartblock statt einer nachgelagerten AFE-Fehlermeldung; Speichern bleibt gesperrt. Vorhandene NVM-Sicherheitsprüfungen unverändert.
+- Vollständiger ESP32-Erstabgleich mit permanentem Speichern benötigt einen separaten geprüften Firmware-Nachweis; noch nicht freigegeben.
+
+## v0.7.370 – ESP32 v0.29 Standard nach Bereitstellung
+
+- Eigenständiger v0.29-Quellstand und Build-Workflow im Main, v0.28 unverändert.
+- Installer bietet v0.29 erst als Standard an, wenn Manifest, alle vier Flash-Dateien und Prüfsummen-Datei verfügbar sind. Bis dahin bleibt v0.28 Standard; danach Rückfallversion.
+- V0.29 Hardwarevalidierung offen, NVM-Erstabgleich weiterhin gesperrt.
+
+## v0.7.369 – ESP32-Erstabgleich im RAM (Test)
+
+- UID- und CRC-geprüften Druck-Blank-RAM-Start für Erstabgleich vorbereiten; NVM-Schreiben bleibt ohne regulären Firmware-Kaltstart gesperrt.
+- ESP32 v0.28 bleibt installierte Standardfirmware. Firmware v0.29 noch nicht kompiliert oder veröffentlicht.
+- Hardwarevalidierung offen.
+
 ## v0.7.368 – Kalibrierarchiv: gezielte Suche nach User-ID, Chip-UID und Metadaten
 
 - Suchfeld-Auswahl für alle Felder, exakte NVM-User-ID (dezimal oder 0x-Hex), Chip-UID, Protokoll-ID, Name/Produkt/Datei, Datum, Adapter, Softwareversion und Prüfer. Bei dokumentierten User-ID-Wechseln werden beide IDs berücksichtigt; vorhandene Protokolle bleiben unverändert.
