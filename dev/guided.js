@@ -1170,7 +1170,7 @@ const ELMOS_GUIDED=(()=>{
  }
  let recoveryProgressKey=null;
  function persistGuidedProgress(s){
-  if(task!=='calibration'||stage<5||stage>9||!plan||!s.chip||!s.points.length||s.nvmDone||s.connectionBusy)return;
+  if($('guidedRecoveryOffer')?.open||task!=='calibration'||stage<5||stage>9||!plan||!s.chip||!s.points.length||s.nvmDone||s.connectionBusy)return;
   const target=Math.max(stage,s.calVerified?7:s.calStaged?6:5);
   const key=JSON.stringify([s.uid,target,s.calStaged,s.calVerified,s.calibrationOutputConfirmed,plan.outputLimit,s.points.map(p=>p.at)]);
   if(key===recoveryProgressKey)return;
@@ -1390,7 +1390,7 @@ const ELMOS_GUIDED=(()=>{
   if(!dialog)return false;
   $('guidedRecoveryUid').textContent=latest.body.hardwareUid;
   $('guidedRecoveryDate').textContent=new Date(latest.body.savedAt).toLocaleString('de-CH');
-  $('guidedRecoveryProgress').textContent=(draft?.points?.length||0)+' / '+(p?.total??'–')+' · '+(steps[Number(snapshot.guided?.stage)]?.[0]||'Messpunkte');
+  $('guidedRecoveryProgress').textContent=(draft?.points?.length||0)+' / '+(p?.total??'–')+' · '+(steps[Number(snapshot.guided?.stage)]?.[0]||'Messpunkte')+(draft?.dspEvidence?.records?.length?' · DSP '+draft.dspEvidence.records.length+'/'+draft.dspEvidence.settings.count:'');
   $('guidedRecoveryResume').disabled=!!unverified||!p||!Array.isArray(draft?.points);
   const status=$('guidedRecoveryStatus'),resume=$('guidedRecoveryResume'),fresh=$('guidedRecoveryNew'),cancel=$('guidedRecoveryCancel');
   const available=!resume.disabled;
@@ -1463,7 +1463,11 @@ const ELMOS_GUIDED=(()=>{
    if(Number(snapshot.guided.stage)>=6){
     report('Koeffizienten aus gesicherten Messpunkten neu berechnen und im RAM rücklesen …');
     await runFixedFit(plan,true);
-    if(stage===6)msg('Koeffizienten wiederhergestellt und rückgelesen. DSP am aktuellen Referenzpunkt erneut verifizieren; gespeicherte Ausgangs- und Alarmvorgaben bleiben erhalten.','success');
+    if(stage===6){
+     const dsp=await api.restoreRecoveryDsp(latest.raw,report);
+     if(dsp.complete&&state().calVerified){goto(7);msg('Kalibriermesspunkte, Koeffizienten und DSP-Prüfung wiederhergestellt. Weiter mit Ausgang und Skalierung.','success');}
+     else msg((dsp.restored?dsp.restored+' gesicherte DSP-Prüfpunkte bestätigt. Fehlende Punkte messen.':dsp.reason||'DSP erneut verifizieren.')+' Ausgangs- und Alarmvorgaben bleiben erhalten.',dsp.restored?'success':'warn');
+    }
    }else msg('Messpunkte und Einstellungen wiederhergestellt. DSP neu berechnen und anschliessend verifizieren.','success');
   }
   else {goto(4);msg('Messpunkte und AFE wiederhergestellt. DSP und NVM-Freigabe werden neu geprüft.','success');}

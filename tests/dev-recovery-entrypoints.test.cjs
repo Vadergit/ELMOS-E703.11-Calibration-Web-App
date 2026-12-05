@@ -33,7 +33,26 @@ test('capture is persisted before invalidating fit and publishing endpoints',()=
 test('dev app uses authoritative selection, explicitly persists restored points and retires abandoned runs',()=>{
  const s=read('app.js');
  assert.match(s,/indexed.found=R.selectActive\(indexed.found,active\)/);
- assert.match(s,/saveCalibrationCheckpoint\(\{\.\.\.body.snapshot.guided,stage:savedStage\}\)/);
+ assert.match(s,/saveCalibrationCheckpoint\(\{\.\.\.body.snapshot.guided,stage:savedStage\},draft\.dspEvidence\|\|null\)/);
  assert.match(s,/retireCalibrationRecovery\(priorUid,'new-calibration',true\)/);
  assert.match(read('home-navigation.js'),/clearHomeDraft\?\.\(\{preserveRecovery:saveRecovery\}\)/);
+});
+
+const dspFixture=()=>({version:1,uid:'001122334455',words:Array(64).fill(0),points:[{adc_s:-25000},{adc_s:25000}],fit:{sf:42},hardware:{4:2,28:123,112:44},settings:{count:1,tolerance:.2,pmin:0,pmax:100,limit:30000,temperatureCheck:false,tempTolerance:2,refs:[[50,25]]},records:[{slot:0,pressure:50,temperature:25,actual:24,expected:0,errorBar:.04,statusSync:8}]});
+test('DSP proof requires identical UID, NVM, fit, profile, points and references',()=>{
+ const saved=dspFixture();assert.deepEqual(R.validateDspEvidence(saved,structuredClone(saved)),saved.records);
+ for(const [key,value] of Object.entries({uid:'other',words:Array(64).fill(1),points:[],fit:{sf:43},hardware:{4:3},settings:{...saved.settings,tolerance:.1}}))assert.equal(R.validateDspEvidence(saved,{...saved,[key]:value}),null,key);
+});
+test('DSP proof rejects stale conversion, saturation, invalid slots and inconsistent errors',()=>{
+ for(const change of [{statusSync:0},{statusSync:0x408},{slot:1},{errorBar:0},{actual:30000}]){
+  const s=dspFixture();Object.assign(s.records[0],change);assert.equal(R.validateDspEvidence(s,s),null);
+ }
+});
+test('partial DSP proof preserves only accepted slots',()=>{
+ const s=dspFixture();s.settings.count=2;s.settings.refs.push([100,25]);assert.equal(R.validateDspEvidence(s,s).length,1);
+});
+test('guided resume validates DSP proof after guarded fit and opens output only on complete verification',()=>{
+ const s=read('guided.js'),p=s.slice(s.indexOf('async function resumeSavedRecovery'),s.indexOf('function goToRecoveryStep'));
+ assert.ok(p.indexOf('await runFixedFit')<p.indexOf('await api.restoreRecoveryDsp'));
+ assert.match(p,/dsp.complete&&state\(\).calVerified\)\{goto\(7\)/);
 });

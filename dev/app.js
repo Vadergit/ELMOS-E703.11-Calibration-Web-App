@@ -1758,13 +1758,43 @@ if(typeof document!=='undefined') (function UI(){
    return true;
   }finally{st.calTask=false;if(resume&&same())startLive();renderStatus();}
  }
- function saveCalibrationCheckpoint(guidedOverride=null){
+ let dspRecoveryEvidence=null;
+ function dspRecoverySettings(){
+  const count=verificationRequiredCount();
+  return {count,tolerance:Number($('calVerifyTolerance').value),pmin:Number($('pmin').value),pmax:Number($('pmax').value),
+   limit:st.calfit?.outputLimit??Number($('calDspLimit').value),temperatureCheck:!!devPtcFit(),tempTolerance:Number($('devTemperatureTolerance')?.value??2),
+   refs:verificationRows().slice(0,count).map(row=>Array.from(row.querySelectorAll('input')).map(el=>el.valueAsNumber))};
+ }
+ function dspEvidenceCurrent(){
+  const e=dspRecoveryEvidence,R=window.ELMOS_CALIBRATION_RECOVERY;
+  if(!e||!R||!st.calStaged||!coefficientSettingsCurrent()||!activePreflight()||e.uid!==st.uid?.hex)return null;
+  return R.sameValue(e.points,st.calpoints)&&R.sameValue(e.words,st.nvmBackup)&&R.sameValue(e.fit,st.calfit.registers)&&R.sameValue(e.settings,dspRecoverySettings())&&R.sameValue(e.records,st.calValidation)?e:null;
+ }
+ function invalidateSavedDspEvidence(){
+  dspRecoveryEvidence=null;
+  if(demoEnabled||!st.calpoints.length||!activePreflight()||st.nvmDone)return;
+  try{saveCalibrationCheckpoint({...window.ELMOS_GUIDED?.recoveryState?.(),stage:6});}
+  catch(error){ca('calRamMsg','DSP-Sicherung konnte nicht aktualisiert werden: '+error.message,'error');}
+ }
+ async function readDspRecoveryHardware(){
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,fit=st.calfit,w=st.calibrationRamWorkspace,proof=activePreflight();
+  const same=()=>!!uid&&st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost&&st.calfit===fit&&st.calStaged&&activePreflight()===proof&&calibrationWorkspaceCurrent(w);
+  if(!same()||!proof||!coefficientSettingsCurrent()||await readCalibrationUid()!==uid)throw Error('DSP-Prüfnachweis: Sensor, Messprofil oder RAM-Sicherung nicht bestätigt.');
+  const addresses=[...new Set([...CAL.PROFILE_REGS.map(([a])=>a),...LOCKED,...CAL_REGS,0xA0,0xA2])];
+  const values=await readRegisterList(addresses),hardware=Object.fromEntries(addresses.map((a,i)=>[a,values[i]]));
+  if(!same()||await readCalibrationUid()!==uid||!same())throw Error('DSP-Prüfnachweis: Sensor während Rücklesung gewechselt.');
+  const f=fit.registers,coeffs=[[0x70,f.so],[0x72,f.sf],...f.coeffs.map((v,i)=>[0x74+2*i,v])];
+  if(f.tcoeffs)coeffs.push([0x6C,f.to],[0x6E,f.tf],...f.tcoeffs.map((v,i)=>[0x94+2*i,v])]);
+  if(!CAL.sameMeasurementProfile(proof.ram,hardware,3|(proof.plan.temperatureRamChange?12:0))||coeffs.some(([a,v])=>hardware[a]!==v)||w.temporary.some(([a,v])=>hardware[a]!==v))throw Error('DSP-Prüfnachweis: Messprofil, Koeffizienten oder temporäre Skalierung abweichend.');
+  return hardware;
+ }
+ function saveCalibrationCheckpoint(guidedOverride=null,evidenceOverride=undefined){
   if(demoEnabled)return true;
   if(!st.uid?.hex||!st.calpoints.length||st.nvmDone||!activePreflight())throw Error('Aktueller Messpunkt kann nicht gesichert werden: UID oder NVM-/Messprofil-Vorabprüfung fehlt.');
   const proof=activePreflight();
   const draft={version:1,uid:proof.uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points:structuredClone(st.calpoints),at:new Date().toISOString(),
    guided:guidedOverride||(window.ELMOS_GUIDED?.isOpen?.()?window.ELMOS_GUIDED.recoveryState():null),uiSettings:recoveryUiSettings(),
-   archiveId:window.ELMOS_ARCHIVE?.current?.id||null};
+   archiveId:window.ELMOS_ARCHIVE?.current?.id||null,dspEvidence:evidenceOverride===undefined?dspEvidenceCurrent():evidenceOverride};
   persistCalibrationDraft(draft);
   return true;
  }
@@ -2967,6 +2997,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function invalidateCalculation(reason){
   if($('calDspProposal'))$('calDspProposal').hidden=true;
+  dspRecoveryEvidence=null;
   st.calfit=null;st.calImage=null;st.calStaged=false;st.calVerified=false;st.calValidation=[];
   st.expertOutputPlan=null;st.outputOnlyPlan=null;
   $('calCoeffList').textContent='Noch nicht berechnet.';
@@ -6337,7 +6368,7 @@ if(typeof document!=='undefined') (function UI(){
   return withProgress('DSP-Prüfwert wird gelesen',()=>verifyCalRamOperation(slot));
  }
  async function verifyCalRamOperation(slot){
-  let isChecking=false,visualAttempt=null,visualMap=null;
+  let isChecking=false,visualAttempt=null,visualMap=null,hardwareBefore=null,checkUid=null,checkPort=null,checkSession=null;
   try{
    if(!st.calStaged||!coefficientSettingsCurrent()||!st.chip||st.calTask||st.writing)throw Error('Koeffizienten zuerst im RAM übernehmen / anderer Vorgang läuft');
    const required=verificationRequiredCount();
@@ -6351,12 +6382,17 @@ if(typeof document!=='undefined') (function UI(){
    if(!Number.isFinite(temp)||temp< -40||temp>125)throw Error('Prüftemperatur zwischen −40 und 125 °C eingeben');
    if(!CAL.independentVerificationPoint(st.calValidation.filter(point=>point.slot!==slot),{pressure:p,temperature:temp},pmax-pmin))
     throw Error('Prüfpunkt zu nahe an einer bestätigten Referenz: mindestens 10 % Messspanne Druckabstand oder 10 °C Temperaturabstand erforderlich');
-   st.calTask=true;isChecking=true;
+   st.calTask=true;isChecking=true;checkUid=st.uid?.hex;checkPort=st.port;checkSession=st.sessionIndex;
+   const priorEvidence=dspEvidenceCurrent();
+   st.calValidation=st.calValidation.filter(point=>point.slot!==slot);st.calVerified=false;
+   dspRecoveryEvidence=priorEvidence?{...priorEvidence,records:structuredClone(st.calValidation)}:null;
+   if(!demoEnabled)saveCalibrationCheckpoint({...window.ELMOS_GUIDED?.recoveryState?.(),stage:6});
    visualMap=verificationAttemptMap();
    visualAttempt={session:st.sessionIndex,uid:st.uid?.hex,pressure:p,temperature:temp,tolerance:tol,status:'measuring',error:null,actual:null,expected:null,reason:''};
    visualMap?.set(slot,visualAttempt);
    renderVerificationRows(required);
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(!demoEnabled)hardwareBefore=await readDspRecoveryHardware();
    const outputLimit=st.calfit.outputLimit??32000;
    demoPort?.setReference(p,temp);
    if(!demoEnabled){
@@ -6423,8 +6459,16 @@ if(typeof document!=='undefined') (function UI(){
    if(required!==verificationRequiredCount()||tol!==Number($('calVerifyTolerance').value)||(devPtcFit()&&(!Number.isFinite(temperatureErrorC)||Math.abs(temperatureErrorC)>Number($('devTemperatureTolerance')?.value??2))))
     throw Error('Prüfeinstellungen wurden während der Messung geändert');
    st.calValidation=st.calValidation.filter(point=>point.slot!==slot);
-   st.calValidation.push({slot,pressure:p,actual:got,expected:target,errorBar,temperature:temp,measuredTemp,...(devPtcFit()?{temperatureErrorC}:{})});
+   st.calValidation.push({slot,pressure:p,actual:got,expected:target,errorBar,temperature:temp,measuredTemp,statusSync:stat,at:new Date().toISOString(),...(devPtcFit()?{temperatureErrorC}:{})});
    st.calValidation.sort((a,b)=>a.slot-b.slot);
+   if(!demoEnabled){
+    const hardware=await readDspRecoveryHardware(),R=window.ELMOS_CALIBRATION_RECOVERY;
+    if(!R.sameValue(hardwareBefore,hardware)||st.uid?.hex!==checkUid||st.port!==checkPort||st.sessionIndex!==checkSession)throw Error('DSP-Prüfung: Messprofil während Prüfung geändert.');
+    const evidence={version:1,uid:checkUid,words:st.nvmBackup.slice(),points:structuredClone(st.calpoints),fit:structuredClone(st.calfit.registers),hardware,settings:dspRecoverySettings(),records:structuredClone(st.calValidation)};
+    if(!R.validateDspEvidence(evidence,evidence))throw Error('DSP-Prüfnachweis nicht vollständig oder ungültig.');
+    dspRecoveryEvidence=evidence;
+    saveCalibrationCheckpoint({...window.ELMOS_GUIDED?.recoveryState?.(),stage:CAL.verificationPointsSufficient(st.calValidation,required)?7:6});
+   }
    visualAttempt.status='passed';
    // Single-point verification is a valid scope selected by the user, even
    // when TK0/TKE is calibrated. Do NOT require a second temperature.
@@ -6439,7 +6483,12 @@ if(typeof document!=='undefined') (function UI(){
     'Alle '+required+' gewählten Prüfpunkte bestanden. NVM-Schritt freigegeben.'+scopeNote:
     (remaining>0?'Noch '+remaining+' gewählte Prüfpunkte erforderlich.':'Prüfergebnisse kontrollieren.');
    ca('calRamMsg',`DSP_S ${got} · Soll ${target.toFixed(1)} Digits · Fehler ${errorBar.toFixed(5)} ${pressureUnit()} · ${st.calValidation.length}/${required} Prüfpunkte. ${info}`,st.calVerified?'success':'warn');
-  }catch(e){if(visualAttempt){visualAttempt.status='failed';visualAttempt.reason=e.message;}st.calVerified=false;st.calImage=null;if(ptcDev&&isChecking&&devPtcFit())st.calValidation=st.calValidation.filter(p=>p.slot!==slot);try{await window.ELMOS_ARCHIVE?.event('error',{stage:'dsp_verification',slot,message:e.message})}catch(_){}ca('calRamMsg','DSP-Verifikation: '+e.message,'error')}
+  }catch(e){if(visualAttempt){visualAttempt.status='failed';visualAttempt.reason=e.message;}st.calVerified=false;st.calImage=null;
+   if(isChecking){st.calValidation=st.calValidation.filter(p=>p.slot!==slot);dspRecoveryEvidence=null;
+    if(!demoEnabled&&st.chip&&st.port===checkPort&&st.sessionIndex===checkSession&&st.uid?.hex===checkUid&&activePreflight()){
+     try{saveCalibrationCheckpoint({...window.ELMOS_GUIDED?.recoveryState?.(),stage:6});}catch(error){logging('DSP-Entwurf nicht aktualisiert: '+error.message);}
+    }}
+   try{await window.ELMOS_ARCHIVE?.event('error',{stage:'dsp_verification',slot,message:e.message})}catch(_){}ca('calRamMsg','DSP-Verifikation: '+e.message,'error')}
   finally{if(isChecking)st.calTask=false;renderFlowState()}
  }
  function validNvmUserIdInput(raw,format){
@@ -8345,14 +8394,14 @@ if(typeof document!=='undefined') (function UI(){
    verificationAttemptMap()?.delete(slot);
    if(!st.calValidation.some(point=>point.slot===slot))return;
    st.calValidation=st.calValidation.filter(point=>point.slot!==slot);
-   st.calVerified=false;st.calImage=null;
+   st.calVerified=false;st.calImage=null;invalidateSavedDspEvidence();
    $('calVerifyList').textContent=st.calValidation.map(v=>(v.slot+1)+'. '+v.pressure+' '+pressureUnit()+' · DSP_S '+v.actual).join('\n')||'Noch kein Prüfpunkt aufgenommen.';
    renderFlowState();
   }));
  });
  for(const id of ['calVerifyCount','calVerifyTolerance',...(ptcDev&&$('devTemperatureTolerance')?['devTemperatureTolerance']:[])])$(id).addEventListener('input',()=>{
   verificationAttemptMap()?.clear();
-  st.calValidation=[];st.calVerified=false;st.calImage=null;
+  st.calValidation=[];st.calVerified=false;st.calImage=null;invalidateSavedDspEvidence();
   $('calVerifyList').textContent='Noch kein Prüfpunkt aufgenommen.';
   ca('calRamMsg','Prüfeinstellungen geändert. Punkte erneut prüfen.','warn');
   renderFlowState()
@@ -9514,6 +9563,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!points.length&&draft?.points?.length)draft=null;
   const current=recoveryContext();
   if(!current||current.rec!==rec)throw Error('Abgleich während Sicherung gewechselt.');
+  if(draft)draft={...draft,dspEvidence:online?dspEvidenceCurrent():draft.dspEvidence||null};
   const snapshot=debugValue({guided,draft,points,ram,ramStatus,
    cachedMeasurementRam:draft?.ram||null,originalNvm:draft?.words||rec.initial?.nvm?.words||null,
    targetNvm:online?st.calImage?.after||null:null,
@@ -9675,11 +9725,43 @@ if(typeof document!=='undefined') (function UI(){
   for(const p of draft.points)if(p.kind==='lo'||p.kind==='hi')st.points[p.kind]={v:p.adc_s,pressure:p.pressure,unit:p.unit,name:p.name,gains:{...p.gains},at:p.at};
   st.calpoints=structuredClone(draft.points).map(p=>({...p,gains:{...st.staged}}));
   for(const kind of ['lo','hi'])if(st.points[kind])st.points[kind].gains={...st.staged};
-  saveCalibrationCheckpoint({...body.snapshot.guided,stage:savedStage});
+  saveCalibrationCheckpoint({...body.snapshot.guided,stage:savedStage},draft.dspEvidence||null);
   invalidateCalculation('Recovery: DSP und NVM-Freigabe erneut prüfen.');
   refreshPoints();
   await window.ELMOS_ARCHIVE.event('calibration_points_restored',{points:st.calpoints,uid,recoveryUuid:body.calibrationUuid});
   return true;
+ }
+ async function restoreRecoveryDsp(raw,onProgress=()=>{}){
+  const uid=st.uid?.hex,R=window.ELMOS_CALIBRATION_RECOVERY;
+  const body=await R.open(raw,{hardwareUid:uid,demo:false}),saved=body.snapshot.draft?.dspEvidence;
+  if(!saved)return {restored:0,complete:false,reason:'Älterer Entwurf ohne DSP-Prüfnachweis. DSP einmal erneut messen.'};
+  if(!st.calStaged||!coefficientSettingsCurrent()||!activePreflight()||nvmPendingWrite(uid)||newCalibrationBlocker())return {restored:0,complete:false,reason:'DSP-RAM oder Sensorsitzung nicht bestätigt.'};
+  const cfg=saved.settings;
+  if(!cfg||!Number.isInteger(cfg.count)||cfg.count<1||cfg.count>10||!Array.isArray(cfg.refs)||cfg.refs.length!==cfg.count||!cfg.refs.every(v=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite))||!Number.isFinite(cfg.tolerance)||cfg.tolerance<=0||!Number.isFinite(cfg.tempTolerance)||cfg.tempTolerance<=0)return {restored:0,complete:false,reason:'Gesicherte DSP-Prüfeinstellungen unvollständig.'};
+  $('calVerifyCount').value=String(cfg.count);$('calVerifyTolerance').value=String(cfg.tolerance);
+  if($('devTemperatureTolerance'))$('devTemperatureTolerance').value=String(cfg.tempTolerance);
+  cfg.refs.forEach((ref,i)=>verificationRows()[i].querySelectorAll('input').forEach((el,j)=>{el.value=String(ref[j]);}));
+  const port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
+  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost&&!nvmPendingWrite(uid);
+  stopLive();st.calTask=true;
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   onProgress('Gespeicherte DSP-Prüfpunkte gegen aktuellen RAM und Referenzen prüfen …');
+   const hardware=await readDspRecoveryHardware(),current={uid,words:st.nvmBackup,points:st.calpoints,fit:st.calfit.registers,hardware,settings:dspRecoverySettings()};
+   const records=R.validateDspEvidence(saved,current);
+   if(!records||!same())return {restored:0,complete:false,reason:'DSP-Prüfnachweis passt nicht exakt zum aktuellen Messprofil. Erneut messen.'};
+   if(cfg.temperatureCheck&&records.some(p=>Math.abs(CAL.dspTemperatureCelsius(p.measuredTemp)-p.temperature-p.temperatureErrorC)>1e-8))return {restored:0,complete:false,reason:'Temperatur-Prüfnachweis nicht konsistent.'};
+   st.calValidation=structuredClone(records);st.calVerified=CAL.verificationPointsSufficient(records,cfg.count);
+   st.calImage=null;dspRecoveryEvidence=structuredClone(saved);
+   saveCalibrationCheckpoint({...body.snapshot.guided,stage:st.calVerified?7:6});
+   const map=verificationAttemptMap();map?.clear();
+   records.forEach(p=>map?.set(p.slot,{session,uid,pressure:p.pressure,temperature:p.temperature,tolerance:cfg.tolerance,status:'passed',error:p.errorBar,actual:p.actual,expected:p.expected,reason:'Gesicherter Prüfpunkt, RAM erneut bestätigt.'}));
+   $('calVerifyList').textContent=records.map(p=>(p.slot+1)+'. '+p.pressure+' '+pressureUnit()+' · DSP_S '+p.actual+' · Abweichung '+p.errorBar.toFixed(5)+' '+pressureUnit()+' · wiederhergestellt').join('\n')||'Noch kein Prüfpunkt aufgenommen.';
+   ca('calRamMsg',records.length+'/'+cfg.count+' gespeicherte DSP-Prüfpunkte bestätigt. Keine neue physische Messung.',st.calVerified?'success':'warn');
+   await window.ELMOS_ARCHIVE?.event('dsp_verification_restored',{uid,records:st.calValidation,hardware,originalRecoveryUuid:body.calibrationUuid});
+   return {restored:records.length,complete:verificationComplete()};
+  }catch(error){st.calValidation=[];st.calVerified=false;dspRecoveryEvidence=null;return {restored:0,complete:false,reason:String(error.message||error)};}
+  finally{st.calTask=false;renderFlowState();if(resume&&same())startLive();}
  }
  // DEV modular calibration: reuse the existing measurement, fit and NVM release gates.
  window.ELMOS_MODULAR_API=Object.freeze({
@@ -9778,7 +9860,7 @@ if(typeof document!=='undefined') (function UI(){
   saveGuidedProgress:guided=>{if(!guided?.plan||!st.calpoints.length||st.nvmDone||st.calTask||st.writing||st.nvmWorking||st.closing)return false;return !!saveCalibrationCheckpoint(guided);},
   hasRecoveryCheckpoint:()=>!demoEnabled&&!!st.uid?.hex&&recoverableCheckpoint(storedCalibrationCheckpoint(st.uid.hex)),
   recoveryCheckpointInfo:()=>{const uid=st.uid?.hex,draft=!demoEnabled&&st.chip&&uid?storedCalibrationCheckpoint(uid):null;return draft?.uid===uid&&recoverableCheckpoint(draft)?{uid,count:draft.points.length,total:Number(draft.reference?.calPointCount)||null,stage:Number(draft.guided?.stage)||4,hasPlan:!!draft.guided?.plan}:null;},
-  saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
+  saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,restoreRecoveryDsp,
   runGuidedFixedFit,
   autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
   autoSetSupply:async(expected,code)=>{
