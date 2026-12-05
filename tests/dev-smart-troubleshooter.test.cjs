@@ -5,7 +5,7 @@ test('Jürg no-edge case is bounded and never claims recovery',async()=>{const c
 test('NVM backup fails closed on mismatched UID',async()=>{const r=await C.backup({note(){},async command(){return '# NVM READ BLOCK START=0 COUNT=8 UID=111111111111 WORDS=0000,0000,0000,0000,0000,0000,0000,0000'}},'123456789ABC');assert.equal(r.verified,false);});
 test('without configured power switching no cold or lab commands',async()=>{const calls=[];await C.diagnose({note(){},async command(x){calls.push(x);return '!BRIDGE PLC_NO_VALID_FRAME'}},{cold:false,lab:true});assert.ok(!calls.some(x=>/START|LAB RUN/.test(x)));});
 
-test('dev entry and safe lease are wired',()=>{const fs=require('node:fs'),path=require('node:path');const read=f=>fs.readFileSync(path.join(__dirname,'../dev',f),'utf8');const app=read('app.js'),html=read('index.html');assert.ok(html.includes('data-smart-troubleshooter'));assert.ok(html.includes('smart-troubleshooter-core.js?v=beta6'));assert.ok(app.includes('window.ELMOS_SMART_USB=Object.freeze'));assert.ok(app.includes("if(l.kind==='smart-troubleshooter')"));const hook=app.slice(app.indexOf(' // Guided USB troubleshooter:'),app.indexOf(' function recoveryReceive(bytes){'));assert.ok(!hook.includes('sessionSnapshot()'));assert.ok(hook.includes('NVM DISARM'));assert.ok(!hook.includes('NVM ARM'));assert.ok(hook.includes('st.port.transport===\'ble\''));});
+test('dev entry and safe lease are wired',()=>{const fs=require('node:fs'),path=require('node:path');const read=f=>fs.readFileSync(path.join(__dirname,'../dev',f),'utf8');const app=read('app.js'),html=read('index.html');assert.ok(html.includes('data-smart-troubleshooter'));assert.ok(html.includes('smart-troubleshooter-core.js?v=beta7'));assert.ok(app.includes('window.ELMOS_SMART_USB=Object.freeze'));assert.ok(app.includes("if(l.kind==='smart-troubleshooter')"));const hook=app.slice(app.indexOf(' // Guided USB troubleshooter:'),app.indexOf(' function recoveryReceive(bytes){'));assert.ok(!hook.includes('sessionSnapshot()'));assert.ok(hook.includes('NVM DISARM'));assert.ok(!hook.includes('NVM ARM'));assert.ok(hook.includes('st.port.transport===\'ble\''));});
 
 test('failure banner exposes guided troubleshooting only for supported USB and retains export',()=>{
  const fs=require('node:fs'),app=fs.readFileSync(require('node:path').join(__dirname,'../dev/app.js'),'utf8'),html=fs.readFileSync(require('node:path').join(__dirname,'../dev/index.html'),'utf8');
@@ -84,4 +84,11 @@ test('RX evidence distinguishes zero AFE, CRC errors and no edges',()=>{
  const d=result=>C.signalEvidence([{diag:[{edges:result==='PLC_NO_VALID_FRAME'?0:10,result,word:result==='CRC_OK'?'0000':'FFFF'}]}]).classification;
  assert.equal(d('CRC_OK'),'valid-frame-zero-afe');assert.equal(d('PLC_BAD_CRC'),'crc-error');assert.equal(d('PLC_NO_VALID_FRAME'),'no-response-edges');
  assert.equal(C.signalEvidence([]).classification,'no-rx-evidence');
+});
+
+test('cookie profile study ranks repeated verified trials without NVM commands',async()=>{
+ const uid='002112345678',calls=[];let clock=0;
+ const r=await C.studyCookieProfiles({note(){},now:()=>clock,async command(cmd){calls.push(cmd);clock+=cmd.includes('125000 1500 50 1000')?10:100;return '# LAB RUN ID=1 PASS=1 FIRST=1 LATE=1 IDENTITY=1 UID='+uid+' LIVE=5 NVM_WRITES=0\n:\n';}},uid);
+ assert.equal(r.verified,true);assert.equal(calls.length,C.profiles.length*3);assert.equal(r.bestObserved.passed,3);assert.ok(calls.every(c=>c.startsWith('PLC LAB RUN ')));
+ await assert.rejects(()=>C.studyCookieProfiles({note(){},async command(){return '# LAB RUN ID=1 PASS=1 IDENTITY=1 UID=002199995678 LIVE=5 NVM_WRITES=0';}},uid),/Andere Sensor-UID/);
 });

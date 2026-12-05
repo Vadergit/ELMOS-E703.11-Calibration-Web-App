@@ -375,8 +375,8 @@ if(typeof document!=='undefined') (function UI(){
    originalStartupValid:check(startup?.ok,startup,'valid'),
    timedSelection:check(timed?context.timedChecked&&!context.timedDisabled:null,{requested:timed,checked:context.timedChecked,disabled:context.timedDisabled},'checked and enabled when requested'),
    timedAodoPinBlocked:check(timed&&hasWords?CAL.aodoPinBlocked(w):null,hasWords?CAL.aodoPinBlocked(w):null,true),
-   timedRamEqualsNvm:check(timed&&hasWords?CAL.timedPlcRamMatches(w,ram):null,{ram,nvm:w?.[17],startupCom:hasWords?w[18]>>>14:null},'equal or validated temporary PLC RAM mode (0x6C04 / 0x6C05 with startup_com=1)'),
-   timedNoRamRecovery:check(timed&&bridge?!st.psscRamRecovery:null,!!st.psscRamRecovery,false),
+   timedRamEqualsNvm:check(timed&&hasWords?nvmSessionTimedRamMatches(w,ram):null,{ram,nvm:w?.[17],startupCom:hasWords?w[18]>>>14:null},'equal or validated temporary PLC RAM mode (0x6C04 / 0x6C05 with startup_com=1)'),
+   timedNoRamRecovery:check(timed&&bridge?(!st.psscRamRecovery||(nvmSessionBetaSupported()&&nvmSessionOriginalCurrent()&&bridgeColdStartVerified())):null,!!st.psscRamRecovery,'direct or verified recovery'),
    timedNoColdStartAfeRestore:check(timed&&bridge?!st.coldStartAfeRestored:null,!!st.coldStartAfeRestored,false),
    timedPowerEnabled:check(timed&&bridge?st.sensorPowerEnabled:null,!!st.sensorPowerEnabled,true),
    bridgeBoard:check(timed&&bridge?st.bridgeBoard==='ESP32-C3 SuperMini':null,st.bridgeBoard,'ESP32-C3 SuperMini'),
@@ -2327,6 +2327,10 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Build the permanent interface from original NVM, never from the
  // known PSSC RAM-only broadcast (0x6C06 original -> 0x6C04 in RAM).
+ function nvmSessionTimedRamMatches(words,ram){
+  if(CAL.timedPlcRamMatches(words,ram))return true;
+  return nvmSessionBetaSupported()&&nvmSessionOriginalCurrent()&&window.ELMOS_NVM_SESSION.communicationMatches(CAL,words,ram,6,{startupAccess:bridgeColdStartVerified(),psscRecovery:st.psscRamRecovery===true});
+ }
  function timedOneWireReady(words){
   if(st.iface!=='plc'||!hasCurrentNvmBackup()||words!==st.nvmBackup||
      !CAL.oneWireStartupStatus(words).ok||!CAL.aodoPinBlocked(words)||
@@ -2336,8 +2340,8 @@ if(typeof document!=='undefined') (function UI(){
   if(st.adapterKind==='bridge')
    // A normal PLC START can leave the documented temporary RAM-only
    // configuration. The verified original NVM remains the source of the plan.
-   return !st.psscRamRecovery&&(!st.coldStartAfeRestored||(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()))&&
-    CAL.timedPlcRamMatches(words,ram)&&
+   return (!st.psscRamRecovery||(nvmSessionBetaSupported()&&nvmSessionOriginalCurrent()&&bridgeColdStartVerified()))&&(!st.coldStartAfeRestored||(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()))&&
+    nvmSessionTimedRamMatches(words,ram)&&
     st.sensorPowerEnabled&&bridgeCombinedRecoveryReady();
   return st.adapterKind==='ssp3'&&st.mode==='usb'&&st.chip&&!st.closing&&!st.sensorLost&&
    CAL.timedPlcRamMatches(words,ram);
@@ -2350,12 +2354,12 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.bridgeOutputNvm)missing.push('AODO-NVM-Freigabe fehlt');
   if(!bridgeColdStartVerified())missing.push('Kaltstartnachweis der aktuellen USB-Sitzung/UID fehlt');
   if(!st.sensorPowerEnabled)missing.push('Sensor-Versorgungssteuerung inaktiv');
-  if(st.psscRamRecovery)missing.push('explizite PLC-RECOVER-Sitzung');
+  if(st.psscRamRecovery&&!(nvmSessionBetaSupported()&&nvmSessionOriginalCurrent()&&bridgeColdStartVerified()))missing.push('Recovery-Sitzungsnachweis / Original-NVM fehlt');
   if(st.coldStartAfeRestored&&!(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()))missing.push('AFE-Wiederanlauf aktiv');
   if(!hasCurrentNvmBackup()||words!==st.nvmBackup)missing.push('aktuelles NVM-Backup fehlt');
   if(words?.length===64){
    const ram=st.regs[0x06],saved=words[17];
-   if(!CAL.timedPlcRamMatches(words,ram))
+   if(!nvmSessionTimedRamMatches(words,ram))
     missing.push('CFG_SPI_I2C RAM '+(Number.isInteger(ram)?'0x'+h(ram,2):'unbekannt')+' / NVM 0x'+h(saved,2)+' nicht kompatibel');
    if(!CAL.oneWireStartupStatus(words).ok||!CAL.aodoPinBlocked(words))missing.push('Original-NVM-Startkonfiguration nicht geeignet');
    if(!st.plcAddressVerified||P.plcAddressFromConfig(words[17],words[19])!==st.plcAddress)missing.push('PLC-Adresse nicht bestätigt');
@@ -2520,19 +2524,92 @@ if(typeof document!=='undefined') (function UI(){
   const p=st.nvmSessionOriginal;
   return !!p&&p.port===st.port&&p.session===st.sessionIndex&&p.uid===st.uid?.hex&&p.words===st.nvmBackup&&window.ELMOS_NVM_SESSION.same(p.original.words,st.nvmBackup);
  }
- function nvmSessionBetaReason(){
+ function nvmSessionBetaReason({automatic=false}={}){
   if(!nvmSessionBetaSupported()||!st.chip||!st.uid?.hex||!st.readerAlive)return 'Bestätigten ESP32-C3 / USB / 1-Wire mit v0.41 oder v0.41.3 verbinden.';
-  if(st.closing||st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.afeWriteActive||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||recoveryBlocked()||programmerBusy||autoReconnectBusy||usbConnectBusy||postConnectProfileBusy)return 'Laufenden Vorgang abschliessen.';
+  if(st.closing||st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.afeWriteActive||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||recoveryBlocked()||programmerBusy||autoReconnectBusy||(!automatic&&(usbConnectBusy||postConnectProfileBusy)))return 'Laufenden Vorgang abschliessen.';
   return '';
  }
  function renderNvmSessionBeta(){
   const btn=$('nvmSessionBetaRun'),status=$('nvmSessionBetaStatus');if(!btn||!status)return;
   btn.disabled=!!nvmSessionBetaReason();
+  if($('nvmSessionNormalize'))$('nvmSessionNormalize').disabled=btn.disabled||!bridgeColdStartVerified()||shouldConfirmPageLeave(st)||!!storedCalibrationCheckpoint(st.uid?.hex);
+  if($('nvmSessionArmProbe'))$('nvmSessionArmProbe').disabled=btn.disabled||!bridgeColdStartVerified()||!st.bridgeUserNvm;
   if(!nvmSessionBetaSupported()){status.textContent='Beta: ESP32-C3 über USB, Firmware v0.41 / v0.41.3.';return;}
+  const normalized=st.nvmSessionNormalized;if(normalized&&normalized.port===st.port&&normalized.session===st.sessionIndex&&normalized.uid===st.uid?.hex&&normalized.words===st.nvmBackup&&hasCurrentNvmBackup()&&!st.calpoints.length&&!st.calStaged){status.textContent='RAM-Ausgangszustand geprüft · '+normalized.result.applied.length+' Register übernommen · frischer ADC_S bestätigt.';}
   const p=st.nvmSessionAudit;
   if(p&&p.port===st.port&&p.session===st.sessionIndex&&p.uid===st.uid?.hex&&p.words===st.nvmBackup&&hasCurrentNvmBackup()){
    status.textContent='Letzte Prüfung: '+p.result.comparison.assessment+' · '+p.result.stress.passed+'/'+p.result.stress.requested+' Lesezyklen · '+p.result.comparison.unexpected+' RAM-Abweichungen zur Prüfung. Keine Schreibfreigabe.';
-  }else status.textContent=hasCurrentNvmBackup()?'Original-NVM UID/CRC bestätigt. Sitzungsprüfung verfügbar.':'Original-NVM wird bei Bedarf gelesen und geprüft.';
+  }else if(!(normalized&&normalized.port===st.port&&normalized.session===st.sessionIndex&&normalized.uid===st.uid?.hex&&normalized.words===st.nvmBackup&&hasCurrentNvmBackup()&&!st.calpoints.length&&!st.calStaged))status.textContent=hasCurrentNvmBackup()?'Original-NVM UID/CRC bestätigt. Sitzungsprüfung verfügbar.':'Original-NVM wird bei Bedarf gelesen und geprüft.';
+ }
+ async function normalizeNvmSession({automatic=false}={}){
+  const reason=nvmSessionBetaReason({automatic});if(reason)throw Error(reason);
+  if(!bridgeColdStartVerified()||!st.bridgeGenericRam||!st.bridgeUserNvm||!st.sensorPowerEnabled)throw Error('RAM-Normalisierung benötigt bestätigten Sensorstart, geschaltete Versorgung und RAM-/NVM-fähige Firmware.');
+  if(shouldConfirmPageLeave(st)||storedCalibrationCheckpoint(st.uid?.hex)||st.calpoints.length||st.calStaged)throw Error('Vorhandene Messpunkte oder Entwürfe zuerst bewusst abschliessen; keine RAM-Normalisierung.');
+  if(!hasCurrentNvmBackup())await nvmScan({expertRead:true,skipDisplayProfile:true});
+  if(!hasCurrentNvmBackup()||!nvmSessionOriginalCurrent())throw Error('Original-NVM nicht bestätigt.');
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,original=st.nvmSessionOriginal.original,words=st.nvmBackup;
+  const guard=()=>{if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||st.sensorLost||!st.chip||!nvmSessionOriginalCurrent()||!bridgeColdStartVerified())throw Error('Sensor-/Original-NVM-Sitzung verändert.');};
+  const checkedUid=async()=>{guard();const result=await readCalibrationUid();guard();return result;};
+  const wasLive=st.live&&!st.manualLivePause;let hardwareTouched=false;
+  stopLive();st.calTask=true;st.writing=true;st.ramWriteScope='nvm-session-normalize';renderStatus();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(await checkedUid()!==uid)throw Error('Chip-UID nicht bestätigt.');
+   const ram={};for(const [a] of window.ELMOS_NVM_SESSION.map){guard();ram[a]=await readReg(a);}
+   const last=await checkedUid();if(last!==uid)throw Error('UID während RAM-Vergleich geändert.');
+   const opts={identityBefore:uid,identityAfter:last,method:st.psscRamRecovery?'ram-assisted':'direct-or-cookie',startupAccess:true,psscRecovery:st.psscRamRecovery===true,r5Handoff:!!(st.bridgeR5Access&&st.bridgeR5Access.port===port&&st.bridgeR5Access.session===session)};
+   const plan=window.ELMOS_NVM_SESSION.normalizationPlan(CAL,original,ram,opts);
+   debugAppend('events',{kind:'nvmNormalizationPlan',uid,plan,automatic});
+   if(!plan.eligible)throw Error(plan.errors.join(' '));
+   if(plan.changes.length&&!automatic&&!window.confirm('Original-NVM ins RAM übernehmen? '+plan.changes.length+' dokumentierte Mess-/DSP-/Ausgangsregister. Keine Kommunikationseinstellungen, keine NVM-Programmierung.'))return {cancelled:true,plan};
+   const send=async(a,v)=>{guard();await exchange(P.plcHostCommand(P.plcWrite(a,v,st.plcAddress),st.plcHostFormat),4000);};
+   const waitStatus=async(bit)=>{const until=Date.now()+1800;do{guard();if((await readReg(0x36,500))&bit)return;await sleep(25);}while(Date.now()<until);throw Error('Mess-/Idle-Status nicht bestätigt (Bit '+bit+').');};
+   const result=await window.ELMOS_NVM_SESSION.applyNormalization({uid:checkedUid,read:async a=>{guard();return readReg(a);},
+    idle:async()=>{hardwareTouched=true;await send(0x22,0x7BBA);await waitStatus(1);},
+    write:async(a,v)=>{const c=plan.changes.find(x=>x.address===a&&x.to===v);if(!c||!window.ELMOS_NVM_SESSION.writable.includes(a))throw Error('RAM-Schreibzugriff nicht im Plan.');await send(a,v);},
+    start:async()=>{await readReg(0x2A);await send(0x22,0x8B93);await waitStatus(2);await readReg(0x2A);}
+   },plan,uid);
+   const actual={};for(const [a] of window.ELMOS_NVM_SESSION.map){guard();actual[a]=await readReg(a);}
+   if(await checkedUid()!==uid)throw Error('UID nach RAM-Normalisierung nicht bestätigt.');
+   for(const a of LOCKED)if(actual[a]!==ram[a])throw Error('Geschütztes RAM-Register 0x'+h(a)+' verändert.');
+   const verified=window.ELMOS_NVM_SESSION.inspect(CAL,original,actual,opts);
+   if(!verified.comparisonComplete||verified.unexpected)throw Error('RAM-Normalisierung nach Rücklesung nicht vollständig bestätigt.');
+   // Fresh pressure conversion must be checked independently, even when no writes were needed.
+   await readReg(0x2A);await waitStatus(2);await readReg(0x2A);guard();
+   st.afe=actual[R_AFE];st.staged=decodeSafeAFE(st.afe);st.afe0=actual[R_BRIDGE];st.filterWords=filterRegisters.map(a=>actual[a]);st.boot=Object.fromEntries(LOCKED.map(a=>[a,actual[a]]));st.measurementPeriod=actual[14];st.calibrationPreflight=null;
+   st.nvmSessionNormalized={port,session,uid,words,result,verified};
+   gainSummary();renderBridgeSupplyState();renderFilterProfile();
+   debugAppend('events',{kind:'nvmNormalizationVerified',uid,applied:result.applied,comparison:verified,automatic});
+   return {plan,result,verified};
+  }catch(e){
+   if(hardwareTouched){st.manualLivePause=true;st.bridgeColdStart=null;st.calibrationPreflight=null;st.nvmSessionNormalized=null;st.measurementPeriod=null;throw Error(e.message+' RAM-Zustand nicht bestätigt. Sensor neu initialisieren. NVM unverändert.');}
+   throw e;
+  }finally{st.ramWriteScope=null;st.writing=false;st.calTask=false;renderStatus();if(wasLive&&st.chip&&!st.closing&&!st.manualLivePause)startLive();}
+ }
+ async function probeNvmSessionArm(){
+  const reason=nvmSessionBetaReason();if(reason)throw Error(reason);
+  if(!bridgeColdStartVerified()||!st.bridgeUserNvm)throw Error('Kein bestätigter Firmware-Kaltstartnachweis.');
+  if(!window.confirm('NVM-Schreibfreigabe kurz testen und sofort wieder sperren? Kein NVM-Wort wird geschrieben.'))return;
+  if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
+  if(!nvmSessionOriginalCurrent()||!hasCurrentNvmBackup())throw Error('Original-NVM nicht bestätigt.');
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,wasLive=st.live&&!st.manualLivePause;
+  let armed=false,disarmed=false,attempted=false;
+  stopLive();st.calTask=true;st.diagRunning=true;renderStatus();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session||!bridgeColdStartVerified())throw Error('Sensor oder Sitzung geändert.');
+   attempted=true;
+   try{const reply=await exchange('NVM ARM HOST',4000);armed=/^# NVM HOST ARMED\r?$/m.test(reply);}
+   finally{try{disarmed=/^# NVM DISARMED\r?$/m.test(await exchange('NVM DISARM',5000));}catch(_){}}
+   if(!disarmed)throw Error('NVM-Sperre nicht bestätigt. ESP32 neu starten.');
+   if(!armed)throw Error('Firmware hat Schreibfreigabe nicht bestätigt.');
+   if(await readCalibrationUid()!==uid)throw Error('UID nach Freigabetest geändert.');
+   const result={uid,armed,disarmed,nvmWrites:0,firmware:debugTrace.versionReply?.raw||'',method:st.psscRamRecovery?'ram-assisted':'direct-or-cookie'};
+   debugAppend('events',{kind:'nvmArmProbe',result});download('ELMOS_NVM_ARM_PROBE_'+Date.now()+'.json',JSON.stringify(result,null,2));return result;
+  }finally{
+   if(attempted&&!disarmed){st.manualLivePause=true;st.bridgeColdStart=null;stabilityReconnectHold=true;cancelAutoReconnect();}
+   st.diagRunning=false;st.calTask=false;renderStatus();if(wasLive&&st.chip&&!st.closing&&!st.manualLivePause)startLive();
+  }
  }
  async function runNvmSessionBeta(){
   const reason=nvmSessionBetaReason();if(reason)throw Error(reason);
@@ -3507,6 +3584,7 @@ if(typeof document!=='undefined') (function UI(){
   // VDD load switch (ESP32-C3 GPIO10 / Pro Micro D7). The user must have
   // enabled sensor power control. Do not invoke I2C START on auto-probes.
   const power=!!st.sensorPowerEnabled&&(!autoProbe||st.iface==='plc');
+  const recoveryAllowed=!autoProbe||(nvmSessionBetaSupported()&&power&&!shouldConfirmPageLeave(st));
   if(autoProbe&&power)logging('Auto-Connect: PLC START über konfigurierte VDD-Schaltung.');
   if(st.iface==='i2c'){
    if(!st.bridgeI2c)throw Error('I²C benötigt ESP32-C3 v0.10 oder Pro Micro v0.27.');
@@ -3594,7 +3672,7 @@ if(typeof document!=='undefined') (function UI(){
    // while RAM recovery was 6/6 on the 4-ms sensor. Keep normal start
    // first for an unknown DUT and never recover automatically on background probes.
    const noEdges=last?.addressProbes?.length===2&&last.addressProbes.every(p=>p.result==='PLC_NO_VALID_FRAME'&&p.edges===0);
-   if(!labVariant&&!autoProbe&&!earlyRecoveryTried&&power&&st.bridgePsscRam&&st.bridgeBoard==='ESP32-C3 SuperMini'&&noEdges&&last.error?.includes('PLC_NO_VALID_FRAME')){
+   if(!labVariant&&recoveryAllowed&&!earlyRecoveryTried&&power&&st.bridgePsscRam&&st.bridgeBoard==='ESP32-C3 SuperMini'&&noEdges&&last.error?.includes('PLC_NO_VALID_FRAME')){
     earlyRecoveryTried=true;st.psscRamRecovery=true;
     logging('PLC: keine Antwortflanken; geprüfte PSSC-RAM-Freigabe vor zweiter Normal-Baudrate.');
     if(await attemptAccess(rate,true)){found=true;break;}
@@ -3605,7 +3683,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   // Recovery changes volatile sensor RAM. Keep the current opt-in/manual
   // restriction and try both ordinary rates before any recovery.
-  if(!labVariant&&!found&&!autoProbe&&st.bridgePsscRam&&st.bridgePlcAttempts.some(a=>a.error?.includes('PLC_NO_VALID_FRAME'))){
+  if(!labVariant&&!found&&recoveryAllowed&&power&&st.bridgePsscRam&&st.bridgePlcAttempts.some(a=>a.error?.includes('PLC_NO_VALID_FRAME'))){
    st.psscRamRecovery=true;
    logging('PLC: normale Baudraten erfolglos; PSSC-Freigabe nur im Sensor-RAM.');
    for(const rate of rates){if(earlyRecoveryTried&&rate===rates[0])continue;if(await attemptAccess(rate,true)){found=true;break}}
@@ -3633,7 +3711,7 @@ if(typeof document!=='undefined') (function UI(){
    throw e;
   }
   if(st.bridgeCalibrationNvm&&power&&st.chip&&st.uid?.hex&&st.port===port&&st.sessionIndex===session){
-   st.bridgeColdStart={port,session,uid:st.uid.hex};
+   st.bridgeColdStart={port,session,uid:st.uid.hex,iface:'plc',method:st.psscRamRecovery?'ram-assisted':'direct-or-cookie'};
    renderStatus();
   }
   if(st.psscRamRecovery&&!bridgeColdStartVerified())show('connMsg','Sensor über temporäre One-Wire-Freigabe verbunden. Live-Messung und RAM-Kalibrierung sind bereit; NVM bleibt schreibgeschützt.','success');
@@ -4834,6 +4912,10 @@ if(typeof document!=='undefined') (function UI(){
      progress.update('Sensor erkannt · Anzeigeprofil wird geprüft');
      renderStatus();
      await queuePostConnectDisplayProfile();
+     if(!background&&nvmSessionBetaSupported()&&$('nvmSessionAutoNormalize')?.checked&&bridgeColdStartVerified()&&!shouldConfirmPageLeave(st)&&!storedCalibrationCheckpoint(st.uid?.hex)){
+      progress.update('NVM-first: RAM-Ausgangszustand prüfen');
+      try{await normalizeNvmSession({automatic:true});}catch(e){logging('NVM-first: automatische RAM-Normalisierung nicht bestätigt: '+e.message);show('nvmSessionBetaStatus',e.message,'warn');}
+     }
     }
    }
    return result;
@@ -7326,7 +7408,7 @@ if(typeof document!=='undefined') (function UI(){
     const matches=addr===6&&st.iface==='i2c'?
      CAL.i2cBootRegisterMatches(st.nvmBackup,boot[addr]):
      st.iface==='plc'&&(addr===6||addr===10)?
-      CAL.oneWireBootRegisterMatches(st.nvmBackup,boot[addr],addr,{startupAccess,psscRecovery,r5Handoff}):
+      (nvmSessionBetaSupported()?window.ELMOS_NVM_SESSION.communicationMatches(CAL,st.nvmBackup,boot[addr],addr,{startupAccess,psscRecovery,r5Handoff}):CAL.oneWireBootRegisterMatches(st.nvmBackup,boot[addr],addr,{startupAccess,psscRecovery,r5Handoff})):
       boot[addr]===st.nvmBackup[index];
     if(!matches)throw Error('RAM-Bootregister 0x'+h(addr)+' weicht vom NVM-Backup ab');
    }
@@ -7944,6 +8026,8 @@ if(typeof document!=='undefined') (function UI(){
  $('calLoTemp').addEventListener('change',()=>handleEndpointTemperatureChange('lo'));
  $('calHiTemp').addEventListener('change',()=>handleEndpointTemperatureChange('hi'));
  $('nvmSessionBetaRun')?.addEventListener('click',()=>void runNvmSessionBeta().catch(e=>{logging('NVM-Sitzungsprüfung: '+e.message);show('nvmSessionBetaStatus',e.message,'error');}));
+ $('nvmSessionNormalize')?.addEventListener('click',()=>void normalizeNvmSession().then(r=>{if(r&&!r.cancelled)download('ELMOS_RAM_NORMALIZATION_'+Date.now()+'.json',JSON.stringify(r,null,2));}).catch(e=>show('nvmSessionBetaStatus',e.message,'error')));
+ $('nvmSessionArmProbe')?.addEventListener('click',()=>void probeNvmSessionArm().then(r=>{if(r)show('nvmSessionBetaStatus','Firmware-NVM-Freigabe und anschliessende Sperre bestätigt. Kein NVM geschrieben.','success');}).catch(e=>show('nvmSessionBetaStatus',e.message,'error')));
  $('calRunPreflight')?.addEventListener('click',()=>ensureCalibrationMeasurementReady({temperature:!pressureOnlyCalibration()&&selectedTemperatureSource()==='internal'}).then(()=>calibrationPreflight()).catch(e=>show('calPreflightStatus',e.message,'error')));
  $('calRestoreDraft')?.addEventListener('click',()=>void restoreCalibrationCheckpoint());
  $('calDiscardDraft')?.addEventListener('click',discardCalibrationCheckpoint);

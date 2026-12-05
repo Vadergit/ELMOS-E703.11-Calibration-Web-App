@@ -42,7 +42,7 @@ const SmartTroubleshooter=(function core(){
   return {uid:null,steps,classification:'reference-not-readable-without-initialization',readOnly:true};
  }
  const identityRegisters=[0x38,0x52,0x50];
- const configRegisters=[0x00,0x02,0x04,0x06,0x08,0x0A,0x0C,0x0E,0x10,0x14,0x16,0x18,0x1A,0x1C,0x1E,0x2A,0x30,...Array.from({length:24},(_,i)=>0x6C+2*i)];
+ const configRegisters=[0x00,0x02,0x04,0x06,0x08,0x0A,0x0C,0x0E,0x10,0x14,0x16,0x18,0x1A,0x1C,0x1E,0x2A,0x30,...Array.from({length:24},(_,i)=>0x6C+2*i),0x9C,0x9E,0xA0,0xA2,0xA4,0xA6,0xA8,0xAA];
  const decodeUid=words=>words.length===3&&(words[0]&0xFFF8)===0x0020&&(words[1]||words[2])&&!(words[1]===0xFFFF&&words[2]===0xFFFF)?words.map(w=>hex(w,4)).join(''):null;
  // Use the actual firmware-selected rate, never reset it to the requested
  // 25/100 kBd before reading a promoted 125/187.5 kBd connection.
@@ -128,6 +128,24 @@ const SmartTroubleshooter=(function core(){
   uid=access?.uid||null;
   return {access,uid,steps,labEvidence,labTrials,signal:signalEvidence(steps),classification:access?'uid-confirmed':labEvidence?'lab-only':steps.flatMap(s=>s.diag).some(d=>d.edges>0)?'edges-without-verified-uid':'no-verified-reply'};
  }
+ async function studyCookieProfiles(io,uid,{repetitions=3}={}){
+  if(!/^[0-9A-F]{12}$/.test(uid)||![1,3].includes(repetitions))throw Error('Magic-Cookie-Testparameter ungültig.');
+  const rows=[];let wrongUid=false;
+  for(const p of profiles){
+   for(let i=0;i<repetitions;i++){
+    if(io.cancelled?.())return {rows,cancelled:true,verified:false,wrongUid};
+    const t=io.now?io.now():Date.now(),raw=await io.command('PLC LAB RUN '+p.join(' '),45000);
+    const h=fields(raw.split(/\r?\n/).find(x=>x.startsWith('# LAB RUN ID='))||'');
+    if(h.NVM_WRITES!=='0')throw Error('Lab-Profil ohne bestätigte NVM-Schreibsicherheit.');
+    if(validUid(h.UID)&&h.UID!==uid){wrongUid=true;throw Error('Andere Sensor-UID im Magic-Cookie-Profil.');}
+    const ok=!hasError(raw)&&h.PASS==='1'&&h.IDENTITY==='1'&&h.UID===uid&&h.LIVE==='5';
+    const row={profile:p,repeat:i+1,ok,uid:h.UID||null,header:h,durationMs:Math.max(0,(io.now?io.now():Date.now())-t)};
+    rows.push(row);io.note('Magic-Cookie-Profil '+rows.length+'/'+(profiles.length*repetitions),row);
+   }
+  }
+  const ranked=profiles.map(p=>{const r=rows.filter(x=>x.profile===p),passed=r.filter(x=>x.ok).length;return {profile:p,passed,total:r.length,meanMs:Math.round(r.reduce((s,x)=>s+x.durationMs,0)/r.length)};}).sort((a,b)=>b.passed-a.passed||a.meanMs-b.meanMs);
+  return {rows,ranked,bestObserved:ranked.find(x=>x.passed===repetitions)||null,verified:rows.length===profiles.length*repetitions,wrongUid,scope:'Vergleich am aktuellen Sensor; keine universelle Freigabe. Lab-Profil wird nicht dauerhaft gespeichert.'};
+ }
  async function backup(io,uid){
   const reads=[];
   for(let pass=0;pass<2;pass++){
@@ -141,6 +159,6 @@ const SmartTroubleshooter=(function core(){
   }
   return {verified:reads[0].every((x,i)=>x===reads[1][i]),reads,scope:'64 Wörter zweimal gelesen, UID je Block geprüft; CRC8/CRC16 werden separat im Kalibrator geprüft'};
  }
- return {validUid,parseAccess,parseDiag,diagnose,backup,profiles,checkReference,referenceCommandAllowed,referenceFrame,referenceWord,readUidCurrent,snapshot,observe,signalEvidence,cookieAssessment};
+ return {validUid,parseAccess,parseDiag,diagnose,backup,profiles,checkReference,referenceCommandAllowed,referenceFrame,referenceWord,readUidCurrent,snapshot,observe,signalEvidence,cookieAssessment,studyCookieProfiles};
 })();
 if(typeof module==='object')module.exports=SmartTroubleshooter;else window.SmartTroubleshooter=SmartTroubleshooter;

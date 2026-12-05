@@ -17,3 +17,6 @@ Status: WIP, [Issue #98](https://github.com/Vadergit/ELMOS-E703.11-Calibration-W
 
 ## Zusammenarbeit
 Teilaufgaben und Testberichte in #98 kommentieren. Kleine Commits, unabhängige Softwaretests, keine Änderung an Standardfirmware ohne Nachweis. Keine permanenten NVM-Experimente auf Kundensensoren.
+
+## Beta 7
+RAM-Normalisierung implementiert für validiertes kontinuierliches Profil; Spezialfälle bleiben bewusst bei vorhandenen sicheren Initialisierungswegen. Recovery-4-ms-Gate auf dokumentierten UID-/NVM-/Kaltstartnachweis umgestellt; Firmware ARM HOST unverändert und separat testbar ohne NVM-Schreiben. 20 Wiederverbindungen und 21 Cookie-Profilversuche in einem Export verfügbar. Optimum und Main-Freigabe bleiben messabhängig. Keine universelle Hardwarefreigabe behauptet.
