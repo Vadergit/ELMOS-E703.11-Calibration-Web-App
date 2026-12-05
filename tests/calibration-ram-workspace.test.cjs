@@ -13,7 +13,8 @@ test('disabled scale and PWM/FM are not modified',()=>{
 });
 test('temporary writes precede DSP and remain narrowly authorized',()=>{
  const apply=app.slice(app.indexOf(' async function applyCalRamOperation('),app.indexOf(' async function verifyCalRam('));
- assert.ok(apply.indexOf('beginCalibrationRamWorkspace(before[4])')<apply.indexOf('for(const [addr,value] of changes)'));
+ const setup=apply.indexOf('beginCalibrationRamWorkspace(before[4])'),temporary=apply.indexOf('for(const [addr,value] of workspace.temporary)'),dsp=apply.indexOf('for(const [i,[addr,value]] of changes.entries())');
+ assert.ok(setup>=0&&temporary>setup&&dsp>temporary);
  assert.match(app,/calibrationAodoWrite=st\.ramWriteScope==='calibration'&&calibrationWorkspaceCurrent\(w\)/);
  assert.match(app,/w\.expected\?\.addr===addr&&w\.expected\?\.value===word/);
  assert.match(app,/Temporäre AODO-Skalierung verändert/);
