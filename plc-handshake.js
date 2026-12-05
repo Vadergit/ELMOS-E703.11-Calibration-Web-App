@@ -8,7 +8,7 @@ function status(s){$('status').textContent=s}
 function preferredFrame(r){if(!r||r.mode!==2)return null;const has=f=>P.tracks(r,f).some(t=>t.edges.length>0),fs=r.frames||[];for(const test of [f=>decodeReply(r,f).kind==='ok',f=>f.rx>1,f=>f.rx>0,()=>true]){const i=fs.findIndex(f=>test(f)&&has(f));if(i>=0)return i}return null}
 // Offline reconstruction of PLC Manchester replies, following v0.41.3 plc_read.h.
 // Firmware baud is half-bit rate, i.e. 125 kHz => 16 us per Manchester bit.
-const VIEWER_VERSION='1.4.0';
+const VIEWER_VERSION='1.5.0';
 let protocolEnabled=true;
 const replyCache=new WeakMap();
 const HEX=(n,w=2)=>Number(n).toString(16).toUpperCase().padStart(w,'0');
