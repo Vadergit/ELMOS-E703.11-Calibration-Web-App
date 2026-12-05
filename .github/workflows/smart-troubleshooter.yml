@@ -1,0 +1,21 @@
+name: Smart USB troubleshooter
+on:
+  push:
+    branches: [feature/guided-usb-troubleshooter]
+  pull_request:
+    paths:
+      - 'app.js'
+      - 'index.html'
+      - 'smart-troubleshooter*.js'
+      - 'tests/smart-troubleshooter.test.cjs'
+      - '.github/workflows/smart-troubleshooter.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check app.js && node --check smart-troubleshooter.js && node --check smart-troubleshooter-core.js
+      - run: node --test tests/smart-troubleshooter.test.cjs tests/plc-gpio4-main.test.cjs tests/programmer-auto-detection.test.cjs tests/adaptive-plc-start.test.cjs
