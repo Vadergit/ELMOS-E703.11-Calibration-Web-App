@@ -1147,7 +1147,7 @@ const ELMOS_GUIDED=(()=>{
   moveTo('nvmMsg',message.classList.contains('error')||busy||(!ready&&message.classList.contains('warn'))?alerts:details);
   moveTo('nvmOutputAdvisory',alerts);
   const recheckMsg=$('nvmRecheckMsg');
-  const urgent=recheckMsg.classList.contains('error')||(!ready&&s.nvmPlanPrepared&&!busy);
+  const urgent=recheckMsg.classList.contains('error')||(!ready&&s.nvmPlanPrepared&&!busy)||!$('nvmPendingCheck')?.hidden||($('nvmRecoveryAction')&&!$('nvmRecoveryAction').hidden);
   moveTo('nvmRecheckActions',urgent?recovery:recheck);
   moveTo('nvmRecheckMsg',urgent?recovery:recheck);
   alerts.hidden=!Array.from(alerts.children).some(el=>!el.hidden);
@@ -1432,6 +1432,14 @@ const ELMOS_GUIDED=(()=>{
   else {goto(4);msg('Messpunkte und AFE wiederhergestellt. DSP und NVM-Freigabe werden neu geprüft.','success');}
   return true;
   }
+ }
+ function goToRecoveryStep(kind){
+  if(!mode||nextSensorPending||fixedFitBusy||state().nvmBusy||state().connectionBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return false;
+  if(kind==='connection'){if(!connectionOpen)openConnectionPanel();return true;}
+  if(connectionOpen)return false;
+  const targets={afe:3,fit:5,dsp:6,output:7};
+  if(!Object.prototype.hasOwnProperty.call(targets,kind)||(kind!=='output'&&task!=='calibration'))return false;
+  goto(targets[kind]);msg('Gezielte Fehlerbehebung: bisher gültige Messpunkte bleiben erhalten. Nur betroffene Prüfungen wiederholen.','warn');return true;
  }
  function goto(n){
   if(window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
@@ -1875,7 +1883,7 @@ const ELMOS_GUIDED=(()=>{
   if(n===5&&count<2)return false;
   goto(n);return stage===n;
  }
- return {init,open,close,openModularStage,recoveryState,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
+ return {init,open,close,openModularStage,goToRecoveryStep,recoveryState,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
 })();
 if(typeof window!=='undefined')window.ELMOS_GUIDED=ELMOS_GUIDED;
 if(typeof document!=='undefined'){
