@@ -3626,10 +3626,12 @@ if(typeof document!=='undefined') (function UI(){
   return /^# I2C ACCESS ADDR=[0-9A-F]{2} RAM_ENABLE=0 COLD_START=1$/m.test(reply.trim());
  }
  async function connectPendingNvmReadOnly(){
-  if(!st.port||!st.readerAlive||!st.programmerConfirmed||st.closing||st.calTask||st.writing||st.nvmWorking||st.adapterKind!=='bridge'||st.iface!=='plc'||st.port.transport==='ble')throw Error('NVM-Recovery benötigt freien ESP32-C3 USB-/1-Wire-Zugriff. Kein Neustart.');
+  if(!st.port||!st.readerAlive||!st.programmerConfirmed||st.closing||st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.adapterKind!=='bridge'||st.iface!=='plc'||st.port.transport==='ble')throw Error('NVM-Recovery benötigt freien ESP32-C3 USB-/1-Wire-Zugriff. Kein Neustart.');
   const port=st.port,session=st.sessionIndex;
   const guard=()=>{if(st.port!==port||st.sessionIndex!==session||st.closing||!st.readerAlive)throw Error('USB-Sitzung geändert.');};
-  st.manualLivePause=true;stabilityReconnectHold=true;stopLive();cancelAutoReconnect();st.bridgeColdStart=null;st.plcAddressVerified=false;
+  st.manualLivePause=true;stabilityReconnectHold=true;stopLive();cancelAutoReconnect();st.bridgeColdStart=null;st.plcAddressVerified=false;st.reinitRunning=true;renderStatus();
+  try{
+  if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});guard();
   st.bridgeSinglePin=!!st.bridgePlcIo&&$('plcGpio4Mode').checked;
   if(!nvmSessionBetaSupported())throw Error('Recovery: ESP32-C3 GPIO4 USB mit Firmware v0.41 oder v0.41.3 erforderlich. Kein Neustart.');
   await exchange('PLC IO '+st.bridgePlcIo);
@@ -3645,6 +3647,7 @@ if(typeof document!=='undefined') (function UI(){
    }catch(e){last=e;st.chip=false;st.uid=null;st.plcAddressVerified=false;}
   }
   throw Error('NVM-Recovery: kein bestätigter lesender Zugriff. Kein Power-Cycle ausgeführt. '+(last?.message||''));
+  }finally{st.reinitRunning=false;renderStatus();}
  }
  async function connectBridgeChip({autoProbe=false,directI2c=false}={}){
   st.bridgeRxNote='';
@@ -7154,7 +7157,25 @@ if(typeof document!=='undefined') (function UI(){
     persistNvmPending(uid,null);st.calImage=null;st.manualLivePause=wasManualPause;stabilityReconnectHold=false;
     show('nvmRecheckMsg','Original-NVM zweimal vollständig bestätigt. Kein persistenter Unterschied. Verbindung & NVM-Freigabe erneut prüfen; Messpunkte bleiben erhalten.','success');
    }else if(evidence.classification==='target'&&evidence.crc8&&evidence.crc16){
-    show('nvmRecheckMsg','Ziel-NVM zweimal bestätigt. Nicht erneut schreiben! Abschluss-/Archivprüfung und elektrischen Ausgang separat klären. Diagnose wurde exportiert.','warn');
+    if(record.beforeBoot&&['restore','output','alarm','calibration'].includes(record.operation)){
+     api.verifyTarget(CAL,original,record.target,{allowTimedOneWire:record.allowTimedOneWire===true});
+     const status=await readReg(0x46),boot=await bootSnapshot();guard();
+     if(await readCalibrationUid()!==uid||!sameBoot(record.beforeBoot,boot)||(status&0x004F)!==0)throw Error('Ziel-NVM stimmt, aber Bootregister oder gesperrter NVM-Controller sind nicht bestätigt. Kein Neustart.');
+     const receipt={schema:'ELMOS-NVM-RECOVERY-RECEIPT-v1',uid,original:record.original,target:second,at:new Date().toISOString(),operation:record.operation,archiveId:record.archiveId||null,crc8:true,crc16:true,bootVerified:true,physicalVerification:false};
+     const receiptKey='elmos-dev-nvm-receipt-v1:'+uid,receiptRaw=JSON.stringify(receipt);
+     localStorage.setItem(receiptKey,receiptRaw);if(localStorage.getItem(receiptKey)!==receiptRaw)throw Error('Recovery-Abschluss konnte nicht dauerhaft gesichert werden.');
+     const saved=JSON.stringify({id:uid,words:second,ts:receipt.at,restore:record.operation==='restore',calibration:record.operation==='calibration',recovered:true,physicalVerification:false});
+     lsSet('elmos8-last-program',saved);if(lsGet('elmos8-last-program')!==saved)throw Error('Verifizierter NVM-Abschluss konnte nicht dauerhaft gespeichert werden.');
+     let archiveSaved=false;
+     const archive=window.ELMOS_ARCHIVE;
+     if(record.archiveId&&archive?.active&&archive.current?.id===record.archiveId&&archive.current?.chipUID===uid){try{archiveSaved=!!await archive.event('nvm_after',{uid,words:second,crc16:second[63],verified:true,operation:record.operation,recovered:true});}catch(e){evidence.archiveError=String(e.message||e);}}
+     guard();if(await readCalibrationUid()!==uid)throw Error('Sensor während Abschluss geändert.');
+     persistNvmPending(uid,null);st.calImage=null;st.restorePlan=null;st.outputOnlyPlan=null;st.alarmOnlyPlan=null;st.calibrationRamWorkspace=null;st.calibrationPreflight=null;st.temperatureBaseline=null;
+     st.nvmBackup=second.slice();st.nvmBackupVerified=true;st.nvmDone=true;st.postBootProof=null;st.programmedSnapshot={session,data:{at:receipt.at,uid,nvm:{words:second.slice(),crc8Validated:true,crc16Validated:true}}};
+     evidence.finalized=true;evidence.archiveSaved=archiveSaved;stabilityReconnectHold=false;st.manualLivePause=wasManualPause;
+     const message='Ziel-NVM vollständig verifiziert. Kein erneutes Schreiben. '+(archiveSaved?'Archiv aktualisiert. ':'Recovery-Beleg lokal gesichert; ursprüngliches Abgleicharchiv separat prüfen. ')+'Kaltstart und elektrische Ausgangsprüfung sind noch erforderlich.';
+     show('nvmRecheckMsg',message,'success');show('connMsg',message,'warn');nvmWriteFeedback(message,'warn');
+    }else show('nvmRecheckMsg','Ziel-NVM zweimal bestätigt. Älteres Journal ohne Bootnachweis: nicht erneut schreiben; Diagnose exportiert. Abschluss separat prüfen.','warn');
    }else{
     show('nvmRecheckMsg','NVM-Zustand: '+evidence.classification+'. Kein Neustart und keine erneute Programmierung. Original, Ziel und beide Lesungen im Diagnoseexport sichern.','error');
    }
@@ -7374,7 +7395,7 @@ if(typeof document!=='undefined') (function UI(){
    }
    // Journal must be durable before ARM or the first persistent command.
    if(nvmSessionBetaSupported()&&st.calImage.changes.length){
-    persistNvmPending(id,{schema:1,uid:id,original:initial.slice(),target:modified.slice(),operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',at:new Date().toISOString()});
+    persistNvmPending(id,{schema:1,uid:id,original:initial.slice(),target:modified.slice(),operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',at:new Date().toISOString(),beforeBoot:{...beforeBoot},archiveId:window.ELMOS_ARCHIVE?.current?.id||null,allowTimedOneWire:!!(!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true)});
     st.nvmPendingActive={port:writePort,session:writeSession,uid:id};
    }
    // Only USER region access is authorized; NEVER unlock factory calibration area.
