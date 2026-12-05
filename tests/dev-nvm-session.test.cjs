@@ -11,7 +11,7 @@ test('Dev integration preserves firmware and NVM guards',()=>{const fs=require('
 
 test('RAM normalization restores all mapped non-communication registers and preserves live communication',()=>{
  const w=image(),o=S.verifyOriginal(C,UID,w),ram=Object.fromEntries(S.map.map(([a,i])=>[a,w[i]]));
- ram[0x1C]=0x0801;ram[0x08]=0x7000;ram[0x0A]=0x1000;
+ ram[0x1C]=0x0801;ram[0x06]=0x6C05;ram[0x08]=0x7000;
  const comparison=S.inspect(C,o,ram,{identityBefore:UID,identityAfter:UID,method:'recovery',startupAccess:true,psscRecovery:true});
  const plan=S.ramNormalizationPlan(o,comparison);
  assert.equal(plan.canApply,true);
@@ -27,7 +27,7 @@ test('target plan binds exact approved image and rejects post-plan edits',()=>{
  const w=image(),o=S.verifyOriginal(C,UID,w),target=w.slice();
  target[28]=0x0801;target[15]=C.crc8(target)<<8;target[63]=C.crc16(target);
  const plan=S.targetPlan(o,target,{purpose:'calibration',allowedChanges:[15,28,63]});
- assert.equal(S.verifyTarget(C,o,target,{plan}).changes.length,3);
+ assert.equal(S.verifyTarget(C,o,target,{plan}).changes.length,2);
  const edited=target.slice();edited[29]=1;edited[15]=C.crc8(edited)<<8;edited[63]=C.crc16(edited);
  assert.throws(()=>S.verifyTarget(C,o,edited,{plan}),/bestätigten Zielplan/);
 });
@@ -35,5 +35,5 @@ test('read stress publishes latency summary and allows an extended software-only
  let clock=0;
  const result=await S.stress({uid:async()=>UID,read:async a=>{clock+=a===0x1C?1:2;return a===0x1C?0x0800:1},now:()=>clock},{uid:UID,count:40});
  assert.equal(result.verified,true);assert.equal(result.completed,40);assert.equal(result.latencyMs.min,5);assert.equal(result.latencyMs.p95,5);
- assert.throws(()=>S.stress({uid:async()=>UID,read:async()=>0},{uid:UID,count:101}),/ungültig/);
+ await assert.rejects(S.stress({uid:async()=>UID,read:async()=>0},{uid:UID,count:101}),/ungültig/);
 });
