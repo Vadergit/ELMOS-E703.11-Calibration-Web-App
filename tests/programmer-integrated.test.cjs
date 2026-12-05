@@ -7,7 +7,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 test('programmer is a settings action, not a new window',()=>{
  const html=read('index.html');
  assert.match(html,/<button[^>]+id="programmerOpen"/);
- assert.match(html,/programmer-integrated\.js\?v=6/);
+ assert.match(html,/programmer-integrated\.js\?v=[0-9]+[\w.-]*(?:&amp;|")/);
  assert.doesNotMatch(html,/<a href="firmware-update\.html"[^>]*class="settings-resource-link"/);
 });
 test('exclusive firmware handover closes original port before installer and restores same port',()=>{
@@ -145,7 +145,10 @@ test('visible patch version and installer cache key advanced',()=>{
  assert.ok(version);
  assert.ok(Number(version.split('.')[2])>=349);
  assert.ok(html.includes('E703.11 · PSSC · v'+version));
- assert.ok(html.includes('programmer-integrated.js?v=6&amp;release='+version));
+ const installer=html.match(/<script\b[^>]*src="(programmer-integrated\.js\?[^"]+)"/);
+ assert.ok(installer);
+ const params=new URLSearchParams(installer[1].split('?')[1].replaceAll('&amp;','&'));
+ assert.ok(params.get('v'));assert.equal(params.get('release'),version);
 });
 
 test('completed flash with missing USB port explicitly instructs physical USB power cycle, not another flash',()=>{
@@ -209,7 +212,7 @@ test('SSC Recovery dialog pauses Auto-Connect before acquiring the serial lease'
  const evaluate=new Function('open','enabled','leased','busy',`
  const $=id=>({open:id==='sscRecoveryDialog'&&open});const st={port:{},programmerConfirmed:true};
  const stabilityReconnectHold=false,programmerBusy=busy,programmerViewOpen=false,recoveryNeedsRefresh=false,uiReady=true,autoReconnectEnabled=enabled,autoReconnectSuppressed=false,demoEnabled=false;
- const recoveryBlocked=()=>leased,programmerAwaitingFirmware=()=>false,webSerialAvailable=()=>true;
+ const recoveryBlocked=()=>leased,programmerAwaitingFirmware=()=>false,webSerialAvailable=()=>true,preferredTransport=()=> 'usb';
  ${app.slice(start,end)};return mayAutoReconnect();`);
  assert.equal(evaluate(false,true,false,false),true);
  assert.equal(evaluate(true,true,false,false),false);
@@ -227,7 +230,7 @@ test('ESP32 v0.31 is selectable in both installers with a complete checked relea
  const js=read('programmer-integrated.js');
  const standalone=read('firmware-update.html');
  const manifest=JSON.parse(read(folder+'manifest.json'));
- assert.match(read('index.html'),/programmer-integrated\.js\?v=6[^"]*firmware=031/);
+ assert.match(read('index.html'),/programmer-integrated\.js\?[^\"]*firmware=041/);
  assert.match(js,/'0\.31':'v0\.31-combined'/);
  assert.match(js,/espReleaseAvailable\('0\.31'\)/);
  assert.ok(standalone.includes('manifest="'+folder+'manifest.json"'));
@@ -258,10 +261,10 @@ test('post-calibration restart selects a requested rate and binds the R5 proof t
  }
 });
 
-test('ESP32 v0.31 is preferred in both installers, with older releases as fallbacks',()=>{
+test('ESP32 v0.41 is preferred in both installers, with v0.36 and v0.31 as fallbacks',()=>{
  const js=read('programmer-integrated.js'),html=read('firmware-update.html');
  for(const source of [js,html]){
-  assert.ok(source.includes("const standard=oneWireReady?'0.31':ready?'0.29':'0.28'"));
+  assert.ok(source.includes("const standard=ble41Ready?'0.41':ble36Ready?'0.36':oneWireReady?'0.31':ready?'0.29':'0.28'"));
  }
  assert.match(js,/v0\.31 · Standard \(One-Wire-Kaltstart\)/);
  assert.match(js,/version\.value=standard/);
@@ -270,15 +273,12 @@ test('ESP32 v0.31 is preferred in both installers, with older releases as fallba
 });
 
 
-test('optional ESP32 advanced tap wiring is documented in both installers',()=>{
+test('GPIO4 diagnostics require no additional tap wiring in either installer',()=>{
  const js=read('programmer-integrated.js'),html=read('firmware-update.html');
  for(const source of [js,html]){
-  assert.equal((source.match(/class="advanced-programmer-switch"/g)||[]).length,1);
-  assert.match(source,/type="checkbox" role="switch" aria-label="Advanced Programmer/);
-  assert.doesNotMatch(source,/role="switch"[^>]*\bchecked\b/);
-  assert.match(source,/GPIO3<\/th><td>Über 1 kΩ an GPIO4/);
-  assert.match(source,/\.advanced-programmer-only\{display:none\}/);
-  assert.match(source,/input:checked\) tr\.advanced-programmer-only\{display:table-row\}/);
-  assert.match(source,/plc-diagnostic-lab-advanced\.html/);
+  assert.doesNotMatch(source,/class="advanced-programmer-switch"/);
+  assert.doesNotMatch(source,/GPIO3<\/th><td>Über 1 kΩ an GPIO4/);
+  assert.match(source,/href="plc-signal-logger\.html"/);
+  assert.match(source,/GPIO4/);
  }
 });
