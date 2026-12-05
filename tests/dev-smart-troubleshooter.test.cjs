@@ -106,3 +106,19 @@ test('Dev Smart USB hands off to exclusive R5 only after current safety gates, w
  assert.match(handoff,/window.confirm/);assert.match(handoff,/consent/);assert.match(handoff,/host\(\).openR5/);assert.doesNotMatch(handoff,/command\(|REPAIR PLAN|REPAIR START/);
  assert.match(r,/uid===hostBridge\?\.forbiddenUid\?\.\(\)/);assert.match(a,/command.split\(' '\)\[1\]===smartR5ReferenceUid/);
 });
+
+test('Main compact troubleshooter keeps consent and optional diagnostics, with one GPIO4 trace',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const ui=fs.readFileSync(path.join(__dirname,'../smart-troubleshooter.js'),'utf8');
+ assert.ok(ui.includes('Erweiterte Einstellungen (optional)'));
+ assert.ok(ui.includes("el('consent').checked"));
+ assert.ok(ui.includes("el('settings').open=false"));
+ assert.ok(ui.includes("el('reference').value='no'"));
+ assert.ok(ui.includes("el('trace').checked=true"));
+ assert.ok(ui.includes("el('measure').checked=false"));
+ assert.ok(ui.includes('report.input.manualMeasurement'));
+ assert.equal((ui.match(/command\('PLC LAB HS RUN 2'/g)||[]).length,1);
+ assert.ok(ui.includes("host().openR5(report?.reference?.uid||null)"));
+ assert.ok(ui.includes("command('NVM DISARM'"));
+ assert.ok(ui.includes("if(b.skipped||b.cancelled||stop)"));
+});
