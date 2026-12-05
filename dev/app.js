@@ -3164,6 +3164,8 @@ if(typeof document!=='undefined') (function UI(){
   if(st.port?.transport==='ble')return 'Sensor-Recovery benötigt USB.';
   const deny=(code,message)=>({allowed:false,code,message});
   if(demoEnabled)return deny('demo','SSC Recovery ist im Demo-Modus nicht verfügbar.');
+  if(hasUnresolvedNvmJournal())return deny('journal','Offenes NVM-Schreibjournal. Zuerst lesend klären.');
+  if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return deny('arm','NVM-Sperre nicht bestätigt. Programmer neu starten.');
   if(!st.port||!st.readerAlive)return deny('no-usb','ESP32-C3 SuperMini zuerst mit dem Kalibrierassistenten verbinden.');
   if(st.adapterKind!=='bridge'||st.bridgeBoard==='Arduino Pro Micro')return deny('unsupported','SSC Recovery wird aktuell nur mit ESP32-C3 SuperMini unterstützt, nicht mit SSP3 oder Pro Micro.');
   if(programmerBusy||recoveryBlocked())return deny('busy','Recovery oder Programmer-Vorgang läuft bereits.');
@@ -3206,7 +3208,10 @@ if(typeof document!=='undefined') (function UI(){
      if(st.chip||st.readOnlySensor)throw Error('Kommunikation bereits aufgebaut – keine Recovery nötig.');
      lease.entered=true;recoveryRetryProof=null;
     }
-    if(/^REPAIR [0-9A-F]{12} [0-9A-F]{4}$/.test(command)){lease.repairSent=true;recoveryRetryProof=null;}
+    if(/^REPAIR [0-9A-F]{12} [0-9A-F]{4}$/.test(command)){
+     if(hasUnresolvedNvmJournal()||command.split(' ')[1]===smartR5ReferenceUid)throw Error('Reparatur gesperrt: offenes NVM-Journal oder Referenzsensor.');
+     lease.repairSent=true;recoveryRetryProof=null;
+    }
     const writer=physical.writable.getWriter();try{await writer.write(bytes)}finally{writer.releaseLock()}
    }});
    recoveryLease=lease;recoveryAcquiring=false;
@@ -3299,6 +3304,26 @@ if(typeof document!=='undefined') (function UI(){
   if(pending)await pending.catch(()=>{});
   return smartEligibility();
  }
+ let smartR5ReferenceUid=null;
+ function smartR5Eligibility(){
+  if(hasUnresolvedNvmJournal())return 'Offener NVM-Schreibzustand: zuerst lesend klären. Kein R5-Neustart.';
+  if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre unklar. ESP32 neu starten und USB neu verbinden.';
+  if(!st.sensorPowerEnabled||!st.bridgeSinglePin||st.iface!=='plc')return 'R5 benötigt freigegebenen GPIO10-Lastschalter und PLC/GPIO4.';
+  if(shouldConfirmPageLeave(st))return 'Aktiven Abgleich zuerst sicher speichern.';
+  const result=recoveryEligibility();
+  return result.allowed?'':result.message;
+ }
+ function smartOpenR5(referenceUid){
+  const reason=smartR5Eligibility();if(reason)throw Error(reason);
+  if(!$('smartTroubleshooterDialog')?.open)throw Error('Geführte Problemlösung nicht geöffnet.');
+  smartR5ReferenceUid=/^002[0-7][0-9A-F]{8}$/.test(referenceUid||'')?referenceUid:null;
+  // Reserve the recovery UI before the smart dialog closes. Both leases
+  // remain mutually exclusive; closing never reconnects the physical port.
+  openSscRecovery();
+  if(!$('sscRecoveryDialog')?.open){smartR5ReferenceUid=null;throw Error('R5-Ansicht konnte nicht geöffnet werden.');}
+  $('smartTroubleshooterDialog').close();
+  return true;
+ }
  function smartResumeAfterClose(){
   renderStatus();
   if(!st.chip&&!st.readOnlySensor&&!recoveryBlocked())scheduleAutoReconnect();
@@ -3352,7 +3377,7 @@ if(typeof document!=='undefined') (function UI(){
    }};
   }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(wasLive&&st.chip&&!st.manualLivePause)startLive();throw e}
  }
- window.ELMOS_SMART_USB=Object.freeze({validateOriginal(uid,hexWords){return window.ELMOS_NVM_SESSION.verifyOriginal(CAL,uid,hexWords.map(x=>parseInt(x,16)));},inspectOriginal(original,ram,options){return window.ELMOS_NVM_SESSION.inspect(CAL,original,ram,options);},eligibility:smartEligibility,pauseForOpen:smartPauseForOpen,resumeAfterClose:smartResumeAfterClose,acquire:acquireSmartTroubleshooter,verifyNvm(hexWords){const w=hexWords.map(x=>parseInt(x,16));if(w.length!==64||w.some(x=>!Number.isInteger(x)||x<0||x>65535))throw Error('Ungültiges NVM-Abbild');return {crc8:CAL.crc8(w)===(w[15]>>>8),crc16:CAL.crc16(w)===w[63],startup:CAL.oneWireStartupStatus(w)};}});
+ window.ELMOS_SMART_USB=Object.freeze({validateOriginal(uid,hexWords){return window.ELMOS_NVM_SESSION.verifyOriginal(CAL,uid,hexWords.map(x=>parseInt(x,16)));},inspectOriginal(original,ram,options){return window.ELMOS_NVM_SESSION.inspect(CAL,original,ram,options);},eligibility:smartEligibility,r5Eligibility:smartR5Eligibility,openR5:smartOpenR5,pauseForOpen:smartPauseForOpen,resumeAfterClose:smartResumeAfterClose,acquire:acquireSmartTroubleshooter,verifyNvm(hexWords){const w=hexWords.map(x=>parseInt(x,16));if(w.length!==64||w.some(x=>!Number.isInteger(x)||x<0||x>65535))throw Error('Ungültiges NVM-Abbild');return {crc8:CAL.crc8(w)===(w[15]>>>8),crc16:CAL.crc16(w)===w[63],startup:CAL.oneWireStartupStatus(w)};}});
 
  function recoveryReceive(bytes){
   const l=recoveryLease;if(!l)return false;
@@ -3374,11 +3399,11 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=main8" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=beta7p" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
-    dialog.close();recoveryManualRequest=null;recoveryRetryProof=null;$('sscRecoveryOverride').disabled=false;$('sscRecoveryOverride').textContent='Instabile Verbindung für Recovery freigeben';
+    dialog.close();smartR5ReferenceUid=null;recoveryManualRequest=null;recoveryRetryProof=null;$('sscRecoveryOverride').disabled=false;$('sscRecoveryOverride').textContent='Instabile Verbindung für Recovery freigeben';
     if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive){st.iface='plc';$('iface').value='plc';lsSet('elmos8-iface','plc');await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}}
     if(st.chip&&!st.manualLivePause)startLive();else if(!st.chip||!st.uid?.hex)scheduleAutoReconnect();renderStatus();
    };
@@ -3397,7 +3422,7 @@ if(typeof document!=='undefined') (function UI(){
   // probe finish normally; its finally block cannot schedule another one.
   cancelAutoReconnect();renderStatus();
  }
- window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
+ window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,forbiddenUid:()=>smartR5ReferenceUid,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ssc-recovery]');if(b){e.preventDefault();openSscRecovery();}});
 
  async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;if(recoveryReceive(value))continue;let txt=new TextDecoder().decode(value);if(!hideBlePinReply)rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){

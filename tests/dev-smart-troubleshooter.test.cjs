@@ -95,3 +95,14 @@ test('cookie profile study ranks repeated verified trials without NVM commands',
 
  test('malformed RAM recovery flag rejected and unexpected UID stops starts',async()=>{assert.equal(C.parseAccess('# PLC ACCESS ADDR=6C BAUD=100000\n:\n'),null);const calls=[];await assert.rejects(()=>C.diagnose({note(){},async command(x){calls.push(x);return x.startsWith('PLC_BAUD')?'# PLC BAUD\n:\n':x==='PLC START'?'# PLC ACCESS ADDR=6C RAM_RECOVERY=0 BAUD=100000\n:\n':x==='PLC_UID 100000'?'# E70311 UID=002199995678\n:\n':'# OK\n:\n';}},{cold:true,expectedUid:'002112345678'}),/Unerwartete Sensor-UID/);assert.equal(calls.filter(x=>x==='PLC START').length,1);assert.ok(!calls.some(x=>x.includes('RECOVER')));});
  test('profile study rejects syntactically valid but impossible UID',async()=>{await assert.rejects(()=>C.studyCookieProfiles({},'123456789ABC'),/ungültig/);});
+
+test('Dev Smart USB hands off to exclusive R5 only after current safety gates, without automatic repair',()=>{
+ const fs=require('node:fs'),p=require('node:path'),read=n=>fs.readFileSync(p.join(__dirname,'../dev',n),'utf8');
+ const a=read('app.js'),u=read('smart-troubleshooter.js'),r=read('recovery.html');
+ const gate=a.slice(a.indexOf(' function smartR5Eligibility'),a.indexOf(' function smartResumeAfterClose'));
+ assert.match(gate,/hasUnresolvedNvmJournal/);assert.match(gate,/recoveryEligibility\(\)/);assert.match(gate,/shouldConfirmPageLeave/);assert.match(gate,/st.sensorPowerEnabled/);
+ assert.ok(gate.indexOf('openSscRecovery()')<gate.indexOf("$('smartTroubleshooterDialog').close()"));
+ const handoff=u.slice(u.indexOf('function openR5'),u.indexOf('function ask'));
+ assert.match(handoff,/window.confirm/);assert.match(handoff,/consent/);assert.match(handoff,/host\(\).openR5/);assert.doesNotMatch(handoff,/command\(|REPAIR PLAN|REPAIR START/);
+ assert.match(r,/uid===hostBridge\?\.forbiddenUid\?\.\(\)/);assert.match(a,/command.split\(' '\)\[1\]===smartR5ReferenceUid/);
+});
