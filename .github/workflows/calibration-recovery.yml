@@ -18,6 +18,12 @@ jobs:
           node --check beta-runtime/app.js
           node --check guided.js
           node --check home-navigation.js
+          node --check dev/app.js
+          node --check dev/guided.js
+          node --check dev/guided-auto-afe.js
+          node --check dev/calibration-recovery.js
+          node --check dev/home-navigation.js
+          node --test tests/dev-recovery-entrypoints.test.cjs
           node --test tests/calibration-recovery.test.cjs tests/calibration-recovery-ui.test.cjs tests/home-navigation.test.cjs
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium

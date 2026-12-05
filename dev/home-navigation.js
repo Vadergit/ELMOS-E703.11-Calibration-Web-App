@@ -153,7 +153,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
    // Also clear classic-mode calibration points: the guided view may have
    // been closed while the same sensor's archive session stayed active.
    if(guided()?.hasUnfinishedTask?.()||abortedType==='calibration'||abortedType==='output')
-    await api()?.clearHomeDraft?.();
+    await api()?.clearHomeDraft?.({preserveRecovery:saveRecovery});
    return targetView==='classic'?classicNow():homeNow();
   }catch(error){
    if(status){status.hidden=false;status.textContent='Rückkehr nicht möglich: '+String(error.message||error)}

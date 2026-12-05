@@ -832,7 +832,7 @@ const ELMOS_GUIDED=(()=>{
   pendingCapture=window.setInterval(()=>{
    if(!mode||stage!==4||ticks++>200){window.clearInterval(pendingCapture);pendingCapture=null;return}
    const record=pointRecord(target);
-   if(!record||record.at===old)return;
+   if(!record||record.at===old||state().capturePending)return;
    window.clearInterval(pendingCapture);pendingCapture=null;
    // Acknowledge only measurements confirmed by the existing capture workflow.
    latestCapture={index:target.index,at:record.at};
@@ -1161,7 +1161,7 @@ const ELMOS_GUIDED=(()=>{
   if(!tile)return;
   const info=s.chip&&!s.points.length?window.ELMOS_GUIDED_API?.recoveryCheckpointInfo?.():null;
   const title=info?'Abgleich wieder aufnehmen':'Sensor neu abgleichen';
-  const detail=info?((info.count?info.count+(info.total?' / '+info.total:'')+' Messpunkte gesichert':'AFE-Zwischenstand gesichert')+' · '+(steps[info.stage]?.[1]||'Messpunkte')+' · Sensor '+info.uid+' · prüfen und fortsetzen.'):'Geführte Kalibrierung von AFE bis NVM.';
+  const detail=info?((info.count?info.count+(info.total?' / '+info.total:'')+' Messpunkte gesichert':'AFE-Zwischenstand gesichert')+' · '+(steps[info.stage]?.[0]||'Messpunkte')+' · Sensor '+info.uid+' · prüfen und fortsetzen.'):'Geführte Kalibrierung von AFE bis NVM.';
   if(tile.querySelector('strong').textContent!==title)tile.querySelector('strong').textContent=title;
   if(tile.querySelector('small').textContent!==detail)tile.querySelector('small').textContent=detail;
   tile.querySelector('.gw-choice-icon').textContent=info?'↻':'◉';
@@ -1390,7 +1390,7 @@ const ELMOS_GUIDED=(()=>{
   if(!dialog)return false;
   $('guidedRecoveryUid').textContent=latest.body.hardwareUid;
   $('guidedRecoveryDate').textContent=new Date(latest.body.savedAt).toLocaleString('de-CH');
-  $('guidedRecoveryProgress').textContent=(draft?.points?.length||0)+' / '+(p?.total??'–');
+  $('guidedRecoveryProgress').textContent=(draft?.points?.length||0)+' / '+(p?.total??'–')+' · '+(steps[Number(snapshot.guided?.stage)]?.[0]||'Messpunkte');
   $('guidedRecoveryResume').disabled=!!unverified||!p||!Array.isArray(draft?.points);
   const status=$('guidedRecoveryStatus'),resume=$('guidedRecoveryResume'),fresh=$('guidedRecoveryNew'),cancel=$('guidedRecoveryCancel');
   const available=!resume.disabled;
@@ -1457,7 +1457,8 @@ const ELMOS_GUIDED=(()=>{
    goto(4);msg('AFE und Messprofil wiederhergestellt und rückgelesen. Mit dem ersten Messpunkt fortfahren.','success');return true;
   }
   visited=new Set([0,1,2,3,4]);selectedPoint=Math.max(0,plan.points.findIndex(point=>!pointRecord(point)));
-  if(Number(snapshot.guided.stage)>=5&&plan.points.every(point=>pointRecord(point))&&state().calibrationReady){
+  const targetStage=R.resumeStage({stage:snapshot.guided.stage,complete:plan.points.every(point=>pointRecord(point))&&state().calibrationReady,pointCount:state().points.length});
+  if(targetStage===5){
    visited.add(5);goto(5);
    if(Number(snapshot.guided.stage)>=6){
     report('Koeffizienten aus gesicherten Messpunkten neu berechnen und im RAM rücklesen …');

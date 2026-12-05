@@ -1657,8 +1657,12 @@ if(typeof document!=='undefined') (function UI(){
   let draftError=null;
   try{
    if(!demoEnabled&&st.uid?.hex){
-    lsSet(checkpointKey(st.uid.hex),'');
-    if(st.calpoints.length)saveCalibrationCheckpoint();
+    if(st.calpoints.length)saveCalibrationCheckpoint({...window.ELMOS_GUIDED?.recoveryState?.(),stage:4});
+    else{
+     const previous=storedCalibrationCheckpoint(st.uid.hex);
+     if(previous?.guided?.plan&&activePreflight())persistCalibrationDraft({...previous,points:[],guided:{...previous.guided,stage:4},at:new Date().toISOString()});
+     else discardLocalRecovery(st.uid.hex,'points-invalidated');
+    }
    }
   }catch(error){draftError=error;}
   refreshPoints();
@@ -1755,7 +1759,8 @@ if(typeof document!=='undefined') (function UI(){
   }finally{st.calTask=false;if(resume&&same())startLive();renderStatus();}
  }
  function saveCalibrationCheckpoint(guidedOverride=null){
-  if(demoEnabled||!st.uid?.hex||!st.calpoints.length||st.nvmDone||!activePreflight())return;
+  if(demoEnabled)return true;
+  if(!st.uid?.hex||!st.calpoints.length||st.nvmDone||!activePreflight())throw Error('Aktueller Messpunkt kann nicht gesichert werden: UID oder NVM-/Messprofil-Vorabprüfung fehlt.');
   const proof=activePreflight();
   const draft={version:1,uid:proof.uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points:structuredClone(st.calpoints),at:new Date().toISOString(),
    guided:guidedOverride||(window.ELMOS_GUIDED?.isOpen?.()?window.ELMOS_GUIDED.recoveryState():null),uiSettings:recoveryUiSettings(),
@@ -2038,7 +2043,8 @@ if(typeof document!=='undefined') (function UI(){
  function discardCalibrationCheckpoint(){
   const uid=st.uid?.hex;
   if(!uid||!window.confirm('Gesicherten Messpunktentwurf für diesen Sensor ausdrücklich verwerfen?'))return;
-  lsSet(checkpointKey(uid),'');st.calibrationPreflight=null;erasePoints();
+  try{discardLocalRecovery(uid);}catch(error){show('calPreflightStatus',error.message,'error');return;}
+  st.calibrationPreflight=null;erasePoints();
   show('calPreflightStatus','Entwurf verworfen; Vorabprüfung wird wiederholt.','warn');
  }
  function assertPreflightForFit(){
@@ -5611,9 +5617,10 @@ if(typeof document!=='undefined') (function UI(){
    if(!Number.isFinite(temperature)||temperature< -40||temperature>125)throw Error('Referenztemperatur ausserhalb −40 bis 125 °C');
    await window.ELMOS_ARCHIVE?.ensureCalibration();
    demoPort?.setReference(p,temperature);
+   const capturePort=st.port,captureSession=st.sessionIndex,captureUid=st.uid?.hex;
    const samples=await measureCalibrationSamples(name);
+   if(!st.chip||st.closing||st.port!==capturePort||st.sessionIndex!==captureSession||st.uid?.hex!==captureUid)throw Error('Sensorverbindung während Messpunktaufnahme geändert. Messpunkt nicht übernommen.');
    const record={kind:which,name,pressure:p,temperature,...samples,at,gains:{...st.staged},unit:pressureUnit()};
-   st.points[which]={v:record.adc_s,pressure:p,unit:record.unit,name,gains:{...st.staged},at};
    addCalPoint(record);
    await window.ELMOS_ARCHIVE?.event('calibration_point',{point:record,AFE:{...st.staged},supply:archiveVoltages()});
    refreshPoints()
@@ -5684,13 +5691,18 @@ if(typeof document!=='undefined') (function UI(){
  }
  function addCalPoint(x){
   if(!Number.isFinite(x.adc_s)||!Number.isFinite(x.adc_t)||!Number.isFinite(x.pressure)||!Number.isFinite(x.temperature))throw Error('ADC_S/ADC_T oder Referenz fehlt');
+  const previousPoints=st.calpoints.slice();
   if(x.kind==='lo'||x.kind==='hi')st.calpoints=st.calpoints.filter(p=>p.kind!==x.kind);
   else st.calpoints=st.calpoints.filter(p=>!(p.kind==='extra'&&p.slot===x.slot));
   x.temperatureUid=st.uid?.hex||null;
   x.temperatureDisplaySource=pressureOnlyCalibration()?'internal':selectedTemperatureSource();
   x.temperatureCfgEn=st.regs[4]??null;
-  st.nvmDone=false;st.calpoints.push(x);invalidateCalculation('Messpunkte geändert. DSP-Koeffizienten erneut berechnen.');
-  saveCalibrationCheckpoint();
+  st.nvmDone=false;st.calpoints.push(x);
+  // Persist the complete current point set before publishing any success or advancing the UI.
+  try{saveCalibrationCheckpoint();}
+  catch(error){st.calpoints=previousPoints;throw error;}
+  if(x.kind==='lo'||x.kind==='hi')st.points[x.kind]={v:x.adc_s,pressure:x.pressure,unit:x.unit,name:x.name,gains:{...x.gains},at:x.at};
+  invalidateCalculation('Messpunkte geändert. DSP-Koeffizienten erneut berechnen.');
   renderCalPoints()
  }
  async function captureCalPoint(slot){
@@ -5706,7 +5718,9 @@ if(typeof document!=='undefined') (function UI(){
    const name=$('calExtra'+slot+'Name').value.trim()||'Messpunkt '+(slot+1);
    await window.ELMOS_ARCHIVE?.ensureCalibration();
    demoPort?.setReference(pr,t);
+   const capturePort=st.port,captureSession=st.sessionIndex,captureUid=st.uid?.hex;
    const samples=await measureCalibrationSamples(name);
+   if(!st.chip||st.closing||st.port!==capturePort||st.sessionIndex!==captureSession||st.uid?.hex!==captureUid)throw Error('Sensorverbindung während Messpunktaufnahme geändert. Messpunkt nicht übernommen.');
    const record={kind:'extra',slot,name,pressure:pr,unit:pressureUnit(),temperature:t,...samples,at:new Date().toISOString(),gains:{...st.staged}};
    addCalPoint(record);
    await window.ELMOS_ARCHIVE?.event('calibration_point',{point:record,AFE:{...st.staged},supply:archiveVoltages()});
@@ -9258,7 +9272,6 @@ if(typeof document!=='undefined') (function UI(){
    // Keep the existing startup and calibration preflight guards authoritative.
    Object.assign(st.regs,profile);st.boot=reusedRam?Object.fromEntries(LOCKED.map(a=>[a,reusedRam[a]])):await bootSnapshot();st.afe0=profile[0x1A];
    st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.trend=[];st.history=[];
-   if(draft)lsSet(checkpointKey(priorUid),'');
    onPhase?.('ADC-Messbereitschaft prüfen');
    await ensureCalibrationMeasurementReady();
    onPhase?.('ADC-Filter prüfen');
@@ -9267,8 +9280,9 @@ if(typeof document!=='undefined') (function UI(){
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
    logging('Neuer Abgleich: '+(reusedRam?'Schnellstart':path)+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
    show('connMsg',blankRamOnly?'Erstabgleich im RAM bereit: Sensor-UID und Original-NVM geprüft; NVM-Schreiben bleibt gesperrt.':(reusedRam?'Neuer Abgleich bereit: Bestehende Verbindung, NVM und RAM geprüft.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.'),blankRamOnly?'warn':'success');
+   retireCalibrationRecovery(priorUid,'new-calibration',true);
+   localStorage.removeItem(checkpointKey(priorUid));
    calibrationReady=true;
-   retireCalibrationRecovery(priorUid,'new-calibration');
   }finally{
    newCalibrationBusy=false;
    if(priorPause!==null){
@@ -9508,13 +9522,19 @@ if(typeof document!=='undefined') (function UI(){
    nvmState:{done:false,requiresFreshRead:true},settings:calibrationReferenceSnapshot(),uiSettings:recoveryUiSettings()});
   const raw=await R.seal({hardwareUid:uid,calibrationUuid:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rec.id)?rec.id:crypto.randomUUID(),appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,snapshot});
   const saved=await R.store(localStorage,raw,{hardwareUid:uid,demo:false});
+  if(draft&&guided?.plan)persistCalibrationDraft({...draft,guided,archiveId:rec.id,uiSettings:snapshot.uiSettings,at:saved.body.savedAt});
   download(saved.filename,raw);
   return saved.body;
  }
- function retireCalibrationRecovery(uid,reason){
+ function retireCalibrationRecovery(uid,reason,strict=false){
   if(demoEnabled||!uid)return;
-  try{window.ELMOS_CALIBRATION_RECOVERY?.retire(localStorage,{hardwareUid:uid,demo:false},{reason});}
-  catch(error){logging('Recovery-Zwischensicherungen nicht deaktiviert: '+error.message);}
+  try{const R=window.ELMOS_CALIBRATION_RECOVERY;if(!R)throw Error('Recovery-Modul fehlt');R.retire(localStorage,{hardwareUid:uid,demo:false},{reason});}
+  catch(error){logging('Recovery-Zwischensicherungen nicht deaktiviert: '+error.message);if(strict)throw error;}
+ }
+ function discardLocalRecovery(uid,reason='discarded'){
+  if(demoEnabled||!uid)return;
+  retireCalibrationRecovery(uid,reason,true);
+  localStorage.removeItem(checkpointKey(uid));
  }
  async function findRecoverySnapshots(onProgress=()=>{}){
   const R=window.ELMOS_CALIBRATION_RECOVERY;
@@ -9523,9 +9543,14 @@ if(typeof document!=='undefined') (function UI(){
   if(nvmPendingWrite(uid))throw Error('Offenen NVM-Schreibzustand zuerst lesend klären. Messpunktentwurf bleibt erhalten.');
   const indexed=await R.list(localStorage,{hardwareUid:uid,demo:false});
   const draft=storedCalibrationCheckpoint(uid);
+  let active=null;
+  if(lsGet(checkpointKey(uid))&&!draft)throw Error('Aktueller lokaler Entwurf ist beschädigt. Keine ältere Sicherung wird automatisch geladen.');
+  const cutoff=R.retiredThrough(localStorage,{hardwareUid:uid,demo:false});
+  if(draft&&cutoff&&draft.at<=cutoff)throw Error('Lokaler Entwurf gehört zu einem abgeschlossenen Abgleich. Keine ältere Sicherung wird automatisch geladen.');
   // The per-capture checkpoint is durable even if USB power disappears before
   // a manual Recovery export. Convert it to the same validated envelope.
-  if(recoverableCheckpoint(draft)&&(!indexed.found.length||draft.at>indexed.found[0].body.savedAt)){
+  if(draft&&!recoverableCheckpoint(draft))throw Error('Aktueller Entwurf unvollständig. Keine ältere Sicherung wird automatisch geladen.');
+  if(recoverableCheckpoint(draft)){
    let guided=draft.guided;
    if(!guided?.plan){
     // Legacy checkpoints lack a guided matrix. Only use the still-matching
@@ -9545,8 +9570,9 @@ if(typeof document!=='undefined') (function UI(){
    const calibrationUuid=typeof archiveId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(archiveId)?archiveId:crypto.randomUUID();
    const raw=await R.seal({hardwareUid:uid,calibrationUuid,savedAt:draft.at,appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,
     snapshot:{guided:{...guided,stage:Math.max(draft.points.length?4:3,Number(guided.stage)||4)},draft,points:draft.points,uiSettings:draft.uiSettings||null,archiveId}});
-   indexed.found.unshift({raw,body:await R.open(raw,{hardwareUid:uid,demo:false})});
+   active={raw,body:await R.open(raw,{hardwareUid:uid,demo:false})};
   }
+  indexed.found=R.selectActive(indexed.found,active);
   if(!indexed.found.length&&!indexed.invalid.length)return indexed;
   await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:()=>st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing,onWait:label=>onProgress(label?'Warte auf '+label+' …':'Sensor ist bereit. Original-NVM wird geprüft …')});
   stopLive();st.calTask=true;
@@ -9634,6 +9660,7 @@ if(typeof document!=='undefined') (function UI(){
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
    await window.ELMOS_ARCHIVE.ensureCalibration();
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Sensor während Archivierung gewechselt.');
+   persistCalibrationDraft({...draft,guided:{...body.snapshot.guided,stage:nextStep==='afe-restored'?4:Math.min(3,savedStage)},archiveId:window.ELMOS_ARCHIVE.current.id,uiSettings:body.snapshot.uiSettings||null,at:new Date().toISOString()});
    return nextStep;
   }
   onProgress('Gespeicherte Messpunkte und RAM-Messprofil werden verglichen …');
@@ -9648,6 +9675,7 @@ if(typeof document!=='undefined') (function UI(){
   for(const p of draft.points)if(p.kind==='lo'||p.kind==='hi')st.points[p.kind]={v:p.adc_s,pressure:p.pressure,unit:p.unit,name:p.name,gains:{...p.gains},at:p.at};
   st.calpoints=structuredClone(draft.points).map(p=>({...p,gains:{...st.staged}}));
   for(const kind of ['lo','hi'])if(st.points[kind])st.points[kind].gains={...st.staged};
+  saveCalibrationCheckpoint({...body.snapshot.guided,stage:savedStage});
   invalidateCalculation('Recovery: DSP und NVM-Freigabe erneut prüfen.');
   refreshPoints();
   await window.ELMOS_ARCHIVE.event('calibration_points_restored',{points:st.calpoints,uid,recoveryUuid:body.calibrationUuid});
@@ -9865,9 +9893,10 @@ if(typeof document!=='undefined') (function UI(){
   }),
   abortActiveMeasurementForHome:()=>{homeNavigationAbortRequested=true},
   clearHomeMeasurementAbort:()=>{homeNavigationAbortRequested=false},
-  clearHomeDraft:async()=>{
+  clearHomeDraft:async({preserveRecovery=true}={})=>{
    if(st.calTask||st.writing||st.nvmWorking)throw Error('Ein aktiver Chipvorgang darf nicht verworfen werden.');
    await discardCalibrationRamWorkspace();
+   if(!preserveRecovery)discardLocalRecovery(st.uid?.hex);
    erasePoints();
    st.calStaged=false;st.calVerified=false;renderFlowState();
   },
