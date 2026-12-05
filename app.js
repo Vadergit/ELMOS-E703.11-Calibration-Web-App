@@ -245,7 +245,7 @@ if(typeof document!=='undefined') (function UI(){
   // BLE reconnects an already confirmed adapter's sensor, never a USB port.
   const ble=preferredTransport()==='ble'||st.port?.transport==='ble';
   const transportReady=ble?!!(st.port?.transport==='ble'&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply):webSerialAvailable();
-  return !hasUnresolvedNvmJournal()&&!stabilityReconnectHold&&!$('smartTroubleshooterDialog')?.open&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&!$('plcSignalLoggerDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
+  return !hasUnresolvedNvmJournal()&&!stabilityReconnectHold&&!manualSensorReinitPending&&!$('smartTroubleshooterDialog')?.open&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&!$('plcSignalLoggerDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -560,7 +560,7 @@ if(typeof document!=='undefined') (function UI(){
   const ble=st.port?.transport==='ble',transport=activeTransportLabel();
   const visible=!demoEnabled&&!!st.port&&!confirmedSensorForUi()&&!st.readOnlySensor&&!st.closing;
   banner.hidden=!visible;
-  if(!visible||manualSensorReinitFailedSession!==st.sessionIndex)manualSensorReinitFailedSession=null;
+  if(!st.port||st.closing||st.readOnlySensor||(st.chip&&st.uid?.hex)||manualSensorReinitFailedSession!==st.sessionIndex)manualSensorReinitFailedSession=null;
   if(!visible)return;
   if(autoInfo){
    const recoveryOpen=!!$('sscRecoveryDialog')?.open;
@@ -589,10 +589,12 @@ if(typeof document!=='undefined') (function UI(){
   if(message.textContent!==statusText)message.textContent=statusText;
   const smart=$('sensorReconnectTroubleshooter');
   if(smart){
-   const supported=smartBannerSupported()&&manualSensorReinitFailedSession===st.sessionIndex&&!manualSensorReinitPending;
-   smart.hidden=!supported;
-   smart.disabled=!supported||working||usbConnectBusy||postConnectProfileBusy||!!recoveryBlocked()||programmerBusy||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
-   smart.title=smart.disabled?'Laufende Initialisierung oder Diagnose zuerst abschliessen.':'Geführte Fehlersuche am bestehenden USB-Port starten.';
+   // Visibility records the user's failed attempt, not firmware eligibility.
+   // The wizard independently checks all hardware and NVM safety gates.
+   const offered=!ble&&st.bridgeBoard==='ESP32-C3 SuperMini'&&manualSensorReinitFailedSession===st.sessionIndex&&!manualSensorReinitPending;
+   smart.hidden=!offered;
+   smart.disabled=!offered||working||usbConnectBusy||postConnectProfileBusy||!!recoveryBlocked()||programmerBusy||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
+   smart.title=smart.disabled?'Laufende Initialisierung oder Diagnose zuerst abschliessen.':smartBannerSupported()?'Geführte Fehlersuche am bestehenden USB-Port starten.':'Geführte Problemlösung öffnen und Voraussetzungen prüfen.';
   }
   button.disabled=manualSensorReinitPending||working||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
   button.textContent=working?'Initialisierung läuft …':
@@ -3519,6 +3521,8 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.chip&&!st.readOnlySensor&&!recoveryBlocked())scheduleAutoReconnect();
  }
  function smartEligibility(){
+  if(hasUnresolvedNvmJournal())return 'Offener NVM-Schreibzustand: zuerst lesend klären. Keine Diagnose mit Sensor-Neustart.';
+  if(st.adapterNoReply)return 'Programmer antwortet nicht. Zuerst USB-Verbindung wiederherstellen.';
   if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre nicht bestätigt. ESP32 neu starten und USB neu verbinden.';
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed||st.port.transport==='ble'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.bridgeSinglePin)return 'ESP32-C3 zuerst über USB im PLC/GPIO4-Modus verbinden.';
   if(!/\bv0\.41(?:\.3)?\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Beta: ESP32-Firmware v0.41 (Standard) oder v0.41.3 (GPIO4-Diagnose).';
@@ -5152,11 +5156,21 @@ if(typeof document!=='undefined') (function UI(){
  async function reinitializeSensorFromBanner(){
   if(manualSensorReinitPending)return;
   if(st.adapterNoReply)return reopenSsp3Port();
-  manualSensorReinitPending=true;manualSensorReinitFailedSession=null;renderSensorReconnect();
-  try{return await reinitializeSensor({manualBannerAttempt:true});}
-  finally{manualSensorReinitPending=false;renderSensorReconnect();}
+  const port=st.port,session=st.sessionIndex;
+  manualSensorReinitPending=true;manualSensorReinitFailedSession=null;cancelAutoReconnect();renderSensorReconnect();
+  try{return await reinitializeSensor();}
+  finally{
+   // Also cover an early return while an automatic probe is still finishing.
+   // Do not infer a failed attempt from an automatic probe alone.
+   manualSensorReinitPending=false;
+   if(port&&st.port===port&&st.sessionIndex===session&&!st.closing&&!st.readOnlySensor&&!(st.chip&&st.uid?.hex)){
+    manualSensorReinitFailedSession=session;
+   }
+   renderSensorReconnect();
+   if(!st.chip||!st.uid?.hex)scheduleAutoReconnect();
+  }
  }
- async function reinitializeSensorOperation({newCalibrationStart=null,manualBannerAttempt=false}={}){
+ async function reinitializeSensorOperation({newCalibrationStart=null}={}){
   if(hasUnresolvedNvmJournal()){
    if(st.chip&&nvmPendingWrite(st.uid?.hex))throw Error('NVM-Schreibzustand ungeklärt. Zuerst lesend prüfen.');
    if(st.port&&st.programmerConfirmed&&!st.chip)return connectPendingNvmReadOnly();
@@ -5165,7 +5179,7 @@ if(typeof document!=='undefined') (function UI(){
   if(recoveryBlocked())throw Error('SSC Recovery aktiv');
   if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)throw Error('NVM-Sperre nicht bestätigt. ESP32 neu starten und USB neu verbinden.');
   const port=st.port;
-  if(!port||st.closing||st.reinitRunning)return;
+  if(!port||st.closing)return;
   const attemptSession=st.sessionIndex;
   // Manual recovery has priority over background auto probes. Stop future
   // retries, allow the active serial exchange to finish, then run the proven
@@ -5181,7 +5195,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   cancelAutoReconnect();
   if(st.port!==port||st.sessionIndex!==attemptSession||st.closing)return;
-  if(st.calTask||st.writing||st.nvmWorking||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting){
+  if(st.reinitRunning||st.calTask||st.writing||st.nvmWorking||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting){
    show('connMsg','Neuinitialisierung erst nach Abschluss des laufenden Chipvorgangs möglich.','warn');return;
   }
   cancelAutoReconnect();
@@ -5233,7 +5247,6 @@ if(typeof document!=='undefined') (function UI(){
    logging('E703.11 ohne Seitenneuladen erneut erkannt.');
   }catch(e){
    st.chip=false;st.sensorLost=!st.adapterNoReply;stopLive();
-   if(manualBannerAttempt&&st.port===port&&st.sessionIndex===attemptSession&&!st.closing&&!st.readOnlySensor&&smartBannerSupported())manualSensorReinitFailedSession=attemptSession;
    logging('Sensor-Neuinitialisierung fehlgeschlagen: '+String(e.message||e));
    show('connMsg',st.adapterNoReply?
     'SSP3 meldet keine Antwort auf .VERSION. Dies betrifft bereits den USB-Programmieradapter. Bitte «SSP3-Port neu öffnen» wählen; bei erneutem Fehlschlag FTDI/COM-Port prüfen.':
