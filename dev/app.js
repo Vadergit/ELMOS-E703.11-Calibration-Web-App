@@ -1784,7 +1784,7 @@ if(typeof document!=='undefined') (function UI(){
   const values=await readRegisterList(addresses),hardware=Object.fromEntries(addresses.map((a,i)=>[a,values[i]]));
   if(!same()||await readCalibrationUid()!==uid||!same())throw Error('DSP-Prüfnachweis: Sensor während Rücklesung gewechselt.');
   const f=fit.registers,coeffs=[[0x70,f.so],[0x72,f.sf],...f.coeffs.map((v,i)=>[0x74+2*i,v])];
-  if(f.tcoeffs)coeffs.push([0x6C,f.to],[0x6E,f.tf],...f.tcoeffs.map((v,i)=>[0x94+2*i,v])]);
+  if(f.tcoeffs)coeffs.push([0x6C,f.to],[0x6E,f.tf],...f.tcoeffs.map((v,i)=>[0x94+2*i,v]));
   if(!CAL.sameMeasurementProfile(proof.ram,hardware,3|(proof.plan.temperatureRamChange?12:0))||coeffs.some(([a,v])=>hardware[a]!==v)||w.temporary.some(([a,v])=>hardware[a]!==v))throw Error('DSP-Prüfnachweis: Messprofil, Koeffizienten oder temporäre Skalierung abweichend.');
   return hardware;
  }
@@ -6392,7 +6392,13 @@ if(typeof document!=='undefined') (function UI(){
    visualMap?.set(slot,visualAttempt);
    renderVerificationRows(required);
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-   if(!demoEnabled)hardwareBefore=await readDspRecoveryHardware();
+   if(!demoEnabled){
+    hardwareBefore=await readDspRecoveryHardware();
+    if(st.calValidation.length&&(!dspRecoveryEvidence||!window.ELMOS_CALIBRATION_RECOVERY.sameValue(dspRecoveryEvidence.hardware,hardwareBefore))){
+     st.calValidation=[];st.calVerified=false;dspRecoveryEvidence=null;visualMap?.clear();visualMap?.set(slot,visualAttempt);
+     saveCalibrationCheckpoint({...window.ELMOS_GUIDED?.recoveryState?.(),stage:6});
+    }
+   }
    const outputLimit=st.calfit.outputLimit??32000;
    demoPort?.setReference(p,temp);
    if(!demoEnabled){
