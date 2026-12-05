@@ -818,7 +818,43 @@ button.workspace-home[hidden]{display:none!important}
 #guidedHomeConfirmStatus[hidden]{display:none!important}
 @media(max-width:700px){.guided-home-top{padding:6px 10px;font-size:12px}}
 </style><link rel="stylesheet" href="guided.css?v=0.7.416&amp;connection=ble397"><link rel="stylesheet" href="interface.css?v=0.7.391"><link rel="stylesheet" href="theme.css?v=0.7.391-themes2"><link rel="stylesheet" href="verification-guide.css?v=0.7.391"><link rel="stylesheet" href="calibration-graph.css?v=0.7.83"><link rel="stylesheet" href="archive-photos.css?v=0.7.73"><link rel="stylesheet" href="settings-refresh.css?v=0.7.77"><link rel="stylesheet" href="classic-compact.css?v=0.7.100&amp;eepromMaintenance=2"><link rel="stylesheet" href="eeprom-config-overview.css?v=0.7.121"><link rel="stylesheet" href="nvm-reconstruction.css?v=0.7.391"><link rel="stylesheet" href="formula-view.css?v=4">
-<style>#guidedWorkspace .ptc-offline-diagnostic{display:none!important}</style><style>.ptc-help{display:inline-grid;place-items:center;vertical-align:middle;width:20px;height:20px;padding:0;border-radius:50%;font-size:12px;line-height:1;color:var(--blue);background:var(--paper);border:1px solid var(--line);cursor:pointer}#gwPtcCurrent{margin:8px 0;line-height:1.5}</style><style>#gwPtcProgress{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--blue)}#gwPtcProgress[hidden]{display:none!important}#gwPtcProgress .gw-ptc-spinner{width:22px;height:22px;flex:none;border:3px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:gw-ptc-spin .85s linear infinite}@keyframes gw-ptc-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#gwPtcProgress .gw-ptc-spinner{animation:none}}</style><style>.gw-choice.gw-recovery-available{border:2px solid var(--blue,#22699a);background:var(--blue-soft,#e1edf8)}</style></head><body data-app-version="0.7.416-dev-beta7p"><style>#gwPtcFields[hidden],#gwPtcTol[hidden],#gwEocFields[hidden],#gwEocTol[hidden],#gwPtcRealAnchor[hidden],#gwPtcRealHint[hidden],#gwPtcDemoPressure[hidden]{display:none!important}</style><script>window.ELMOS_PTC_DEV=true;</script><div class="wrap"><header class="top">
+<style>#guidedWorkspace .ptc-offline-diagnostic{display:none!important}</style><style>.ptc-help{display:inline-grid;place-items:center;vertical-align:middle;width:20px;height:20px;padding:0;border-radius:50%;font-size:12px;line-height:1;color:var(--blue);background:var(--paper);border:1px solid var(--line);cursor:pointer}#gwPtcCurrent{margin:8px 0;line-height:1.5}</style><style>#gwPtcProgress{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--blue)}#gwPtcProgress[hidden]{display:none!important}#gwPtcProgress .gw-ptc-spinner{width:22px;height:22px;flex:none;border:3px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:gw-ptc-spin .85s linear infinite}@keyframes gw-ptc-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#gwPtcProgress .gw-ptc-spinner{animation:none}}</style><style>.gw-choice.gw-recovery-available{border:2px solid var(--blue,#22699a);background:var(--blue-soft,#e1edf8)}</style><style id="guided-output-compact">
+/* Guided step 8 only: compact vertical rhythm; retain all original controls and messages. */
+#guidedWorkspace #gwPage7 .gw-output-layout { gap: 9px; }
+#guidedWorkspace #gwPage7 .gw-tile { padding: 10px 12px; }
+#guidedWorkspace #gwPage7 .gw-section-head { margin-bottom: 8px; }
+#guidedWorkspace #gwPage7 .gw-section-head h3 { margin-bottom: 2px; }
+#guidedWorkspace #gwPage7 .gw-fields { gap: 8px; }
+#guidedWorkspace #gwPage7 .gw-fields label { line-height: 1.35; }
+#guidedWorkspace #gwPage7 :is(.gw-fields, #outputClippingFields) :is(input:not([type="checkbox"]),select) {
+  min-height: 34px; height: 34px; padding: 5px 8px; margin-top: 3px; box-sizing: border-box;
+}
+#guidedWorkspace #gwPage7 .gw-fields .toggle { min-height: 34px; }
+#guidedWorkspace #gwPage7 .gw-subheading { margin: 0 0 2px; padding-top: 6px; }
+#guidedWorkspace #gwPage7 .gw-output-voltage-fields .gw-voltage-label { margin-bottom: 2px; }
+#guidedWorkspace #gwPage7 #gwOutputVoltage:not([hidden]) {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,auto); gap: 4px 8px;
+  align-items: center; margin-top: 7px;
+}
+#guidedWorkspace #gwPage7 #gwOutputVoltage > :is(.gw-subheading,.gw-output-voltage-fields) { grid-column: 1/-1; }
+#guidedWorkspace #gwPage7 #gwOutputVoltage > .gw-inline-help { margin: 0; padding: 2px 0; min-width: 0; }
+#guidedWorkspace #gwPage7 #gwScalingActions { margin: 0; justify-content: flex-end; min-width: 0; }
+#guidedWorkspace #gwPage7 .gw-panel-actions { margin-top: 6px; gap: 6px; }
+#guidedWorkspace #gwPage7 .gw-panel-actions button { min-height: 34px; padding: 6px 10px; }
+#guidedWorkspace #gwPage7 #outputClippingFields { margin: 5px 0 0; padding: 6px 8px; }
+#guidedWorkspace #gwPage7 #outputClippingFields h3 { margin: 0 0 3px; }
+#guidedWorkspace #gwPage7 #outputClippingFields .fieldrow { margin: 0; gap: 6px; }
+#guidedWorkspace #gwPage7 #outputClippingFields p { margin: 4px 0 0; line-height: 1.4; }
+#guidedWorkspace #gwPage7 .gw-output-review :is(p,.callout,.output-preview) { margin-block: 4px; line-height: 1.4; }
+#guidedWorkspace #gwPage7 .gw-output-review :is(.callout,.output-preview) { padding: 6px 8px; }
+#guidedWorkspace #gwPage7 .gw-output-review > details { margin-top: 6px; padding-top: 6px; }
+#guidedWorkspace .gw-main:has(#gwPage7:not([hidden])) .gw-footer { margin-top: 6px; padding-top: 6px; }
+@media (max-width: 520px) {
+  #guidedWorkspace #gwPage7 #gwOutputVoltage:not([hidden]) { grid-template-columns: minmax(0,1fr); }
+  #guidedWorkspace #gwPage7 #gwScalingActions { justify-content: flex-start; }
+}
+</style>
+</head><body data-app-version="0.7.416-dev-beta7p"><style>#gwPtcFields[hidden],#gwPtcTol[hidden],#gwEocFields[hidden],#gwEocTol[hidden],#gwPtcRealAnchor[hidden],#gwPtcRealHint[hidden],#gwPtcDemoPressure[hidden]{display:none!important}</style><script>window.ELMOS_PTC_DEV=true;</script><div class="wrap"><header class="top">
 <div class="brand"><div class="logo" aria-hidden="true">E</div><div><div class="eyebrow" id="devVersionHeader">E703.11 · PSSC · v0.7.416-dev-beta7p</div><script>(function(){const v=document.body.dataset.appVersion;if(v)document.getElementById("devVersionHeader").textContent="E703.11 · PSSC · v"+v;})();</script><h1>Kalibrierassistent</h1></div></div>
 <div class="live-overview" role="group" aria-label="Live-Sensorwerte: zuerst Temperatur, danach Druck und Sensorwert">
   <div class="live-kpi" title="ADC_T · Temperatur-Rohwert, keine direkte Temperatur in °C."><span class="live-kpi-label">ADC_T</span><span class="live-kpi-reading" id="liveAdcT">—</span><span class="live-kpi-unit">Digits</span></div>
