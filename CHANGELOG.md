@@ -1,3 +1,8 @@
+## v0.7.420 – Aktivitätsanzeige für Diagnose und R5 (05.12.2026)
+
+- Sichtbarer animierter Spinner und Aktivitätsbalken in der geführten Problemlösung und R5, beim Scrollen sichtbar. Zustände für laufende Prüfung, Antwortwartezeit, erforderliche Benutzeraktion, Abbruch und Stillstand getrennt. Bewegungsreduktion wird berücksichtigt.
+- Keine Änderungen an Kommunikationslogik, Firmware oder NVM-Freigabe.
+
 ## v0.7.419 – Geführte Problemlösung und R5-Stillstandserkennung (05.12.2026)
 
 - Kompakte geführte USB-Diagnose mit automatischer R5-Suche nach erfolglosen Standardprüfungen. Permanente NVM-Reparatur weiterhin nur mit separater Freigabe.
