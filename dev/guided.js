@@ -1156,9 +1156,22 @@ const ELMOS_GUIDED=(()=>{
   moveTo('nvmRecheckMsg',urgent?recovery:recheck);
   alerts.hidden=!Array.from(alerts.children).some(el=>!el.hidden);
  }
+ function renderHomeRecovery(s){
+  const tile=root?.querySelector('[data-gw-task="calibration"]');
+  if(!tile)return;
+  const info=s.chip&&!s.points.length?window.ELMOS_GUIDED_API?.recoveryCheckpointInfo?.():null;
+  const title=info?'Abgleich wieder aufnehmen':'Sensor neu abgleichen';
+  const detail=info?(info.count+(info.total?' / '+info.total:'')+' Messpunkte gesichert · Sensor '+info.uid+' · prüfen und fortsetzen.'):'Geführte Kalibrierung von AFE bis NVM.';
+  if(tile.querySelector('strong').textContent!==title)tile.querySelector('strong').textContent=title;
+  if(tile.querySelector('small').textContent!==detail)tile.querySelector('small').textContent=detail;
+  tile.querySelector('.gw-choice-icon').textContent=info?'↻':'◉';
+  tile.classList.toggle('gw-recovery-available',!!info);
+  if(stage===0&&!connectionOpen)tile.disabled=!!info&&(!!s.connectionPreparing||!!s.connectionBusy||connectionBusy||taskOpening);
+ }
  function updateUI(){
   if(!mode)return;
   const s=state();
+  renderHomeRecovery(s);
   renderQuickConnect(s);
   if(startPreparation&&stage===0&&!connectionOpen&&!nextSensorPending){syncPreparation();return;}
   if(stage===5)syncFitModelVisibility();
@@ -1812,7 +1825,8 @@ const ELMOS_GUIDED=(()=>{
   // Reconnecting a sensor is not a navigation command. When a classic
   // EEPROM/NVM tool was opened from guided, leave that tool visible.
   // The separate "Geführte Startseite" action returns to the task chooser.
-  if(!mode||!chipResetPending)return;
+  if(!mode)return;
+  if(!chipResetPending){updateUI();return;}
   const preserveView=chipResetPending==='ble-reconnect';
   chipResetPending=false;
   if(preserveView){

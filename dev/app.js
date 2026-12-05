@@ -9673,7 +9673,9 @@ if(typeof document!=='undefined') (function UI(){
  });
 
  window.ELMOS_GUIDED_API=Object.freeze({
-  recoveryAvailable:()=>!!recoveryContext(),hasRecoveryCheckpoint:()=>!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex)?.points?.length,saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
+  recoveryAvailable:()=>!!recoveryContext(),hasRecoveryCheckpoint:()=>!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex)?.points?.length,
+  recoveryCheckpointInfo:()=>{const uid=st.uid?.hex,draft=!demoEnabled&&st.chip&&uid?storedCalibrationCheckpoint(uid):null;return draft?.uid===uid&&draft?.points?.length?{uid,count:draft.points.length,total:Number(draft.reference?.calPointCount)||null,hasPlan:!!draft.guided?.plan}:null;},
+  saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
   runGuidedFixedFit,
   autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
   autoSetSupply:async(expected,code)=>{
