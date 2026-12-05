@@ -117,3 +117,53 @@ test('actual read-only interrupted-write diagnosis never sends persistent write 
  const foreign=await run(original,original,'002199995678');assert.equal(foreign.count,0);assert.equal(foreign.cleared,false);
  assert.deepEqual(old.commands,['NVM DISARM']);assert.deepEqual(partial.commands,['NVM DISARM']);
 });
+
+test('NVM recovery directs to the affected step without granting write permission',()=>{
+ const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8');
+ const code=a.slice(a.indexOf(' function nvmRecoveryActionFor('),a.indexOf(' function renderNvmRecoveryAction('));
+ const route=new Function(code+'return nvmRecoveryActionFor;')();
+ const healthy={connected:true,fitReady:true,ramStaged:true,verified:true};
+ assert.equal(route({...healthy,pending:true}),'journal');
+ assert.equal(route({...healthy,connected:false}),'connection');
+ assert.equal(route({...healthy,failure:'Archivordner und Schreibberechtigung prüfen'}),'archive');
+ assert.equal(route({...healthy,failure:'DEV Temperaturprofil im RAM verändert'}),'afe');
+ assert.equal(route({...healthy,ramStaged:false}),'fit');
+ assert.equal(route({...healthy,verified:false}),'dsp');
+ assert.equal(route({...healthy,outputRequired:true}),'output');
+ assert.equal(route({...healthy,reason:'Magic-Cookie Kaltstart fehlt'}),'connection');
+ assert.equal(route(healthy),'recheck');
+ const guided=fs.readFileSync(p.join(__dirname,'../dev/guided.js'),'utf8');
+ assert.match(guided,/targets=\{afe:3,fit:5,dsp:6,output:7\}/);
+});
+test('open journal reconnect uses only non-power-cycle PLC access and requires matching UID',async()=>{
+ const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8');
+ const body=a.slice(a.indexOf(' async function connectPendingNvmReadOnly('),a.indexOf(' async function connectBridgeChip('));
+ const run=async(matching=true)=>{
+  const port={},st={port,readerAlive:true,programmerConfirmed:true,sessionIndex:2,adapterKind:'bridge',iface:'plc',bridgePlcIo:'GPIO4'};
+  const commands=[],access=[];
+  const names=['st','stopLive','cancelAutoReconnect','renderStatus','$','nvmSessionBetaSupported','exchange','bridgeAccess','readCalibrationUid','nvmPendingWrite','detect','show','stabilityReconnectHold'];
+  const values=[st,()=>{},()=>{},()=>{},id=>id==='plcGpio4Mode'?{checked:true}:{value:'100000'},()=>true,async cmd=>{commands.push(cmd);return '# NVM DISARMED';},async opts=>access.push(opts),async()=>UID,uid=>matching&&uid===UID?{}:null,async()=>{st.chip=true;st.uid={hex:UID}},()=>{},false];
+  let result=false;try{result=await new Function(...names,body+'return connectPendingNvmReadOnly;')(...values)();}catch(_){}
+  return {st,commands,access,result};
+ };
+ const ok=await run();assert.equal(ok.result,true);assert.equal(ok.st.reinitRunning,false);assert.equal(ok.st.bridgeColdStart,null);assert.equal(ok.st.manualLivePause,true);
+ assert.deepEqual(ok.access,[{power:false,recover:false}]);assert.ok(ok.commands.includes('NVM DISARM'));assert.ok(!ok.commands.some(c=>/ARM HOST|PWR_|PLC START|RECOVER START/.test(c)));
+ const wrong=await run(false);assert.equal(wrong.result,false);assert.equal(wrong.st.chip,false);assert.equal(wrong.st.reinitRunning,false);
+});
+test('fully written target recovery requires locked controller, exact boot proof and durable completion receipt',async()=>{
+ const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8');
+ const body=a.slice(a.indexOf(' async function checkPendingNvmWrite('),a.indexOf(' async function nvmProgramOperation('));
+ const original=image(),target=original.slice();target[31]=12;target[63]=C.crc16(target);
+ const record={schema:1,uid:UID,original,target,beforeBoot:{4:123},operation:'calibration',archiveId:'archive1'};
+ const run=async({status=0,bootOK=true,storageOK=true}={})=>{
+  let cleared=false,exported=null,count=0,archiveCalls=0;const store=new Map(),commands=[];
+  const st={uid:{hex:UID},port:{},sessionIndex:1,chip:true,readerAlive:true};
+  const storage={setItem:(k,v)=>{if(storageOK)store.set(k,v)},getItem:k=>store.get(k)??null};
+  const names=['st','nvmPendingWrite','cancelAutoReconnect','stopLive','renderFlowState','nvmSessionBetaSupported','window','CAL','readCalibrationUid','exchange','ramGrant','nvmWaitIdle','nvmReadWord','show','persistNvmPending','debugAppend','download','renderStatus','startLive','stabilityReconnectHold','readReg','bootSnapshot','sameBoot','localStorage','lsSet','lsGet','nvmWriteFeedback'];
+  const values=[st,()=>record,()=>{},()=>{},()=>{},()=>true,{ELMOS_NVM_SESSION:S,ELMOS_ARCHIVE:{active:true,current:{id:'archive1',chipUID:UID},event:async()=>{archiveCalls++;return true}}},C,async()=>UID,async cmd=>{commands.push(cmd);return '# NVM DISARMED';},async()=>{},async()=>{},async addr=>{count++;return target[addr/2]},()=>{},()=>{cleared=true},()=>{},(name,data)=>{exported=JSON.parse(data)},()=>{},()=>{},false,async()=>status,async()=>({4:123}),()=>bootOK,storage,(k,v)=>storage.setItem(k,v),k=>storage.getItem(k),()=>{}];
+  await new Function(...names,body+'return checkPendingNvmWrite;')(...values)();
+  return {cleared,exported,commands,count,archiveCalls,st,store};
+ };
+ const ok=await run();assert.equal(ok.cleared,true);assert.equal(ok.st.nvmDone,true);assert.equal(ok.exported.finalized,true);assert.equal(ok.archiveCalls,1);assert.equal(ok.count,128);assert.deepEqual(ok.commands,['NVM DISARM']);assert.equal(JSON.parse(ok.store.get('elmos-dev-nvm-receipt-v1:'+UID)).physicalVerification,false);
+ for(const cfg of [{status:8},{status:64},{bootOK:false},{storageOK:false}]){const result=await run(cfg);assert.equal(result.cleared,false);assert.notEqual(result.st.nvmDone,true);assert.equal(result.archiveCalls,0);}
+});
