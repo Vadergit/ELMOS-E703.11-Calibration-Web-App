@@ -134,3 +134,18 @@ test('Main automatic R5 is one-shot, requires a synchronized failed diagnosis, a
  assert.match(auto,/hostBridge\?\.consumeSmartAutoSearch\?\.\(\)/);assert.match(auto,/void startRecovery\(\)/);assert.doesNotMatch(auto,/issue\(['"]REPAIR |send\(['"]REPAIR |repairApply['"]\)\.click\(/);
  assert.match(r,/\$\('repairApply'\)\.onclick=/);
 });
+
+test('Main R5 counts compact firmware trial lines and cancels only the search on stalled USB',()=>{
+ const fs=require('node:fs'),path=require('node:path'),read=n=>fs.readFileSync(path.join(__dirname,'../',n),'utf8');
+ const app=read('app.js'),html=read('recovery.html');
+ const match=html.match(/line\.match\((\/\^TRIAL n=.*?\/)\)/);
+ assert.ok(match);
+ const pattern=new RegExp(match[1].slice(1,-1));
+ assert.equal(Number(pattern.exec('TRIAL n=45 rate=100000 startup_us=500 off_ms=100 cfg=6C05 form=0 order=0 first_probe_us=5952 early_cfg=0000 result=NO_UID')[1]),45);
+ assert.equal(Number(pattern.exec('TRIAL n=2 rate=125000 off_ms=100 startup_us=1500 gap_us=50 cfg=6C06')[1]),2);
+ assert.match(html,/if\(phase!=='search'\|\|!port\|\|writeSent\|\|unsafe\|\|cancelRequestedAt\)return/);
+ assert.match(html,/if\(cancelRequestedAt\)\{finishWithoutWrite/);
+ assert.match(html,/Date\.now\(\)-Math\.max\(lastRxAt\|\|0,phaseAt\)>=30000/);
+ assert.match(app,/!lease\.entered\|\|lease\.repairSent\|\|lease\.exit\|\|lease\.cancelSent/);
+ assert.match(app,/writer\.write\(new Uint8Array\(\[33\]\)\)/);
+});
