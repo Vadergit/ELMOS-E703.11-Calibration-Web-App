@@ -43,6 +43,7 @@ function summary(runs){
  if(runs.some(r=>![0,2].includes(r.mode)))return 'Ungültiger Diagnosemodus.';
  if(runs.length===1&&runs[0].mode===2)return runs[0].ok?(runs[0].complete?'GPIO4-Aufnahme erfolgreich; keine Hardwarefreigabe.':'Handshake OK, Aufzeichnung unvollständig.'):'GPIO4-Handshake fehlgeschlagen. Signalverlauf prüfen.';
  if(runs.length!==4)return 'Vergleich noch nicht vollständig.';
+ if(runs.some((r,i)=>r.mode!==[0,2,0,2][i]))return 'Vergleich ungültig: Referenz und GPIO4 müssen sich abwechseln.';
  if(runs.some(r=>r.mode===0&&!r.ok))return 'Referenz fehlgeschlagen: Einfluss des Loggers nicht zuverlässig bewertbar.';
  if(runs.some(r=>!r.ok))return 'Abweichung: Mindestens ein GPIO4-Handshake fehlgeschlagen.';
  if(!runs[0].uid||runs.some(r=>r.uid!==runs[0].uid))return 'Sensoridentität nicht konsistent – Vergleich ungültig.';
