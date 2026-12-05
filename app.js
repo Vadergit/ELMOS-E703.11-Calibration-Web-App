@@ -3311,6 +3311,14 @@ if(typeof document!=='undefined') (function UI(){
    const writable=new WritableStream({async write(bytes){
     if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
     const command=new TextDecoder().decode(bytes).trim();
+    // Firmware cancelCheck consumes a single ! between search trials.
+    // Never allow cancellation during an explicit repair or after exit.
+    if(command==='!'){
+     if(!lease.entered||lease.repairSent||lease.exit||lease.cancelSent)throw Error('Suchabbruch nicht freigegeben.');
+     lease.cancelSent=true;
+     const writer=physical.writable.getWriter();try{await writer.write(new Uint8Array([33]))}finally{writer.releaseLock()}
+     return;
+    }
     if(!/^(VERSION|RECOVERY START|REPAIR PLAN|REPAIR [0-9A-F]{12} [0-9A-F]{4}|RECOVERY EXIT)$/.test(command))throw Error('Recovery-Befehl nicht freigegeben');
     if(command==='RECOVERY START'){
      if(st.chip||st.readOnlySensor)throw Error('Kommunikation bereits aufgebaut – keine Recovery nötig.');
