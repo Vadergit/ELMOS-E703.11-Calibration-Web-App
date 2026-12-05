@@ -239,4 +239,12 @@ async function startRecovery(){
 $('download').onclick=()=>{const data={schema:1,tool:'ELMOS SSC Recovery',started,exported:new Date().toISOString(),firmware,uid,trial,successfulTrial,phase,success,writeSent,unsafe,reason,originalNvm:base,targetNvm:target,initialNvm:first,plan,changes,ram,previousCheckpoint:previous,storedCheckpoints:(()=>{try{return checkpoints()}catch(e){return {error:e.message}}})(),activity:{lastRxAt,lastLineAt,rxLines,rxBytes,phaseAt,repairWords,nvmVerified},rawLines:lines,limitations:['VDD nicht physikalisch gemessen','Rate ist Firmware-Timingparameter','AFE und Kalibrierkoeffizienten werden nicht repariert','Ursache nicht allein anhand eines Registerbefunds bewiesen']};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='ELMOS_SSC_Recovery_'+(uid||previous?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{previous=loadCheckpoint(KEY);if(previous?.state==='write-pending'){reason='Offener Recovery-Vorgang für Sensor '+previous.uid+'. Neue Sensorsuche ohne NVM-Schreiben möglich.';setStatus(reason);summary('Offener Recovery-Schreibzustand',reason);}}catch(e){unsafe=true;setStatus('Interne Sicherung nicht lesbar. Recovery gesperrt.');}
 window.addEventListener('beforeunload',e=>{if(port||unsafe){e.preventDefault();e.returnValue='';}});setInterval(()=>{resumeVerifiedSnapshot();sync()},1000);sync();
+ // Only a one-shot authorization from the active parent Smart USB session
+ // can start the search without its own confirmation dialog. The repair
+ // review and the explicit repairApply click are unchanged.
+ if(embedded&&!unsafe&&hostBridge?.consumeSmartAutoSearch?.()){
+  $('start').hidden=true;
+  const heading=document.querySelector('h1');if(heading)heading.textContent='Erweiterte Problemlösung (R5)';
+  void startRecovery();
+ }
 </script></body></html>
