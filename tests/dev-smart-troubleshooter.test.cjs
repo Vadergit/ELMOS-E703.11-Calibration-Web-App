@@ -118,7 +118,19 @@ test('Main compact troubleshooter keeps consent and optional diagnostics, with o
  assert.ok(ui.includes("el('measure').checked=false"));
  assert.ok(ui.includes('report.input.manualMeasurement'));
  assert.equal((ui.match(/command\('PLC LAB HS RUN 2'/g)||[]).length,1);
- assert.ok(ui.includes("host().openR5(report?.reference?.uid||null)"));
+ assert.ok(ui.includes("host().openR5(report?.reference?.uid||null,automatic===true)"));
  assert.ok(ui.includes("command('NVM DISARM'"));
  assert.ok(ui.includes("if(b.skipped||b.cancelled||stop)"));
+});
+
+test('Main automatic R5 is one-shot, requires a synchronized failed diagnosis, and never auto-repairs',()=>{
+ const fs=require('node:fs'),path=require('node:path'),read=n=>fs.readFileSync(path.join(__dirname,'../',n),'utf8');
+ const ui=read('smart-troubleshooter.js'),app=read('app.js'),r=read('recovery.html');
+ assert.match(ui,/if\(!stop&&!broken&&currentRun&&el\('consent'\)\.checked&&!report\.target\?\.uid&&\['unresolved','lab-only'\]\.includes\(report\.status\).*openR5\(true\)/);
+ assert.match(ui,/einschliesslich experimenteller R5-Suche/);
+ const consume=app.slice(app.indexOf(' function consumeSmartAutoSearch'),app.indexOf(' function smartResumeAfterClose'));
+ assert.match(consume,/smartR5AutoSearch=null/);assert.match(consume,/proof\.port===st\.port/);assert.match(consume,/proof\.session===st\.sessionIndex/);assert.match(consume,/!smartR5Eligibility\(\)/);
+ const auto=r.slice(r.indexOf('// Only a one-shot authorization'));
+ assert.match(auto,/hostBridge\?\.consumeSmartAutoSearch\?\.\(\)/);assert.match(auto,/void startRecovery\(\)/);assert.doesNotMatch(auto,/REPAIR |repairApply.*click/);
+ assert.match(r,/\$\('repairApply'\)\.onclick=/);
 });
