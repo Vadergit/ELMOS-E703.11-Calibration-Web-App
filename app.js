@@ -321,7 +321,7 @@ if(typeof document!=='undefined') (function UI(){
  // Support snapshot only: never issue a serial command or change a calibration.
 
  // Error-triggered browser-side capture. No additional bus operations, no GPIO sampling.
- const SESSION_LOG_VERSION='1.1.0',SESSION_LOG_LIMIT=328,SESSION_ERROR_LIMIT=8,SESSION_CAPTURE_MS=30000,SESSION_CAPTURE_COMMANDS=40;
+ const SESSION_LOG_VERSION='1.2.0',SESSION_LOG_LIMIT=328,SESSION_ERROR_LIMIT=8,SESSION_CAPTURE_MS=30000,SESSION_CAPTURE_COMMANDS=40;
  let sessionLog=[],sessionFaults=[],sessionDropped=0,sessionSeq=0,sessionFaultDropped=0,sessionLogEnabled=true,sessionCapture=null;
  function sessionPhase(command=''){
   if(st.nvmWorking||st.nvmAttempting)return 'NVM-Programmierung';
@@ -354,7 +354,7 @@ if(typeof document!=='undefined') (function UI(){
   const now=Date.now(),active=sessionCaptureActive(now);
   if(!active&&row.status!=='Fehler')return;
   if(!active){
-   const fault={id:row.id,session:row.session,transport:row.transport,trigger:row,followUp:[],startedAt:row.at,deadline:new Date(now+SESSION_CAPTURE_MS).toISOString(),closedReason:null};
+   const fault={id:row.id,session:row.session,transport:row.transport,trigger:row,followUp:[],gpioTraces:[],startedAt:row.at,deadline:new Date(now+SESSION_CAPTURE_MS).toISOString(),closedReason:null};
    sessionFaults.push(fault);
    if(sessionFaults.length>SESSION_ERROR_LIMIT){
     const removed=sessionFaults.shift();sessionFaultDropped++;
@@ -384,14 +384,19 @@ if(typeof document!=='undefined') (function UI(){
   try{sessionPush({id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:phase||sessionPhase(command),command:String(command).slice(0,512),status:'Fehler',sent:false,queueMs:null,durationMs:null,reply:typeof reply==='string'?reply.slice(0,2048):'',replyTruncated:typeof reply==='string'&&reply.length>2048,error:String(error.message||error).slice(0,512),kind:'protocol-validation'})}catch(_){}
  }
  function sessionProtocolFailure(addr,error,command,reply){sessionValidationFailure(command||('Register 0x'+h(addr)+' · Antwortprüfung'),error,reply)}
- function sessionSnapshot(){const active=sessionCaptureActive();return {schema:'ELMOS-SESSION-LOG-v2',version:SESSION_LOG_VERSION,exportedAt:new Date().toISOString(),enabled:sessionLogEnabled,active,limits:{commands:SESSION_LOG_LIMIT,faults:SESSION_ERROR_LIMIT,followUpPerFault:SESSION_CAPTURE_COMMANDS,captureMs:SESSION_CAPTURE_MS},dropped:sessionDropped,faultsDropped:sessionFaultDropped,entries:sessionLog.slice(),faults:sessionFaults.slice(),limitations:['Nur Fehler und begrenzte Folgekommunikation werden gespeichert; keine Historie erfolgreicher Befehle im Normalbetrieb.','Folgebefehle sind zeitlich zugeordnet, nicht zwingend Wiederholungen.','Browser-Programmer-Kommunikation; keine GPIO-Flanken oder direkte Sensorantwortgarantie.','Antwort erhalten bedeutet nicht automatisch CRC oder Registerinhalt verifiziert.','Eine einmalige Wiederholung ist nur bei bestätigtem normalem PLC-Lesezugriff nach einer abgeschlossenen CRC-/No-Frame-Fehlerantwort möglich. Keine automatische Wiederholung von Schreibbefehlen, Timeouts oder geschützten Vorgängen.','SSP3-Sonderbursts und exklusive GPIO4-Diagnosen sind separat protokolliert.','Nur RAM im Browser; Reload löscht den Verlauf. BLE-Kommandos und Antworten sind geschützt.']}}
+ function sessionSnapshot(){const active=sessionCaptureActive();return {schema:'ELMOS-SESSION-LOG-v2',version:SESSION_LOG_VERSION,exportedAt:new Date().toISOString(),enabled:sessionLogEnabled,active,limits:{commands:SESSION_LOG_LIMIT,faults:SESSION_ERROR_LIMIT,followUpPerFault:SESSION_CAPTURE_COMMANDS,captureMs:SESSION_CAPTURE_MS},dropped:sessionDropped,faultsDropped:sessionFaultDropped,entries:sessionLog.slice(),faults:sessionFaults.slice(),limitations:['Nur Fehler und begrenzte Folgekommunikation werden gespeichert; keine Historie erfolgreicher Befehle im Normalbetrieb.','Folgebefehle sind zeitlich zugeordnet, nicht zwingend Wiederholungen.','Browser-Programmer-Kommunikation; GPIO4-Flanken sind nur bei ausdrücklich angeforderten Einzel-Lesetraces mit kompatibler USB-Firmware enthalten. Der ursprüngliche Fehler wurde nicht auf GPIO4 aufgezeichnet.','Antwort erhalten bedeutet nicht automatisch CRC oder Registerinhalt verifiziert.','Eine einmalige Wiederholung ist nur bei bestätigtem normalem PLC-Lesezugriff nach einer abgeschlossenen CRC-/No-Frame-Fehlerantwort möglich. Keine automatische Wiederholung von Schreibbefehlen, Timeouts oder geschützten Vorgängen.','SSP3-Sonderbursts und exklusive GPIO4-Diagnosen sind separat protokolliert.','Nur RAM im Browser; Reload löscht den Verlauf. BLE-Kommandos und Antworten sind geschützt.']}}
  function openSessionLogger(){
   let d=$('sessionLoggerDialog');
   if(!d){
    d=document.createElement('dialog');d.id='sessionLoggerDialog';d.style.cssText='width:min(1350px,96vw);max-width:96vw;max-height:92vh;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)';
-   d.innerHTML='<div class="between"><h2 style="margin:0">Fehlerlogger · v1.1.0</h2><button id="sessionLogClose" type="button">Zurück</button></div><p>Automatische Fehleraufzeichnung für USB und Bluetooth. Im Normalbetrieb werden keine erfolgreichen Befehle gespeichert. Erst bei einem Kommunikations- oder Prüfungsfehler werden der Auslöser und die nächsten Befehle, inklusive vorhandener Wiederholungen, erfasst. Ein normaler, bestätigter PLC-Lesezugriff kann bei CRC-/No-Frame-Fehler einmal wiederholt werden. Kein automatisches Wiederholen von Schreibbefehlen oder Timeouts. Keine GPIO-Flanken.</p><div class="flex"><label><input type="checkbox" id="sessionLogEnabled"> Fehlertrigger bereit (Standard: ein)</label><button id="sessionLogRefresh" type="button">Aktualisieren</button><button id="sessionLogExport" type="button">JSON exportieren</button><button id="sessionLogClear" type="button">Verlauf löschen</button></div><div class="flex"><label>Bereich <select id="sessionLogPhase"><option value="">Alle</option></select></label><label>Suche <input id="sessionLogSearch" placeholder="Befehl, Register, Fehler"></label><label><input id="sessionLogOnlyFaults" type="checkbox"> Nur Fehler</label></div><p id="sessionLogSummary" role="status"></p><p class="muted small">Je Fehleraufnahme maximal 30 Sekunden oder 40 Folgebefehle, je nachdem was zuerst erreicht wird. Bis zu acht Aufnahmen bleiben im Speicher; danach wird die älteste ersetzt. Daten können Sensor-/Kalibrierwerte enthalten; nur gezielt weitergeben.</p><div style="overflow:auto;max-height:50vh"><table style="width:100%;font-size:12px;table-layout:auto"><thead><tr><th>Zeit / Sitzung</th><th>Transport / Bereich</th><th>TX · Befehl</th><th>RX · Antwort / Fehler</th><th>Queue / Befehlsdauer</th></tr></thead><tbody id="sessionLogRows"></tbody></table></div>';
+   d.innerHTML='<div class="between"><h2 style="margin:0">Fehlerlogger · v1.2.0</h2><button id="sessionLogClose" type="button">Zurück</button></div><p>Automatische Fehleraufzeichnung für USB und Bluetooth. Im Normalbetrieb werden keine erfolgreichen Befehle gespeichert. Erst bei einem Kommunikations- oder Prüfungsfehler werden der Auslöser und die nächsten Befehle, inklusive vorhandener Wiederholungen, erfasst. Ein normaler, bestätigter PLC-Lesezugriff kann bei CRC-/No-Frame-Fehler einmal wiederholt werden. Kein automatisches Wiederholen von Schreibbefehlen oder Timeouts. Mit V0.42.0 über USB wird der zulässige Wiederholungsversuch mit GPIO4-Flanken aufgezeichnet; der erste Fehler bleibt ein Adapterprotokoll. Maximal vier Einzeltraces je Fehleraufnahme.</p><div class="flex"><label><input type="checkbox" id="sessionLogEnabled"> Fehlertrigger bereit (Standard: ein)</label><button id="sessionLogRefresh" type="button">Aktualisieren</button><button id="sessionLogExport" type="button">JSON exportieren</button><button id="sessionLogClear" type="button">Verlauf löschen</button></div><div class="flex"><label>Bereich <select id="sessionLogPhase"><option value="">Alle</option></select></label><label>Suche <input id="sessionLogSearch" placeholder="Befehl, Register, Fehler"></label><label><input id="sessionLogOnlyFaults" type="checkbox"> Nur Fehler</label></div><p id="sessionLogSummary" role="status"></p><div class="flex"><label>GPIO4-Fehlertrace <select id="sessionLogTrace"></select></label><button id="sessionLogTraceView" type="button">Signal im Viewer öffnen</button><button id="sessionLogTraceExport" type="button">Signal-JSON exportieren</button></div><p id="sessionLogTraceHint" class="muted small"></p><p class="muted small">Je Fehleraufnahme maximal 30 Sekunden oder 40 Folgebefehle, je nachdem was zuerst erreicht wird. Bis zu acht Aufnahmen bleiben im Speicher; danach wird die älteste ersetzt. Daten können Sensor-/Kalibrierwerte enthalten; nur gezielt weitergeben.</p><div style="overflow:auto;max-height:50vh"><table style="width:100%;font-size:12px;table-layout:auto"><thead><tr><th>Zeit / Sitzung</th><th>Transport / Bereich</th><th>TX · Befehl</th><th>RX · Antwort / Fehler</th><th>Queue / Befehlsdauer</th></tr></thead><tbody id="sessionLogRows"></tbody></table></div>';
    document.body.append(d);
+   const traces=()=>sessionFaults.flatMap(f=>(f.gpioTraces||[]).map((t,i)=>({key:f.id+':'+i,t,f})));
+   const getTrace=()=>traces().find(x=>x.key===$('sessionLogTrace').value)?.t;
+   const traceReport=t=>({schema:'ELMOS-HANDSHAKE-TRACE-v2',kind:'READ_RETRY',createdAt:t.at,firmware:t.firmware,nvmWrites:0,runs:[{mode:2,raw:t.raw}]});
    const render=()=>{
+    const traceSelect=$('sessionLogTrace'),oldTrace=traceSelect.value,available=traces();traceSelect.replaceChildren(...available.map(x=>new Option('Aufnahme '+x.f.id+' · Register '+x.t.address+' · '+x.t.status,x.key)));if(available.some(x=>x.key===oldTrace))traceSelect.value=oldTrace;
+    $('sessionLogTraceView').disabled=!getTrace();$('sessionLogTraceExport').disabled=!getTrace();$('sessionLogTraceHint').textContent=available.length?available.length+' GPIO4-Einzeltraces · auch ohne erneute Aufnahme analysierbar.':(debugTrace.bridgeInfo?.capabilities?.includes('PLC_READ_TRACE_V1')?'Noch kein zulässiger GPIO4-Wiederholungsversuch aufgezeichnet.':'GPIO4-Wiederholungsaufzeichnung benötigt V0.42.0 und USB.');
     $('sessionLogEnabled').checked=sessionLogEnabled;
     const select=$('sessionLogPhase'),selected=select.value;
     select.replaceChildren(new Option('Alle',''),...Array.from(new Set(sessionLog.map(x=>x.phase))).sort().map(v=>new Option(v,v)));select.value=[...select.options].some(o=>o.value===selected)?selected:'';
@@ -410,6 +415,8 @@ if(typeof document!=='undefined') (function UI(){
    $('sessionLogEnabled').onchange=()=>{sessionLogEnabled=$('sessionLogEnabled').checked;if(!sessionLogEnabled)sessionStopCapture('Manuell deaktiviert');render()};
    $('sessionLogExport').onclick=()=>download('ELMOS_SESSION_LOG_'+Date.now()+'.json',JSON.stringify(sessionSnapshot(),null,2));
    $('sessionLogClear').onclick=()=>{if(!window.confirm('Sitzungsverlauf und Fehlerkontexte löschen?'))return;sessionStopCapture('Gelöscht');sessionLog=[];sessionFaults=[];sessionDropped=0;sessionFaultDropped=0;render()};
+   $('sessionLogTraceExport').onclick=()=>{const t=getTrace();if(t)download('ELMOS_GPIO4_READ_RETRY_'+Date.now()+'.json',JSON.stringify(traceReport(t),null,2))};
+   $('sessionLogTraceView').onclick=()=>{const t=getTrace();if(!t)return;d.close();openSignalLogger(traceReport(t))};
    $('sessionLogClose').onclick=()=>d.close();
   }
   $('sessionLogRefresh').click();if(!d.open)d.showModal();
@@ -3177,12 +3184,12 @@ if(typeof document!=='undefined') (function UI(){
    if(l.runMode!==null){l.exit=l.headerSafe&&l.endSeen&&!l.failed;if(!l.exit)l.failed=true;}
   }
  }
- function openSignalLogger(){
+ function openSignalLogger(importReport=null){
   // Opening/importing captures is possible without hardware; acquisition checks eligibility.
   let dialog=$('plcSignalLoggerDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='plcSignalLoggerDialog';dialog.style.cssText='width:min(1500px,98vw);max-width:98vw;height:94vh;max-height:94vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;overflow:hidden;background:var(--paper,#fff);color:var(--ink)';
-   dialog.innerHTML='<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:8px 12px;flex-wrap:wrap"><span style="margin-right:auto;font-weight:600">Kommunikationslogger · vorhandene USB-Verbindung</span><button type="button" id="plcSignalLoggerReinit">Sensor neu initialisieren &amp; zurück</button><button type="button" id="plcSignalLoggerClose">Zurück zum Kalibrator</button></div><iframe id="plcSignalLoggerFrame" title="Kommunikationslogger" src="plc-signal-logger.html?embedded=1&amp;v=1.6.0" style="display:block;width:100%;height:calc(100% - 60px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:8px 12px;flex-wrap:wrap"><span style="margin-right:auto;font-weight:600">Kommunikationslogger · vorhandene USB-Verbindung</span><button type="button" id="plcSignalLoggerReinit">Sensor neu initialisieren &amp; zurück</button><button type="button" id="plcSignalLoggerClose">Zurück zum Kalibrator</button></div><iframe id="plcSignalLoggerFrame" title="Kommunikationslogger" src="plc-signal-logger.html?embedded=1&amp;v=1.7.0" style="display:block;width:100%;height:calc(100% - 60px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async(reinit)=>{
     if(recoveryBlocked()||$('plcSignalLoggerFrame')?.contentWindow?.ELMOS_LOGGER_BUSY?.()){alert('Aufzeichnung läuft oder USB-Ende nicht bestätigt. Bei einem Sicherheitsstopp Bericht exportieren, ESP32 neu starten und Kalibrator neu laden.');return;}
@@ -3197,6 +3204,7 @@ if(typeof document!=='undefined') (function UI(){
    dialog.addEventListener('cancel',e=>{e.preventDefault();void close(false)});
   }
   cancelAutoReconnect();if(!dialog.open)dialog.showModal();
+  if(importReport){const iframe=$('plcSignalLoggerFrame');const load=()=>{try{iframe.contentWindow.ELMOS_LOGGER_IMPORT?.(importReport)}catch(e){alert('Signalimport fehlgeschlagen: '+e.message)}};if(iframe.contentWindow?.ELMOS_LOGGER_IMPORT)load();else iframe.addEventListener('load',load,{once:true});}
  }
  window.ELMOS_PLC_SIGNAL_LOGGER=Object.freeze({acquire:acquireSignalLoggerPort,eligibility:signalLoggerEligibility,open:openSignalLogger});
  document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-signal-logger]')){e.preventDefault();openSignalLogger();}});
@@ -3251,7 +3259,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex,queuedAt=performance.now();return serialize(async()=>{let trace=null,answer=null,traceError=null;try{if(requestedPort?.transport==='ble'&&(st.port!==requestedPort||st.sessionIndex!==requestedSession||!st.readerAlive))throw Error('Bluetooth-Sitzung nicht mehr gültig');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);try{trace=sessionStart(text,queuedAt,timeout)}catch(_){}if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));if(trace)trace.sent=true;await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;answer=ans;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans}catch(e){traceError=e;throw e}finally{sessionFinish(trace,answer,traceError)}})}
+ async function exchange(text,timeout=2500,beforeSend=null){const requestedPort=st.port,requestedSession=st.sessionIndex,queuedAt=performance.now();return serialize(async()=>{let trace=null,answer=null,traceError=null;try{if(requestedPort?.transport==='ble'&&(st.port!==requestedPort||st.sessionIndex!==requestedSession||!st.readerAlive))throw Error('Bluetooth-Sitzung nicht mehr gültig');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);try{trace=sessionStart(text,queuedAt,timeout)}catch(_){}if(beforeSend)beforeSend();if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));if(trace)trace.sent=true;await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;answer=ans;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans}catch(e){traceError=e;throw e}finally{sessionFinish(trace,answer,traceError)}})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -3708,16 +3716,43 @@ if(typeof document!=='undefined') (function UI(){
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,slave=st.plcAddress;
   try{return await readRegOnce(addr,timeoutMs)}catch(error){
    if(!diagnosticReadRetryAllowed(port,session,uid,slave,error))throw error;
-   // A successful repeat still does not erase the trigger in the report.
-   return await readRegOnce(addr,timeoutMs);
+   // The app decides; only one repeat. Firmware never retries autonomously.
+   const incident=sessionCaptureActive()?sessionCapture.record:null;
+   const frame=P.plcRead(addr,1,slave);
+   const command=P.plcHostCommand(frame,st.plcHostFormat);
+   const match=/^PLC ([0-9A-F]{8}\.)$/i.exec(command);
+   const canTrace=incident&&incident.gpioTraces.length<4&&port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.bridgeSinglePin&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_READ_TRACE_V1')&&window.HandshakeTrace&&match;
+   if(!canTrace)return await readRegOnce(addr,timeoutMs);
+   const traceCommand='PLC LAB TRACE READ '+match[1].toUpperCase();
+   let raw='',traceError=null,sent=false;
+   try{
+    raw=await exchange(traceCommand,Math.max(timeoutMs,10000),()=>{
+     if(!diagnosticReadRetryAllowed(port,session,uid,slave,error)||!st.bridgeSinglePin||st.port.transport==='ble')throw Error('GPIO4-Wiederholung: Sitzung nicht mehr freigegeben.');
+     sent=true;
+    });
+   }catch(e){traceError=e;raw=e.adapterReply||''}
+   if(!sent)throw traceError||Error('GPIO4-Wiederholung nicht ausgeführt.');
+   let parsed=null;try{parsed=window.HandshakeTrace.parse(raw,2)}catch(_){}
+   const valid=parsed?.f?.KIND==='READ'&&parsed.f.RESTORED==='1'&&parsed.f.CLEANUP==='ESP_OK'&&parsed.frames.length===1&&parsed.frames[0].bytes===match[1].slice(0,8).toUpperCase()&&raw.split(/\r?\n/).includes('# HS END');
+   if(!valid){
+    if(raw&&incident.gpioTraces.length<4)incident.gpioTraces.push({at:new Date().toISOString(),address:'0x'+h(addr),firmware:st.firmware,status:'Unvollständig / abgelehnt',raw:raw.slice(0,16000)});
+    // A missing cleanup acknowledgement cannot authorize continued calibration.
+    stabilityReconnectHold=true;cancelAutoReconnect();if(st.port===port&&st.sessionIndex===session){markSensorUnavailable('GPIO4-Diagnoseende nicht bestätigt. Programmer neu verbinden.');st.programmerConfirmed=false;renderStatus();}
+    throw traceError||Error('GPIO4-Diagnoseende nicht bestätigt. Programmer neu verbinden.');
+   }
+   incident.gpioTraces.push({at:new Date().toISOString(),address:'0x'+h(addr),firmware:st.firmware,status:parsed.ok?(parsed.complete?'Antwort gültig gemeldet':'Antwort gemeldet, Trace unvollständig'):'Lesen fehlgeschlagen',raw});
+   if(!parsed.ok)throw Object.assign(Error(parsed.result||'GPIO4-Wiederholung fehlgeschlagen'),{adapterReply:parsed.result});
+   if(!/^[0-9A-F]{2} [0-9A-F]{2} [0-9A-F]{2}$/.test(parsed.result))throw Error('GPIO4-Wiederholung: Antwortformat ungültig.');
+   if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.plcAddress!==slave)throw Error('Sensorverbindung während GPIO4-Wiederholung geändert.');
+   return await readRegOnce(addr,timeoutMs,parsed.result+'\r\n:\r\n');
   }
  }
- async function readRegOnce(addr,timeoutMs=2500){
+ async function readRegOnce(addr,timeoutMs=2500,tracedReply=null){
   if(!st.port)throw Error('SSP3-Port nicht verbunden');
   if(!Number.isInteger(addr)||addr<0||addr>0xFE||addr%2)throw Error('Ungültige Registeradresse');
   let result;
   if(st.iface==='plc'){
-   const command=P.plcHostCommand(P.plcRead(addr,1,st.plcAddress),st.plcHostFormat),reply=await exchange(command,timeoutMs);
+   const command=P.plcHostCommand(P.plcRead(addr,1,st.plcAddress),st.plcHostFormat),reply=tracedReply??await exchange(command,timeoutMs);
    const frame={at:new Date().toISOString(),address:addr,command,rawReply:reply.slice(0,1000),status:'parsing'};
    st.lastPlcReply=frame;
    try{
