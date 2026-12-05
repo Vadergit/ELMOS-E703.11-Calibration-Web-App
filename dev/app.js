@@ -8996,8 +8996,27 @@ if(typeof document!=='undefined') (function UI(){
    if(wasLive&&st.chip&&st.port&&!st.manualLivePause)startLive();
   }
  }
+ async function verifyArchiveResume(original,uid){
+  const port=st.port,session=st.sessionIndex;
+  const same=()=>!!port&&st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing;
+  await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:same});
+  if(!same()||nvmPendingWrite(uid))throw Error('Sensor nicht frei oder NVM-Schreibzustand ungeklärt.');
+  if(!await nvmScan({expertRead:true,preview:true,skipDisplayProfile:true})||!same()||!hasCurrentNvmBackup()||!CAL.sameNvmImage(original?.nvm?.words,st.nvmBackup))throw Error('Original-NVM stimmt nicht mit der Nachmessung überein.');
+  const resume=st.live&&!st.manualLivePause;stopLive();st.calTask=true;
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(!same()||await readCalibrationUid()!==uid)throw Error('Sensor-UID gewechselt.');
+   // Compare sensor measurement registers, not connection/boot control registers.
+   for(const addr of [0x14,0x16,0x18,0x1A,0x1C,0x1E,...CAL_REGS]){
+    const key='0x'+h(addr),expected=original?.ram?.words?.[key];
+    if(!Number.isInteger(expected)||await readReg(addr)!==expected)throw Error('AFE/DSP-Messprofil nicht identisch: '+key+'. Keine automatische RAM- oder NVM-Änderung.');
+   }
+   if(!same()||await readCalibrationUid()!==uid)throw Error('Sensor während Prüfung gewechselt.');
+   return true;
+  }finally{st.calTask=false;if(resume&&same())startLive();renderStatus();}
+ }
  window.ELMOS_ARCHIVE_BRIDGE=Object.freeze({
-  meta:archiveMeta,digitalRange:getActiveDSPRange,measurementReference:effectiveMeasurementReference,initial:archiveCaptureConfig,final:archiveCaptureConfig,measure:archiveMeasure,
+  verifyResume:verifyArchiveResume,meta:archiveMeta,digitalRange:getActiveDSPRange,measurementReference:effectiveMeasurementReference,initial:archiveCaptureConfig,final:archiveCaptureConfig,measure:archiveMeasure,
   startTelemetry:archiveStartTelemetry,stopTelemetry:archiveStopTelemetry
  });
 
