@@ -69,7 +69,7 @@ test('PDF print titles use descriptive category and name when the archive core i
  for(const source of [v,l,c]){
   assert.match(source,/ELMOS_ARCHIVE_CORE\.filename\(record\)\.replace/);
  }
- assert.match(v,/Name der Nachmessung/);
+ assert.match(v,/const title=String\(record\.label\|\|''\)\.trim\(\)/);assert.match(v,/<h1>['"]\+esc\(title\)/);
  const ex=read('expert.js');
  assert.match(ex,/ELMOS_NVM_/);
  assert.match(ex,/ELMOS_NVM_.*stamp/);
