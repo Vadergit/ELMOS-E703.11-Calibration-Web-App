@@ -13,7 +13,7 @@ const SmartTroubleshooter=(function core(){
    await run('PLC_BAUD '+rate,3000);
    const raw=await run(mode,30000),a=parseAccess(raw);
    const diag=parseDiag(await run('PLC RX DIAG',6000));
-   steps.push({requested:rate,mode,actual:a?.baud??null,diag});
+   steps.push({requested:rate,mode,actual:a?.baud??null,observedDiagnosticRates:[...new Set(diag.map(d=>d.rate).filter(Number.isFinite))],diag});
    io.note('Startversuch',steps.at(-1));
    if(!a)return null;
    const ids=[];

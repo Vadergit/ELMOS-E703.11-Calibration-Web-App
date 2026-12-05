@@ -3252,7 +3252,7 @@ if(typeof document!=='undefined') (function UI(){
    }};
   }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(wasLive&&st.chip&&!st.manualLivePause)startLive();throw e}
  }
- window.ELMOS_SMART_USB=Object.freeze({eligibility:smartEligibility,acquire:acquireSmartTroubleshooter});
+ window.ELMOS_SMART_USB=Object.freeze({eligibility:smartEligibility,acquire:acquireSmartTroubleshooter,verifyNvm(hexWords){const w=hexWords.map(x=>parseInt(x,16));if(w.length!==64||w.some(x=>!Number.isInteger(x)||x<0||x>65535))throw Error('Ungültiges NVM-Abbild');return {crc8:CAL.crc8(w)===(w[15]>>>8),crc16:CAL.crc16(w)===w[63],startup:CAL.oneWireStartupStatus(w)};}});
 
  function recoveryReceive(bytes){
   const l=recoveryLease;if(!l)return false;
