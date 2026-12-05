@@ -2547,8 +2547,11 @@ if(typeof document!=='undefined') (function UI(){
    const ram={};for(const [addr] of window.ELMOS_NVM_SESSION.map){guard();ram[addr]=await readReg(addr);}
    const last=await readCalibrationUid();guard();if(last!==uid)throw Error('Sensor während RAM-Vergleich gewechselt.');
    const comparison=window.ELMOS_NVM_SESSION.inspect(CAL,original,ram,{identityBefore:first,identityAfter:last,method:st.psscRamRecovery?'ram-assisted':'direct-or-cookie',startupAccess:bridgeColdStartVerified(),psscRecovery:st.psscRamRecovery,r5Handoff:!!st.bridgeR5Access});
-   const stress=await window.ELMOS_NVM_SESSION.stress({uid:async()=>{guard();return readCalibrationUid();},read:async a=>{guard();return readReg(a);},transportFailed:()=>!st.readerAlive||st.closing||st.sensorLost,note:r=>{$('nvmSessionBetaStatus').textContent='Lesetest '+r.i+'/10 · '+(r.ok?'OK':r.error);}}, {uid,count:10});
-   guard();const result={schema:'ELMOS-NVM-SESSION-REPORT-v1',at:new Date().toISOString(),uid,original,comparison,stress,firmware:debugTrace.versionReply?.raw||'',existingFirmwareColdStartProof:bridgeColdStartVerified(),writePermission:false};
+   // The plan is deliberately read-only: it restores mapped calibration/AFE/DSP RAM only.
+   // Communication is session-local and must never be copied from NVM while work is active.
+   const ramNormalization=window.ELMOS_NVM_SESSION.ramNormalizationPlan(original,comparison);
+   const stress=await window.ELMOS_NVM_SESSION.stress({uid:async()=>{guard();return readCalibrationUid();},read:async a=>{guard();return readReg(a);},transportFailed:()=>!st.readerAlive||st.closing||st.sensorLost,note:r=>{$('nvmSessionBetaStatus').textContent='Lesetest '+r.i+'/40 · '+(r.ok?'OK':r.error);}}, {uid,count:40});
+   guard();const result={schema:'ELMOS-NVM-SESSION-REPORT-v1',at:new Date().toISOString(),uid,original,comparison,ramNormalization,stress,firmware:debugTrace.versionReply?.raw||'',existingFirmwareColdStartProof:bridgeColdStartVerified(),writePermission:false};
    st.nvmSessionAudit={port,session,uid,words,result};debugAppend('events',{kind:'nvmSessionAudit',result});
    download('ELMOS_NVM_SESSION_'+Date.now()+'.json',JSON.stringify(result,null,2));
    return result;
