@@ -3069,12 +3069,13 @@ if(typeof document!=='undefined') (function UI(){
     // PLC ACCESS, recovery, raw write frames or NVM read/write operations.
     const referenceFrame=[0x6C,0x7C].some(slave=>[0x38,0x52,0x50].some(reg=>cmd===PROTOCOL.plcRead(reg,1,slave)+'\r'));
     if(lease.referenceOnly&&!(referenceFrame||/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING|NVM DISARM|PLC RX DIAG|PLC_BAUD (?:25000|100000))\r$/.test(cmd)))throw Error('Referenzsensor: ausschliesslich Lesezugriff erlaubt.');
-    const normal=/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING|NVM DISARM|PLC ACCESS|PLC RX DIAG|PLC_BAUD (?:25000|100000)|PLC_UID (?:25000|100000))\r$/.test(cmd);
+    const targetRead=!lease.referenceOnly&&[0x6C,0x7C].some(slave=>[0x04,0x06,0x08,0x0A,0x0E,0x1C,0x2A,0x30,0x38,0x52,0x50].some(reg=>cmd===PROTOCOL.plcRead(reg,1,slave)+'\r'));
+    const normal=/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING|NVM DISARM|PLC RX DIAG|PLC_BAUD (?:25000|100000)|PLC_UID (?:25000|100000))\r$/.test(cmd);
     const block=/^NVM READ BLOCK (0|8|16|24|32|40|48|56) 8\r$/.test(cmd)&&context.capabilities.includes('NVM_READ_BLOCK_USB_V1');
-    const lab=/^PLC LAB (?:RUN (?:125000 1500 50 (?:100|1000)|100000 1000 100 1000|187500 1000 50 1000) 0 1 100 0 3|META \d{1,10})\r$/.test(cmd)&&context.capabilities.includes('PLC_LAB_V3');
+    const lab=/^PLC LAB (?:RUN (?:125000 1500 50 (?:100|1000)|100000 1000 100 1000|187500 1000 50 1000|125000 1500 25 1000|125000 350 50 1000) 0 1 100 0 3|RUN 125000 1500 50 1000 0 0 100 0 3|META \d{1,10})\r$/.test(cmd)&&context.capabilities.includes('PLC_LAB_V3');
     const traceRun=cmd==='PLC LAB HS RUN 2\r'&&/\bv0\.41\.3\b(?!\.)/.test(context.firmware)&&context.capabilities.includes('PLC_HANDSHAKE_TRACE_V3')&&!lease.referenceOnly;
     const cold=coldAllowed&&(/^(?:PLC START|PLC RECOVER START)\r$/.test(cmd)||lab||traceRun);
-    if(!(normal||block||cold||(lease.referenceOnly&&referenceFrame)))throw Error('Befehl nicht für Diagnose freigegeben.');
+    if(!(normal||block||cold||targetRead||(lease.referenceOnly&&referenceFrame)))throw Error('Befehl nicht für Diagnose freigegeben.');
     if(!/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING)\r$/.test(cmd))lease.entered=true;
     lease.pending=true;lease.tail='';lease.traceRun=traceRun;lease.traceHeaderSafe=false;lease.traceEnd=false;
     try{const w=physical.writable.getWriter();try{await w.write(bytes)}finally{w.releaseLock()}}catch(e){lease.failed=true;throw e}

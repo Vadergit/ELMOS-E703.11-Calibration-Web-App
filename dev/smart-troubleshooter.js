@@ -32,7 +32,16 @@ async function start(){
   const traceReady=/\bv0\.41\.3\b(?!\.)/.test(v)&&caps.includes('PLC_HANDSHAKE_TRACE_V3')&&cold&&!!window.HandshakeTrace;
   report.traceAvailability={supported:traceReady,requested:report.input.trace,reason:traceReady?'GPIO4-Handshake verfügbar': 'Benötigt v0.41.3, USB, GPIO4 und freigegebene geschaltete Sensorversorgung.'};
   if(report.input.reference){const a=await ask('Referenzsensor bei ausgeschalteter Sensorversorgung anschliessen, Versorgung einschalten. USB verbunden lassen. Es folgen ausschliesslich Leseversuche, keine Software-Neustarts oder Konfigurationsänderungen.');if(a.cancelled)throw Error('Benutzerabbruch');if(!a.skipped){note('Referenzsensor rein lesend prüfen');report.reference=await C.checkReference({command,note});save();if(!report.reference.uid)note('Referenzsensor ohne Initialisierung nicht erreichbar',{hint:'Startfenster, Programmer, Versorgung und Verdrahtung prüfen; kein Beweis für Verkabelungs- oder Sensorfehler.'});}const b=await ask('Sensorversorgung ausschalten, Problemsensor anschliessen, Versorgung einschalten. USB verbunden lassen.');if(b.skipped||b.cancelled||stop)throw Error('Problemsensor nicht bestätigt; kein weiterer Zugriff.');port.beginTarget();note('Problemsensor angeschlossen und bestätigt');}
-  note('Problemsensor automatisch prüfen');report.target=await C.diagnose({command,note},{cold,lab:caps.includes('PLC_LAB_V3')});save();
+  note('Problemsensor: vorhandene Kommunikation zuerst rein lesend prüfen');
+  report.initialObservation=await C.observe({command,note});
+  if(report.reference?.uid&&report.initialObservation.uid===report.reference.uid)throw Error('Referenzsensor noch angeschlossen. Keine Recovery ausgeführt.');
+  if(report.initialObservation.uid){
+   report.target=report.initialObservation;
+   note('Kommunikation bereits vorhanden; keine zusätzlichen Recovery-Starts nötig',{uid:report.target.uid,baud:report.target.access.baud});
+  }else{
+   note('Problemsensor automatisch prüfen');report.target=await C.diagnose({command,note},{cold,lab:caps.includes('PLC_LAB_V3')});
+  }
+  save();
   if(!report.target.uid&&!stop&&report.input.trace&&traceReady){
    note('Problemsensor: GPIO4-Handshake mitloggen (zusätzlicher Startversuch)');
    const raw=await command('PLC LAB HS RUN 2',90000);
@@ -51,11 +60,29 @@ async function start(){
   }
   if(report.reference?.uid&&report.target.uid===report.reference.uid)throw Error('Referenz- und Problemsensor haben dieselbe UID. Sensorwechsel prüfen.');
   if(report.target.uid){
+   note('Aktuelle RAM-Kommunikations- und Ausgangsregister lesen');
+   report.ramBefore=await C.snapshot({command,note},report.target.access);save();
+   if(!report.ramBefore.verified)throw Error('Sensoridentität während RAM-Diagnose nicht bestätigt.');
    if(caps.includes('NVM_READ_BLOCK_USB_V1')){note('NVM zweimal lesen und vergleichen');report.backup=await C.backup({command,note},report.target.uid);if(report.backup.verified){report.backup.identical=true;report.backup.integrity=host().verifyNvm(report.backup.reads[0]);report.backup.verified=report.backup.integrity.crc8&&report.backup.integrity.crc16;note('NVM-Integrität und Startkonfiguration geprüft',report.backup.integrity);}save();}
-   if(cold&&report.backup?.verified){note('Erneuter normaler Kaltstart zur Stabilitätsprüfung');report.recheck=await C.diagnose({command,note},{cold,reference:true});save();if(report.recheck.uid===report.target.uid){report.status=report.target.access.ram||report.recheck.access.ram?'ram-assisted-verified':'cold-start-verified';}else{report.status='temporary-recovery';}}
+   report.cookieAssessment=C.cookieAssessment(report.backup,report.ramBefore);
+   note('Magic Cookie / AODO / NVM ausgewertet',report.cookieAssessment);
+   if(cold&&report.backup?.verified){
+    note('Erneuter normaler Kaltstart zur Stabilitätsprüfung');
+    report.recheck=await C.diagnose({command,note},{cold,reference:true});save();
+    if(report.recheck.uid===report.target.uid){
+     report.ramAfter=await C.snapshot({command,note},report.recheck.access);
+     report.cookieAfter=C.cookieAssessment(report.backup,report.ramAfter);
+     report.afterBackup=await C.backup({command,note},report.target.uid);
+     if(report.afterBackup.verified){report.afterBackup.integrity=host().verifyNvm(report.afterBackup.reads[0]);report.afterBackup.verified=report.afterBackup.integrity.crc8&&report.afterBackup.integrity.crc16;}
+     report.sameNvmAfterCold=!!report.afterBackup.verified&&report.backup.reads[0].every((v,i)=>v===report.afterBackup.reads[0][i]);
+     if(!report.sameNvmAfterCold||!report.ramAfter.verified){report.status='cold-start-verification-incomplete';}
+     else{report.status=report.target.access.ram||report.recheck.access.ram||report.cookieAssessment.temporaryPlc||report.cookieAfter.temporaryPlc||report.cookieAssessment.startup?.requiresCookie?'ram-assisted-verified':'cold-start-verified';}
+     note('RAM und NVM nach Kaltstart verglichen',{sameNvm:report.sameNvmAfterCold,cookie:report.cookieAfter});save();
+    }else{report.status='temporary-recovery';}
+   }
    else report.status='uid-confirmed-limited';
   }else{
-   note('Zusätzliche elektrische Prüfung erforderlich');
+   note('Zusätzliche elektrische Prüfung erforderlich',report.target.signal||{});
    if(!stop)await ask('Weitere Beobachtungen: Verdrahtung, Lastschalter, externer Pull-up, Vergleich mit Referenzsensor. Falls keine Messung möglich war, überspringen.');
    report.status=report.target.labEvidence?'lab-only':'unresolved';
   }
@@ -64,7 +91,10 @@ async function start(){
  finally{
   if(port&&!broken&&writer){try{if(!(await command('NVM DISARM',5000,true)).includes('# NVM DISARMED')){port.poison();broken=true;}}catch(_){}}
   if(port){try{await port.close()}catch(e){report.cleanupError=e.message;report.status='usb-restart-required';}try{await reader?.cancel()}catch(_){}try{reader?.releaseLock()}catch(_){}try{writer?.releaseLock()}catch(_){}}
-  port=reader=writer=null;report.finishedAt=now();note('Abschlussbericht',{status:report.status});el('result').textContent=({'cold-start-verified':'UID, NVM-Doppellesung, CRC8/CRC16 und normaler Kaltstart bestätigt.','ram-assisted-verified':'Kommunikation mit RAM-Hilfe bestätigt; permanente Konfiguration nicht nachgewiesen.','temporary-recovery':'UID und NVM erreichbar, normaler Neustart nicht bestätigt. Backup exportieren.','uid-confirmed-limited':'UID stabil; NVM oder Kaltstart nicht vollständig bestätigt.','lab-only':'Diagnoseprofil erfolgreich, normale Verbindung nicht bestätigt.','unresolved':'Keine bestätigte UID. Bericht exportieren; weitere elektrische Diagnose oder SSC Recovery nötig.','usb-restart-required':'USB nicht synchron beendet; Bericht exportieren, ESP32 neu starten, Seite neu laden.'})[report.status]||report.error||report.status;
+  port=reader=writer=null;report.finishedAt=now();note('Abschlussbericht',{status:report.status});el('result').textContent=({'cold-start-verification-incomplete':'Kaltstart antwortet, aber RAM-Identität oder NVM-Vergleich nicht vollständig bestätigt. Bericht prüfen.','cold-start-verified':'UID, NVM vor/nach Kaltstart, CRC8/CRC16 und normaler Kaltstart bestätigt. Analogspannung nicht gemessen.','ram-assisted-verified':'Kommunikation mit RAM-Hilfe bestätigt; permanente Konfiguration nicht nachgewiesen.','temporary-recovery':'UID und NVM erreichbar, normaler Neustart nicht bestätigt. Backup exportieren.','uid-confirmed-limited':'UID stabil; NVM oder Kaltstart nicht vollständig bestätigt.','lab-only':'Diagnoseprofil erfolgreich, normale Verbindung nicht bestätigt.','unresolved':'Keine bestätigte UID. Bericht exportieren; weitere elektrische Diagnose oder SSC Recovery nötig.','usb-restart-required':'USB nicht synchron beendet; Bericht exportieren, ESP32 neu starten, Seite neu laden.'})[report.status]||report.error||report.status;
+  if(report.cookieAssessment)el('result').textContent+=' · '+report.cookieAssessment.message;
+  if(report.cookieAfter&&report.cookieAfter.classification!==report.cookieAssessment?.classification)el('result').textContent+=' Nach Kaltstart: '+report.cookieAfter.message;
+  if(!report.target?.uid&&report.target?.signal)el('result').textContent+=' · RX-Diagnose: '+({'no-response-edges':'Keine Antwortflanken erkannt; Versorgung und Startfenster prüfen.','valid-frame-zero-afe':'Gültiger Frame, CFG_AFE1=0; keine sichere Initialisierung.','valid-frame-identity-unconfirmed':'Gültiger Frame, aber UID nicht bestätigt.','crc-error':'CRC-Fehler; Timing/Signalqualität prüfen.','edges-unverified':'Antwortflanken vorhanden, Identität nicht bestätigt.'}[report.target.signal.classification]||'Keine eindeutige Aussage möglich.');
   busy=false;el('start').disabled=false;el('stop').disabled=true;el('close').disabled=false;el('intake').querySelectorAll('input,select,textarea').forEach(x=>x.disabled=false);save();
  }
 }
