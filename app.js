@@ -319,6 +319,75 @@ if(typeof document!=='undefined') (function UI(){
  const logging=t=>{const message=String(t);if(message.startsWith('TX '))debugAppend('usb',{direction:'TX',message});else debugAppend('events',{kind:'application',message,step:currentStep});if(window.ELMOS_ARCHIVE?.active&&(st.calTask||st.writing||st.nvmWorking))window.ELMOS_ARCHIVE.trace(t);st.log.push(now()+'  '+t);if(st.log.length>500)st.log.shift();$('usbLog').textContent=st.log.slice(-90).join('\n')};
 
  // Support snapshot only: never issue a serial command or change a calibration.
+
+ // Bounded browser-side command history. No additional bus operations, no GPIO sampling.
+ const SESSION_LOG_VERSION='1.0.0',SESSION_LOG_LIMIT=1500,SESSION_ERROR_LIMIT=8;
+ let sessionLog=[],sessionFaults=[],sessionDropped=0,sessionSeq=0,sessionFaultDropped=0,sessionLogEnabled=true;
+ function sessionPhase(){
+  if(st.nvmWorking||st.nvmAttempting)return 'NVM-Programmierung';
+  if(st.afeWriteActive)return 'AFE / RAM';
+  if(st.reinitRunning||st.startupRunning||st.powerCycleRunning||st.magicRunning||autoReconnectBusy||usbConnectBusy)return 'Verbindung / Start';
+  if(st.diagRunning||owLabBusy)return 'Diagnose';
+  if(st.calTask||st.writing||st.ramMeasurementStarting)return 'Abgleich / RAM';
+  if(st.bridgeReadBusy)return 'Blocklesen';
+  if(st.liveReadPromise||st.live)return 'Messung / Live';
+  return 'Allgemein';
+ }
+ function sessionStart(text,queuedAt,timeout){
+  if(!sessionLogEnabled)return null;
+  const secret=/^\s*BLE\b/i.test(text);
+  return {id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:sessionPhase(),command:secret?'BLE [geschützt]':String(text).slice(0,512),secret,timeoutMs:timeout,queueMs:Math.max(0,Math.round((performance.now()-queuedAt)*10)/10),started:performance.now(),sent:false};
+ }
+ function sessionPush(row){
+  sessionLog.push(row);if(sessionLog.length>SESSION_LOG_LIMIT){sessionLog.shift();sessionDropped++}
+  if(row.status==='Fehler'){
+   sessionFaults.push({fault:row,context:sessionLog.slice(-40)});
+   if(sessionFaults.length>SESSION_ERROR_LIMIT){sessionFaults.shift();sessionFaultDropped++}
+  }
+ }
+ function sessionFinish(row,answer,error){
+  if(!row)return;
+  try{
+   const {started,secret,...safe}=row;
+   const raw=error?.adapterReply??answer;
+   sessionPush({...safe,durationMs:Math.max(0,Math.round((performance.now()-started)*10)/10),status:error?'Fehler':'Antwort erhalten',reply:secret?'[geschützt]':typeof raw==='string'?raw.slice(0,2048):'',replyTruncated:!secret&&typeof raw==='string'&&raw.length>2048,error:error?(secret?'BLE-Befehl fehlgeschlagen (Details geschützt)':String(error.message||error).slice(0,512)):null});
+  }catch(_){/* Diagnostics must never affect command completion. */}
+ }
+ function sessionProtocolFailure(addr,error){
+  if(!sessionLogEnabled)return;
+  try{sessionPush({id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:sessionPhase(),command:'Register 0x'+h(addr)+' · Antwortprüfung',status:'Fehler',sent:false,queueMs:null,durationMs:null,reply:'',error:String(error.message||error).slice(0,512),kind:'protocol-validation'})}catch(_){}
+ }
+ function sessionSnapshot(){return {schema:'ELMOS-SESSION-LOG-v1',version:SESSION_LOG_VERSION,exportedAt:new Date().toISOString(),enabled:sessionLogEnabled,limits:{commands:SESSION_LOG_LIMIT,faults:SESSION_ERROR_LIMIT,contextPerFault:40},dropped:sessionDropped,faultsDropped:sessionFaultDropped,entries:sessionLog.slice(),faults:sessionFaults.slice(),limitations:['Browser-Programmer-Kommunikation; keine GPIO-Flanken oder direkte Sensorantwortgarantie.','Antwort erhalten bedeutet nicht automatisch CRC oder Registerinhalt verifiziert.','Laufzeiten inklusive Transport, Adapterbearbeitung und Browser-Scheduling; nicht die PLC-Bitzeit.','SSP3-Sonderbursts und exklusive GPIO4-Diagnosen sind separat protokolliert.','Nur RAM im Browser; Reload löscht den Verlauf. BLE-Kommandos und Antworten sind geschützt.']}}
+ function openSessionLogger(){
+  let d=$('sessionLoggerDialog');
+  if(!d){
+   d=document.createElement('dialog');d.id='sessionLoggerDialog';d.style.cssText='width:min(1350px,96vw);max-width:96vw;max-height:92vh;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)';
+   d.innerHTML='<div class="between"><h2 style="margin:0">Sitzungslogger · v1.0.0</h2><button id="sessionLogClose" type="button">Zurück</button></div><p>Passiver Verlauf der normalen USB-/Bluetooth-Befehle. Für AFE-, NVM-, Mess-, Verbindungs- und Timing-Probleme. Keine zusätzlichen Sensorbefehle, kein Portwechsel, keine GPIO-Flanken. Ein Antwortstatus bestätigt nicht automatisch die CRC.</p><div class="flex"><label><input type="checkbox" id="sessionLogEnabled"> Aufzeichnung im Hintergrund</label><button id="sessionLogRefresh" type="button">Aktualisieren</button><button id="sessionLogExport" type="button">JSON exportieren</button><button id="sessionLogClear" type="button">Verlauf löschen</button></div><div class="flex"><label>Bereich <select id="sessionLogPhase"><option value="">Alle</option></select></label><label>Suche <input id="sessionLogSearch" placeholder="Befehl, Register, Fehler"></label><label><input id="sessionLogOnlyFaults" type="checkbox"> Nur Fehler</label></div><p id="sessionLogSummary" role="status"></p><p class="muted small">Neueste 300 passende Einträge. Export enthält bis zu 1500 Befehle und die letzten 8 Fehler mit bis zu 40 vorherigen Einträgen. Daten können Sensor-/Kalibrierwerte enthalten; nur gezielt weitergeben.</p><div style="overflow:auto;max-height:50vh"><table style="width:100%;font-size:12px;table-layout:auto"><thead><tr><th>Zeit / Sitzung</th><th>Transport / Bereich</th><th>TX · Befehl</th><th>RX · Antwort / Fehler</th><th>Wartezeit / Dauer</th></tr></thead><tbody id="sessionLogRows"></tbody></table></div>';
+   document.body.append(d);
+   const render=()=>{
+    $('sessionLogEnabled').checked=sessionLogEnabled;
+    const select=$('sessionLogPhase'),selected=select.value;
+    select.replaceChildren(new Option('Alle',''),...Array.from(new Set(sessionLog.map(x=>x.phase))).sort().map(v=>new Option(v,v)));select.value=[...select.options].some(o=>o.value===selected)?selected:'';
+    const q=$('sessionLogSearch').value.trim().toLowerCase(),phase=select.value,only=$('sessionLogOnlyFaults').checked;
+    const rows=sessionLog.filter(x=>(!phase||x.phase===phase)&&(!only||x.status==='Fehler')&&(!q||[x.command,x.reply,x.error,x.phase,x.transport].join(' ').toLowerCase().includes(q)));
+    $('sessionLogSummary').textContent=(sessionLogEnabled?'Aufzeichnung aktiv':'Aufzeichnung pausiert')+' · '+sessionLog.length+' Einträge · '+sessionLog.filter(x=>x.status==='Fehler').length+' Fehler im Verlauf · '+sessionFaults.length+' gesicherte Fehlerkontexte · '+sessionDropped+' ältere Einträge verworfen · '+rows.length+' Treffer';
+    const body=$('sessionLogRows');body.replaceChildren();
+    for(const x of rows.slice(-300).reverse()){
+     const tr=body.insertRow();if(x.status==='Fehler')tr.style.fontWeight='600';
+     for(const v of [x.at+' / '+x.session,x.transport+' · '+x.phase,x.command,x.status+' · '+(x.error||x.reply||'–'),x.durationMs==null?'–':x.queueMs+' / '+x.durationMs+' ms']){
+      const td=tr.insertCell();td.textContent=v;td.style.cssText='vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;max-width:390px;padding:6px';
+     }
+    }
+   };
+   $('sessionLogRefresh').onclick=render;$('sessionLogPhase').onchange=render;$('sessionLogSearch').oninput=render;$('sessionLogOnlyFaults').onchange=render;
+   $('sessionLogEnabled').onchange=()=>{sessionLogEnabled=$('sessionLogEnabled').checked;render()};
+   $('sessionLogExport').onclick=()=>download('ELMOS_SESSION_LOG_'+Date.now()+'.json',JSON.stringify(sessionSnapshot(),null,2));
+   $('sessionLogClear').onclick=()=>{if(!window.confirm('Sitzungsverlauf und Fehlerkontexte löschen?'))return;sessionLog=[];sessionFaults=[];sessionDropped=0;sessionFaultDropped=0;render()};
+   $('sessionLogClose').onclick=()=>d.close();
+  }
+  $('sessionLogRefresh').click();if(!d.open)d.showModal();
+ }
+ document.addEventListener('click',e=>{if(e.target.closest?.('[data-session-logger]')){e.preventDefault();openSessionLogger()}});
  const debugLimit=100000, debugEventLimit=20000;
  function newDebugTrace(){
   return {startedAt:new Date().toISOString(),usb:[],events:[],errors:[],dropped:{usb:0,events:0,errors:0},ramReads:{},nvmReads:{},originalNvm:null,versionReply:null,bridgeInfo:null,gate:null,gateKey:''};
@@ -418,7 +487,7 @@ if(typeof document!=='undefined') (function UI(){
    }
    let gate=null;try{gate=debugGateSnapshot({...debugTrace.gate,checks:undefined,failedChecks:undefined,reason:debugTrace.gate?.reason??null,uiMessage:$('nvmWritePrereq')?.textContent,disabled:$('nvmProgram')?.disabled,verified:debugTrace.gate?.verified??null,timedChecked:$('outputTimedOneWire')?.checked,timedDisabled:$('outputTimedOneWire')?.disabled})}catch(error){debugAppend('errors',{kind:'exportGate',message:String(error.message||error)})}
    const packageData={
-    schema:'elmos-e70311-full-debug',schemaVersion:1,appVersion:document.body.dataset.appVersion,exportedAt:new Date().toISOString(),
+    schema:'elmos-e70311-full-debug',schemaVersion:1,sessionCommandLog:sessionSnapshot(),appVersion:document.body.dataset.appVersion,exportedAt:new Date().toISOString(),
     environment:{userAgent:navigator.userAgent,language:navigator.language,platform:navigator.platform,demo:demoEnabled},
     session:{index:st.sessionIndex,startedAt:st.sessionStartedAt,port:serialPortInfo(st.port),uid:st.uid?.hex,traceStartedAt:debugTrace.startedAt},
     programmer:{adapter:st.adapterKind,automatic:st.adapterAuto,confirmed:st.programmerConfirmed,usbFamily:st.programmerFamily,board:st.bridgeBoard,firmware:st.firmware,versionReply:debugTrace.versionReply,bridgeInfo:debugTrace.bridgeInfo},
@@ -3155,7 +3224,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;return serialize(async()=>{if(requestedPort?.transport==='ble'&&(st.port!==requestedPort||st.sessionIndex!==requestedSession||!st.readerAlive))throw Error('Bluetooth-Sitzung nicht mehr gültig');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
+ async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex,queuedAt=performance.now();return serialize(async()=>{let trace=null,answer=null,traceError=null;try{if(requestedPort?.transport==='ble'&&(st.port!==requestedPort||st.sessionIndex!==requestedSession||!st.readerAlive))throw Error('Bluetooth-Sitzung nicht mehr gültig');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);try{trace=sessionStart(text,queuedAt,timeout)}catch(_){}if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));if(trace)trace.sent=true;await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;answer=ans;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans}catch(e){traceError=e;throw e}finally{sessionFinish(trace,answer,traceError)}})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -3625,6 +3694,7 @@ if(typeof document!=='undefined') (function UI(){
       ': empfangen 0x'+h(bytes[2])+', erwartet 0x'+h(crc8Expected));
    }catch(e){
     Object.assign(frame,{status:'malformed',error:e.message});
+    sessionProtocolFailure(addr,e);
     logging('1-Wire 0x'+h(addr)+': ungültiges Antwortformat: '+e.message);
     throw e
    }
