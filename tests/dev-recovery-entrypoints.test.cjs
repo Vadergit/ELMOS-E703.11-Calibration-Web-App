@@ -33,7 +33,7 @@ test('capture is persisted before invalidating fit and publishing endpoints',()=
 test('dev app uses authoritative selection, explicitly persists restored points and retires abandoned runs',()=>{
  const s=read('app.js');
  assert.match(s,/indexed.found=R.selectActive\(indexed.found,active\)/);
- assert.match(s,/saveCalibrationCheckpoint\(\{\.\.\.body.snapshot.guided,stage:savedStage\},draft\.dspEvidence\|\|null\)/);
+ assert.match(s,/saveCalibrationCheckpoint\(\{\.\.\.body.snapshot.guided,stage:savedStage\},draft\.dspEvidence\|\|null,draft\.outputEvidence\|\|null\)/);
  assert.match(s,/retireCalibrationRecovery\(priorUid,'new-calibration',true\)/);
  assert.match(read('home-navigation.js'),/clearHomeDraft\?\.\(\{preserveRecovery:saveRecovery\}\)/);
 });
@@ -54,5 +54,17 @@ test('partial DSP proof preserves only accepted slots',()=>{
 test('guided resume validates DSP proof after guarded fit and opens output only on complete verification',()=>{
  const s=read('guided.js'),p=s.slice(s.indexOf('async function resumeSavedRecovery'),s.indexOf('function goToRecoveryStep'));
  assert.ok(p.indexOf('await runFixedFit')<p.indexOf('await api.restoreRecoveryDsp'));
- assert.match(p,/dsp.complete&&state\(\).calVerified\)\{goto\(7\)/);
+ assert.match(p,/dsp.complete&&state\(\).calVerified\)\{\s*goto\(7\)/);
+});
+
+test('output resume respects explicit alarm skip and never skips an unconfirmed output',()=>{
+ assert.equal(R.outputResumeStage({stage:9,outputConfirmed:false,alarmSkipped:true}),7);
+ assert.equal(R.outputResumeStage({stage:9,outputConfirmed:true,alarmSkipped:false}),8);
+ assert.equal(R.outputResumeStage({stage:9,outputConfirmed:true,alarmSkipped:true}),9);
+ assert.equal(R.outputResumeStage({stage:7,outputConfirmed:true,alarmSkipped:true}),7);
+});
+test('output restoration is a proposal only, rechecks exact target and never programs NVM',()=>{
+ const s=read('expert.js'),part=s.slice(s.indexOf('function restoreRecoveryOutputTarget'),s.indexOf('function outputReady'));
+ assert.match(part,/CAL.prepareOutputConfig/);assert.match(part,/target.every/);assert.match(part,/timedOneWire===true/);assert.doesNotMatch(part,/maintWrite\(|nvmProgram\(|ramGrant\(/);
+ const g=read('guided.js');assert.match(g,/output.stage===9&&output.alarmSkipped/);
 });

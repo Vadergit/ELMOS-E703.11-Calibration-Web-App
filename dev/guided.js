@@ -1172,7 +1172,7 @@ const ELMOS_GUIDED=(()=>{
  function persistGuidedProgress(s){
   if($('guidedRecoveryOffer')?.open||task!=='calibration'||stage<5||stage>9||!plan||!s.chip||!s.points.length||s.nvmDone||s.connectionBusy)return;
   const target=Math.max(stage,s.calVerified?7:s.calStaged?6:5);
-  const key=JSON.stringify([s.uid,target,s.calStaged,s.calVerified,s.calibrationOutputConfirmed,plan.outputLimit,s.points.map(p=>p.at)]);
+  const key=JSON.stringify([s.uid,target,s.calStaged,s.calVerified,s.calibrationOutputConfirmed,plan.outputLimit,s.points.map(p=>p.at),stage>=7?window.ELMOS_GUIDED_API?.recoverySettings?.():null,!!$('gwUseAlarms')?.checked]);
   if(key===recoveryProgressKey)return;
   try{if(window.ELMOS_GUIDED_API?.saveGuidedProgress?.({...recoveryState(),stage:target}))recoveryProgressKey=key;}
   catch(error){recoveryProgressKey=key;msg('Zwischenstand konnte nicht gespeichert werden: '+error.message,'error');}
@@ -1465,7 +1465,15 @@ const ELMOS_GUIDED=(()=>{
     await runFixedFit(plan,true);
     if(stage===6){
      const dsp=await api.restoreRecoveryDsp(latest.raw,report);
-     if(dsp.complete&&state().calVerified){goto(7);msg('Kalibriermesspunkte, Koeffizienten und DSP-Prüfung wiederhergestellt. Weiter mit Ausgang und Skalierung.','success');}
+     if(dsp.complete&&state().calVerified){
+      goto(7);
+      const output=await api.restoreRecoveryOutput(latest.raw,report);
+      if(output.confirmed&&state().calibrationOutputConfirmed&&!state().outputScalingRequired){
+       if(output.stage===9&&output.alarmSkipped){$('gwUseAlarms').checked=false;visited.add(8);goto(9);msg('DSP und Ausgang bestätigt, Alarmänderung übersprungen. NVM bereit zur erneuten Prüfung und ausdrücklichen Schreibbestätigung.','success');}
+       else if(output.stage===8){goto(8);msg('Ausgang wieder vorgemerkt. Alarmvorgaben erhalten; geänderte Alarme im RAM erneut prüfen.','success');}
+       else msg('DSP und gespeicherter Ausgang bestätigt.','success');
+      }else msg('DSP wiederhergestellt. '+(output.reason||'Ausgang erneut prüfen und vormerken.'),'warn');
+     }
      else msg((dsp.restored?dsp.restored+' gesicherte DSP-Prüfpunkte bestätigt. Fehlende Punkte messen.':dsp.reason||'DSP erneut verifizieren.')+' Ausgangs- und Alarmvorgaben bleiben erhalten.',dsp.restored?'success':'warn');
     }
    }else msg('Messpunkte und Einstellungen wiederhergestellt. DSP neu berechnen und anschliessend verifizieren.','success');
@@ -1510,8 +1518,10 @@ const ELMOS_GUIDED=(()=>{
    if(task!=='calibration'&&task!=='output')return false;
    $('gwUseAlarms').checked=false;$('gwAlarmConfigArea').hidden=true;
    window.ELMOS_GUIDED_API.skipAlarms();
+   if(task==='calibration'){try{if(!window.ELMOS_GUIDED_API.saveGuidedProgress({...recoveryState(),stage:9}))throw Error('Zwischenstand nicht gespeichert.');}catch(error){msg(error.message,'error');return false;}}
    goto(9);return true;
   }
+  if(task==='calibration'){try{if(!window.ELMOS_GUIDED_API.saveGuidedProgress({...recoveryState(),stage:8}))throw Error('Zwischenstand nicht gespeichert.');}catch(error){msg(error.message,'error');return false;}}
   goto(8);return true;
  }
  async function openTask(selected){
@@ -1618,7 +1628,7 @@ const ELMOS_GUIDED=(()=>{
   if(stage===6){if(!s.calVerified){msg('Die unabhängige DSP-Prüfung muss erfolgreich abgeschlossen sein.','warn');return}goto(7);return}
   if(stage===7){continueFromOutput(false);return}
   if(stage===8){
-   if(task!=='alarms'&&!$('gwUseAlarms').checked){window.ELMOS_GUIDED_API?.skipAlarms?.();goto(9);return}
+   if(task!=='alarms'&&!$('gwUseAlarms').checked){window.ELMOS_GUIDED_API?.skipAlarms?.();if(task==='calibration'){try{if(!window.ELMOS_GUIDED_API.saveGuidedProgress({...recoveryState(),stage:9}))throw Error('Zwischenstand nicht gespeichert.');}catch(error){msg(error.message,'error');return;}}goto(9);return}
    if(!window.ELMOS_GUIDED_API?.alarmPending?.()&&!window.ELMOS_GUIDED_API?.alarmStandaloneReady?.()){
     msg('Alarmkonfiguration zuerst im RAM rücklesen oder den optionalen Schritt überspringen. Bei bereits vorgemerktem Ausgang zuerst diesen speichern und den Alarm anschliessend separat bearbeiten.','warn');return;
    }

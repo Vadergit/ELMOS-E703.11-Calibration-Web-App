@@ -150,6 +150,11 @@
   }
   return accepted;
  }
+ function outputResumeStage({stage,outputConfirmed,alarmSkipped}){
+  if(!outputConfirmed||Number(stage)<8)return 7;
+  if(Number(stage)>=9&&alarmSkipped)return 9;
+  return 8;
+ }
  function sameValue(a,b){try{checkJson(a);checkJson(b);return canonical(a)===canonical(b)}catch(_){return false}}
  // Only documented frontend controls, through existing guarded RAM methods.
  async function restoreFrontEnd({saved,gains,decodeGain,encodeGain,filterCatalog,guard,readProfile,writeGain,writeSupply,writeFilter,onProgress=()=>{}}){
@@ -175,5 +180,5 @@
   if(!addresses.every(a=>current[a]===saved[a]))throw Error('Gesamtes AFE-/Filterprofil nicht bestätigt.');
   return current;
  }
- return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd,retire,matchingOriginal,selectActive,resumeStage,retiredThrough,validateDspEvidence});
+ return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd,retire,matchingOriginal,selectActive,resumeStage,retiredThrough,validateDspEvidence,outputResumeStage});
 });
