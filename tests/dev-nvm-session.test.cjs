@@ -63,3 +63,57 @@ test('actual Dev 4-ms gate allows verified recovery only and keeps firmware proo
 
  test('reconnect proof distinguishes recovery and rejects incomplete access',async()=>{const good=await S.reconnectStress({reconnect:async()=>({uid:UID,access:{uid:UID,ram:false,mode:'PLC RECOVER START',baud:100000}})},{uid:UID,count:1});assert.equal(good.verified,true);assert.equal(good.recoveryCycles,1);const bad=await S.reconnectStress({reconnect:async()=>({uid:UID,access:{uid:UID,ram:false,baud:100000}})},{uid:UID,count:5});assert.equal(bad.verified,false);assert.equal(bad.completed,1);});
  test('normalization rejects plan for a different UID',async()=>{const w=image(),o=S.verifyOriginal(C,UID,w),ram=Object.fromEntries(S.map.map(([a,i])=>[a,w[i]])),p=S.normalizationPlan(C,o,ram,{identityBefore:UID,identityAfter:UID});await assert.rejects(()=>S.applyNormalization({},p,'002199995678'),/nicht freigegeben/);});
+
+test('actual prewrite diagnosis continues only for exact CRC-valid original and unchanged session/plan',async()=>{
+ const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8');
+ const body=a.slice(a.indexOf(' async function diagnoseOriginalNvmMismatch('),a.indexOf(' function nvmPendingKey('));
+ const original=image(),target=original.slice();target[31]=12;target[63]=C.crc16(target);
+ const changes=target.flatMap((to,index)=>to===original[index]?[]:[{index,address:index*2,from:original[index],to}]);
+ const first=original.slice();first[31]^=1;
+ const run=async(repeat,uid=UID)=>{
+  const st={port:{},sessionIndex:1,uid:{hex:UID},chip:true,readerAlive:true,nvmWorking:true,calTask:true,writing:true,ramWriteScope:'nvm',nvmBackup:original,nvmBackupVerified:true,nvmBackupProof:{},calImage:{before:original,after:target,changes},nvmSessionOriginal:{original:S.verifyOriginal(C,UID,original)}};
+  const diagnose=new Function('st','CAL','window','nvmWordMismatch','nvmMismatchText','readCalibrationUid','readProgramNvmImage','nvmWriteFeedback','logging','nvmSessionBetaSupported','hasCurrentNvmBackup',body+'return diagnoseOriginalNvmMismatch;')(st,C,{ELMOS_NVM_SESSION:S},(index,expected,actual)=>({index,expected,actual}),(d)=>String(d.index),async()=>uid,async()=>repeat,()=>{},()=>{},()=>true,()=>true);
+  try{await diagnose(original,target,first,{update(){}});return {ok:true,st};}catch(error){return {ok:false,st,error};}
+ };
+ const healed=await run(original);assert.equal(healed.ok,true);assert.ok(healed.st.calImage);assert.equal(healed.st.nvmBackup,original);
+ const different=await run(target);assert.equal(different.ok,false);assert.equal(different.st.calImage,null);
+ const badUid=await run(original,'002199995678');assert.equal(badUid.ok,false);assert.equal(badUid.st.nvmBackupVerified,false);
+ const corrupt=await run(first);assert.equal(corrupt.ok,false);
+});
+test('actual recovery journal persists before arm, blocks alternate writers and gates auto-restart',()=>{
+ const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8');
+ const b=a.slice(a.indexOf(' function nvmPendingKey('),a.indexOf(' // Read-only recovery:'));
+ const store=new Map(),storage={get length(){return store.size},key:i=>[...store.keys()][i],getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ const api=new Function('localStorage','demoEnabled',b+'return {nvmPendingWrite,persistNvmPending,hasUnresolvedNvmJournal};')(storage,false);
+ assert.equal(api.nvmPendingWrite(UID),null);assert.equal(api.hasUnresolvedNvmJournal(),false);
+ const record={schema:1,uid:UID,original:image(),target:image()};api.persistNvmPending(UID,record);assert.deepEqual(api.nvmPendingWrite(UID),record);assert.equal(api.hasUnresolvedNvmJournal(),true);
+ assert.equal(api.nvmPendingWrite('002199995678'),null);api.persistNvmPending(UID,null);assert.equal(api.hasUnresolvedNvmJournal(),false);
+ const broken=new Function('localStorage','demoEnabled',b+'return {persistNvmPending};')({...storage,setItem(){}},false);
+ assert.throws(()=>broken.persistNvmPending(UID,record),/Journal/);
+ const writer=a.slice(a.indexOf(' async function nvmProgramOperation('),a.indexOf(' async function postBootCheck('));
+ assert.ok(writer.indexOf('persistNvmPending(id,{')<writer.indexOf('const armCommand='));
+ assert.ok(writer.indexOf('persistNvmPending(id,{')<writer.indexOf('0xA300|c.address'));
+ assert.match(a,/!hasUnresolvedNvmJournal\(\)&&!stabilityReconnectHold/);
+ assert.match(a,/if\(nvmPendingWrite\(st.uid\?\.hex\)\)throw Error\('Ungeklärtes NVM-Journal/);
+ assert.match(a,/if\(result\?\.verified&&st.nvmDone&&!st.nvmArmUnsafePort&&!nvmPendingWrite/);
+});
+test('actual read-only interrupted-write diagnosis never sends persistent write commands',async()=>{
+ const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8');
+ const body=a.slice(a.indexOf(' async function checkPendingNvmWrite('),a.indexOf(' async function nvmProgramOperation('));
+ const original=image(),target=original.slice();target[31]=12;target[32]=34;target[63]=C.crc16(target);
+ const record={schema:1,uid:UID,original,target};
+ const run=async(first,second=first,uid=UID)=>{
+  let count=0,cleared=false,exported=null,commands=[];
+  const st={uid:{hex:UID},port:{},sessionIndex:1,chip:true,readerAlive:true};
+  const names=['st','nvmPendingWrite','cancelAutoReconnect','stopLive','renderFlowState','nvmSessionBetaSupported','window','CAL','readCalibrationUid','exchange','ramGrant','nvmWaitIdle','nvmReadWord','show','persistNvmPending','debugAppend','download','renderStatus','startLive','stabilityReconnectHold'];
+  const values=[st,()=>record,()=>{},()=>{},()=>{},()=>true,{ELMOS_NVM_SESSION:S},C,async()=>uid,async cmd=>{commands.push(cmd);return '# NVM DISARMED';},async()=>{},async()=>{},async addr=>(count++<64?first:second)[addr/2],()=>{},()=>{cleared=true},()=>{},(name,data)=>{exported=JSON.parse(data)},()=>{},()=>{},false];
+  await new Function(...names,body+'return checkPendingNvmWrite;')(...values)();
+  return {cleared,exported,commands,count};
+ };
+ const old=await run(original);assert.equal(old.cleared,true);assert.equal(old.exported.classification,'original');assert.equal(old.count,128);
+ const complete=await run(target);assert.equal(complete.cleared,false);assert.equal(complete.exported.classification,'target');
+ const mixed=original.slice();mixed[31]=12;const partial=await run(mixed);assert.equal(partial.exported.classification,'mixed');assert.equal(partial.cleared,false);
+ const unstable=await run(original,target);assert.equal(unstable.exported.classification,'unknown');assert.equal(unstable.cleared,false);
+ const foreign=await run(original,original,'002199995678');assert.equal(foreign.count,0);assert.equal(foreign.cleared,false);
+ assert.deepEqual(old.commands,['NVM DISARM']);assert.deepEqual(partial.commands,['NVM DISARM']);
+});
