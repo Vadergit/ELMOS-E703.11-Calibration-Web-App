@@ -1,6 +1,6 @@
 'use strict';
 const SmartTroubleshooter=(function core(){
- const validUid=x=>/^[0-9A-F]{12}$/.test(x||'')&&!/^(?:0{12}|F{12})$/.test(x);
+ const validUid=x=>/^[0-9A-F]{12}$/.test(x||'')&&(parseInt(x.slice(0,4),16)&0xFFF8)===0x0020&&!/^(?:0{8}|F{8})$/.test(x.slice(4));
  const fields=s=>Object.fromEntries([...s.matchAll(/\b([A-Z][A-Z0-9_]*)=([^\s]+)/g)].map(m=>[m[1],m[2]]));
  const hasError=s=>/^!/m.test(s);
  const parseAccess=s=>{const line=s.split(/\r?\n/).find(x=>x.startsWith('# PLC ACCESS ADDR='));const f=fields(line||'');return !hasError(s)&&/^(6C|7C|6D|7D)$/.test(f.ADDR||'')&&[25000,100000,125000,187500].includes(+f.BAUD)?{baud:+f.BAUD,addr:f.ADDR,ram:f.RAM_RECOVERY==='1'}:null};
@@ -99,7 +99,7 @@ const SmartTroubleshooter=(function core(){
   const check=async(rate,mode)=>{
    const setup=await run('PLC_BAUD '+rate,3000);
    if(hasError(setup)||!setup.includes('# PLC BAUD')){steps.push({requested:rate,mode,actual:null,diag:[],error:'baud-not-confirmed'});io.note('Baudrate nicht bestätigt',steps.at(-1));return null;}
-   const raw=await run(mode,30000),a=parseAccess(raw);
+   const raw=await run(mode,60000),a=parseAccess(raw);
    const diag=parseDiag(await run('PLC RX DIAG',6000));
    steps.push({requested:rate,mode,actual:a?.baud??null,cookieStages:cookieMarkers(raw),observedDiagnosticRates:[...new Set(diag.map(d=>d.rate).filter(Number.isFinite))],diag});
    io.note('Startversuch',steps.at(-1));

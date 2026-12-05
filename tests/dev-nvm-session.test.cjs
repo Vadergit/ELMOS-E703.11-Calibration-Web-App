@@ -7,7 +7,7 @@ test('normal and recovery use identical NVM comparison, document only known comm
 test('target derived from original, reject leaked communication bits and protected changes',()=>{const w=image(),o=S.verifyOriginal(C,UID,w),target=w.slice();target[17]=0x6C05;target[63]=C.crc16(target);assert.throws(()=>S.verifyTarget(C,o,target),/Temporäre/);target[17]=0x6C02;target[63]=C.crc16(target);assert.throws(()=>S.verifyTarget(C,o,target),/Temporäre/);assert.equal(S.verifyTarget(C,o,target,{allowTimedOneWire:true}).changes.length,2);target[0]=1;target[15]=C.crc8(target)<<8;target[63]=C.crc16(target);assert.throws(()=>S.verifyTarget(C,o,target,{allowTimedOneWire:true}),/Factory/);});
 test('read stress is bounded and identity checked before/after each sample',async()=>{let uidCalls=0,reads=[];const r=await S.stress({uid:async()=>{uidCalls++;return UID},read:async a=>{reads.push(a);return a===0x1C?0x0800:123}},{uid:UID,count:10});assert.equal(r.verified,true);assert.equal(uidCalls,20);assert.equal(reads.length,30);assert.ok(reads.every(a=>[0x1C,0x2A,0x30].includes(a)));let i=0;const bad=await S.stress({uid:async()=>++i===2?'002199995678':UID,read:async()=>0x0800},{uid:UID,count:10});assert.equal(bad.identityLost,true);assert.equal(bad.completed,1);assert.equal(bad.verified,false);});
 test('CRC failure and cancellation never produce verified status',async()=>{let n=0;const r=await S.stress({uid:async()=>UID,read:async()=>{if(++n===1)throw Error('CRC8');return 0x0800;}},{uid:UID,count:2});assert.equal(r.failed,1);assert.equal(r.verified,false);const stop=await S.stress({uid:async()=>UID,read:async()=>0,cancelled:()=>true},{uid:UID,count:10});assert.equal(stop.completed,0);assert.equal(stop.verified,false);});
-test('Dev integration preserves firmware and NVM guards',()=>{const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8'),h=fs.readFileSync(p.join(__dirname,'../dev/index.html'),'utf8'),u=fs.readFileSync(p.join(__dirname,'../dev/smart-troubleshooter.js'),'utf8');assert.ok(h.includes('nvm-session.js?v=beta2'));assert.ok(a.includes('nvmSessionOriginalCurrent()'));assert.ok(a.includes('NVM ARM HOST'));assert.ok(a.includes('window.ELMOS_NVM_SESSION.verifyTarget'));assert.ok(a.includes('Object.freeze(words)'));assert.ok(u.includes('window.ELMOS_NVM_SESSION.stress'));assert.ok(u.includes('reference:false,lab:false'));assert.ok(a.includes('nvmSessionTimedRamMatches(words,ram)'));});
+test('Dev integration preserves firmware and NVM guards',()=>{const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8'),h=fs.readFileSync(p.join(__dirname,'../dev/index.html'),'utf8'),u=fs.readFileSync(p.join(__dirname,'../dev/smart-troubleshooter.js'),'utf8');assert.ok(h.includes('nvm-session.js?v=beta2a'));assert.ok(a.includes('nvmSessionOriginalCurrent()'));assert.ok(a.includes('NVM ARM HOST'));assert.ok(a.includes('window.ELMOS_NVM_SESSION.verifyTarget'));assert.ok(a.includes('Object.freeze(words)'));assert.ok(u.includes('window.ELMOS_NVM_SESSION.stress'));assert.ok(u.includes('reference:false,lab:false'));assert.ok(a.includes('nvmSessionTimedRamMatches(words,ram)'));});
 
 test('recovery exact CFG_SPI_I2C value accepted only with authenticated switched-start proof',()=>{
  const w=image();w[18]=0;w[63]=C.crc16(w);
@@ -40,4 +40,23 @@ test('firmware v0.41 and v0.41.3 arm host use same UID-bound proof after normal/
  const a=fs.readFileSync(p.join(__dirname,file),'utf8'),body=a.slice(a.indexOf('static void establishAccess'),a.indexOf('static void diagnoseRx'));
  assert.match(body,/if \(powerCycle\) \{[\s\S]*?coldStartVerified = readActiveUid\(coldStartUid\)/);assert.match(a,/strcmp\(command, "NVM ARM HOST"\) == 0\) \{[\s\S]*?!coldStartMatches\(\) \|\| probe\(activeSlave\)/);
  }
+});
+
+test('writer change list must match exact original-to-target differences and preserve pads',()=>{
+ const w=image(),o=S.verifyOriginal(C,UID,w),t=w.slice();t[31]=15;t[63]=C.crc16(t);
+ const list=t.flatMap((to,index)=>to===w[index]?[]:[{index,address:index*2,from:w[index],to}]);
+ assert.equal(S.verifyTarget(C,o,t,{declaredChanges:list}).changes.length,list.length);
+ assert.throws(()=>S.verifyTarget(C,o,t,{declaredChanges:list.slice(1)}),/Änderungsliste/);
+ t[19]^=1;t[63]=C.crc16(t);assert.throws(()=>S.verifyTarget(C,o,t),/Kommunikations/);
+});
+test('UID read exceptions stop stress test immediately',async()=>{
+ const r=await S.stress({uid:async()=>{throw Error('CRC8');},read:async()=>0},{uid:UID,count:10});assert.equal(r.identityLost,true);assert.equal(r.completed,1);assert.equal(r.verified,false);
+});
+test('actual Dev 4-ms gate allows verified recovery only and keeps firmware proof mandatory',()=>{
+ const fs=require('node:fs'),p=require('node:path'),a=fs.readFileSync(p.join(__dirname,'../dev/app.js'),'utf8'),body=a.slice(a.indexOf(' function nvmSessionTimedRamMatches('),a.indexOf(' function timedBridgeBlockReason('));
+ const w=image();w[18]=0;w[63]=C.crc16(w);
+ const st={iface:'plc',nvmBackup:w,plcAddressVerified:true,plcAddress:0x6C,regs:{6:0x6C05},adapterKind:'bridge',psscRamRecovery:true,coldStartAfeRestored:false,sensorPowerEnabled:true};
+ const run=(proof=true,original=true,beta=true)=>new Function('CAL','P','st','window','hasCurrentNvmBackup','nvmSessionBetaSupported','nvmSessionOriginalCurrent','bridgeColdStartVerified','bridgeCombinedRecoveryReady',body+'return timedOneWireReady(st.nvmBackup);')(C,{plcAddressFromConfig:()=>0x6C},st,{ELMOS_NVM_SESSION:S},()=>true,()=>beta,()=>original,()=>proof,()=>proof);
+ assert.equal(run(),true);assert.equal(run(false),false);assert.equal(run(true,false),false);assert.equal(run(true,true,false),false);
+ st.regs[6]=0x7C05;assert.equal(run(),false);
 });

@@ -2525,6 +2525,7 @@ if(typeof document!=='undefined') (function UI(){
   return !!p&&p.port===st.port&&p.session===st.sessionIndex&&p.uid===st.uid?.hex&&p.words===st.nvmBackup&&window.ELMOS_NVM_SESSION.same(p.original.words,st.nvmBackup);
  }
  function nvmSessionBetaReason({automatic=false}={}){
+  if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre nicht bestätigt: ESP32 neu starten und USB neu verbinden.';
   if(!nvmSessionBetaSupported()||!st.chip||!st.uid?.hex||!st.readerAlive)return 'Bestätigten ESP32-C3 / USB / 1-Wire mit v0.41 oder v0.41.3 verbinden.';
   if(st.closing||st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.afeWriteActive||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||recoveryBlocked()||programmerBusy||autoReconnectBusy||(!automatic&&(usbConnectBusy||postConnectProfileBusy)))return 'Laufenden Vorgang abschliessen.';
   return '';
@@ -2533,9 +2534,9 @@ if(typeof document!=='undefined') (function UI(){
   const btn=$('nvmSessionBetaRun'),status=$('nvmSessionBetaStatus');if(!btn||!status)return;
   btn.disabled=!!nvmSessionBetaReason();
   if($('nvmSessionNormalize'))$('nvmSessionNormalize').disabled=btn.disabled||!bridgeColdStartVerified()||shouldConfirmPageLeave(st)||!!storedCalibrationCheckpoint(st.uid?.hex);
-  if($('nvmSessionArmProbe'))$('nvmSessionArmProbe').disabled=btn.disabled||!bridgeColdStartVerified()||!st.bridgeUserNvm;
+  if($('nvmSessionArmProbe'))$('nvmSessionArmProbe').disabled=btn.disabled||!bridgeColdStartVerified()||!st.bridgeUserNvm||shouldConfirmPageLeave(st)||st.bridgeColdStart?.first===true;
   if(!nvmSessionBetaSupported()){status.textContent='Beta: ESP32-C3 über USB, Firmware v0.41 / v0.41.3.';return;}
-  const normalized=st.nvmSessionNormalized;if(normalized&&normalized.port===st.port&&normalized.session===st.sessionIndex&&normalized.uid===st.uid?.hex&&normalized.words===st.nvmBackup&&hasCurrentNvmBackup()&&!st.calpoints.length&&!st.calStaged){status.textContent='RAM-Ausgangszustand geprüft · '+normalized.result.applied.length+' Register übernommen · frischer ADC_S bestätigt.';}
+  const normalized=st.nvmSessionNormalized;if(normalized&&normalized.port===st.port&&normalized.session===st.sessionIndex&&normalized.uid===st.uid?.hex&&normalized.words===st.nvmBackup&&hasCurrentNvmBackup()&&!st.calpoints.length&&!st.calStaged){status.textContent='Letzte RAM-Ausgangszustandsprüfung · '+normalized.result.applied.length+' Register übernommen · frischer ADC_S bestätigt.';}
   const p=st.nvmSessionAudit;
   if(p&&p.port===st.port&&p.session===st.sessionIndex&&p.uid===st.uid?.hex&&p.words===st.nvmBackup&&hasCurrentNvmBackup()){
    status.textContent='Letzte Prüfung: '+p.result.comparison.assessment+' · '+p.result.stress.passed+'/'+p.result.stress.requested+' Lesezyklen · '+p.result.comparison.unexpected+' RAM-Abweichungen zur Prüfung. Keine Schreibfreigabe.';
@@ -2588,7 +2589,8 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function probeNvmSessionArm(){
   const reason=nvmSessionBetaReason();if(reason)throw Error(reason);
-  if(!bridgeColdStartVerified()||!st.bridgeUserNvm)throw Error('Kein bestätigter Firmware-Kaltstartnachweis.');
+  if(!bridgeColdStartVerified()||!st.bridgeUserNvm||st.bridgeColdStart?.first===true)throw Error('Kein regulärer bestätigter Firmware-Kaltstartnachweis.');
+  if(shouldConfirmPageLeave(st))throw Error('Laufenden Abgleich oder NVM-Plan zuerst abschliessen.');
   if(!window.confirm('NVM-Schreibfreigabe kurz testen und sofort wieder sperren? Kein NVM-Wort wird geschrieben.'))return;
   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
   if(!nvmSessionOriginalCurrent()||!hasCurrentNvmBackup())throw Error('Original-NVM nicht bestätigt.');
@@ -2607,7 +2609,7 @@ if(typeof document!=='undefined') (function UI(){
    const result={uid,armed,disarmed,nvmWrites:0,firmware:debugTrace.versionReply?.raw||'',method:st.psscRamRecovery?'ram-assisted':'direct-or-cookie'};
    debugAppend('events',{kind:'nvmArmProbe',result});download('ELMOS_NVM_ARM_PROBE_'+Date.now()+'.json',JSON.stringify(result,null,2));return result;
   }finally{
-   if(attempted&&!disarmed){st.manualLivePause=true;st.bridgeColdStart=null;stabilityReconnectHold=true;cancelAutoReconnect();}
+   if(attempted&&!disarmed){st.nvmArmUnsafePort=port;st.manualLivePause=true;st.bridgeColdStart=null;st.programmerConfirmed=false;stabilityReconnectHold=true;cancelAutoReconnect();show('connMsg','NVM-Sperre nicht bestätigt. USB-Zugriff gesperrt. ESP32 neu starten, USB trennen und neu verbinden.','error');}
    st.diagRunning=false;st.calTask=false;renderStatus();if(wasLive&&st.chip&&!st.closing&&!st.manualLivePause)startLive();
   }
  }
@@ -3155,7 +3157,7 @@ if(typeof document!=='undefined') (function UI(){
 
  // Guided USB troubleshooter: exclusive, bounded, read-only/volatile commands.
  function smartBannerSupported(){
-  return !demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.3)?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+  return !st.nvmArmUnsafePort&&!demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.3)?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
  }
  async function smartPauseForOpen(){
   // Opening the wizard reserves the UI, not the hardware. An in-flight
@@ -3171,6 +3173,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!st.chip&&!st.readOnlySensor&&!recoveryBlocked())scheduleAutoReconnect();
  }
  function smartEligibility(){
+  if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre nicht bestätigt. ESP32 neu starten und USB neu verbinden.';
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed||st.port.transport==='ble'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.bridgeSinglePin)return 'ESP32-C3 zuerst über USB im PLC/GPIO4-Modus verbinden.';
   if(!/\bv0\.41(?:\.3)?\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Beta: ESP32-Firmware v0.41 (Standard) oder v0.41.3 (GPIO4-Diagnose).';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
@@ -3278,7 +3281,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;return serialize(async()=>{if(requestedPort?.transport==='ble'&&(st.port!==requestedPort||st.sessionIndex!==requestedSession||!st.readerAlive))throw Error('Bluetooth-Sitzung nicht mehr gültig');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
+ async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;return serialize(async()=>{if(requestedPort?.transport==='ble'&&(st.port!==requestedPort||st.sessionIndex!==requestedSession||!st.readerAlive))throw Error('Bluetooth-Sitzung nicht mehr gültig');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)throw Error('NVM-Sperre nicht bestätigt. ESP32 neu starten, USB trennen und neu verbinden.');if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -4735,6 +4738,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function reinitializeSensorOperation({newCalibrationStart=null}={}){
   if(recoveryBlocked())throw Error('SSC Recovery aktiv');
+  if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)throw Error('NVM-Sperre nicht bestätigt. ESP32 neu starten und USB neu verbinden.');
   const port=st.port;
   if(!port||st.closing||st.reinitRunning)return;
   // Manual recovery has priority over background auto probes. Stop future
@@ -4809,6 +4813,9 @@ if(typeof document!=='undefined') (function UI(){
   }finally{
    st.reinitRunning=false;renderStatus();
    if(!st.chip&&!st.adapterNoReply)scheduleAutoReconnect();
+  }
+  if(!newCalibrationStart&&st.port===port&&st.chip&&nvmSessionBetaSupported()&&$('nvmSessionAutoNormalize')?.checked&&bridgeColdStartVerified()&&!shouldConfirmPageLeave(st)&&!storedCalibrationCheckpoint(st.uid?.hex)){
+   try{await normalizeNvmSession({automatic:true});}catch(e){logging('NVM-first: automatische RAM-Normalisierung nicht bestätigt: '+e.message);show('nvmSessionBetaStatus',e.message,'warn');}
   }
   if(port.transport!=='ble'&&!newCalibrationStart&&st.port===port&&st.adapterNoReply&&!st.closing)await reopenSsp3Port();
  }
@@ -4935,6 +4942,8 @@ if(typeof document!=='undefined') (function UI(){
   progress?.update(port.transport==='ble'?'Bluetooth wird geöffnet':'USB-/COM-Port wird geöffnet');
   st.programmerConfirmed=false;
   await port.open({baudRate:Number($('baud').value)});
+  // Fresh port must pass the regular BRIDGE_INFO handshake, which disarms NVM.
+  st.nvmArmUnsafePort=null;
   progress?.update((port.transport==='ble'?'Bluetooth':'USB-Port')+' offen · Adapter und Firmware werden geprüft');
   liveSecondaryIndex=0;
   reconnectSsp3OnUsb=port.transport!=='ble';
@@ -7019,7 +7028,7 @@ if(typeof document!=='undefined') (function UI(){
    const initial=st.calImage.before,modified=st.calImage.after;
    if(nvmSessionBetaSupported()){
     if(!hasCurrentNvmBackup()||!nvmSessionOriginalCurrent()||!window.ELMOS_NVM_SESSION.same(initial,st.nvmSessionOriginal.original.words))throw Error('NVM-first: Zielplan basiert nicht auf dem verifizierten Original-NVM.');
-    window.ELMOS_NVM_SESSION.verifyTarget(CAL,st.nvmSessionOriginal.original,modified,{allowTimedOneWire:!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true});
+    window.ELMOS_NVM_SESSION.verifyTarget(CAL,st.nvmSessionOriginal.original,modified,{allowTimedOneWire:!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true,declaredChanges:st.calImage.changes});
    }
    const finalAnalogMode=(modified[16]>>9)&7;
    if(!restoring&&!alarmOnly&&st.iface==='plc'&&st.expertOutputPlan?.mode!=='onewire'&&finalAnalogMode>=1&&finalAnalogMode<=3&&((modified[17]&4)||(modified[18]&0x3000)))
@@ -8025,6 +8034,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  $('calLoTemp').addEventListener('change',()=>handleEndpointTemperatureChange('lo'));
  $('calHiTemp').addEventListener('change',()=>handleEndpointTemperatureChange('hi'));
+ if($('nvmSessionAutoNormalize')){$('nvmSessionAutoNormalize').checked=lsGet('elmos-dev-nvm-normalize')==='1';$('nvmSessionAutoNormalize').addEventListener('change',()=>lsSet('elmos-dev-nvm-normalize',$('nvmSessionAutoNormalize').checked?'1':'0'));}
  $('nvmSessionBetaRun')?.addEventListener('click',()=>void runNvmSessionBeta().catch(e=>{logging('NVM-Sitzungsprüfung: '+e.message);show('nvmSessionBetaStatus',e.message,'error');}));
  $('nvmSessionNormalize')?.addEventListener('click',()=>void normalizeNvmSession().then(r=>{if(r&&!r.cancelled)download('ELMOS_RAM_NORMALIZATION_'+Date.now()+'.json',JSON.stringify(r,null,2));}).catch(e=>show('nvmSessionBetaStatus',e.message,'error')));
  $('nvmSessionArmProbe')?.addEventListener('click',()=>void probeNvmSessionArm().then(r=>{if(r)show('nvmSessionBetaStatus','Firmware-NVM-Freigabe und anschliessende Sperre bestätigt. Kein NVM geschrieben.','success');}).catch(e=>show('nvmSessionBetaStatus',e.message,'error')));

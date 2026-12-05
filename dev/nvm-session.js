@@ -11,7 +11,8 @@ function verifyOriginal(cal,uid,words){
  if(hex(words[1])+hex(words[0])!==uid.slice(4))throw Error('NVM-Seriennummer stimmt nicht mit Chip-UID überein.');
  if(cal.crc8(words)!==(words[15]>>>8))throw Error('Original-NVM CRC8 ungültig.');
  if(cal.crc16(words)!==words[63])throw Error('Original-NVM CRC16 ungültig.');
- return Object.freeze({uid,words:Object.freeze(words.slice()),crc8:true,crc16:true,startup:cal.oneWireStartupStatus(words)});
+ const startup=cal.oneWireStartupStatus(words);if(Array.isArray(startup.errors))Object.freeze(startup.errors);
+ return Object.freeze({uid,words:Object.freeze(words.slice()),crc8:true,crc16:true,startup:Object.freeze(startup)});
 }
 function communicationMatches(cal,words,actual,address,options={}){
  if(cal.oneWireBootRegisterMatches(words,actual,address,options))return true;
@@ -54,6 +55,7 @@ async function applyNormalization(io,plan,uid){
  if(!plan?.eligible||!validUid(uid))throw Error('RAM-Normalisierungsplan nicht freigegeben.');
  const check=async()=>{if(await io.uid()!==uid)throw Error('Sensoridentität nicht bestätigt.');};
  const applied=[];
+ if(!Array.isArray(plan.changes)||new Set(plan.changes.map(c=>c.address)).size!==plan.changes.length)throw Error('RAM-Plan enthält doppelte oder ungültige Register.');
  await check();
  for(const c of plan.changes)if(!writable.includes(c.address)||!word(c.from)||!word(c.to)||await io.read(c.address)!==c.from)throw Error('RAM vor Normalisierung geändert oder Register nicht freigegeben.');
  if(!plan.changes.length)return {applied,verified:true};
@@ -83,11 +85,13 @@ async function reconnectStress(io,{uid,count=1}={}){
  }
  return {requested:count,completed:rows.length,passed:rows.filter(r=>r.ok).length,verified:rows.length===count&&rows.every(r=>r.ok),rows,last};
 }
-function verifyTarget(cal,original,target,{allowTimedOneWire=false}={}){
+function verifyTarget(cal,original,target,{allowTimedOneWire=false,declaredChanges=null}={}){
  if(!original||!Array.isArray(target)||target.length!==64||!target.every(word))throw Error('NVM-Zielabbild ungültig.');
  if(!target.slice(0,16).every((v,i)=>v===original.words[i]))throw Error('Factory-/Identitätsbereich verändert.');
  if(cal.crc8(target)!==(target[15]>>>8)||cal.crc16(target)!==target[63])throw Error('Ziel-NVM CRC ungültig.');
  const changes=target.flatMap((v,i)=>v===original.words[i]?[]:[{index:i,from:original.words[i],to:v}]);
+ if(changes.some(c=>[19,20].includes(c.index)))throw Error('Geschützte Kommunikations-/Pad-Konfiguration darf nicht verändert werden.');
+ if(declaredChanges!==null){if(!Array.isArray(declaredChanges)||declaredChanges.length!==changes.length||changes.some(c=>declaredChanges.filter(d=>d.index===c.index&&d.from===c.from&&d.to===c.to&&d.address===2*c.index).length!==1))throw Error('NVM-Änderungsliste entspricht nicht exakt dem Zielabbild.');}
  if(changes.some(c=>c.index===17||c.index===18)){
   const a=original.words,b=target;
   // Alarm bits in word 18 are independent; never let startup_com change.
@@ -103,10 +107,11 @@ async function stress(io,{uid,count=10}={}){
  for(let i=0;i<count;i++){
   if(io.cancelled?.())break;
   const t=io.now?io.now():Date.now();let row={i:i+1,ok:false};
+  const checkIdentity=async()=>{try{if(await io.uid()!==uid)throw Error('UID nicht bestätigt – Test gestoppt.');}catch(e){identityLost=true;throw e;}};
   try{
-   if(await io.uid()!==uid){identityLost=true;throw Error('UID nicht bestätigt – Test gestoppt.');}
+   await checkIdentity();
    row.afe=await io.read(0x1C);row.adc=await io.read(0x2A);row.dsp=await io.read(0x30);
-   if(await io.uid()!==uid){identityLost=true;throw Error('UID nach Messregisterlesung geändert – Test gestoppt.');}
+   await checkIdentity();
    if(![row.afe,row.adc,row.dsp].every(word)||!(row.afe&0x0800)||(row.afe&0xE000)!==0)throw Error('AFE oder Messregister nicht plausibel.');
    row.ok=true;
   }catch(e){row.error=String(e.message||e);if(io.transportFailed?.())identityLost=true;}
