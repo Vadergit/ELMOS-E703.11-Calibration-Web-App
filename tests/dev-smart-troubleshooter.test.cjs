@@ -149,3 +149,19 @@ test('Main R5 counts compact firmware trial lines and cancels only the search on
  assert.match(app,/!lease\.entered\|\|lease\.repairSent\|\|lease\.exit\|\|lease\.cancelSent/);
  assert.match(app,/writer\.write\(new Uint8Array\(\[33\]\)\)/);
 });
+
+test('Main activity indicators distinguish work, user input and stalled R5',()=>{
+ const fs=require('node:fs'),path=require('node:path'),read=n=>fs.readFileSync(path.join(__dirname,'../',n),'utf8');
+ const ui=read('smart-troubleshooter.js'),r=read('recovery.html');
+ assert.match(ui,/function activity\(state\)/);
+ assert.match(ui,/activity\('running'\)/);
+ assert.match(ui,/activity\('manual'\)/);
+ assert.match(ui,/activity\('stopping'\)/);
+ assert.match(ui,/busy=false;activity\('idle'\)/);
+ assert.match(ui,/prefers-reduced-motion/);
+ assert.match(r,/activity-track/);
+ assert.match(r,/position:sticky/);
+ assert.match(r,/phase==='review'\)\{state='review';label='Benutzeraktion erforderlich'/);
+ assert.match(r,/state=stalled\?'stalled':'waiting'/);
+ assert.match(r,/prefers-reduced-motion/);
+});
