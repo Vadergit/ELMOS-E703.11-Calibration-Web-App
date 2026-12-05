@@ -1,7 +1,10 @@
-name: Dev Smart USB troubleshooter
+name: Smart USB troubleshooter beta
 on:
   push:
     paths:
+      - 'app.js'
+      - 'index.html'
+      - 'smart-troubleshooter*.js'
       - 'dev/app.js'
       - 'dev/index.html'
       - 'dev/smart-troubleshooter*.js'
@@ -16,5 +19,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --check dev/app.js && node --check dev/smart-troubleshooter.js && node --check dev/smart-troubleshooter-core.js
+      - run: node --check app.js && node --check smart-troubleshooter.js && node --check smart-troubleshooter-core.js && node --check dev/app.js && node --check dev/smart-troubleshooter.js && node --check dev/smart-troubleshooter-core.js
       - run: node --test tests/dev-smart-troubleshooter.test.cjs

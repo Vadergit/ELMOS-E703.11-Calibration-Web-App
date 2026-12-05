@@ -3052,7 +3052,7 @@ if(typeof document!=='undefined') (function UI(){
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
   return '';
  }
- async function acquireSmartTroubleshooter(){
+ async function acquireSmartTroubleshooter({reference=false}={}){
   const reason=smartEligibility();if(reason)throw Error(reason);
   const physical=st.port,session=st.sessionIndex,coldAllowed=!!st.sensorPowerEnabled,wasLive=st.live;
   const context={firmware:debugTrace.versionReply?.raw||'',capabilities:debugTrace.bridgeInfo?.capabilities||[],usb:physical.getInfo?.()||{},coldAllowed,priorAttempts:JSON.parse(JSON.stringify(st.bridgePlcAttempts||[])),priorErrors:debugValue({usb:debugTrace.usb,events:debugTrace.events,errors:debugTrace.errors,dropped:debugTrace.dropped,startedAt:debugTrace.startedAt}),appVersion:document.body.dataset.appVersion,environment:{platform:navigator.platform,userAgent:navigator.userAgent},physicalVddVerified:false};
@@ -3060,22 +3060,26 @@ if(typeof document!=='undefined') (function UI(){
   try{
    stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
    if(st.port!==physical||st.sessionIndex!==session||!st.readerAlive||st.responseWait||recoveryBusy()||shouldConfirmPageLeave(st))throw Error('Diagnosezugriff nicht frei.');
-   const lease={kind:'smart-troubleshooter',physical,controller:null,tail:'',pending:false,failed:false,entered:false,rxError:false};
+   const lease={kind:'smart-troubleshooter',physical,controller:null,tail:'',pending:false,failed:false,entered:false,rxError:false,referenceOnly:reference===true};
    const readable=new ReadableStream({start(c){lease.controller=c},cancel(){lease.controller=null}});
    const writable=new WritableStream({async write(bytes){
     if(recoveryLease!==lease||st.port!==physical||st.sessionIndex!==session||!st.readerAlive||lease.pending||lease.failed||!physical.writable)throw Error('USB-Diagnose nicht synchron.');
     const cmd=new TextDecoder().decode(bytes);
+    // Independent host-side interlock. The reference phase never accepts PLC START,
+    // PLC ACCESS, recovery, raw write frames or NVM read/write operations.
+    const referenceFrame=[0x6C,0x7C].some(slave=>[0x38,0x52,0x50].some(reg=>cmd===PROTOCOL.plcRead(reg,1,slave)+'\r'));
+    if(lease.referenceOnly&&!(referenceFrame||/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING|NVM DISARM|PLC RX DIAG|PLC_BAUD (?:25000|100000))\r$/.test(cmd)))throw Error('Referenzsensor: ausschliesslich Lesezugriff erlaubt.');
     const normal=/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING|NVM DISARM|PLC ACCESS|PLC RX DIAG|PLC_BAUD (?:25000|100000)|PLC_UID (?:25000|100000))\r$/.test(cmd);
     const block=/^NVM READ BLOCK (0|8|16|24|32|40|48|56) 8\r$/.test(cmd)&&context.capabilities.includes('NVM_READ_BLOCK_USB_V1');
     const lab=/^PLC LAB (?:RUN (?:125000 1500 50 (?:100|1000)|100000 1000 100 1000|187500 1000 50 1000) 0 1 100 0 3|META \d{1,10})\r$/.test(cmd)&&context.capabilities.includes('PLC_LAB_V3');
     const cold=coldAllowed&&(/^(?:PLC START|PLC RECOVER START)\r$/.test(cmd)||lab);
-    if(!(normal||block||cold))throw Error('Befehl nicht für Diagnose freigegeben.');
+    if(!(normal||block||cold||(lease.referenceOnly&&referenceFrame)))throw Error('Befehl nicht für Diagnose freigegeben.');
     if(!/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING)\r$/.test(cmd))lease.entered=true;
     lease.pending=true;lease.tail='';
     try{const w=physical.writable.getWriter();try{await w.write(bytes)}finally{w.releaseLock()}}catch(e){lease.failed=true;throw e}
    }});
    recoveryLease=lease;recoveryAcquiring=false;
-   return {readable,writable,context,poison(){lease.failed=true},async close(){
+   return {readable,writable,context,beginTarget(){if(recoveryLease!==lease||lease.pending||lease.failed||lease.rxError)throw Error('Sensorwechsel nicht sicher bestätigt.');lease.referenceOnly=false;},poison(){lease.failed=true},async close(){
     if(recoveryLease!==lease)return;
     if(lease.pending||lease.failed||lease.rxError){stabilityReconnectHold=true;cancelAutoReconnect();show('connMsg','USB-Diagnose nicht synchron beendet. Bericht exportieren, ESP32 neu starten und Seite neu laden.','error');throw Error('USB bleibt aus Sicherheitsgründen gesperrt. ESP32 neu starten und Kalibrator neu laden.');}
     recoveryLease=null;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;

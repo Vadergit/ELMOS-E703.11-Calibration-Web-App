@@ -5,7 +5,7 @@ test('Jürg no-edge case is bounded and never claims recovery',async()=>{const c
 test('NVM backup fails closed on mismatched UID',async()=>{const r=await C.backup({note(){},async command(){return '# NVM READ BLOCK START=0 COUNT=8 UID=111111111111 WORDS=0000,0000,0000,0000,0000,0000,0000,0000'}},'123456789ABC');assert.equal(r.verified,false);});
 test('without configured power switching no cold or lab commands',async()=>{const calls=[];await C.diagnose({note(){},async command(x){calls.push(x);return '!BRIDGE PLC_NO_VALID_FRAME'}},{cold:false,lab:true});assert.ok(!calls.some(x=>/START|LAB RUN/.test(x)));});
 
-test('dev entry and safe lease are wired',()=>{const fs=require('node:fs'),path=require('node:path');const read=f=>fs.readFileSync(path.join(__dirname,'../dev',f),'utf8');const app=read('app.js'),html=read('index.html');assert.ok(html.includes('data-smart-troubleshooter'));assert.ok(html.includes('smart-troubleshooter-core.js?v=dev1'));assert.ok(app.includes('window.ELMOS_SMART_USB=Object.freeze'));assert.ok(app.includes("l.kind==='smart-troubleshooter'&&line===':'"));const hook=app.slice(app.indexOf(' // Guided USB troubleshooter:'),app.indexOf(' function recoveryReceive(bytes){'));assert.ok(!hook.includes('sessionSnapshot()'));assert.ok(hook.includes('NVM DISARM'));assert.ok(!hook.includes('NVM ARM'));assert.ok(hook.includes('st.port.transport===\'ble\''));});
+test('dev entry and safe lease are wired',()=>{const fs=require('node:fs'),path=require('node:path');const read=f=>fs.readFileSync(path.join(__dirname,'../dev',f),'utf8');const app=read('app.js'),html=read('index.html');assert.ok(html.includes('data-smart-troubleshooter'));assert.ok(html.includes('smart-troubleshooter-core.js?v=beta3'));assert.ok(app.includes('window.ELMOS_SMART_USB=Object.freeze'));assert.ok(app.includes("l.kind==='smart-troubleshooter'&&line===':'"));const hook=app.slice(app.indexOf(' // Guided USB troubleshooter:'),app.indexOf(' function recoveryReceive(bytes){'));assert.ok(!hook.includes('sessionSnapshot()'));assert.ok(hook.includes('NVM DISARM'));assert.ok(!hook.includes('NVM ARM'));assert.ok(hook.includes('st.port.transport===\'ble\''));});
 
 test('failure banner exposes guided troubleshooting only for supported USB and retains export',()=>{
  const fs=require('node:fs'),app=fs.readFileSync(require('node:path').join(__dirname,'../dev/app.js'),'utf8'),html=fs.readFileSync(require('node:path').join(__dirname,'../dev/index.html'),'utf8');
@@ -24,4 +24,24 @@ test('failure banner exposes guided troubleshooting only for supported USB and r
  assert.equal(supported(st,dbg,true),false);
  assert.ok(app.includes("!$('smartTroubleshooterDialog')?.open"));
  assert.ok(app.includes("if(pending)await pending.catch"));
+});
+
+test('reference command whitelist is strictly read-only',()=>{
+ for(const cmd of ['PLC START','PLC ACCESS','PLC RECOVER START','PLC RECOVER','PLC LAB RUN 125000 1500 50 100 0 1 100 0 3','NVM READ BLOCK 0 8','NVM ARM HOST','REPAIR PLAN','PLC 026C06006C0500'])assert.equal(C.referenceCommandAllowed(cmd),false,cmd);
+ for(const addr of [0x6C,0x7C])for(const reg of [0x38,0x52,0x50])assert.equal(C.referenceCommandAllowed(C.referenceFrame(addr,reg)),true);
+});
+test('reference no-response runs only read commands, never startup or recovery',async()=>{
+ const calls=[];const r=await C.checkReference({note(){},async command(cmd){calls.push(cmd);return cmd.startsWith('PLC_BAUD')?'# PLC BAUD\r\n:\r\n':'!BRIDGE PLC_NO_VALID_FRAME\r\n:\r\n';}});
+ assert.equal(r.uid,null);assert.equal(r.readOnly,true);assert.ok(calls.every(C.referenceCommandAllowed));assert.ok(calls.includes(C.referenceFrame(0x7C,0x38)));
+});
+test('reference frames and independent reply CRC match production protocol',async()=>{
+ const fs=require('node:fs'),path=require('node:path'),source=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+ const end=source.indexOf('\n})();');assert.ok(end>0);const start=source.indexOf('const PROTOCOL =');const P=new Function(source.slice(start,end+6)+';return PROTOCOL;')();
+ for(const addr of [0x6C,0x7C])for(const reg of [0x38,0x52,0x50])assert.equal(C.referenceFrame(addr,reg),P.plcRead(reg,1,addr));
+ const calls=[];const r=await C.checkReference({note(){},async command(cmd){calls.push(cmd);if(cmd.startsWith('PLC_BAUD'))return '# PLC BAUD\r\n:\r\n';if(cmd==='PLC RX DIAG')return '# RX 100 kBd ADDR=6C GPIO4=1 ECHO=BOTH EDGES=10 RESULT=CRC_OK WORD=0800\r\n:\r\n';const reg=[0x38,0x52,0x50].find(x=>cmd===P.plcRead(x,1,0x6C));if(reg===undefined)return '!BRIDGE PLC_NO_VALID_FRAME';const word={56:0x0021,82:0x1234,80:0x5678}[reg];const hi=word>>8,lo=word&255,h=P.crc4([0x6D,reg,0],20),crc=P.crc8PLC([reg,h,2,hi,lo]);return [hi,lo,crc].map(x=>P.hx(x)).join(' ')+'\r\n:\r\n';}});
+ assert.equal(r.uid,'002112345678');assert.equal(r.classification,'read-only-reference-confirmed');assert.ok(calls.every(C.referenceCommandAllowed));assert.equal(C.referenceWord('00 21 FF',0x6C,0x38),null);
+});
+test('main and dev enforce the reference lease and display beta banner',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ for(const prefix of ['','dev/']){const a=fs.readFileSync(path.join(__dirname,'../'+prefix+'app.js'),'utf8'),h=fs.readFileSync(path.join(__dirname,'../'+prefix+'index.html'),'utf8'),u=fs.readFileSync(path.join(__dirname,'../'+prefix+'smart-troubleshooter.js'),'utf8');assert.match(h,/Geführte Problemlösung starten \(Beta\)/);assert.match(a,/lease\.referenceOnly&&!\(referenceFrame/);assert.match(a,/beginTarget\(\)/);assert.match(u,/C\.checkReference/);assert.match(u,/if\(b\.skipped\|\|b\.cancelled\|\|stop\)/);assert.ok(a.includes("PROTOCOL.plcRead(reg,1,slave)"));assert.ok(!u.includes("report.reference=await C.diagnose"));}
 });
