@@ -125,6 +125,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
  }
  async function abortAndGoHome(saveRecovery=false){
   if(navigating)return false;
+  if(window.ELMOS_MODULAR?.isOpen?.())return window.ELMOS_MODULAR.home(target);
   if(situation().critical)return requestHome();
   const abort=$('guidedHomeAbort'),stay=$('guidedHomeStay'),status=$('guidedHomeConfirmStatus'),save=$('guidedHomeSave');
   navigating=true;

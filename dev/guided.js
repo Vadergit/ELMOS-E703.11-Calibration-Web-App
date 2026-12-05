@@ -18,7 +18,7 @@ const ELMOS_GUIDED=(()=>{
   ['NVM','Sicher im Sensor speichern','Prüfe die Änderungsliste. Die App gleicht die Chip-UID vor dem Schreiben automatisch ab.'],
   ['Fertig','Abschlussprüfung','NVM-Verifikation kontrollieren. Den elektrischen Ausgang vor der Freigabe messen.']
  ];
- let stage=0,task='calibration',root=null,original=[],mode=false,plan=null,signature=null,taskOpening=false;
+ let stage=0,task='calibration',root=null,original=[],mode=false,plan=null,signature=null,taskOpening=false,modularAfe=false;
  let startWaitCancelled=false,startRecoveryMode=null,startPreparation=null;
  let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
@@ -108,6 +108,7 @@ const ELMOS_GUIDED=(()=>{
   return '<div class="gw-shell"><aside class="gw-sidebar"><div class="gw-backlogo"><span>◆</span> E703.11 · Geführter Abgleich</div><nav class="gw-sideitems">'+sides+'</nav><div class="gw-sidebar-footer">Die klassische Ansicht ist über die Einstellungen erreichbar.<div style="margin-top:9px">Laborversion · keine Hardwarefreigabe für NVM</div></div></aside><main class="gw-main"><div class="gw-topline"><span id="gwKicker" class="gw-kicker">Schritt 1</span><div class="gw-connection-top-actions"><span id="gwChipStatus" class="gw-chipstatus"></span><button type="button" id="gwConnectionToggle" class="gw-connection-link">Verbindung &amp; Diagnose</button></div></div><div class="gw-progressbar"><span id="gwProgress"></span></div><div class="gw-heading-row"><div><h2 class="gw-title" id="gwTitle"></h2><p class="gw-desc" id="gwDesc"></p></div><div class="gw-heading-actions"><button class="gw-preset gw-preset-launch" id="gwPresetLaunch" type="button" aria-haspopup="dialog" aria-controls="gwPresetDialog" hidden><strong>Preset laden</strong></button><button type="button" class="guided-home-top workspace-home" id="gwWorkspaceHome" data-workspace-home hidden title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div></div>'+
    '<section id="gwStartPreparation" class="gw-page gw-start-preparation" hidden aria-live="polite"><div class="gw-preparation-card"><span class="gw-preparation-spinner" aria-hidden="true"></span><div><h3 id="gwPreparationPhase">Abgleich vorbereiten</h3><p>Die Sensorprüfungen laufen. Bitte Sensor und Programmer verbunden lassen.</p><progress id="gwPreparationProgress" aria-label="Fortschritt der aktuellen Prüfung"></progress><span id="gwPreparationCount"></span></div></div></section>'+ '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span id="gwQuickHint">Verbindungsart und Schnittstelle wählen.</span></div><div class="gw-quick-actions"><label>Verbindung<select id="gwQuickTransport"><option value="usb">USB</option><option value="ble">Bluetooth</option></select></label><label id="gwQuickBoardWrap">Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-task-groups">'+
     '<section class="gw-task-group gw-task-configuration" aria-labelledby="gwTaskHeading-configuration"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">☷</span><div><h3 id="gwTaskHeading-configuration">Sensorabgleich &amp; Konfiguration</h3><p>Sensoren kalibrieren und Einstellungen verändern.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
+     '<button type="button" class="gw-choice" data-modular-open><span class="gw-choice-icon">⇄</span><strong>Modularer Abgleich</strong><small>Druck / Temperatur flexibel aufnehmen und fortsetzen.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Geführte Kalibrierung von AFE bis NVM.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Ausgangssignal neu konfigurieren.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="alarms"><span class="gw-choice-icon">⚑</span><strong>Alarme und Fehler ändern</strong><small>Fehlerreaktionen und Alarme einstellen.</small></button>'+
@@ -275,7 +276,7 @@ const ELMOS_GUIDED=(()=>{
   moveId('nvmWriteStatus','gwNvmWrite');
   moveId('nvmDiffDetails','gwNvmDetails');
   moveId('nvmRestartControls','gwPostBoot');
-  document.querySelectorAll('[data-gw-task]').forEach(button=>button.addEventListener('click',()=>openTask(button.dataset.gwTask)));
+  document.querySelectorAll('[data-gw-task]').forEach(button=>button.addEventListener('click',()=>openTask(button.dataset.gwTask))); document.querySelectorAll('[data-modular-open]').forEach(button=>button.addEventListener('click',()=>window.ELMOS_MODULAR?.open()));
   document.querySelectorAll('[data-sensor-compare]').forEach(button=>button.addEventListener('click',()=>{if(window.ELMOS_TEST_LOGGER?.isBusy?.()||!window.ELMOS_SENSOR_COMPARE?.open?.('home'))msg('Bitte laufende Vorgänge zuerst abschliessen oder die App neu laden.','warn')}));
   $('gwStartRetry').addEventListener('click',()=>openTask('calibration'));
   $('gwStartCancel').addEventListener('click',()=>{
@@ -377,7 +378,7 @@ const ELMOS_GUIDED=(()=>{
    $('gwUseAlarms').checked=false;$('gwAlarmConfigArea').hidden=true;
    window.ELMOS_GUIDED_API?.skipAlarms?.();goto(9);
   });
-  document.querySelectorAll('[data-gw-side]').forEach(button=>button.addEventListener('click',()=>{const index=Number(button.dataset.gwSide);if(!fixedFitBusy&&!window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()&&visited.has(index)){stage=index;render()}}));
+  document.querySelectorAll('[data-gw-side]').forEach(button=>button.addEventListener('click',()=>{const index=Number(button.dataset.gwSide);if(!modularAfe&&!fixedFitBusy&&!window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()&&visited.has(index)){stage=index;render()}}));
   for(const id of ['calTOrder','calFitMode'])subscribe($(id),'change',syncFitModelVisibility);
   subscribe(document,'elmos-config-applied',syncImportedConfig);
   subscribe($('expertMode'),'change',renderOutputOptions);
@@ -1225,12 +1226,12 @@ const ELMOS_GUIDED=(()=>{
    'Sensorwerte in frei wählbaren Intervallen aufzeichnen, mitteln und mit Notizen archivieren.':
    steps[stage][2];
   $('gwProgress').style.width=(loggerPage?100:(stage+1)/steps.length*100).toFixed(1)+'%';
-  $('gwPrevious').hidden=stage===0;
+  $('gwPrevious').hidden=stage===0||modularAfe;
   $('gwPrevious').disabled=stage===0;
   $('gwTasks').hidden=stage!==10;
   $('gwOutputSkipAlarm').hidden=true;
   $('gwNext').hidden=loggerPage||stage===0||(stage===10&&state().demo); // A card click now enters the chosen task immediately.
-  $('gwNext').textContent=stage===8?'Weiter zum NVM':stage===9?'Abschluss prüfen':stage===10?'Nächsten Sensor abgleichen':'Weiter';
+  $('gwNext').textContent=modularAfe&&stage===3?'Zurück zum modularen Abgleich':stage===8?'Weiter zum NVM':stage===9?'Abschluss prüfen':stage===10?'Nächsten Sensor abgleichen':'Weiter';
   if(connectionOpen){renderConnectionStatus();return;}
   if(swapping){
    $('gwChipStatus').textContent='Sensorwechsel';
@@ -1552,6 +1553,7 @@ const ELMOS_GUIDED=(()=>{
    return;
   }
   if(stage===3){
+   if(modularAfe){try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();modularAfe=false;goto(0);window.ELMOS_MODULAR?.returnFromAfe?.();}catch(e){msg(e.message,'error')}return;}
    try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();if(!state().points.length){captureHighFirst=false; /* Auto-AFE now finishes at Pmin. */selectedPoint=0;lastCaptureRenderKey=null;}goto(4)}catch(e){msg(e.message,'error')}
    return;
   }
@@ -1635,7 +1637,7 @@ const ELMOS_GUIDED=(()=>{
    const record=window.ELMOS_ARCHIVE?.current;
    if(record&&record.chipUID!==uid)
     throw Error('Für einen anderen Sensor ist bereits ein Protokoll offen. Bitte zuerst die Serie abbrechen und das Protokoll abschliessen.');
-   task='calibration';stage=0;visited=new Set([0]);
+   modularAfe=false;task='calibration';stage=0;visited=new Set([0]);
    await next({...pending.settings,selection:{...pending.selection}},pending.retryArchiveId||null);
    if(stage!==1)return;
    seriesPointFields=pending.selection.plan?pending.fields:null;
@@ -1669,6 +1671,7 @@ const ELMOS_GUIDED=(()=>{
   }
  }
  function previous(){
+  if(modularAfe)return;
   if(fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||stage===0)return;
   if(stage===11){goto(0);return}
   if((task==='output'&&stage===7)||(task==='alarms'&&stage===8)){goto(0);return}
@@ -1728,7 +1731,7 @@ const ELMOS_GUIDED=(()=>{
   }
   closeNvmCalculator({restoreScroll:false});
   window.ELMOS_TEST_LOGGER?.unmount();
-  mode=false;connectionOpen=false;
+  mode=false;connectionOpen=false;modularAfe=false;
   if(poll){window.clearInterval(poll);poll=null}
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
   for(const {el,type,handler} of subscriptions)el.removeEventListener(type,handler);
@@ -1751,7 +1754,7 @@ const ELMOS_GUIDED=(()=>{
   closeNvmCalculator({restoreScroll:false});
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
   nextSensorPending=null;nextSensorBusy=false;connectionOpen=false;connectionBusy=false;
-  task='calibration';stage=0;visited=new Set([0]);
+  modularAfe=false;task='calibration';stage=0;visited=new Set([0]);
   plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;
   latestCapture=null;lastCaptureRenderKey=null;chipResetPending=false;
   render();
@@ -1853,7 +1856,26 @@ const ELMOS_GUIDED=(()=>{
      $('calUnit').value!==plan.unit)return null;
   return {pCount:plan.pCount,tCount:plan.tCount,fitMode:plan.fitMode};
  }
- return {init,open,close,recoveryState,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
+ function openModularStage(n){
+  if(!mode||![3,5].includes(n)||hasPendingOperation()||state().connectionBusy||!state().chip)return false;
+  if(n===5&&!state().calibrationReady)return false;
+  if(n===3&&state().points.length)return false;
+  const orderT=Number($('calTOrder').value),fitMode=$('calFitMode').value,count=Number($('calPointCount').value);
+  const tempCount=orderT>0?2:1;
+  // Mirror the already applied modular matrix without calling applyPlan(), which
+  // could clear measured points or replace the user-selected reference slots.
+  const tempA=Number($('calLoTemp').value),tempB=orderT>0?Number($('calExtra1Temp').value):tempA;
+  $('gwPressureCount').value='2';$('gwTemperatureCount').value=String(tempCount);
+  $('gwComplexity').value='advanced';$('gwSOrder').value=$('calSOrder').value;$('gwTOrder').value=String(orderT);$('gwThermalFit').value=fitMode;
+  setTemperatureInputs(tempCount,tempCount===1?[tempA]:[Math.min(tempA,tempB),Math.max(tempA,tempB)]);
+  task='calibration';connectionOpen=false;nextSensorPending=null;modularAfe=n===3;
+  // Manual fit uses original controls and release checks. Do not infer a
+  // guided matrix/slot ordering for imported or previously saved points.
+  plan=null;signature=null;visited=new Set([n]);selectedPoint=0;latestCapture=null;
+  if(n===5&&count<2)return false;
+  goto(n);return stage===n;
+ }
+ return {init,open,close,openModularStage,recoveryState,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
 })();
 if(typeof window!=='undefined')window.ELMOS_GUIDED=ELMOS_GUIDED;
 if(typeof document!=='undefined'){
