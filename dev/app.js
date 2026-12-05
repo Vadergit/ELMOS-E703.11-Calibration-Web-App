@@ -1987,6 +1987,19 @@ if(typeof document!=='undefined') (function UI(){
    if(st.calpoints.length)throw Error('Aktive Messpunkte zuerst ausdrücklich verwerfen.');
    const uid=st.uid?.hex,draft=storedCalibrationCheckpoint(uid);
    if(!draft)throw Error('Kein Entwurf für den verbundenen Chip.');
+   if(nvmSessionBetaSupported()){
+    if(nvmPendingWrite(uid))throw Error('NVM-Schreibzustand zuerst lesend klären. Entwurf bleibt erhalten.');
+    if(!CAL.checkpointMatches(draft,{uid,words:draft.words,ram:draft.ram,gains:draft.gains,reference:calibrationReferenceSnapshot()})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()))throw Error('Gesicherter Messplan oder Temperaturquelle stimmen nicht mit den aktuellen Einstellungen überein. Entwurf bleibt erhalten.');
+    const port=st.port,session=st.sessionIndex;
+    if(!await nvmScan({expertRead:true,preview:true,skipDisplayProfile:true})||!hasCurrentNvmBackup()||!CAL.sameNvmImage(draft.words,st.nvmBackup)||st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==uid)throw Error('Original-NVM oder Sensor-UID weicht vom Entwurf ab. Keine Wiederherstellung.');
+    const resume=st.live&&!st.manualLivePause;stopLive();let actual;
+    try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});actual=await readCalibrationProfile();}
+    finally{if(resume&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.closing)startLive();}
+    if(!CAL.sameMeasurementProfile(draft.ram,actual)){
+     if(!window.confirm('Gesicherte AFE-, Brücken- und Filtereinstellungen desselben Sensors gezielt im RAM wiederherstellen? NVM und Messpunkte werden nicht verändert. Nicht unterstützte Abweichungen bleiben gesperrt.'))return;
+     await restoreRecoveryFrontEnd(draft,port,session,uid,text=>show('calPreflightStatus',text,'warn'));
+    }
+   }
    const proof=await calibrationPreflight({restoringDraft:true});
    if(!proof||!CAL.checkpointMatches(draft,{uid,words:proof.words,ram:proof.ram,gains:st.staged,reference:proof.reference})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()&&JSON.stringify(p.gains)===JSON.stringify(st.staged)))throw Error('Wiederherstellung gesperrt: NVM, RAM-Messprofil, AFE oder Referenzplan stimmen nicht überein. Entwurf bleibt erhalten.');
    if(!window.confirm('Messpunkte desselben Chips wiederherstellen? Druck-/Temperaturreferenzen und AFE müssen unverändert sein. DSP und NVM-Freigabe werden neu geprüft.'))return;
@@ -5991,7 +6004,7 @@ if(typeof document!=='undefined') (function UI(){
   const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&st.ramWriteScope==='nvm'&&st.calTask&&st.writing&&st.nvmWorking;
   const words=[];
   if(!fastBleNvmAvailable()){
-   for(let i=0;i<64;i++){beforeRead();words.push(await nvmReadWord(i*2));onWord?.(i,words[i]);}
+   for(let i=0;i<64;i++){beforeRead();if(!current())throw Error('Sensor oder Programmiersitzung geändert.');words.push(await nvmReadWord(i*2));if(!current())throw Error('Sensor oder Programmiersitzung geändert.');onWord?.(i,words[i]);}
    return words;
   }
   if(!current())throw Error('NVM-Lesung: Programmiersitzung nicht bestätigt.');
@@ -7155,7 +7168,8 @@ if(typeof document!=='undefined') (function UI(){
    evidence.classification=api.same(second,record.original)?'original':api.same(second,record.target)?'target':second.every((v,i)=>v===record.original[i]||v===record.target[i])?'mixed':'unknown';
    if(evidence.classification==='original'&&evidence.crc8&&evidence.crc16){
     persistNvmPending(uid,null);st.calImage=null;st.manualLivePause=wasManualPause;stabilityReconnectHold=false;
-    show('nvmRecheckMsg','Original-NVM zweimal vollständig bestätigt. Kein persistenter Unterschied. Verbindung & NVM-Freigabe erneut prüfen; Messpunkte bleiben erhalten.','success');
+    const message='Original-NVM zweimal vollständig bestätigt. Kein persistenter Unterschied. Verbindung & NVM-Freigabe erneut prüfen; Messpunkte bleiben erhalten.';
+    show('nvmRecheckMsg',message,'success');show('connMsg',message,'success');
    }else if(evidence.classification==='target'&&evidence.crc8&&evidence.crc16){
     if(record.beforeBoot&&['restore','output','alarm','calibration'].includes(record.operation)){
      api.verifyTarget(CAL,original,record.target,{allowTimedOneWire:record.allowTimedOneWire===true});
@@ -7343,9 +7357,14 @@ if(typeof document!=='undefined') (function UI(){
    const beforeBoot=await bootSnapshot();
    if(allowSvdd)await readNvmBridgeSupply(modified[CAL.SVDD_INDEX]);
    await ramGrant();
-   const originalRead=await readProgramNvmImage(i=>{
-    progress.update('Original-NVM vor Schreiben prüfen',i+1,64);
-   });
+   const readOriginal=()=>readProgramNvmImage(i=>{progress.update('Original-NVM vor Schreiben prüfen',i+1,64);});
+   let originalRead;
+   try{originalRead=await readOriginal();}catch(error){
+    if(!nvmSessionBetaSupported()||!writeCurrent()||!st.readerAlive||await readCalibrationUid()!==id)throw error;
+    logging('NVM-Vorabprüfung: einmalige vollständige Lesewiederholung nach '+error.message);
+    await nvmWaitIdle(18000);if(!writeCurrent()||await readCalibrationUid()!==id)throw error;
+    originalRead=await readOriginal();
+   }
    if(originalRead.some((v,i)=>v!==initial[i]))
     await diagnoseOriginalNvmMismatch(initial,modified,originalRead,progress);
    if(await readCalibrationUid()!==id)throw Error('Chip-UID nach NVM-Vorabprüfung geändert.');
