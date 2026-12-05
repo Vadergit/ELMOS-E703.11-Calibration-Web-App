@@ -1892,6 +1892,20 @@ if(typeof document!=='undefined') (function UI(){
   if(!hasCurrentNvmBackup())throw Error('Original-NVM (64 Wörter, UID, CRC8/CRC16) vor erster Messung nicht bestätigt.');
   const uid=st.uid.hex,session=st.sessionIndex,port=st.port,words=st.nvmBackup.slice();
   if(!$('nvmAutoBackup').checked)throw Error('Original-NVM-Backup vor Abgleich aktivieren.');
+  if(nvmSessionBetaSupported()){
+   if(nvmPendingWrite(uid))throw Error('Ungeklärter NVM-Schreibzustand; zuerst NVM-Recovery prüfen.');
+   const archive=window.ELMOS_ARCHIVE;
+   if(!archive?.prepareCalibrationFolder)throw Error('Archivmodul fehlt. Vor erster Messung neu laden.');
+   if(archive.active&&(archive.current?.type!=='calibration'||archive.current?.chipUID!==uid))throw Error('Aktives Archiv gehört nicht zu diesem Abgleich. Zuerst abschliessen.');
+   if(!activePreflight()){
+    await archive.prepareCalibrationFolder();
+    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!hasCurrentNvmBackup()||!CAL.sameNvmImage(words,st.nvmBackup))throw Error('Sensor oder NVM während Archivfreigabe gewechselt.');
+    if(!expert.archiveCurrentNvm('Original-NVM vor erster Messung'))throw Error('Original-NVM konnte vor der Messung nicht dauerhaft archiviert werden.');
+    const key='elmos-dev-nvm-preflight-v1:'+uid,raw=JSON.stringify({uid,words,at:new Date().toISOString()});
+    localStorage.setItem(key,raw);
+    if(localStorage.getItem(key)!==raw)throw Error('Original-NVM konnte vor der Messung nicht dauerhaft gesichert werden.');
+   }
+  }
   if(st.iface==='i2c'){
    const block=i2cNvmStartupBlock(words);if(block)throw Error(block);
   }else{
