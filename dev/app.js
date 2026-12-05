@@ -3021,10 +3021,55 @@ if(typeof document!=='undefined') (function UI(){
  window.ELMOS_PLC_STABILITY=Object.freeze({acquire:acquireStabilityPort,eligibility:stabilityEligibility,settings:()=>({coldAllowed:!!st.sensorPowerEnabled,firmware:debugTrace.versionReply?.raw||''})});
  document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-stability]')){e.preventDefault();toggleSettings(false);openStability();}});
 
+ // Guided USB troubleshooter: exclusive, bounded, read-only/volatile commands.
+ function smartEligibility(){
+  if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed||st.port.transport==='ble'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.bridgeSinglePin)return 'ESP32-C3 zuerst über USB im PLC/GPIO4-Modus verbinden.';
+  if(!/\bv0\.41\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Erste Testversion: ausschliesslich ESP32-Firmware v0.41 (Standard).';
+  if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
+  return '';
+ }
+ async function acquireSmartTroubleshooter(){
+  const reason=smartEligibility();if(reason)throw Error(reason);
+  const physical=st.port,session=st.sessionIndex,coldAllowed=!!st.sensorPowerEnabled,wasLive=st.live;
+  const context={firmware:debugTrace.versionReply?.raw||'',capabilities:debugTrace.bridgeInfo?.capabilities||[],usb:physical.getInfo?.()||{},coldAllowed,priorAttempts:JSON.parse(JSON.stringify(st.bridgePlcAttempts||[])),priorErrors:debugValue({usb:debugTrace.usb,events:debugTrace.events,errors:debugTrace.errors,dropped:debugTrace.dropped,startedAt:debugTrace.startedAt}),appVersion:document.body.dataset.appVersion,environment:{platform:navigator.platform,userAgent:navigator.userAgent},physicalVddVerified:false};
+  recoveryAcquiring=true;window.ELMOS_ONEWIRE_LAB_ACTIVE=true;cancelAutoReconnect();clearTimeout(postConnectProfileTimer);
+  try{
+   stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
+   if(st.port!==physical||st.sessionIndex!==session||!st.readerAlive||st.responseWait||recoveryBusy()||shouldConfirmPageLeave(st))throw Error('Diagnosezugriff nicht frei.');
+   const lease={kind:'smart-troubleshooter',physical,controller:null,tail:'',pending:false,failed:false,entered:false,rxError:false};
+   const readable=new ReadableStream({start(c){lease.controller=c},cancel(){lease.controller=null}});
+   const writable=new WritableStream({async write(bytes){
+    if(recoveryLease!==lease||st.port!==physical||st.sessionIndex!==session||!st.readerAlive||lease.pending||lease.failed||!physical.writable)throw Error('USB-Diagnose nicht synchron.');
+    const cmd=new TextDecoder().decode(bytes);
+    const normal=/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING|NVM DISARM|PLC ACCESS|PLC RX DIAG|PLC_BAUD (?:25000|100000)|PLC_UID (?:25000|100000))\r$/.test(cmd);
+    const block=/^NVM READ BLOCK (0|8|16|24|32|40|48|56) 8\r$/.test(cmd)&&context.capabilities.includes('NVM_READ_BLOCK_USB_V1');
+    const lab=/^PLC LAB (?:RUN (?:125000 1500 50 (?:100|1000)|100000 1000 100 1000|187500 1000 50 1000) 0 1 100 0 3|META \d{1,10})\r$/.test(cmd)&&context.capabilities.includes('PLC_LAB_V3');
+    const cold=coldAllowed&&(/^(?:PLC START|PLC RECOVER START)\r$/.test(cmd)||lab);
+    if(!(normal||block||cold))throw Error('Befehl nicht für Diagnose freigegeben.');
+    if(!/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING)\r$/.test(cmd))lease.entered=true;
+    lease.pending=true;lease.tail='';
+    try{const w=physical.writable.getWriter();try{await w.write(bytes)}finally{w.releaseLock()}}catch(e){lease.failed=true;throw e}
+   }});
+   recoveryLease=lease;recoveryAcquiring=false;
+   return {readable,writable,context,poison(){lease.failed=true},async close(){
+    if(recoveryLease!==lease)return;
+    if(lease.pending||lease.failed||lease.rxError){stabilityReconnectHold=true;cancelAutoReconnect();show('connMsg','USB-Diagnose nicht synchron beendet. Bericht exportieren, ESP32 neu starten und Seite neu laden.','error');throw Error('USB bleibt aus Sicherheitsgründen gesperrt. ESP32 neu starten und Kalibrator neu laden.');}
+    recoveryLease=null;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;
+    if(lease.entered){
+     stabilityReconnectHold=true;cancelAutoReconnect();
+     if(st.chip)markSensorUnavailable('Troubleshooter beendet; erneute Sensoridentifikation erforderlich.');
+     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,plcAddressVerified:false,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,liveUserIdProof:null,calibrationPreflight:null,calStaged:false,calVerified:false,calImage:null,nvmDone:false});
+     renderStatus();show('connMsg','Troubleshooter beendet. USB bleibt verbunden; Sensor vor Abgleich neu initialisieren.','warn');
+    }else if(wasLive&&st.chip&&!st.manualLivePause)startLive();
+   }};
+  }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(wasLive&&st.chip&&!st.manualLivePause)startLive();throw e}
+ }
+ window.ELMOS_SMART_USB=Object.freeze({eligibility:smartEligibility,acquire:acquireSmartTroubleshooter,verifyNvm(hexWords){const w=hexWords.map(x=>parseInt(x,16));if(w.length!==64||w.some(x=>!Number.isInteger(x)||x<0||x>65535))throw Error('Ungültiges NVM-Abbild');return {crc8:CAL.crc8(w)===(w[15]>>>8),crc16:CAL.crc16(w)===w[63],startup:CAL.oneWireStartupStatus(w)};}});
+
  function recoveryReceive(bytes){
   const l=recoveryLease;if(!l)return false;
   l.tail+=new TextDecoder().decode(bytes);
-  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;}
+  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;if(l.kind==='smart-troubleshooter'&&line===':')l.pending=false;}
   if(l.tail.length>8192)l.tail=l.tail.slice(-8192);
   if(l.controller)try{l.controller.enqueue(bytes.slice())}catch(e){l.controller=null;}
   return true;
