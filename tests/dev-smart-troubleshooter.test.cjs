@@ -5,7 +5,7 @@ test('Jürg no-edge case is bounded and never claims recovery',async()=>{const c
 test('NVM backup fails closed on mismatched UID',async()=>{const r=await C.backup({note(){},async command(){return '# NVM READ BLOCK START=0 COUNT=8 UID=111111111111 WORDS=0000,0000,0000,0000,0000,0000,0000,0000'}},'123456789ABC');assert.equal(r.verified,false);});
 test('without configured power switching no cold or lab commands',async()=>{const calls=[];await C.diagnose({note(){},async command(x){calls.push(x);return '!BRIDGE PLC_NO_VALID_FRAME'}},{cold:false,lab:true});assert.ok(!calls.some(x=>/START|LAB RUN/.test(x)));});
 
-test('dev entry and safe lease are wired',()=>{const fs=require('node:fs'),path=require('node:path');const read=f=>fs.readFileSync(path.join(__dirname,'../dev',f),'utf8');const app=read('app.js'),html=read('index.html');assert.ok(html.includes('data-smart-troubleshooter'));assert.ok(html.includes('smart-troubleshooter-core.js?v=beta3'));assert.ok(app.includes('window.ELMOS_SMART_USB=Object.freeze'));assert.ok(app.includes("l.kind==='smart-troubleshooter'&&line===':'"));const hook=app.slice(app.indexOf(' // Guided USB troubleshooter:'),app.indexOf(' function recoveryReceive(bytes){'));assert.ok(!hook.includes('sessionSnapshot()'));assert.ok(hook.includes('NVM DISARM'));assert.ok(!hook.includes('NVM ARM'));assert.ok(hook.includes('st.port.transport===\'ble\''));});
+test('dev entry and safe lease are wired',()=>{const fs=require('node:fs'),path=require('node:path');const read=f=>fs.readFileSync(path.join(__dirname,'../dev',f),'utf8');const app=read('app.js'),html=read('index.html');assert.ok(html.includes('data-smart-troubleshooter'));assert.ok(html.includes('smart-troubleshooter-core.js?v=beta4'));assert.ok(app.includes('window.ELMOS_SMART_USB=Object.freeze'));assert.ok(app.includes("if(l.kind==='smart-troubleshooter')"));const hook=app.slice(app.indexOf(' // Guided USB troubleshooter:'),app.indexOf(' function recoveryReceive(bytes){'));assert.ok(!hook.includes('sessionSnapshot()'));assert.ok(hook.includes('NVM DISARM'));assert.ok(!hook.includes('NVM ARM'));assert.ok(hook.includes('st.port.transport===\'ble\''));});
 
 test('failure banner exposes guided troubleshooting only for supported USB and retains export',()=>{
  const fs=require('node:fs'),app=fs.readFileSync(require('node:path').join(__dirname,'../dev/app.js'),'utf8'),html=fs.readFileSync(require('node:path').join(__dirname,'../dev/index.html'),'utf8');
@@ -44,4 +44,21 @@ test('reference frames and independent reply CRC match production protocol',asyn
 test('main and dev enforce the reference lease and display beta banner',()=>{
  const fs=require('node:fs'),path=require('node:path');
  for(const prefix of ['','dev/']){const a=fs.readFileSync(path.join(__dirname,'../'+prefix+'app.js'),'utf8'),h=fs.readFileSync(path.join(__dirname,'../'+prefix+'index.html'),'utf8'),u=fs.readFileSync(path.join(__dirname,'../'+prefix+'smart-troubleshooter.js'),'utf8');assert.match(h,/Geführte Problemlösung starten \(Beta\)/);assert.match(a,/lease\.referenceOnly&&!\(referenceFrame/);assert.match(a,/beginTarget\(\)/);assert.match(u,/C\.checkReference/);assert.match(u,/if\(b\.skipped\|\|b\.cancelled\|\|stop\)/);assert.ok(a.includes("PROTOCOL.plcRead(reg,1,slave)"));assert.ok(!u.includes("report.reference=await C.diagnose"));}
+});
+
+test('optional trace uses only v0.41.3, target sensor and safe cleanup',()=>{
+ const fs=require('node:fs'),p=require('node:path');
+ for(const prefix of ['','dev/']){
+  const app=fs.readFileSync(p.join(__dirname,'../'+prefix+'app.js'),'utf8'),ui=fs.readFileSync(p.join(__dirname,'../'+prefix+'smart-troubleshooter.js'),'utf8');
+  const fn=app.slice(app.indexOf(' function smartBannerSupported(){'),app.indexOf(' async function smartPauseForOpen(){'));
+  const supported=new Function('st','debugTrace','demoEnabled',fn+'return smartBannerSupported();');
+  const st={port:{},readerAlive:true,programmerConfirmed:true,bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',bridgeSinglePin:true};
+  for(const [version,ok] of [['0.41',true],['0.41.3',true],['0.42.0',false],['0.42.1',false],['0.41.2',false]])assert.equal(supported(st,{versionReply:{raw:'ESP32 v'+version}},false),ok);
+  assert.match(app,/const traceRun=cmd==='PLC LAB HS RUN 2\\r'.*!lease.referenceOnly/);
+  assert.match(app,/l\.traceRun&&\(!l\.traceHeaderSafe\|\|!l\.traceEnd\)/);
+  assert.match(ui,/!report\.target\.uid&&!stop&&report\.input\.trace&&traceReady/);
+  assert.ok(ui.indexOf("port.beginTarget()")<ui.indexOf("command('PLC LAB HS RUN 2'"));
+  assert.ok(!C.referenceCommandAllowed('PLC LAB HS RUN 2'));
+  assert.match(ui,/ELMOS-HANDSHAKE-TRACE-v2/);
+ }
 });
