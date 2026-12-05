@@ -25,7 +25,7 @@ function explainFrame(r,f){
  if(![4,7].includes(b.length)||b[0]!==2)return {title:'Unbekannter Telegrammtyp',tx:'Keine verifizierte Interpretation verfügbar.',rx:reply.text,fields:[],bytes:[]};
  const read=!!(b[1]&1),write=!read,addr=b[2],word=write&&b.length===7?b[4]*256+b[5]:null,consistent=(read&&b.length===4)||(write&&b.length===7),value=read&&reply.kind==='ok'?reply.word:word;
  const info=registerInfo(addr,value),broadcast=(b[1]&254)===254,slave= broadcast?'Broadcast (0xFE)':'Sensoradresse 0x'+HEX(b[1]&254);
- const headerOk=b[3]===headerCrc(b[1],addr);let crc=0xF3;if(write&&word!==null)for(const v of b.slice(2,6))crc=crc8(crc,v);
+ const fixedHeader=broadcast&&write&&((addr===0xAC&&word===0x2B42&&b[3]===0x1C)||(addr===0x0E&&word===0x5CFD&&b[3]===0x1A)||(addr===0x06&&(word===0x6C04||word===0x6C05)&&b[3]===0x07));const headerOk=fixedHeader||b[3]===headerCrc(b[1],addr);let crc=0xF3;if(write&&word!==null)for(const v of b.slice(2,6))crc=crc8(crc,v);
  const checksumOk=consistent&&headerOk&&(read||crc===b[6]);
  let title=(read?'Lesen':'Schreiben')+' · '+info.name+' (0x'+HEX(addr)+')',tx=read?'Registerwert anfordern.':word===null?'Schreibdaten fehlen.':'Wert 0x'+HEX(word,4)+' senden.',special=false;
  if(consistent&&checksumOk&&broadcast&&write){
@@ -33,19 +33,19 @@ function explainFrame(r,f){
   else if(addr===0x0E&&word===0x5CFD){title='Magic Cookie · 2/2';tx='Zweites Freigabetelegramm der Startsequenz; nicht als normaler Periodenwert interpretieren.';special=true}
   else if(addr===0x06&&(word===0x6C04||word===0x6C05)){title='PSSC · RAM-Zugriff / PLC-Freigabe';tx='Bekanntes Recovery-/Freigabetelegramm an CFG_SPI_I2C mit Wert 0x'+HEX(word,4)+'.';special=true}
  }
- if(!consistent){title='Inkonsistentes Telegramm';tx='Lese-/Schreibbit passt nicht zur Länge.'}
+ if(!consistent){title='Inkonsistentes Telegramm';tx='Lese-/Schreibbit passt nicht zur Länge.'}else if(!checksumOk){tx+=' Achtung: TX-Prüfsumme oder Header nicht bestätigt.'}
  let rx=reply.kind==='ok'?'Gültige Sensorantwort: Registerwert 0x'+HEX(reply.word,4)+' ('+reply.word+' unsigned).':write&&consistent?'Bei diesem Schreibtelegramm wird keine RX-Antwort erwartet. Aus TX allein ist die Ausführung nicht bestätigt.':reply.text;
  if(read&&reply.kind==='ok'&&info.signed!==null&&info.signed!==undefined)rx+=' Vorzeichenbehafteter Rohwert: '+info.signed+'.';
  if(read&&reply.kind==='ok'&&info.interpreted!==null&&info.interpreted!==undefined)rx+=' '+info.format+': '+info.interpreted+'.';
  if(addr===0x0E&&!special&&Number.isInteger(value)){const periods={0:'Keine Messung',1:'Kontinuierliche Messung',2:'Einzelmessung nach CMD.start'};if(periods[value]){if(read)rx+=' '+periods[value]+'.';else tx+=' '+periods[value]+'.'}}
- const labels=['Präambel','Adresse + R/W','Register','CRC4-Header', 'Daten HIGH','Daten LOW','CRC8'];
- return {title,tx,rx,slave,description:special?'Bekannte Startsequenz gemäss Firmware. Wirkung erst durch nachfolgende gültige Registerlesungen bestätigen.':info.description,fields:checksumOk&&!special&&consistent&&(write||reply.kind==='ok')?info.fields:[],checksumOk,bytes:b.map((v,i)=>({hex:HEX(v),label:labels[i]}))};
+ const labels=['Präambel','Adresse + R/W','Register','Header / CRC4', 'Daten HIGH','Daten LOW','CRC8'];
+ return {title,tx,rx,slave,description:special?'Bekannte Startsequenz gemäss Firmware. Wirkung erst durch nachfolgende gültige Registerlesungen bestätigen.':info.description,fixedHeader,fields:checksumOk&&!special&&consistent&&(write||reply.kind==='ok')?info.fields:[],checksumOk,bytes:b.map((v,i)=>({hex:HEX(v),label:labels[i]}))};
 }
 function renderProtocol(r,f){
  const el=$('protocolDetails');if(!el)return;el.hidden=!protocolEnabled;el.replaceChildren();if(!protocolEnabled)return;
  if(!f){el.textContent=r?'Telegramm auswählen, um seine Bedeutung zu sehen.':'Noch keine Aufnahme.';return}
  const d=explainFrame(r,f);const title=document.createElement('h3');title.textContent=d.title;el.append(title);
- for(const [label,value] of [['TX · Bedeutung',d.tx],['Adressierung',d.slave],['Registerfunktion',d.description],['TX-Prüfsumme',d.checksumOk===undefined?null:d.checksumOk?'CRC gültig (Firmware-Bytes)':'CRC oder Format ungültig'],['RX · Bedeutung',d.rx]]){if(!value)continue;const p=document.createElement('p'),b=document.createElement('strong');b.textContent=label+': ';p.append(b,document.createTextNode(value));el.append(p)}
+ for(const [label,value] of [['TX · Bedeutung',d.tx],['Adressierung',d.slave],['Registerfunktion',d.description],['TX-Prüfsumme',d.checksumOk===undefined?null:d.checksumOk?(d.fixedHeader?'Bekannter Firmware-Header · CRC8 gültig':'CRC gültig (Firmware-Bytes)'):'CRC oder Format ungültig'],['RX · Bedeutung',d.rx]]){if(!value)continue;const p=document.createElement('p'),b=document.createElement('strong');b.textContent=label+': ';p.append(b,document.createTextNode(value));el.append(p)}
  const row=document.createElement('div');row.className='protocol-bytes';for(const b of d.bytes){const cell=document.createElement('div'),v=document.createElement('strong'),l=document.createElement('small');v.textContent=b.hex;l.textContent=b.label;cell.append(v,l);row.append(cell)}el.append(row);
  if(d.fields.length){const p=document.createElement('p');p.textContent='Bekannte Bitfelder (Registerwert):';el.append(p);for(const field of d.fields){const l=document.createElement('div');l.textContent='Bit '+field.bits+' · '+field.name+' = '+field.raw+' · '+field.meaning;el.append(l)}}
 }
@@ -108,7 +108,7 @@ function draw(){const c=$('scope'),ctx=c.getContext('2d'),w=c.width,h=c.height,r
  else{
  const tx=f.tx-f.begin,rx=f.release-f.begin,finish=f.end-f.begin,absolute=tracks.some(t=>!t.relative);
  if(absolute){
-  const bands=[[0,tx,'Vorlauf','#64748b'],[tx,rx,'TX · Programmer','#2563eb'],[rx,finish,'RX-Fenster · Bus frei','#b45309']];
+  const bands=[[0,tx,'Vorlauf','#64748b'],[tx,rx,'TX · Programmer','#2563eb'],[rx,finish,'RX-Fenster · Bus frei','#b45309']];if(protocolEnabled){const title=explainFrame(r,f).title;const l=Math.max(lo,tx),rr=Math.min(hi,rx);if(rr>l&&x(rr)-x(l)>ctx.measureText(title).width+12){ctx.fillStyle='#dbeafe';ctx.fillText(title,x(l)+6,78)}}
   for(const [a,b,label,color] of bands){const l=Math.max(lo,a),rr=Math.min(hi,b);if(rr<=l)continue;ctx.fillStyle=color;ctx.globalAlpha=.20;ctx.fillRect(x(l),35,x(rr)-x(l),h-86);ctx.globalAlpha=1;ctx.fillStyle='#e2e8f0';if(x(rr)-x(l)>ctx.measureText(label).width+12)ctx.fillText(label,x(l)+6,52)}
  }
  for(const [i,t] of tracks.entries()){const shift=t.shift||0,high=tracks.length===1?112:85+i*100,low=high+(tracks.length===1?92:43),y=l=>l?high:low;ctx.strokeStyle=i?'#f6bd60':'#67d4ff';ctx.lineWidth=2;let l=t.initial;ctx.beginPath();ctx.moveTo(x(shift),y(l));for(const e of t.edges){ctx.lineTo(x(e.t+shift),y(l));ctx.lineTo(x(e.t+shift),y(e.l));l=e.l}ctx.lineTo(x(t.end+shift),y(l));ctx.stroke();}
