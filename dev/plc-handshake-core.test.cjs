@@ -6,3 +6,5 @@ test('overlap not complete',()=>a.equal(P.parse(raw.replace('# HC 0 0 3 1 0','# 
 test('missing data rejected',()=>a.throws(()=>P.parse(raw.replace('# HE 1 320 0\n',''),3)));
 test('A failure is not an attribution to logger',()=>a.match(P.summary([{ok:false},{ok:true},{ok:true},{ok:true}]),/Referenz/));
 test('partial mode still not approved',()=>a.match(P.summary(Array.from({length:4},(_,i)=>({ok:true,uid:'a',complete:i!==2}))),/unvollständig/));
+
+test('V3 direct and dual shared GPIO samples, no RMT allocation',()=>{const v=raw.replace('RMT=1','RMT=0').replace('NVM_WRITES=0','NVM_WRITES=0 TRACE=GPIO_POLL').replace('0 0 2 1 026D','0 -1 0 1 026D').replaceAll(/# H[CR] [^\n]+\n/g,'').replaceAll(/(# HE \d+ \d+) 1\n/g,'$1 3\n');const r=P.parse(v,3);a.equal(r.complete,true);const t=P.tracks(r,r.frames[0]);a.equal(t.length,2);a.deepEqual(t[0].edges,t[1].edges);a.equal(t[1].relative,false);a.equal(P.parse(v.replaceAll(/(# HE \d+ \d+) 3\n/g,'$1 1\n'),3).complete,false);});
