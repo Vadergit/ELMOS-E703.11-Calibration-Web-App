@@ -138,6 +138,8 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
     else if(phase===2){const lo=await read();if(!profileMatches(identity()))throw Error('AFE-Profil während Endpunktprüfung geändert.');const v=M.verify(lo,run.verifyHi,run.candidate,limit);run.verified=v;
      if(!v.ok){phase=1;error='Prüfung nicht bestanden. Aktueller Hub '+fmt(v.hub)+' Digits. Zielbereich reduzieren oder neu starten; keine Freigabe.';return;}
      await window.ELMOS_ARCHIVE?.event('guided_auto_afe_verified',{uid:run.session.uid,settings:run.gain,svddCode:supply,limit,...v});phase=3;
+     const guided=window.ELMOS_GUIDED?.recoveryState?.();
+     if(guided?.plan&&guided.stage===3&&window.ELMOS_ARCHIVE?.current?.type==='calibration')await api().saveGuidedAfeCheckpoint(guided);
     }
    }
   }catch(e){error=String(e?.message||e);if(phase===0){run=null;}else if(!profileMatches(identity())){phase=0;run=null;}}

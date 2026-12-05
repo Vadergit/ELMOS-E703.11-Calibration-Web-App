@@ -988,6 +988,33 @@ const ELMOS_EXPERT=(()=>{
    }catch(e){st.outputOnlyPlan=null;st.expertOutputPlan=null;if(st.calImage?.outputOnly)st.calImage=null;show('expertOutputMsg','Ausgang nicht vorgemerkt: '+e.message,'error')}
    renderFlowState()
   }
+  // Recovery restores only a previously approved, deterministic proposal.
+  // No register writes, communication mode changes or risk-popup approvals.
+  function recoveryOutputTarget(){
+   if(outputProposalBusy()||!verificationComplete()||!st.nvmBackupVerified||st.nvmBackup?.length!==64)return null;
+   const mode=$('expertOutputMode').value;
+   if(!outputCheckCurrent()||!$('expertOutputMsg').classList.contains('success'))return null;
+   const plan=mode==='keep'?{mode:'keep'}:st.expertOutputPlan;
+   if(!plan||String(plan.mode)!==mode||plan.timedOneWire===true)return null;
+   const target=CAL.prepareOutputConfig(st.nvmBackup,plan,currentLimit(),{interfaceMode:st.iface});
+   return target;
+  }
+  function restoreRecoveryOutputTarget(expected){
+   if(outputProposalBusy()||!verificationComplete()||!st.nvmBackupVerified||st.nvmBackup?.length!==64)throw Error('Ausgang: DSP oder Original-NVM nicht bestätigt.');
+   const values=outputValues(),mode=values.mode,limit=currentLimit();
+   if(values.timedOneWire===true)throw Error('One-Wire-Startfenster muss erneut ausdrücklich bestätigt werden.');
+   if(syncClippingValidity())throw Error('Clipping-Grenzen erneut prüfen.');
+   if(isAnalog(mode)&&renderOutputPreview()?.kind!=='success')throw Error('Gespeicherte Analogskalierung passt nicht zu den Zielspannungen.');
+   const plan=mode==='keep'||mode==='onewire'?{mode}:values;
+   const target=CAL.prepareOutputConfig(st.nvmBackup,plan,limit,{interfaceMode:st.iface});
+   if(!Array.isArray(expected)||expected.length!==64||!target.every((v,i)=>v===expected[i]))throw Error('Ausgangsänderung weicht vom gespeicherten Vorschlag ab.');
+   markOutputCheck();
+   st.expertOutputPlan=mode==='keep'?null:plan;st.outputOnlyPlan=null;st.restorePlan=null;st.calImage=null;
+   renderOutputPreview();
+   show('expertOutputMsg','Gespeicherter Ausgang neu berechnet, geprüft und vorgemerkt. Noch nichts am Sensor geändert.','success');
+   renderFlowState();
+   return true;
+  }
   function outputReady(){
    return !!(st.outputOnlyPlan&&st.calImage===st.outputOnlyPlan&&st.nvmBackupVerified&&st.nvmBackup&&st.uid&&
     st.outputOnlyPlan.uid===st.uid.hex&&st.outputOnlyPlan.before.every((v,i)=>v===st.nvmBackup[i]))
@@ -1720,7 +1747,7 @@ const ELMOS_EXPERT=(()=>{
   $('expertRestorePreview').addEventListener('click',prepareRestore);
   $('expertBackupImport').addEventListener('change',()=>withProgress('Backup-Datei wird geladen',importFile));
   renderBackups();refreshEEPROMViewer();
-  return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
+  return {onDetect,identify,readNvm,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,recoveryOutputTarget,restoreRecoveryOutputTarget,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
  return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection,directAnalogCommunicationPreview}
 })();
