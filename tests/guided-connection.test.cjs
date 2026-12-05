@@ -229,7 +229,7 @@ test('auto PLC reconnect honours configured VDD switch to reopen short startup w
 test('sensor banner shows a stable auto-connect state while detailed retries stay in the log',()=>{
  assert.match(html,/id="sensorAutoReconnectStatus"/);
  assert.match(app,/Auto-Connect: Aus/);
- assert.match(app,/Auto-Connect: Aktiv · Sensorerkennung läuft im Hintergrund/);
+ assert.match(app,/Auto-Connect: Aktiv · Sensorerkennung über /);
  const from=app.indexOf(' function renderSensorReconnect(){');
  const to=app.indexOf(' const runningOperations=',from);
  assert.doesNotMatch(app.slice(from,to),/autoReconnectAttempts|autoReconnectLastError/);
@@ -307,7 +307,72 @@ test('background reconnect probes keep the disconnected UI stable until the UID 
    adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',
    sensorPowerEnabled:true,sensorLost:true,adapterNoReply:false,...overrides};
   const fn=new Function('st','autoReconnectBusy','autoReconnectEnabled',
-   'autoReconnectSuppressed','demoEnabled','$',
+   'autoReconnectSuppressed','demoEnabled','+'return {renderSensorReconnect,confirmedSensorForUi};');
+  const ui=fn(st,busy,true,false,false,id=>elements[id],false,()=>false);
+  ui.renderSensorReconnect();
+  return {elements,ready:ui.confirmedSensorForUi()};
+ };
+ const idle=render({chip:false},false);
+ const interim=render({chip:true,uid:null},true);
+ const failed=render({chip:false,uid:null},true);
+ const success=render({chip:true,uid:{hex:'0020011DBBE7'}},true);
+ assert.equal(idle.ready,false);
+ assert.equal(interim.ready,false,'Provisional AFE result is not a confirmed connection');
+ assert.equal(failed.ready,false);
+ assert.equal(idle.elements.sensorReconnectBanner.hidden,false);
+ assert.equal(interim.elements.sensorReconnectBanner.hidden,false,'Banner does not disappear halfway through a probe');
+ assert.equal(failed.elements.sensorReconnectBanner.hidden,false);
+ assert.equal(success.ready,true);
+ assert.equal(success.elements.sensorReconnectBanner.hidden,true);
+ assert.equal(idle.elements.sensorAutoReconnectStatus.textContent,
+  interim.elements.sensorAutoReconnectStatus.textContent,'Retries keep the same on-screen auto-connect label');
+ assert.equal(interim.elements.sensorReconnectMessage.textContent,
+  failed.elements.sensorReconnectMessage.textContent,'Retries do not alternate detailed error messages');
+ assert.doesNotMatch(interim.elements.sensorAutoReconnectStatus.textContent,/Versuch|Fehler:|zuletzt/);
+ assert.match(html,/html\.archive-active #sensorReconnectBanner\{display:none!important\}/);
+ assert.match(app,/const connected=!!st\.port&&confirmedSensorForUi\(\);/);
+ assert.match(app,/\$\('status'\)\.textContent=demoEnabled\?'Demo · Simulation':confirmedSensorForUi\(\)/);
+});
+
+test('dual baud access before recovery, explicit auto-probe never recovers RAM',async()=>{
+ const start=app.indexOf(' async function connectBridgeChip('),end=app.indexOf(' // CRC8 verification follows DS',start);
+ const source=app.slice(start,end);
+ const simulate=(autoProbe,succeedAt,power=true,blank=false)=>{
+  const calls=[],port={},st={port,sessionIndex:1,iface:'plc',sensorPowerEnabled:power,
+    bridgeBoard:'ESP32-C3 SuperMini',bridgePsscRam:true,plcAddress:0x6c};
+  let rate;
+  const deps={st,$:id=>({checked:false,value:id==='plcBaud'?'25000':''}),logging:()=>{},h:n=>n.toString(16),
+   exchange:async cmd=>{rate=Number(cmd.split(' ')[1]);calls.push(['baud',rate]);return ''},
+   bridgeAccess:async opts=>{calls.push(['access',rate,opts.power,opts.recover]);if(!succeedAt(rate,opts.recover))throw Error('PLC_NO_VALID_FRAME')},
+   noteBridgeRx:async()=>{},startEsp32BlankSensor:async attempt=>{
+    if(!blank)return false;
+    calls.push(['blank',attempt.requestedBaud]);
+    st.chip=true;st.uid={hex:'002001004044'};
+    return true;
+   },readReg:async()=>1,detect:async opts=>{calls.push(['detect',opts.requireUid]);st.chip=true;st.uid={hex:'002000010002'}},
+   bridgeColdStartVerified:()=>false,show:()=>{},renderStatus:()=>{}};
+  const fn=new Function(...Object.keys(deps),source+';return connectBridgeChip;')(...Object.values(deps));
+  return {calls,st,run:()=>fn({autoProbe})};
+ };
+ const ordinary=simulate(false,(rate,recover)=>rate===100000&&!recover);
+ await ordinary.run();
+ assert.deepEqual(ordinary.calls.filter(x=>x[0]==='access'),[['access',25000,true,false],['access',100000,true,false]]);
+ assert.equal(ordinary.st.psscRamRecovery,undefined);
+ const recovered=simulate(false,(_rate,recover)=>recover,false);
+ await recovered.run();
+ assert.deepEqual(recovered.calls.filter(x=>x[0]==='access'),[['access',25000,false,false],['access',100000,false,false],['access',25000,false,true]]);
+ assert.equal(recovered.st.psscRamRecovery,true);
+ const auto=simulate(true,(_rate,recover)=>recover);
+ await assert.rejects(auto.run(),/PLC-Erkennung fehlgeschlagen/);
+ assert.deepEqual(auto.calls.filter(x=>x[0]==='access'),[['access',25000,true,false],['access',100000,true,false]]);
+ assert.equal(auto.st.psscRamRecovery,undefined);
+ const blank=simulate(false,()=>false,true,true);
+ await blank.run();
+ assert.deepEqual(blank.calls,[['baud',25000],['access',25000,true,false],['blank',25000]]);
+ assert.equal(blank.st.bridgeColdStart,null);
+
+});
+,'stabilityReconnectHold','programmerAwaitingFirmware',
    code+'return {renderSensorReconnect,confirmedSensorForUi};');
   const ui=fn(st,busy,true,false,false,id=>elements[id]);
   ui.renderSensorReconnect();
