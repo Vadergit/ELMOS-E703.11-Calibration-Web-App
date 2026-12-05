@@ -3093,6 +3093,7 @@ if(typeof document!=='undefined') (function UI(){
     dialog.close();
     if(reinit&&st.port&&st.readerAlive&&st.port.transport!=='ble'&&!st.chip&&stabilityReconnectHold)await reinitializeSensorOperation();
     else if(st.chip&&!st.manualLivePause)startLive();
+    else if(!stabilityReconnectHold&&!st.chip)scheduleAutoReconnect();
     renderStatus();
    };
    $('plcSignalLoggerClose').addEventListener('click',()=>void close(false));
