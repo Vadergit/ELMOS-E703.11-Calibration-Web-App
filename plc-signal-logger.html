@@ -1,4 +1,47 @@
-<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ELMOS · PLC-Kommunikationsanalyse</title><script src="site-theme.js?v=1"></script><link rel="stylesheet" href="site-theme.css?v=1"><link rel="stylesheet" href="plc-signal-logger.css?v=2"><link rel="stylesheet" href="plc-handshake.css?v=1"></head><body class="site-theme-legacy"><main><header><div><small>ELMOS E703.11 · Experimentell · Firmware V0.41.3</small><h1>Kommunikationslogger</h1><p>Direkte digitale GPIO4-Aufzeichnung · ohne zusätzliche Verdrahtung</p></div><nav><a href="./">⌂ Home</a> · <a href="dev/firmware-update.html#esp413Release">Firmware</a></nav></header>
-<section><h2>1. Validierung</h2><p class="notice">Nur am Prüfplatz. Sensor normal anschliessen; keine zusätzliche Verdrahtung. Vor dem Start laufenden Abgleich abschliessen, Daten sichern, Auto-Reconnect im Kalibrator gegebenenfalls deaktivieren und Programmer trennen. Automatische Diagnose führt vier Sensor-Neustarts aus (zweimal Referenz, zweimal GPIO4); RAM-Daten können verloren gehen. Keine NVM-Programmierung. V0.41.3 unterstützt die Diagnose ausschliesslich über USB; Bluetooth darf nicht gleichzeitig den Programmer beanspruchen.</p><div class="controls"><button id="run" class="primary">▶ Automatische Diagnose starten</button><button id="export" disabled>↓ JSON-Prüfbericht exportieren</button><button id="disconnect" disabled>USB trennen</button><progress id="progress" value="0" max="4"></progress></div><p id="status" role="status" aria-live="polite">Bereit · V0.41.3 erforderlich. USB wird beim Start ausgewählt.</p><div id="matrix" class="matrix"></div><p id="verdict" role="status"></p></section>
-<section><h2>2. Handshake und Signalverlauf</h2><div class="controls"><label>Versuch <select id="attempt"></select></label><label>Telegramm <select id="frame"><option value="">Gesamter Handshake</option></select></label><button id="previous" disabled>‹</button><button id="next" disabled>›</button><button id="fit">Übersicht</button><button id="plus">Zoom +</button><button id="minus">Zoom −</button><label>Position <input id="pan" type="range" min="0" max="1000" value="0"></label></div><canvas id="scope" width="1400" height="360" aria-label="Handshake Zeitdiagramm und digitale Flanken"></canvas><p id="detail" role="status">Noch keine Aufnahme.</p><p id="cursor">Zwei Punkte anklicken für Δt.</p><p class="muted">Übersicht: monotone Zeit seit Start. Detail: aufgezeichnete Flanken je Telegramm. GPIO4 wird digital abgetastet; keine analoge Spannungsmessung. Abtastung kann kurze Flanken verpassen. Nicht aufgezeichnete Abschnitte bleiben leer.</p><div id="frames" class="tablewrap"></div></section>
-<section><h2>3. Diagnose</h2><div id="diagnosis"></div><details><summary>Rohdaten des ausgewählten Versuchs</summary><pre id="raw"></pre></details><details><summary>Erweiterte Funktionen</summary><div class="controls"><button id="importBtn">Prüfbericht öffnen</button><input id="importFile" type="file" hidden accept=".json"><button id="png" disabled>Diagramm als PNG</button><button id="record">Einzelaufnahme GPIO4</button></div></details></section><footer>Experimentell · Hardware-Validierung erforderlich · USB-Diagnose · keine Garantie lückenloser Flankenerfassung</footer></main><script src="plc-handshake-core.js?v=main2"></script><script src="plc-handshake-stress-core.js?v=main1"></script><script src="plc-handshake.js?v=main2"></script></body></html>
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ELMOS · Kommunikationslogger</title>
+<script src="site-theme.js?v=1"></script>
+<link rel="stylesheet" href="site-theme.css?v=1">
+<link rel="stylesheet" href="plc-signal-logger.css?v=2">
+<link rel="stylesheet" href="plc-handshake.css?v=1">
+<style>
+.logger-toolbar{margin:0 0 8px}.logger-toolbar .primary{font-weight:700;padding:12px 18px}
+.logger-status{margin:8px 0 12px;overflow-wrap:anywhere}
+.logger-hint{font-size:.88em;margin:8px 0 0}
+.controls [hidden]{display:none!important}
+details.logger-expert>summary,details.logger-extra>summary{cursor:pointer;font-weight:600}
+details.logger-expert[open]>summary,details.logger-extra[open]>summary{margin-bottom:12px}
+.logger-expert .notice{margin-top:8px}
+.logger-scope .controls{margin-bottom:10px}
+.logger-scope canvas{height:clamp(300px,42vh,480px)}
+.logger-extra{margin-top:12px}
+.logger-safety{margin-top:12px}
+#singleSummary .stat strong{font-size:16px}
+#diagnosis p{margin:6px 0;overflow-wrap:anywhere}
+</style>
+</head>
+<body class="site-theme-legacy"><main>
+<header><div><small>ELMOS E703.11 · Firmware V0.41.3 · USB</small><h1>Kommunikationslogger</h1><p>Direkte digitale GPIO4-Aufzeichnung · ohne zusätzliche Verdrahtung</p></div><nav><a href="./">⌂ Home</a> · <a href="dev/firmware-update.html#esp413Release">Firmware</a></nav></header>
+<section aria-label="Aufzeichnung">
+<div class="controls logger-toolbar"><button id="record" class="primary">▶ Aufzeichnung starten</button><button id="export" disabled>↓ JSON exportieren</button><button id="disconnect" disabled>USB trennen</button><progress id="progress" value="0" max="1" aria-label="Fortschritt"></progress></div>
+<p id="status" class="logger-status" role="status" aria-live="polite">Bereit · USB wird beim Start ausgewählt. Firmware V0.41.3 erforderlich.</p>
+<p class="notice logger-hint">Sensor normal anschliessen. Vor der Aufnahme Abgleichdaten sichern und Programmer im Kalibrator trennen. Der Sensor wird einmal neu gestartet; RAM-Daten können verloren gehen. Keine NVM-Programmierung. Bluetooth darf den Programmer nicht gleichzeitig beanspruchen.</p>
+</section>
+<section class="logger-scope"><h2>Signalverlauf</h2>
+<div class="controls"><label hidden>Versuch <select id="attempt"></select></label><label>Telegramm <select id="frame"><option value="">Gesamter Handshake</option></select></label><button id="previous" disabled aria-label="Vorheriges Telegramm">‹</button><button id="next" disabled aria-label="Nächstes Telegramm">›</button><button id="fit">Übersicht</button><button id="minus">Zoom −</button><button id="plus">Zoom +</button><label>Position <input id="pan" type="range" min="0" max="1000" value="0"></label></div>
+<canvas id="scope" width="1400" height="360" aria-label="Handshake Zeitdiagramm und digitale Flanken"></canvas>
+<p id="detail" role="status">Noch keine Aufnahme.</p><p id="cursor"></p>
+<p class="muted logger-hint">Übersicht: TX- und RX-Zeitabschnitte. Telegramm auswählen, um die tatsächlich aufgezeichneten digitalen Flanken zu sehen. Zwei Punkte anklicken für Δt. Keine analoge Spannungsmessung; kurze Flanken können fehlen.</p>
+<details class="logger-extra"><summary>Telegrammübersicht</summary><div id="frames" class="tablewrap"></div></details>
+</section>
+<section><h2>Automatische Kommunikationsanalyse</h2><div id="singleSummary" class="stats" aria-live="polite"></div><div id="diagnosis"></div>
+<details class="logger-extra"><summary>Rohdaten der Aufnahme</summary><pre id="raw"></pre></details>
+<div class="controls"><button id="importBtn">Aufzeichnung öffnen</button><input id="importFile" type="file" hidden accept=".json"><button id="png" disabled>Diagramm als PNG</button></div>
+</section>
+<section><details id="validationDetails" class="logger-expert"><summary>Erweiterte Diagnose und Validierung · Expertenmodus</summary><p class="notice">Nur am Prüfplatz. Vergleich der Kommunikation mit und ohne GPIO4-Logging. Vier Sensor-Neustarts; RAM-Daten können verloren gehen. Abgleichdaten sichern, Auto-Reconnect gegebenenfalls deaktivieren und Programmer trennen. Keine NVM-Programmierung.</p><div class="controls"><button id="run">Vierfach-Validierung starten</button></div><div id="matrix" class="matrix"></div><p id="verdict" role="status"></p></details></section>
+<footer>Experimentelle digitale Aufzeichnung · Hardware-Validierung erforderlich · USB-Diagnose · keine Garantie lückenloser Flankenerfassung</footer>
+</main><script src="plc-handshake-core.js?v=main2"></script><script src="plc-handshake-stress-core.js?v=main1"></script><script src="plc-handshake.js?v=main3"></script></body></html>
