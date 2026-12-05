@@ -106,3 +106,36 @@ test('Main Smart USB hands off to exclusive R5 only after current safety gates, 
  assert.match(handoff,/window.confirm/);assert.match(handoff,/consent/);assert.match(handoff,/host\(\).openR5/);assert.doesNotMatch(handoff,/command\(|REPAIR PLAN|REPAIR START/);
  assert.match(r,/uid===hostBridge\?\.forbiddenUid\?\.\(\)/);assert.match(a,/command.split\(' '\)\[1\]===smartR5ReferenceUid/);
 });
+
+
+test('explicit failed manual click offers Smart USB even after early return, and auto probes cannot create or erase it',async()=>{
+ const fs=require('node:fs'),p=require('node:path'),app=fs.readFileSync(p.join(__dirname,'../app.js'),'utf8');
+ const render=app.slice(app.indexOf(' let manualSensorReinitFailedSession='),app.indexOf(' const runningOperations=[];'));
+ const wrapper=app.slice(app.indexOf(' async function reinitializeSensorFromBanner(){'),app.indexOf(' async function reinitializeSensorOperation('));
+ const fixture=new Function('firmwareOK',`
+ const st={port:{},sessionIndex:1,bridgeBoard:'ESP32-C3 SuperMini',adapterKind:'bridge',readerAlive:true,programmerConfirmed:true,iface:'plc',bridgeSinglePin:true,chip:false};
+ const nodes=Object.fromEntries(['sensorReconnectBanner','sensorReconnectButton','sensorReconnectMessage','sensorAutoReconnectStatus','sensorReconnectTroubleshooter'].map(id=>[id,{}]));
+ const $=id=>nodes[id],demoEnabled=false,autoReconnectEnabled=true,autoReconnectSuppressed=false,stabilityReconnectHold=false,programmerBusy=false,usbConnectBusy=false,postConnectProfileBusy=false;
+ let autoReconnectBusy=false,attempt=async()=>{};
+ const programmerAwaitingFirmware=()=>false,recoveryBlocked=()=>false,smartBannerSupported=()=>firmwareOK,activeTransportLabel=()=>'USB',confirmedSensorForUi=()=>!!st.chip&&(!autoReconnectBusy||!!st.uid?.hex);
+ const cancelAutoReconnect=()=>{},scheduleAutoReconnect=()=>{},reinitializeSensor=()=>attempt(),reopenSsp3Port=async()=>{};
+ ${render}
+ ${wrapper}
+ return {st,nodes,render:renderSensorReconnect,click:reinitializeSensorFromBanner,setAttempt:f=>attempt=f,setAuto:v=>autoReconnectBusy=v};
+ `);
+ for(const supported of [true,false]){
+  const x=fixture(supported),button=x.nodes.sensorReconnectTroubleshooter;
+  x.render();assert.equal(button.hidden,true);
+  x.setAuto(true);x.render();assert.equal(button.hidden,true);
+  x.setAttempt(async()=>{x.render();assert.equal(button.hidden,true);});
+  await x.click();assert.equal(button.hidden,false);assert.equal(Boolean(button.disabled),false);
+  x.st.chip=true;x.st.uid=null;x.render();assert.equal(button.hidden,false);
+  x.st.chip=false;x.setAuto(false);x.render();assert.equal(button.hidden,false);
+  x.st.chip=true;x.st.uid={hex:'002112345678'};x.render();
+  x.st.chip=false;x.st.uid=null;x.render();assert.equal(button.hidden,true);
+  x.setAttempt(async()=>{});await x.click();assert.equal(button.hidden,false);
+  x.st.sessionIndex++;x.render();assert.equal(button.hidden,true);
+ }
+ const x=fixture(true);x.setAttempt(async()=>{x.st.chip=true;x.st.uid={hex:'002112345678'};});await x.click();
+ x.st.chip=false;x.st.uid=null;x.render();assert.equal(x.nodes.sensorReconnectTroubleshooter.hidden,true);
+});
