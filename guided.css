@@ -718,3 +718,22 @@ html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;
 
 /* Dedicated preparation view: no task chooser during sensor startup. */
 .gw-start-preparation[hidden]{display:none!important}.gw-preparation-card{display:flex;align-items:flex-start;gap:18px;max-width:680px;margin:20px auto;padding:26px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}.gw-preparation-card>div{flex:1;min-width:0}.gw-preparation-card h3{margin:0 0 8px}.gw-preparation-card p{margin:0 0 18px}.gw-preparation-card progress{width:100%;height:12px;accent-color:var(--blue)}#gwPreparationCount{display:block;margin-top:8px;font-variant-numeric:tabular-nums}.gw-preparation-spinner{display:inline-block;flex:0 0 30px;width:30px;height:30px;border:3px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:gw-preparation-spin .9s linear infinite}@keyframes gw-preparation-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.gw-preparation-spinner{animation:none}}
+
+
+/* Guided connection diagnostics: symptom-first, compact responsive layout. */
+#guidedWorkspace .gw-diag-intro{margin:0 0 8px}
+#guidedWorkspace .gw-diag-recommendation{padding:9px 12px;border-left:3px solid var(--blue,#2867a6);background:var(--paper,#fff);border-radius:4px;margin:8px 0 14px}
+#guidedWorkspace .gw-diag-group{margin-top:14px}
+#guidedWorkspace .gw-diag-group h3{margin:0 0 8px;font-size:14px}
+#guidedWorkspace .gw-diag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}
+#guidedWorkspace .gw-diag-item{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;padding:11px 12px;border:1px solid var(--line,#cbddeb);border-radius:8px;background:var(--paper,#fff)}
+#guidedWorkspace .gw-diag-item strong{font-size:13px;line-height:1.4}
+#guidedWorkspace .gw-diag-item p{font-size:12px;line-height:1.5;margin:0;color:var(--ink,#25354a)}
+#guidedWorkspace .gw-diag-item small{font-size:11px;color:var(--muted,#68778b);line-height:1.45;overflow-wrap:anywhere}
+#guidedWorkspace .gw-diag-item button,#guidedWorkspace .gw-diag-item a.button{margin-top:auto;align-self:flex-start;font-size:12px;white-space:normal;text-align:left}
+#guidedWorkspace .gw-diag-item button:disabled{opacity:.65}
+#guidedWorkspace .gw-diag-feature{border-left:3px solid var(--blue,#2867a6)}
+#guidedWorkspace .gw-diag-extra{margin:10px 0 0}
+#guidedWorkspace .gw-diag-extra>summary{font-size:13px}
+#guidedWorkspace .gw-diag-extra .gw-diag-grid{margin:8px 0}
+@media(max-width:560px){#guidedWorkspace .gw-diag-grid{grid-template-columns:1fr}}
