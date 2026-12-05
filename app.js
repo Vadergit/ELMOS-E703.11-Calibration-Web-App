@@ -323,8 +323,11 @@ if(typeof document!=='undefined') (function UI(){
  // Bounded browser-side command history. No additional bus operations, no GPIO sampling.
  const SESSION_LOG_VERSION='1.0.0',SESSION_LOG_LIMIT=1500,SESSION_ERROR_LIMIT=8;
  let sessionLog=[],sessionFaults=[],sessionDropped=0,sessionSeq=0,sessionFaultDropped=0,sessionLogEnabled=true;
- function sessionPhase(){
+ function sessionPhase(command=''){
   if(st.nvmWorking||st.nvmAttempting)return 'NVM-Programmierung';
+  if(/^NVM READ\b/i.test(command))return 'NVM-Lesen';
+  if(/^NVM\b/i.test(command))return 'NVM / Freigaben';
+  if(/^RAMR\b/i.test(command)&&!st.liveReadPromise)return 'RAM-Blocklesen';
   if(st.afeWriteActive)return 'AFE / RAM';
   if(st.reinitRunning||st.startupRunning||st.powerCycleRunning||st.magicRunning||autoReconnectBusy||usbConnectBusy)return 'Verbindung / Start';
   if(st.diagRunning||owLabBusy)return 'Diagnose';
@@ -334,9 +337,9 @@ if(typeof document!=='undefined') (function UI(){
   return 'Allgemein';
  }
  function sessionStart(text,queuedAt,timeout){
-  if(!sessionLogEnabled)return null;
+  if(!sessionLogEnabled||demoEnabled)return null;
   const secret=/^\s*BLE\b/i.test(text);
-  return {id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:sessionPhase(),command:secret?'BLE [geschützt]':String(text).slice(0,512),secret,timeoutMs:timeout,queueMs:Math.max(0,Math.round((performance.now()-queuedAt)*10)/10),started:performance.now(),sent:false};
+  return {id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:sessionPhase(text),command:secret?'BLE [geschützt]':String(text).slice(0,512),secret,timeoutMs:timeout,queueMs:Math.max(0,Math.round((performance.now()-queuedAt)*10)/10),started:performance.now(),sent:false};
  }
  function sessionPush(row){
   sessionLog.push(row);if(sessionLog.length>SESSION_LOG_LIMIT){sessionLog.shift();sessionDropped++}
@@ -350,19 +353,19 @@ if(typeof document!=='undefined') (function UI(){
   try{
    const {started,secret,...safe}=row;
    const raw=error?.adapterReply??answer;
-   sessionPush({...safe,durationMs:Math.max(0,Math.round((performance.now()-started)*10)/10),status:error?'Fehler':'Antwort erhalten',reply:secret?'[geschützt]':typeof raw==='string'?raw.slice(0,2048):'',replyTruncated:!secret&&typeof raw==='string'&&raw.length>2048,error:error?(secret?'BLE-Befehl fehlgeschlagen (Details geschützt)':String(error.message||error).slice(0,512)):null});
+   sessionPush({...safe,durationMs:Math.max(0,Math.round((performance.now()-started)*10)/10),status:error?'Fehler':typeof answer==='string'?'Antwort erhalten':'Keine Antwort erfasst',reply:secret?'[geschützt]':typeof raw==='string'?raw.slice(0,2048):'',replyTruncated:!secret&&typeof raw==='string'&&raw.length>2048,error:error?(secret?'BLE-Befehl fehlgeschlagen (Details geschützt)':String(error.message||error).slice(0,512)):null});
   }catch(_){/* Diagnostics must never affect command completion. */}
  }
  function sessionProtocolFailure(addr,error){
-  if(!sessionLogEnabled)return;
+  if(!sessionLogEnabled||demoEnabled)return;
   try{sessionPush({id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:sessionPhase(),command:'Register 0x'+h(addr)+' · Antwortprüfung',status:'Fehler',sent:false,queueMs:null,durationMs:null,reply:'',error:String(error.message||error).slice(0,512),kind:'protocol-validation'})}catch(_){}
  }
- function sessionSnapshot(){return {schema:'ELMOS-SESSION-LOG-v1',version:SESSION_LOG_VERSION,exportedAt:new Date().toISOString(),enabled:sessionLogEnabled,limits:{commands:SESSION_LOG_LIMIT,faults:SESSION_ERROR_LIMIT,contextPerFault:40},dropped:sessionDropped,faultsDropped:sessionFaultDropped,entries:sessionLog.slice(),faults:sessionFaults.slice(),limitations:['Browser-Programmer-Kommunikation; keine GPIO-Flanken oder direkte Sensorantwortgarantie.','Antwort erhalten bedeutet nicht automatisch CRC oder Registerinhalt verifiziert.','Laufzeiten inklusive Transport, Adapterbearbeitung und Browser-Scheduling; nicht die PLC-Bitzeit.','SSP3-Sonderbursts und exklusive GPIO4-Diagnosen sind separat protokolliert.','Nur RAM im Browser; Reload löscht den Verlauf. BLE-Kommandos und Antworten sind geschützt.']}}
+ function sessionSnapshot(){return {schema:'ELMOS-SESSION-LOG-v1',version:SESSION_LOG_VERSION,exportedAt:new Date().toISOString(),enabled:sessionLogEnabled,limits:{commands:SESSION_LOG_LIMIT,faults:SESSION_ERROR_LIMIT,contextPerFault:40},dropped:sessionDropped,faultsDropped:sessionFaultDropped,entries:sessionLog.slice(),faults:sessionFaults.slice(),limitations:['Browser-Programmer-Kommunikation; keine GPIO-Flanken oder direkte Sensorantwortgarantie. Bereich wird aus Befehl und aktivem App-Zustand abgeleitet.','Antwort erhalten bedeutet nicht automatisch CRC oder Registerinhalt verifiziert.','Laufzeiten inklusive Transport, Adapterbearbeitung und Browser-Scheduling; nicht die PLC-Bitzeit.','SSP3-Sonderbursts und exklusive GPIO4-Diagnosen sind separat protokolliert.','Nur RAM im Browser; Reload löscht den Verlauf. BLE-Kommandos und Antworten sind geschützt.']}}
  function openSessionLogger(){
   let d=$('sessionLoggerDialog');
   if(!d){
    d=document.createElement('dialog');d.id='sessionLoggerDialog';d.style.cssText='width:min(1350px,96vw);max-width:96vw;max-height:92vh;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)';
-   d.innerHTML='<div class="between"><h2 style="margin:0">Sitzungslogger · v1.0.0</h2><button id="sessionLogClose" type="button">Zurück</button></div><p>Passiver Verlauf der normalen USB-/Bluetooth-Befehle. Für AFE-, NVM-, Mess-, Verbindungs- und Timing-Probleme. Keine zusätzlichen Sensorbefehle, kein Portwechsel, keine GPIO-Flanken. Ein Antwortstatus bestätigt nicht automatisch die CRC.</p><div class="flex"><label><input type="checkbox" id="sessionLogEnabled"> Aufzeichnung im Hintergrund</label><button id="sessionLogRefresh" type="button">Aktualisieren</button><button id="sessionLogExport" type="button">JSON exportieren</button><button id="sessionLogClear" type="button">Verlauf löschen</button></div><div class="flex"><label>Bereich <select id="sessionLogPhase"><option value="">Alle</option></select></label><label>Suche <input id="sessionLogSearch" placeholder="Befehl, Register, Fehler"></label><label><input id="sessionLogOnlyFaults" type="checkbox"> Nur Fehler</label></div><p id="sessionLogSummary" role="status"></p><p class="muted small">Neueste 300 passende Einträge. Export enthält bis zu 1500 Befehle und die letzten 8 Fehler mit bis zu 40 vorherigen Einträgen. Daten können Sensor-/Kalibrierwerte enthalten; nur gezielt weitergeben.</p><div style="overflow:auto;max-height:50vh"><table style="width:100%;font-size:12px;table-layout:auto"><thead><tr><th>Zeit / Sitzung</th><th>Transport / Bereich</th><th>TX · Befehl</th><th>RX · Antwort / Fehler</th><th>Wartezeit / Dauer</th></tr></thead><tbody id="sessionLogRows"></tbody></table></div>';
+   d.innerHTML='<div class="between"><h2 style="margin:0">Sitzungslogger · v1.0.0</h2><button id="sessionLogClose" type="button">Zurück</button></div><p>Passiver Verlauf der normalen USB-/Bluetooth-Befehle. Für AFE-, NVM-, Mess-, Verbindungs- und Timing-Probleme. Keine zusätzlichen Sensorbefehle, kein Portwechsel, keine GPIO-Flanken. Ein Antwortstatus bestätigt nicht automatisch die CRC.</p><div class="flex"><label><input type="checkbox" id="sessionLogEnabled"> Aufzeichnung im Hintergrund (Standard: aktiv)</label><button id="sessionLogRefresh" type="button">Aktualisieren</button><button id="sessionLogExport" type="button">JSON exportieren</button><button id="sessionLogClear" type="button">Verlauf löschen</button></div><div class="flex"><label>Bereich <select id="sessionLogPhase"><option value="">Alle</option></select></label><label>Suche <input id="sessionLogSearch" placeholder="Befehl, Register, Fehler"></label><label><input id="sessionLogOnlyFaults" type="checkbox"> Nur Fehler</label></div><p id="sessionLogSummary" role="status"></p><p class="muted small">Neueste 300 passende Einträge. Export enthält bis zu 1500 Befehle und die letzten 8 Fehler mit bis zu 40 vorherigen Einträgen. Daten können Sensor-/Kalibrierwerte enthalten; nur gezielt weitergeben.</p><div style="overflow:auto;max-height:50vh"><table style="width:100%;font-size:12px;table-layout:auto"><thead><tr><th>Zeit / Sitzung</th><th>Transport / Bereich</th><th>TX · Befehl</th><th>RX · Antwort / Fehler</th><th>Queue / Befehlsdauer</th></tr></thead><tbody id="sessionLogRows"></tbody></table></div>';
    document.body.append(d);
    const render=()=>{
     $('sessionLogEnabled').checked=sessionLogEnabled;
