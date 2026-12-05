@@ -10,3 +10,10 @@ V0.41 bleibt Standard. V0.41.3 ist in Main und Dev im DIY-Programmer als optiona
 
 ### Dev: Magic-Cookie- und AODO-Diagnose (Beta 5)
 Lesende Beobachtung vor Recovery, verifizierte 125/187.5-kBd-Handoffs ohne Baudreset, differenzierte RX-Klassifikation, sieben begrenzte Lab-Profile (inkl. Cookie ohne zusätzliche RAM-Freigabe, frühem Start und kürzerem Abstand; keine automatische NVM-Reparatur). RAM-Register vor/nach normalem Kaltstart werden mit verifiziertem NVM verglichen; ein wiederholtes NVM-Backup bestätigt unveränderte Daten. Kein PLC ACCESS ohne geschaltete Versorgung, da Firmware intern Recovery-Frames senden kann. Ein stabiler Cookie-Kaltstart beweist nicht den physischen Analogausgang. Referenzsensor unverändert strikt read-only. Profilvergleich ist orientierend, kein Nachweis eines universellen Optimums.
+
+
+## NVM-first Beta 6 / Issue #98
+- Gemeinsames Modul `dev/nvm-session.js`: unveränderliches, UID-/CRC-gebundenes Original; RAM-Vergleich aller dokumentiert zugeordneten Konfigurations-/DSP-Register; Zielabbildprüfung gegen Factory-/Kommunikationsbits; zehn lesende Zyklen. Keine Schreibfreigabe durch das Modul.
+- Normaler Kalibrator: beim bestehenden NVM-Backup Original sichern; Vorabprüfung und NVM-Zielplan zusätzlich an Original binden. Unter Verbindung/Diagnose «NVM-basierte Sitzungsprüfung (Beta)» (liest NVM bei Bedarf, dann RAM und zehn Zyklen, exportiert JSON; keine Konfigurationsschreibbefehle durch den Audit selbst). Bestehende Messprofilaktivierung und Schreibschutz bleiben aktiv.
+- Troubleshooter nutzt dieselbe Prüfung und akzeptiert erneuten Kaltstart mit Recovery; vergleicht NVM vorher/nachher; Stresstest ohne zusätzliche Power-Cycles. Referenzsensor bleibt strikt lesend.
+- Nicht freigegeben: pauschale RAM-Normalisierung, neue Firmware-NVM-Gates, 4-ms-Umstellung aus beliebiger Recovery, R5-Automatisierung, Hardwarefreigabe. Vor weiteren Änderungen Hardware-Berichte auswerten.

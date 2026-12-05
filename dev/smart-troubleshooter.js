@@ -64,11 +64,22 @@ async function start(){
    report.ramBefore=await C.snapshot({command,note},report.target.access);save();
    if(!report.ramBefore.verified)throw Error('Sensoridentität während RAM-Diagnose nicht bestätigt.');
    if(caps.includes('NVM_READ_BLOCK_USB_V1')){note('NVM zweimal lesen und vergleichen');report.backup=await C.backup({command,note},report.target.uid);if(report.backup.verified){report.backup.identical=true;report.backup.integrity=host().verifyNvm(report.backup.reads[0]);report.backup.verified=report.backup.integrity.crc8&&report.backup.integrity.crc16;note('NVM-Integrität und Startkonfiguration geprüft',report.backup.integrity);}save();}
+   if(report.backup?.verified){
+    const original=host().validateOriginal(report.target.uid,report.backup.reads[0]);
+    report.originalNvm=original;
+    const ram=Object.fromEntries(Object.entries(report.ramBefore.registers).map(([k,v])=>[parseInt(k,16),v]));
+    report.sessionComparison=host().inspectOriginal(original,ram,{identityBefore:report.ramBefore.uid,identityAfter:report.ramBefore.uid,method:report.target.access.ram?'ram-assisted':'direct-or-cookie',startupAccess:report.target.access.mode.includes('START'),psscRecovery:report.target.access.ram===true,r5Handoff:report.target.access.cookieStages?.some(s=>s.startsWith('# PLC_R5_HANDOFF VERIFIED'))||false});
+    const slave=parseInt(report.target.access.addr,16)&0xFE;
+    note('Lesender Kommunikationsstresstest (10 Zyklen)');
+    report.stress=await window.ELMOS_NVM_SESSION.stress({uid:()=>C.readUidCurrent({command},report.target.access.addr),read:async reg=>C.referenceWord(await command(C.referenceFrame(slave,reg),6000),slave,reg),cancelled:()=>stop,transportFailed:()=>broken,note:r=>note('Lesezyklus '+r.i+'/10',r)},{uid:report.target.uid,count:10});
+    if(report.stress.identityLost)throw Error('Sensoridentität oder USB-Kommunikation im Stresstest verloren.');
+    if(stop)throw Error('Benutzerabbruch');
+   }
    report.cookieAssessment=C.cookieAssessment(report.backup,report.ramBefore);
    note('Magic Cookie / AODO / NVM ausgewertet',report.cookieAssessment);
    if(cold&&report.backup?.verified){
     note('Erneuter normaler Kaltstart zur Stabilitätsprüfung');
-    report.recheck=await C.diagnose({command,note},{cold,reference:true});save();
+    report.recheck=await C.diagnose({command,note},{cold,reference:false,lab:false});save();
     if(report.recheck.uid===report.target.uid){
      report.ramAfter=await C.snapshot({command,note},report.recheck.access);
      report.cookieAfter=C.cookieAssessment(report.backup,report.ramAfter);
@@ -76,7 +87,7 @@ async function start(){
      if(report.afterBackup.verified){report.afterBackup.integrity=host().verifyNvm(report.afterBackup.reads[0]);report.afterBackup.verified=report.afterBackup.integrity.crc8&&report.afterBackup.integrity.crc16;}
      report.sameNvmAfterCold=!!report.afterBackup.verified&&report.backup.reads[0].every((v,i)=>v===report.afterBackup.reads[0][i]);
      if(!report.sameNvmAfterCold||!report.ramAfter.verified){report.status='cold-start-verification-incomplete';}
-     else{report.status=report.target.access.ram||report.recheck.access.ram||report.cookieAssessment.temporaryPlc||report.cookieAfter.temporaryPlc||report.cookieAssessment.startup?.requiresCookie?'ram-assisted-verified':'cold-start-verified';}
+     else{report.status=report.stress?.verified!==true?'communication-stress-failed':report.target.access.ram||report.recheck.access.ram||report.cookieAssessment.temporaryPlc||report.cookieAfter.temporaryPlc||report.cookieAssessment.startup?.requiresCookie?'ram-assisted-verified':'cold-start-verified';}
      note('RAM und NVM nach Kaltstart verglichen',{sameNvm:report.sameNvmAfterCold,cookie:report.cookieAfter});save();
     }else{report.status='temporary-recovery';}
    }
@@ -91,7 +102,9 @@ async function start(){
  finally{
   if(port&&!broken&&writer){try{if(!(await command('NVM DISARM',5000,true)).includes('# NVM DISARMED')){port.poison();broken=true;}}catch(_){}}
   if(port){try{await port.close()}catch(e){report.cleanupError=e.message;report.status='usb-restart-required';}try{await reader?.cancel()}catch(_){}try{reader?.releaseLock()}catch(_){}try{writer?.releaseLock()}catch(_){}}
-  port=reader=writer=null;report.finishedAt=now();note('Abschlussbericht',{status:report.status});el('result').textContent=({'cold-start-verification-incomplete':'Kaltstart antwortet, aber RAM-Identität oder NVM-Vergleich nicht vollständig bestätigt. Bericht prüfen.','cold-start-verified':'UID, NVM vor/nach Kaltstart, CRC8/CRC16 und normaler Kaltstart bestätigt. Analogspannung nicht gemessen.','ram-assisted-verified':'Kommunikation mit RAM-Hilfe bestätigt; permanente Konfiguration nicht nachgewiesen.','temporary-recovery':'UID und NVM erreichbar, normaler Neustart nicht bestätigt. Backup exportieren.','uid-confirmed-limited':'UID stabil; NVM oder Kaltstart nicht vollständig bestätigt.','lab-only':'Diagnoseprofil erfolgreich, normale Verbindung nicht bestätigt.','unresolved':'Keine bestätigte UID. Bericht exportieren; weitere elektrische Diagnose oder SSC Recovery nötig.','usb-restart-required':'USB nicht synchron beendet; Bericht exportieren, ESP32 neu starten, Seite neu laden.'})[report.status]||report.error||report.status;
+  port=reader=writer=null;report.finishedAt=now();note('Abschlussbericht',{status:report.status});el('result').textContent=({'cold-start-verification-incomplete':'Kaltstart antwortet, aber RAM-Identität oder NVM-Vergleich nicht vollständig bestätigt. Bericht prüfen.','cold-start-verified':'UID, NVM vor/nach Kaltstart, CRC8/CRC16 und normaler Kaltstart bestätigt. Analogspannung nicht gemessen.','ram-assisted-verified':'Wiederverbindung mit RAM-Freigabe bestätigt, NVM unverändert und Lesetest bestanden. Kein direkter Start ohne Recovery erforderlich; keine NVM-Schreibfreigabe.','communication-stress-failed':'NVM erreichbar, aber Lesestressprüfung nicht vollständig bestanden. Keine Freigabe.','temporary-recovery':'UID und NVM erreichbar, normaler Neustart nicht bestätigt. Backup exportieren.','uid-confirmed-limited':'UID stabil; NVM oder Kaltstart nicht vollständig bestätigt.','lab-only':'Diagnoseprofil erfolgreich, normale Verbindung nicht bestätigt.','unresolved':'Keine bestätigte UID. Bericht exportieren; weitere elektrische Diagnose oder SSC Recovery nötig.','usb-restart-required':'USB nicht synchron beendet; Bericht exportieren, ESP32 neu starten, Seite neu laden.'})[report.status]||report.error||report.status;
+  if(report.stress)el('result').textContent+=' · Lesetest: '+report.stress.passed+'/'+report.stress.requested+' bestanden.';
+  if(report.sessionComparison)el('result').textContent+=' · RAM-Vergleich: '+report.sessionComparison.unexpected+' Abweichungen, '+report.sessionComparison.missing+' nicht gelesen.';
   if(report.cookieAssessment)el('result').textContent+=' · '+report.cookieAssessment.message;
   if(report.cookieAfter&&report.cookieAfter.classification!==report.cookieAssessment?.classification)el('result').textContent+=' Nach Kaltstart: '+report.cookieAfter.message;
   if(!report.target?.uid&&report.target?.signal)el('result').textContent+=' · RX-Diagnose: '+({'no-response-edges':'Keine Antwortflanken erkannt; Versorgung und Startfenster prüfen.','valid-frame-zero-afe':'Gültiger Frame, CFG_AFE1=0; keine sichere Initialisierung.','valid-frame-identity-unconfirmed':'Gültiger Frame, aber UID nicht bestätigt.','crc-error':'CRC-Fehler; Timing/Signalqualität prüfen.','edges-unverified':'Antwortflanken vorhanden, Identität nicht bestätigt.'}[report.target.signal.classification]||'Keine eindeutige Aussage möglich.');

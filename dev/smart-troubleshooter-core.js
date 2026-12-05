@@ -42,7 +42,7 @@ const SmartTroubleshooter=(function core(){
   return {uid:null,steps,classification:'reference-not-readable-without-initialization',readOnly:true};
  }
  const identityRegisters=[0x38,0x52,0x50];
- const configRegisters=[0x04,0x06,0x08,0x0A,0x0E,0x1C,0x2A,0x30];
+ const configRegisters=[0x00,0x02,0x04,0x06,0x08,0x0A,0x0C,0x0E,0x10,0x14,0x16,0x18,0x1A,0x1C,0x1E,0x2A,0x30,...Array.from({length:24},(_,i)=>0x6C+2*i)];
  const decodeUid=words=>words.length===3&&(words[0]&0xFFF8)===0x0020&&(words[1]||words[2])&&!(words[1]===0xFFFF&&words[2]===0xFFFF)?words.map(w=>hex(w,4)).join(''):null;
  // Use the actual firmware-selected rate, never reset it to the requested
  // 25/100 kBd before reading a promoted 125/187.5 kBd connection.
