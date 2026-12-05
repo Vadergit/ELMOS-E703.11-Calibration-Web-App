@@ -1161,16 +1161,26 @@ const ELMOS_GUIDED=(()=>{
   if(!tile)return;
   const info=s.chip&&!s.points.length?window.ELMOS_GUIDED_API?.recoveryCheckpointInfo?.():null;
   const title=info?'Abgleich wieder aufnehmen':'Sensor neu abgleichen';
-  const detail=info?(info.count+(info.total?' / '+info.total:'')+' Messpunkte gesichert · Sensor '+info.uid+' · prüfen und fortsetzen.'):'Geführte Kalibrierung von AFE bis NVM.';
+  const detail=info?((info.count?info.count+(info.total?' / '+info.total:'')+' Messpunkte gesichert':'AFE-Zwischenstand gesichert')+' · '+(steps[info.stage]?.[1]||'Messpunkte')+' · Sensor '+info.uid+' · prüfen und fortsetzen.'):'Geführte Kalibrierung von AFE bis NVM.';
   if(tile.querySelector('strong').textContent!==title)tile.querySelector('strong').textContent=title;
   if(tile.querySelector('small').textContent!==detail)tile.querySelector('small').textContent=detail;
   tile.querySelector('.gw-choice-icon').textContent=info?'↻':'◉';
   tile.classList.toggle('gw-recovery-available',!!info);
   if(stage===0&&!connectionOpen)tile.disabled=!!info&&taskOpening;
  }
+ let recoveryProgressKey=null;
+ function persistGuidedProgress(s){
+  if(task!=='calibration'||stage<5||stage>9||!plan||!s.chip||!s.points.length||s.nvmDone||s.connectionBusy)return;
+  const target=Math.max(stage,s.calVerified?7:s.calStaged?6:5);
+  const key=JSON.stringify([s.uid,target,s.calStaged,s.calVerified,s.calibrationOutputConfirmed,plan.outputLimit,s.points.map(p=>p.at)]);
+  if(key===recoveryProgressKey)return;
+  try{if(window.ELMOS_GUIDED_API?.saveGuidedProgress?.({...recoveryState(),stage:target}))recoveryProgressKey=key;}
+  catch(error){recoveryProgressKey=key;msg('Zwischenstand konnte nicht gespeichert werden: '+error.message,'error');}
+ }
  function updateUI(){
   if(!mode)return;
   const s=state();
+  persistGuidedProgress(s);
   renderHomeRecovery(s);
   renderQuickConnect(s);
   if(startPreparation&&stage===0&&!connectionOpen&&!nextSensorPending){syncPreparation();return;}
@@ -1447,7 +1457,14 @@ const ELMOS_GUIDED=(()=>{
    goto(4);msg('AFE und Messprofil wiederhergestellt und rückgelesen. Mit dem ersten Messpunkt fortfahren.','success');return true;
   }
   visited=new Set([0,1,2,3,4]);selectedPoint=Math.max(0,plan.points.findIndex(point=>!pointRecord(point)));
-  if(Number(snapshot.guided.stage)>=5&&plan.points.every(point=>pointRecord(point))&&state().calibrationReady){visited.add(5);goto(5);msg('Messpunkte und Einstellungen wiederhergestellt. DSP neu berechnen und anschliessend verifizieren.','success');}
+  if(Number(snapshot.guided.stage)>=5&&plan.points.every(point=>pointRecord(point))&&state().calibrationReady){
+   visited.add(5);goto(5);
+   if(Number(snapshot.guided.stage)>=6){
+    report('Koeffizienten aus gesicherten Messpunkten neu berechnen und im RAM rücklesen …');
+    await runFixedFit(plan,true);
+    if(stage===6)msg('Koeffizienten wiederhergestellt und rückgelesen. DSP am aktuellen Referenzpunkt erneut verifizieren; gespeicherte Ausgangs- und Alarmvorgaben bleiben erhalten.','success');
+   }else msg('Messpunkte und Einstellungen wiederhergestellt. DSP neu berechnen und anschliessend verifizieren.','success');
+  }
   else {goto(4);msg('Messpunkte und AFE wiederhergestellt. DSP und NVM-Freigabe werden neu geprüft.','success');}
   return true;
   }
@@ -1583,7 +1600,7 @@ const ELMOS_GUIDED=(()=>{
   }
   if(stage===3){
    if(modularAfe){try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();modularAfe=false;goto(0);window.ELMOS_MODULAR?.returnFromAfe?.();}catch(e){msg(e.message,'error')}return;}
-   try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();if(!state().points.length){captureHighFirst=false; /* Auto-AFE now finishes at Pmin. */selectedPoint=0;lastCaptureRenderKey=null;}goto(4)}catch(e){msg(e.message,'error')}
+   try{window.ELMOS_GUIDED_AUTO_AFE?.requireComplete?.();window.ELMOS_PTC_DEV_UI?.requireAfe?.();if(!plan)plan=applyPlan();await window.ELMOS_GUIDED_API?.ensureInternalTemperatureProfile?.();if(!state().points.length){captureHighFirst=false;selectedPoint=0;lastCaptureRenderKey=null;await window.ELMOS_GUIDED_API.saveGuidedAfeCheckpoint({...recoveryState(),stage:4});}goto(4)}catch(e){msg(e.message,'error')}
    return;
   }
   if(stage===4){
@@ -1809,6 +1826,7 @@ const ELMOS_GUIDED=(()=>{
    if(stage!==0||connectionOpen)msg('Bluetooth unterbrochen. Verbindung wird automatisch wiederhergestellt; bisherige Mess- und Schreibfreigaben sind ungültig.','warn');
    return;
   }
+  recoveryProgressKey=null;
   chipResetPending=true;
   if(!portDisconnected){
    // Keep guided view at its current stage while the USB adapter is reachable.

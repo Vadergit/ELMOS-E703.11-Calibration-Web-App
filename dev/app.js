@@ -1731,15 +1731,37 @@ if(typeof document!=='undefined') (function UI(){
  function storedCalibrationCheckpoint(uid){
   try{return uid?JSON.parse(lsGet(checkpointKey(uid))||'null'):null}catch(_){return null}
  }
- function saveCalibrationCheckpoint(){
+ function recoverableCheckpoint(draft){return !!(draft&&Array.isArray(draft.points)&&(draft.points.length||draft.guided?.plan&&Number(draft.guided.stage)>=3));}
+ function persistCalibrationDraft(draft){
+  const serialized=JSON.stringify(draft);
+  lsSet(checkpointKey(draft.uid),serialized);
+  if(lsGet(checkpointKey(draft.uid))!==serialized)throw Error('Abgleichstand nicht lokal gesichert (Browser-Speicher prüfen).');
+ }
+ async function saveGuidedAfeCheckpoint(guided){
+  if(demoEnabled)return true;
+  const uid=st.uid?.hex,port=st.port,session=st.sessionIndex,rec=window.ELMOS_ARCHIVE?.current;
+  if(!guided?.plan||![3,4].includes(guided.stage)||!uid||!port||!st.chip||rec?.type!=='calibration'||rec.chipUID!==uid||st.nvmDone||st.calpoints.length||!hasCurrentNvmBackup())throw Error('AFE-Zwischenstand: Sensor, Prüfplan oder Original-NVM nicht bestätigt.');
+  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost&&hasCurrentNvmBackup()&&window.ELMOS_ARCHIVE?.current===rec&&!st.nvmDone&&!st.calpoints.length;
+  await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:same});
+  const resume=st.live&&!st.manualLivePause;stopLive();st.calTask=true;
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(!same()||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
+   const ram=await readCalibrationProfile(),gains=decodeSafeAFE(ram[R_AFE]);
+   if(!same()||await readCalibrationUid()!==uid||!same())throw Error('Sensor während AFE-Sicherung gewechselt.');
+   if(!window.ELMOS_CALIBRATION_RECOVERY.sameValue(gains,st.staged))throw Error('AFE-Rücklesung stimmt nicht mit aktiver Einstellung überein.');
+   persistCalibrationDraft({version:1,uid,words:st.nvmBackup.slice(),ram,gains,reference:calibrationReferenceSnapshot(),points:[],guided,uiSettings:recoveryUiSettings(),archiveId:rec.id,at:new Date().toISOString()});
+   return true;
+  }finally{st.calTask=false;if(resume&&same())startLive();renderStatus();}
+ }
+ function saveCalibrationCheckpoint(guidedOverride=null){
   if(demoEnabled||!st.uid?.hex||!st.calpoints.length||st.nvmDone||!activePreflight())return;
   const proof=activePreflight();
   const draft={version:1,uid:proof.uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points:structuredClone(st.calpoints),at:new Date().toISOString(),
-   guided:window.ELMOS_GUIDED?.isOpen?.()?window.ELMOS_GUIDED.recoveryState():null,uiSettings:recoveryUiSettings(),
+   guided:guidedOverride||(window.ELMOS_GUIDED?.isOpen?.()?window.ELMOS_GUIDED.recoveryState():null),uiSettings:recoveryUiSettings(),
    archiveId:window.ELMOS_ARCHIVE?.current?.id||null};
-  const serialized=JSON.stringify(draft);
-  lsSet(checkpointKey(proof.uid),serialized);
-  if(lsGet(checkpointKey(proof.uid))!==serialized)throw Error('Messpunkte nicht lokal gesichert (Browser-Speicher prüfen). Aktive Messpunkte bleiben erhalten.');
+  persistCalibrationDraft(draft);
+  return true;
  }
  // Read-only BLE batching during calibration preparation.
  function fastBleRamAvailable(archive=false){
@@ -1959,7 +1981,7 @@ if(typeof document!=='undefined') (function UI(){
     retainedCalibrationReferencesMatch(previous.reference,reference,st.calpoints);
    if(st.calpoints.length&&!same&&!restoringDraft)throw Error('Messprofil oder Abgleichplan seit erster Aufnahme verändert. Messpunkte sichern und bewusst neu aufnehmen.');
    const saved=storedCalibrationCheckpoint(uid);
-   if(saved&&!st.calpoints.length&&!restoringDraft)throw Error('Gesicherte Messpunkte vorhanden. «Messpunkte wiederherstellen» wählen oder Entwurf ausdrücklich verwerfen.');
+   if(saved?.points?.length&&!st.calpoints.length&&!restoringDraft)throw Error('Gesicherte Messpunkte vorhanden. «Messpunkte wiederherstellen» wählen oder Entwurf ausdrücklich verwerfen.');
    // A verified factory pressure-blank SSC is the normal production case.
    // The standard ADC/period/AFE initialization is already validated and will
    // still be shown in the final NVM diff. Keep warnings for nonstandard edits.
@@ -9503,7 +9525,7 @@ if(typeof document!=='undefined') (function UI(){
   const draft=storedCalibrationCheckpoint(uid);
   // The per-capture checkpoint is durable even if USB power disappears before
   // a manual Recovery export. Convert it to the same validated envelope.
-  if(draft?.points?.length&&(!indexed.found.length||draft.at>indexed.found[0].body.savedAt)){
+  if(recoverableCheckpoint(draft)&&(!indexed.found.length||draft.at>indexed.found[0].body.savedAt)){
    let guided=draft.guided;
    if(!guided?.plan){
     // Legacy checkpoints lack a guided matrix. Only use the still-matching
@@ -9522,7 +9544,7 @@ if(typeof document!=='undefined') (function UI(){
    const archiveId=draft.archiveId||null;
    const calibrationUuid=typeof archiveId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(archiveId)?archiveId:crypto.randomUUID();
    const raw=await R.seal({hardwareUid:uid,calibrationUuid,savedAt:draft.at,appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,
-    snapshot:{guided:{...guided,stage:Math.max(4,Number(guided.stage)||4)},draft,points:draft.points,uiSettings:draft.uiSettings||null,archiveId}});
+    snapshot:{guided:{...guided,stage:Math.max(draft.points.length?4:3,Number(guided.stage)||4)},draft,points:draft.points,uiSettings:draft.uiSettings||null,archiveId}});
    indexed.found.unshift({raw,body:await R.open(raw,{hardwareUid:uid,demo:false})});
   }
   if(!indexed.found.length&&!indexed.invalid.length)return indexed;
@@ -9724,8 +9746,10 @@ if(typeof document!=='undefined') (function UI(){
  });
 
  window.ELMOS_GUIDED_API=Object.freeze({
-  recoveryAvailable:()=>!!recoveryContext(),hasRecoveryCheckpoint:()=>!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex)?.points?.length,
-  recoveryCheckpointInfo:()=>{const uid=st.uid?.hex,draft=!demoEnabled&&st.chip&&uid?storedCalibrationCheckpoint(uid):null;return draft?.uid===uid&&draft?.points?.length?{uid,count:draft.points.length,total:Number(draft.reference?.calPointCount)||null,hasPlan:!!draft.guided?.plan}:null;},
+  recoveryAvailable:()=>!!recoveryContext(),saveGuidedAfeCheckpoint,
+  saveGuidedProgress:guided=>{if(!guided?.plan||!st.calpoints.length||st.nvmDone||st.calTask||st.writing||st.nvmWorking||st.closing)return false;return !!saveCalibrationCheckpoint(guided);},
+  hasRecoveryCheckpoint:()=>!demoEnabled&&!!st.uid?.hex&&recoverableCheckpoint(storedCalibrationCheckpoint(st.uid.hex)),
+  recoveryCheckpointInfo:()=>{const uid=st.uid?.hex,draft=!demoEnabled&&st.chip&&uid?storedCalibrationCheckpoint(uid):null;return draft?.uid===uid&&recoverableCheckpoint(draft)?{uid,count:draft.points.length,total:Number(draft.reference?.calPointCount)||null,stage:Number(draft.guided?.stage)||4,hasPlan:!!draft.guided?.plan}:null;},
   saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
   runGuidedFixedFit,
   autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
