@@ -2531,7 +2531,7 @@ if(typeof document!=='undefined') (function UI(){
   if(!nvmSessionBetaSupported()){status.textContent='Beta: ESP32-C3 über USB, Firmware v0.41 / v0.41.3.';return;}
   const p=st.nvmSessionAudit;
   if(p&&p.port===st.port&&p.session===st.sessionIndex&&p.uid===st.uid?.hex&&p.words===st.nvmBackup&&hasCurrentNvmBackup()){
-   status.textContent='Letzte Prüfung: '+p.result.comparison.assessment+' · '+p.result.stress.passed+'/'+p.result.stress.requested+' Lesezyklen · '+p.result.comparison.unexpected+' RAM-Abweichungen zur Prüfung. Keine Schreibfreigabe.';
+   status.textContent='Letzte Prüfung: '+p.result.comparison.assessment+' · '+p.result.stress.passed+'/'+p.result.stress.requested+' Lesezyklen · p95 '+(p.result.stress.latencyMs?.p95??'–')+' ms · '+p.result.ramNormalization?.writes?.length+' RAM-Normalisierungen geplant (Kommunikation ausgenommen). Keine Schreibfreigabe.';
   }else status.textContent=hasCurrentNvmBackup()?'Original-NVM UID/CRC bestätigt. Sitzungsprüfung verfügbar.':'Original-NVM wird bei Bedarf gelesen und geprüft.';
  }
  async function runNvmSessionBeta(){
