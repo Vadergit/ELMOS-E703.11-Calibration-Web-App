@@ -245,7 +245,7 @@ if(typeof document!=='undefined') (function UI(){
   // BLE reconnects an already confirmed adapter's sensor, never a USB port.
   const ble=preferredTransport()==='ble'||st.port?.transport==='ble';
   const transportReady=ble?!!(st.port?.transport==='ble'&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply):webSerialAvailable();
-  return !stabilityReconnectHold&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
+  return !stabilityReconnectHold&&!$('smartTroubleshooterDialog')?.open&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -458,10 +458,11 @@ if(typeof document!=='undefined') (function UI(){
   if(!visible)return;
   if(autoInfo){
    const recoveryOpen=!!$('sscRecoveryDialog')?.open;
-   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold&&!programmerAwaitingFirmware()&&!recoveryOpen;
+   const smartOpen=!!$('smartTroubleshooterDialog')?.open;
+   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold&&!programmerAwaitingFirmware()&&!recoveryOpen&&!smartOpen;
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
-   const autoText=ble&&!st.readerAlive?(autoReconnectEnabled?'Bluetooth unterbrochen · Wiederverbindung im Leerlauf.':'Bluetooth unterbrochen · Auto-Connect aus.'):recoveryOpen?'Auto-Connect pausiert · SSC Recovery geöffnet.':stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+   const autoText=ble&&!st.readerAlive?(autoReconnectEnabled?'Bluetooth unterbrochen · Wiederverbindung im Leerlauf.':'Bluetooth unterbrochen · Auto-Connect aus.'):smartOpen?'Auto-Connect pausiert · Geführte Problemlösung geöffnet.':recoveryOpen?'Auto-Connect pausiert · SSC Recovery geöffnet.':stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
     'Auto-Connect: Aktiv · Sensorerkennung über '+transport+' läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
@@ -480,6 +481,13 @@ if(typeof document!=='undefined') (function UI(){
    st.sensorLost?`Sensor-Kommunikation unterbrochen. Der ${adapter} bleibt über ${transport} erreichbar. Bei Bedarf neu initialisieren.`:
    `Noch keine bestätigte Sensorantwort. Der ${adapter} ist über ${transport} verbunden. Sensoranschluss prüfen.`;
   if(message.textContent!==statusText)message.textContent=statusText;
+  const smart=$('sensorReconnectTroubleshooter');
+  if(smart){
+   const supported=smartBannerSupported();
+   smart.hidden=!supported;
+   smart.disabled=!supported||working||usbConnectBusy||postConnectProfileBusy||!!recoveryBlocked()||programmerBusy||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
+   smart.title=smart.disabled?'Laufende Initialisierung oder Diagnose zuerst abschliessen.':'Geführte Fehlersuche am bestehenden USB-Port starten.';
+  }
   button.disabled=working||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
   button.textContent=working?'Initialisierung läuft …':
    st.adapterNoReply?(ble?'Bluetooth neu verbinden':'USB-Port neu öffnen'):'Sensor neu initialisieren';
@@ -3022,6 +3030,22 @@ if(typeof document!=='undefined') (function UI(){
  document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-stability]')){e.preventDefault();toggleSettings(false);openStability();}});
 
  // Guided USB troubleshooter: exclusive, bounded, read-only/volatile commands.
+ function smartBannerSupported(){
+  return !demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+ }
+ async function smartPauseForOpen(){
+  // Opening the wizard reserves the UI, not the hardware. An in-flight
+  // background probe may finish; no additional probe is scheduled.
+  cancelAutoReconnect();
+  const pending=autoReconnectPromise;
+  renderStatus();
+  if(pending)await pending.catch(()=>{});
+  return smartEligibility();
+ }
+ function smartResumeAfterClose(){
+  renderStatus();
+  if(!st.chip&&!st.readOnlySensor&&!recoveryBlocked())scheduleAutoReconnect();
+ }
  function smartEligibility(){
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed||st.port.transport==='ble'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.bridgeSinglePin)return 'ESP32-C3 zuerst über USB im PLC/GPIO4-Modus verbinden.';
   if(!/\bv0\.41\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Erste Testversion: ausschliesslich ESP32-Firmware v0.41 (Standard).';
@@ -3064,7 +3088,7 @@ if(typeof document!=='undefined') (function UI(){
    }};
   }catch(e){recoveryAcquiring=false;window.ELMOS_ONEWIRE_LAB_ACTIVE=false;if(wasLive&&st.chip&&!st.manualLivePause)startLive();throw e}
  }
- window.ELMOS_SMART_USB=Object.freeze({eligibility:smartEligibility,acquire:acquireSmartTroubleshooter,verifyNvm(hexWords){const w=hexWords.map(x=>parseInt(x,16));if(w.length!==64||w.some(x=>!Number.isInteger(x)||x<0||x>65535))throw Error('Ungültiges NVM-Abbild');return {crc8:CAL.crc8(w)===(w[15]>>>8),crc16:CAL.crc16(w)===w[63],startup:CAL.oneWireStartupStatus(w)};}});
+ window.ELMOS_SMART_USB=Object.freeze({eligibility:smartEligibility,pauseForOpen:smartPauseForOpen,resumeAfterClose:smartResumeAfterClose,acquire:acquireSmartTroubleshooter,verifyNvm(hexWords){const w=hexWords.map(x=>parseInt(x,16));if(w.length!==64||w.some(x=>!Number.isInteger(x)||x<0||x>65535))throw Error('Ungültiges NVM-Abbild');return {crc8:CAL.crc8(w)===(w[15]>>>8),crc16:CAL.crc16(w)===w[63],startup:CAL.oneWireStartupStatus(w)};}});
 
  function recoveryReceive(bytes){
   const l=recoveryLease;if(!l)return false;

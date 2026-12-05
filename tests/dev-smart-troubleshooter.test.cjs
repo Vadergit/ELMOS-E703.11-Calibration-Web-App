@@ -6,3 +6,22 @@ test('NVM backup fails closed on mismatched UID',async()=>{const r=await C.backu
 test('without configured power switching no cold or lab commands',async()=>{const calls=[];await C.diagnose({note(){},async command(x){calls.push(x);return '!BRIDGE PLC_NO_VALID_FRAME'}},{cold:false,lab:true});assert.ok(!calls.some(x=>/START|LAB RUN/.test(x)));});
 
 test('dev entry and safe lease are wired',()=>{const fs=require('node:fs'),path=require('node:path');const read=f=>fs.readFileSync(path.join(__dirname,'../dev',f),'utf8');const app=read('app.js'),html=read('index.html');assert.ok(html.includes('data-smart-troubleshooter'));assert.ok(html.includes('smart-troubleshooter-core.js?v=dev1'));assert.ok(app.includes('window.ELMOS_SMART_USB=Object.freeze'));assert.ok(app.includes("l.kind==='smart-troubleshooter'&&line===':'"));const hook=app.slice(app.indexOf(' // Guided USB troubleshooter:'),app.indexOf(' function recoveryReceive(bytes){'));assert.ok(!hook.includes('sessionSnapshot()'));assert.ok(hook.includes('NVM DISARM'));assert.ok(!hook.includes('NVM ARM'));assert.ok(hook.includes('st.port.transport===\'ble\''));});
+
+test('failure banner exposes guided troubleshooting only for supported USB and retains export',()=>{
+ const fs=require('node:fs'),app=fs.readFileSync(require('node:path').join(__dirname,'../dev/app.js'),'utf8'),html=fs.readFileSync(require('node:path').join(__dirname,'../dev/index.html'),'utf8');
+ const banner=html.slice(html.indexOf('<div id="sensorReconnectBanner"'),html.indexOf('<div id="browserNotice"'));
+ assert.match(banner,/id="sensorReconnectTroubleshooter"[^>]*data-smart-troubleshooter/);
+ assert.match(banner,/id="sensorReconnectExport"/);
+ const fn=app.slice(app.indexOf(' function smartBannerSupported(){'),app.indexOf(' async function smartPauseForOpen(){'));
+ const supported=new Function('st','debugTrace','demoEnabled',fn+'return smartBannerSupported();');
+ const st={port:{},readerAlive:true,programmerConfirmed:true,bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',bridgeSinglePin:true};
+ const dbg={versionReply:{raw:'# ESP32 v0.41 BLE TEST'}};
+ assert.equal(supported(st,dbg,false),true);
+ assert.equal(supported({...st,port:{transport:'ble'}},dbg,false),false);
+ assert.equal(supported({...st,adapterNoReply:true},dbg,false),false);
+ assert.equal(supported({...st,bridgeBoard:'SSP3'},dbg,false),false);
+ assert.equal(supported(st,{versionReply:{raw:'# ESP32 v0.42'}},false),false);
+ assert.equal(supported(st,dbg,true),false);
+ assert.ok(app.includes("!$('smartTroubleshooterDialog')?.open"));
+ assert.ok(app.includes("if(pending)await pending.catch"));
+});
