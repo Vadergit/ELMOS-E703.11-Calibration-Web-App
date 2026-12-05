@@ -4,7 +4,7 @@
 
 ## Development Roadmap – geplante Weiterentwicklungen
 
-**Stand: 04.12.2026** · Zentrale Checkliste für die weitere Entwicklung. Offene Punkte sind geplant und noch nicht als abgeschlossen oder hardwarevalidiert zu verstehen.
+**Stand: 05.12.2026** · Zentrale Checkliste für die weitere Entwicklung. Offene Punkte sind geplant und noch nicht als abgeschlossen oder hardwarevalidiert zu verstehen.
 
 - [ ] **1. 🚀 Geschwindigkeits- und Performance-Optimierung (hohe Priorität)**
   - [ ] Bluetooth-Kommunikation weiter beschleunigen
@@ -30,7 +30,25 @@
   - [ ] Helle und dunkle Designs weiter optimieren
   - [ ] Responsive Darstellung verbessern
 
-- [ ] **3. 🔧 Klassische Abgleichansicht überarbeiten**
+- [ ] **3. 🛠️ Fehlerhandling und gezielte Fehlerbehebung (hohe Priorität)**
+  - [ ] Zentrales, einheitliches Fehlerhandling für alle Ansichten und Abläufe entwickeln
+  - [ ] Sämtliche Fehler eindeutig mit Fehlercode, verständlichem Titel und betroffener Funktion kennzeichnen
+  - [ ] Konkreten fehlgeschlagenen Arbeitsschritt und betroffene Parameter, Register oder Messwerte anzeigen, soweit bekannt
+  - [ ] Soll- und Istwerte, Grenzwerte sowie erwarteten und tatsächlichen Zustand bei Prüfabweichungen anzeigen
+  - [ ] Bestätigte Fehlerursachen von möglichen Ursachen und unbekannten Fehlern klar unterscheiden
+  - [ ] Fehler, Warnungen und Hinweise nach Schweregrad sowie erforderlicher Benutzeraktion unterscheiden
+  - [ ] Konkrete Handlungsempfehlungen anzeigen: Was muss korrigiert, geprüft oder wiederholt werden?
+  - [ ] Direkte Navigation zum betroffenen Arbeitsschritt, Parameter oder Diagnosebereich anbieten (z. B. «Zur Fehlerbehebung»)
+  - [ ] Betroffene Eingabefelder und Einstellungen hervorheben und bei Bedarf automatisch den passenden Bereich öffnen
+  - [ ] Fehlgeschlagene Teilschritte gezielt wiederholen können, ohne den gesamten Abgleich unnötig neu zu starten
+  - [ ] Gültige Messwerte und bisherige Fortschritte erhalten, sofern Sensoridentität und Ausgangszustand weiterhin verifiziert sind
+  - [ ] USB-, Bluetooth-, AFE-, Berechnungs-, NVM-/CRC-, Verifikations- und Automatisierungsfehler gezielt behandeln
+  - [ ] Bei unklarem NVM-Schreibzustand zuerst sicher rücklesen und prüfen; keine unkontrollierte Wiederholung von Schreibbefehlen
+  - [ ] Technische Details und Diagnoseprotokolle bei Bedarf ausklappbar und exportierbar machen
+  - [ ] Fehlercodes mit passenden Wiki-Artikeln und Anleitungen zur Fehlerbehebung verknüpfen
+  - [ ] Fehlerfälle und Recovery-Abläufe systematisch in Web- und Desktop-App testen; bestehende Sicherheitsprüfungen beibehalten
+
+- [ ] **4. 🔧 Klassische Abgleichansicht überarbeiten**
   - [ ] Klassische Abgleichansicht neu strukturieren
   - [ ] Bedienoberfläche übersichtlicher gestalten
   - [ ] Parameter und Funktionen sinnvoll gruppieren
@@ -38,7 +56,7 @@
   - [ ] Manuellen Abgleich flexibler gestalten
   - [ ] Bedienkonzept mit dem geführten Abgleich harmonisieren
 
-- [ ] **4. ⚙️ Expertenmodus erweitern**
+- [ ] **5. ⚙️ Expertenmodus erweitern**
   - [ ] Expertenmodus für den klassischen Abgleich erweitern
   - [ ] Expertenmodus für den geführten Abgleich erweitern
   - [ ] Sämtliche kundenseitig konfigurierbaren Sensorparameter zugänglich machen
@@ -49,7 +67,7 @@
   - [ ] Kritische Einstellungen absichern; geschützte Werksdaten und bestehende Schreibschutzmechanismen erhalten
   - [ ] Standardansicht weiterhin einfach und übersichtlich halten
 
-- [ ] **5. 🤖 Automatisierung des Sensorabgleichs erweitern**
+- [ ] **6. 🤖 Automatisierung des Sensorabgleichs erweitern**
   - [ ] Automatisierten Druckabgleich weiterentwickeln
   - [ ] Vollautomatischen Temperaturabgleich ermöglichen
   - [ ] Externe Temperaturkammern integrieren (z. B. CTS)
@@ -61,7 +79,7 @@
   - [ ] Automatische Nachmessung und Verifikation erweitern
   - [ ] Automatisierte Prüfprotokolle erstellen
 
-- [ ] **6. 🔌 Universelle Programmer-Firmware**
+- [ ] **7. 🔌 Universelle Programmer-Firmware**
   - [ ] Bestehende Programmer-Firmwares analysieren und zusammenführen
   - [ ] Einheitliche, modulare ESP32-Firmware-Architektur entwickeln
   - [ ] Gemeinsame Kommunikationsfunktionen modularisieren
@@ -71,7 +89,7 @@
   - [ ] Gemeinsame Firmware-Update-Funktion entwickeln
   - [ ] Integration in ein übergeordnetes Global SSC Calibration Tool (Arbeitstitel) vorbereiten
 
-- [ ] **7. 💻 Desktop-App (Beta – grundsätzlich funktionsfähig)**
+- [ ] **8. 💻 Desktop-App (Beta – grundsätzlich funktionsfähig)**
   - [x] Eigenständige Desktop-App erstellt
   - [x] Plattformübergreifende Desktop-Version umgesetzt
   - [ ] Umfangreiche Tests unter macOS
@@ -84,7 +102,7 @@
   - [ ] Beta-Feedback sammeln und Fehler beheben
   - [ ] Erste stabile öffentliche Version veröffentlichen
 
-- [ ] **8. 📚 Wiki und Dokumentation**
+- [ ] **9. 📚 Wiki und Dokumentation**
   - [ ] Bestehendes Wiki ausbauen und neu strukturieren
   - [ ] Schnellstartanleitung erstellen
   - [ ] Geführten und klassischen Abgleich dokumentieren
