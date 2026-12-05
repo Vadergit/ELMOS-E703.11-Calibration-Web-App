@@ -992,12 +992,16 @@ const ELMOS_GUIDED=(()=>{
   // Hardware actions stay guarded by the existing chip/USB state machine.
   connectionOpen=false;
   render();
+  if(stage===0&&state().chip&&window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()){
+   void openTask('calibration');
+  }
  }
  function renderConnectionStatus(){
   if(!connectionOpen)return;
   updateConnectionChoices();
   $('gwConnectionPowerCycle').disabled=true;
   const s=state(),working=connectionBusy||s.connectionBusy;
+  $('gwConnectionToggle').textContent=stage===0&&s.chip&&window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()?'Abgleich wieder aufnehmen':'← Zurück zum Assistenten';
   const preparing=connectionBusy||s.connectionPreparing;
   const connected=!!s.chip,usb=!!s.usbConnected;
   const bleActive=s.transport==='ble',bleSelected=$('gwConnectionTransport').value==='ble';
@@ -1353,9 +1357,11 @@ const ELMOS_GUIDED=(()=>{
   if(!api?.findRecoverySnapshots)return false;
   const s=state();
   // Never replace an active set of measurements or an active protocol.
-  if(s.demo||s.activeArchive||s.points.length)return false;
+  if(s.demo||s.points.length)return false;
+  if(s.activeArchive&&api.hasRecoveryCheckpoint?.())throw Error('Unterbrochenes Prüfprotokoll wird noch gespeichert. Wiederaufnahme erneut wählen; Messpunkte bleiben erhalten.');
+  if(s.activeArchive)return false;
   const {found,invalid,unverified}=await api.findRecoverySnapshots();
-  if(!found.length){if(invalid.length)throw Error('Eine Recovery-Datei dieser UID ist beschädigt. Sie wurde nicht gelöscht.');return false;}
+  if(!found.length){if(invalid.length)throw Error('Eine Recovery-Datei dieser UID ist beschädigt. Sie wurde nicht gelöscht.');if(api.hasRecoveryCheckpoint?.())throw Error('Gesicherte Messpunkte vorhanden, aber das Original-NVM konnte nicht passend bestätigt werden. Entwurf bleibt erhalten.');return false;}
   const latest=found[0],snapshot=latest.body.snapshot,draft=snapshot.draft,p=snapshot.guided?.plan;
   const dialog=$('guidedRecoveryOffer');
   if(!dialog)return false;
@@ -1821,6 +1827,8 @@ const ELMOS_GUIDED=(()=>{
   latestCapture=null;lastCaptureRenderKey=null;stage=0;visited=new Set([0]);
   if(!connectionOpen)render();
   else renderConnectionStatus();
+  if(window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.())msg('Sensor wieder verbunden. Gesicherte Messpunkte vorhanden. «Abgleich wieder aufnehmen» wählen; UID, Original-NVM und RAM-Messprofil werden erneut geprüft.','success');
+  else msg('Sensor wieder verbunden.','success');
  }
  function init(){
   $('guidedNvmBack')?.addEventListener('click',()=>closeNvmCalculator());

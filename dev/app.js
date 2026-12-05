@@ -1734,7 +1734,9 @@ if(typeof document!=='undefined') (function UI(){
  function saveCalibrationCheckpoint(){
   if(demoEnabled||!st.uid?.hex||!st.calpoints.length||st.nvmDone||!activePreflight())return;
   const proof=activePreflight();
-  const draft={version:1,uid:proof.uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points:structuredClone(st.calpoints),at:new Date().toISOString()};
+  const draft={version:1,uid:proof.uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points:structuredClone(st.calpoints),at:new Date().toISOString(),
+   guided:window.ELMOS_GUIDED?.isOpen?.()?window.ELMOS_GUIDED.recoveryState():null,uiSettings:recoveryUiSettings(),
+   archiveId:window.ELMOS_ARCHIVE?.current?.id||null};
   const serialized=JSON.stringify(draft);
   lsSet(checkpointKey(proof.uid),serialized);
   if(lsGet(checkpointKey(proof.uid))!==serialized)throw Error('Messpunkte nicht lokal gesichert (Browser-Speicher prüfen). Aktive Messpunkte bleiben erhalten.');
@@ -9450,7 +9452,28 @@ if(typeof document!=='undefined') (function UI(){
   const R=window.ELMOS_CALIBRATION_RECOVERY;
   if(!R||demoEnabled||!st.chip||!st.port||!st.uid?.hex)return {found:[],invalid:[]};
   const uid=st.uid.hex,port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
+  if(nvmPendingWrite(uid))throw Error('Offenen NVM-Schreibzustand zuerst lesend klären. Messpunktentwurf bleibt erhalten.');
   const indexed=await R.list(localStorage,{hardwareUid:uid,demo:false});
+  const draft=storedCalibrationCheckpoint(uid);
+  // The per-capture checkpoint is durable even if USB power disappears before
+  // a manual Recovery export. Convert it to the same validated envelope.
+  if(draft?.points?.length&&(!indexed.found.length||draft.at>indexed.found[0].body.savedAt)){
+   let guided=draft.guided;
+   if(!guided?.plan){
+    // Legacy checkpoints lack a guided matrix. Only use the still-matching
+    // current UI; never guess pressure/temperature slots after a reload.
+    if(!R.sameValue(draft.reference,calibrationReferenceSnapshot()))
+     throw Error('Gesicherte Messpunkte vorhanden, aber der alte Entwurf enthält keinen vollständigen geführten Messplan. In der klassischen Ansicht Referenzplan prüfen und «Messpunkte wiederherstellen» wählen. Entwurf bleibt erhalten.');
+    guided=window.ELMOS_GUIDED?.recoveryState?.();
+   }
+   if(!guided?.plan||guided.plan.total!==Number(draft.reference?.calPointCount)||guided.source!==draft.reference?.calTempSource)
+    throw Error('Gesicherter Messplan nicht eindeutig. Klassische Wiederherstellung verwenden. Entwurf bleibt erhalten.');
+   const archiveId=draft.archiveId;
+   const calibrationUuid=typeof archiveId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(archiveId)?archiveId:crypto.randomUUID();
+   const raw=await R.seal({hardwareUid:uid,calibrationUuid,savedAt:draft.at,appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,
+    snapshot:{guided:{...guided,stage:Math.max(4,Number(guided.stage)||4)},draft,points:draft.points,uiSettings:draft.uiSettings||null,archiveId}});
+   indexed.found.unshift({raw,body:await R.open(raw,{hardwareUid:uid,demo:false})});
+  }
   if(!indexed.found.length&&!indexed.invalid.length)return indexed;
   if(newCalibrationBlocker())throw Error('Sensorvorgang aktiv. Recovery-Suche erneut versuchen.');
   stopLive();st.calTask=true;
@@ -9506,6 +9529,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  async function restoreRecoveryPoints(raw,onProgress=()=>{}){
   const R=window.ELMOS_CALIBRATION_RECOVERY,uid=st.uid?.hex;
+  if(uid&&nvmPendingWrite(uid))throw Error('Offenen NVM-Schreibzustand zuerst lesend klären.');
   if(!R||!uid||demoEnabled||!st.chip||!st.port||st.calpoints.length||window.ELMOS_ARCHIVE?.active)throw Error('Für Recovery ist ein freier, verbundener Sensor ohne aktiven Abgleich erforderlich.');
   const pendingPort=st.port,pendingSession=st.sessionIndex;
   await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:()=>st.port===pendingPort&&st.sessionIndex===pendingSession&&st.chip&&st.uid?.hex===uid&&!st.closing,onWait:label=>onProgress('Warte auf '+label+' …')});
@@ -9649,7 +9673,7 @@ if(typeof document!=='undefined') (function UI(){
  });
 
  window.ELMOS_GUIDED_API=Object.freeze({
-  recoveryAvailable:()=>!!recoveryContext(),saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
+  recoveryAvailable:()=>!!recoveryContext(),hasRecoveryCheckpoint:()=>!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex)?.points?.length,saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
   runGuidedFixedFit,
   autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
   autoSetSupply:async(expected,code)=>{
