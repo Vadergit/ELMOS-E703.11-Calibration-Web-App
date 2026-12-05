@@ -6068,7 +6068,11 @@ if(typeof document!=='undefined') (function UI(){
    if(fastBle){
     logging('NVM: BLE-Blocklesung mit 8 Wörtern pro Anfrage.');
     for(let i=0;i<64;i+=8){words.push(...await readBlock(i,8));reportRead(i+8);}
-   }else for(let i=0;i<64;i++){assertBleScan();words.push(await nvmReadWord(i*2,read));reportRead(i+1);}
+   }else for(let i=0;i<64;i++){assertBleScan();
+    try{words.push(await nvmReadWord(i*2,read));}
+    catch(error){throw Error('NVM-Wort '+(i+1)+'/64 (Adresse 0x'+h(i*2)+'): '+String(error.message||error));}
+    reportRead(i+1);
+   }
    options?.onPhase?.('NVM-Prüfsummen kontrollieren');progress.update('NVM-Prüfsummen kontrollieren');
    const crc=CAL.crc16(words);
    if(crc!==words[63])throw Error(`CRC16 im bestehenden NVM ungültig: berechnet 0x${h(crc,2)}, gelesen 0x${h(words[63],2)}. Programmierung nicht zulässig.`);
@@ -6084,7 +6088,10 @@ if(typeof document!=='undefined') (function UI(){
    };
    for(let i=0;i<checkIndices.length;){
     const index=checkIndices[i];
-    if(!fastBle){confirmWord(index,await nvmReadWord(index*2,read));i++;continue;}
+    if(!fastBle){
+     let value;try{value=await nvmReadWord(index*2,read);}catch(error){throw Error('NVM-Kontrolllesung Wort '+(index+1)+'/64 (Adresse 0x'+h(index*2)+'): '+String(error.message||error));}
+     confirmWord(index,value);i++;continue;
+    }
     let count=1;
     while(count<8&&i+count<checkIndices.length&&checkIndices[i+count]===index+count)count++;
     const block=await readBlock(index,count);
@@ -6121,6 +6128,7 @@ if(typeof document!=='undefined') (function UI(){
    ca('nvmMsg',`Aktuelles NVM gelesen und CRC8/CRC16 geprüft. Chipkennung SER1/SER0: ${h(words[1],2)}${h(words[0],2)}. ${preview?'Änderungsplan wird berechnet.':'NVM-Lesung erfolgreich.'}`,'success');
   }catch(e){
    logging('NVM-Backup: '+e.message);
+   options?.onError?.(String(e.message||e));
    standardDisplayRange=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;expert.refreshEEPROMViewer();
    ca('nvmMsg','NVM-Backup fehlgeschlagen: '+e.message,'error');
    ca('backupMsg','NVM-Backup fehlgeschlagen: '+e.message,'error');
@@ -7618,10 +7626,29 @@ if(typeof document!=='undefined') (function UI(){
     if(st.uid?.hex!==expected.id)throw Error('Anderer Chip angeschlossen');
    }finally{st.calTask=false}
 
-   const readOK=await nvmScan({postBoot:true});
+   // A temporary serial/PLC read error does not justify another cold start
+   // or another programming operation. Restart the *entire* read-only scan
+   // with fresh identity, all 64 words, both CRCs and control reads.
+   const bootPort=st.port,bootSession=st.sessionIndex;
+   const sameBootSession=()=>st.port===bootPort&&st.sessionIndex===bootSession&&st.uid?.hex===expected.id&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&!nvmPendingWrite(expected.id);
+   let readOK=false,scanError='';
+   for(let attempt=1;attempt<=3;attempt++){
+    if(!sameBootSession())throw Error('Sensor oder Sitzung geändert. Keine weitere automatische NVM-Lesung.');
+    reportBootCheck('NVM nach Neustart lesen und prüfen · Versuch '+attempt+'/3 …','warn');
+    scanError='';
+    readOK=await nvmScan({postBoot:true,onError:detail=>{scanError=detail;}});
+    if(readOK)break;
+    debugAppend('events',{kind:'postBootReadFailure',attempt,uid:expected.id,error:scanError});
+    // Retry only transient communication errors, never actual NVM CRC
+    // mismatch, conflicting images, changing identity or other safety gates.
+    const transient=/antwortet nicht auf|PLC_NO_VALID_FRAME|PLC_BAD_CRC|CRC8-Prüfung fehlgeschlagen bei Register|NVM-Controller reagiert nicht|Timeout/i.test(scanError);
+    if(!transient||attempt===3||!sameBootSession())break;
+    reportBootCheck('NVM-Lesung unterbrochen: '+scanError+' · vollständige Lesung wird ohne Neustart wiederholt.','warn');
+    await sleep(300);
+   }
    st.calTask=true;
    renderStatus();
-   if(!readOK)throw Error('NVM nach Neustart nicht lesbar oder CRC-Prüfung fehlgeschlagen');
+   if(!readOK)throw Error('NVM nach Neustart nicht bestätigt: '+(scanError||'Lesung fehlgeschlagen')+'. Kein erneutes NVM-Schreiben ausgelöst.');
    if(st.nvmBackup.some((word,index)=>expected.words[index]!==word))
     throw Error('NVM nach Neustart weicht vom programmierten Abbild ab (CRC16 erwartet '+h(expected.words[63],2)+', gelesen '+h(st.nvmBackup[63],2)+').');
    if(expected.outputTarget){
