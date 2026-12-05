@@ -25,5 +25,47 @@ return {kind:'cold',mode:'cold',f,tracks:[track(es,+f.INITIAL,Math.max(end,es.at
 function compare(r){if(r.tracks.length!==2)return null;const [a,b]=r.tracks;const x=a.edges,y=b.edges;if(!x.length||!y.length)return {valid:false,reason:'Keine gemeinsamen Flanken'};let best=null;
 for(let i=0;i<Math.min(8,x.length);i++)for(let j=0;j<Math.min(8,y.length);j++){if(x[i].l!==y[j].l)continue;const offset=x[i].t-y[j].t;let p=i,q=j,matched=0,extra=0,missing=0,max=0;while(p<x.length&&q<y.length){const d=x[p].t-y[q].t-offset;if(Math.abs(d)<=1&&x[p].l===y[q].l){matched++;max=Math.max(max,Math.abs(d));p++;q++}else if(d<=0){missing++;p++}else{extra++;q++}}const score=matched-2*(extra+missing)-i-j;if(!best||score>best.score)best={score,offset,matched,missing,extra,max,prefix3:i,prefix4:j,tail3:x.length-p,tail4:y.length-q}}
 if(!best||best.matched<4)return {valid:false,reason:'Keine belastbare Synchronisation'};return {...best,valid:true,full:best.prefix3===0&&best.prefix4===0&&best.tail3===0&&best.tail4===0&&best.missing===0&&best.extra===0&&r.complete};}
-const api={fields,parse,cold,compare};if(typeof module==='object'&&module.exports)module.exports=api;else root.PlcTrace=api;
+// Derive frame details from recorded metadata, not from assumed wire contents.
+function frameList(r){
+ if(!r)return [];
+ const cpu=Number(r.f?.CPU_HZ);if(!(cpu>0))return [];
+ const toUs=x=>Number(x)*1e6/cpu;
+ if(r.kind==='warm')return numbered(r.raw,'TF',6).map(v=>({id:v[0],begin:toUs(v[1]),tx:toUs(v[2]),release:toUs(v[3]),end:toUs(v[4]),rx:v[5],bytes:null,read:r.f.READ||null,word:r.f.WORD||null,reg:r.f.REG||null}));
+ const out=[],reads=[];
+ for(const line of r.raw.split(/\r?\n/)){
+  const a=line.trim().split(/\s+/);
+  if(line.startsWith('# F ')&&a.length>=10)out.push({id:+a[2],begin:toUs(a[3]),tx:toUs(a[4]),release:toUs(a[5]),end:toUs(a[6]),rx:+a[7],bytes:a[9],read:null,word:null,reg:null});
+  if(line.startsWith('# R ')&&a.length>=12)reads.push({begin:toUs(a[3]),end:toUs(a[4]),reg:a[6],word:a[7],read:a.slice(12).join(' ')||null});
+ }
+ for(const f of out){const candidates=reads.filter(q=>f.begin>=q.begin&&f.end<=q.end);if(candidates.length===1)Object.assign(f,{read:candidates[0].read,word:candidates[0].word,reg:candidates[0].reg});}
+ return out.filter(f=>Number.isFinite(f.begin)&&Number.isFinite(f.tx)&&Number.isFinite(f.release)&&Number.isFinite(f.end)&&f.begin<=f.tx&&f.tx<=f.release&&f.release<=f.end);
+}
+function markerLayout(events,lo,hi,width,measure,lanes=2){
+ const end=Array(lanes).fill(-Infinity),out=[];if(!(hi>lo&&width>0))return out;
+ for(const e of [...events].sort((a,b)=>a.t-b.t)){
+  if(!Number.isFinite(e.t)||e.t<lo||e.t>hi)continue;
+  const x=(e.t-lo)/(hi-lo)*width,space=measure(e.label)+10;
+  if(x+space>width)continue;
+  const lane=end.findIndex(v=>x>=v+5);
+  if(lane<0)continue;
+  end[lane]=x+space;out.push({...e,x,lane});
+ }
+ return out;
+}
+function diagnosis(r){
+ if(!r)return [];
+ const f=r.f||{},a=[];
+ if(r.error)a.push(r.error);
+ if(f.OVERFLOW==='1'||f.LEGACY_OVERFLOW==='1')a.push('Flankenpuffer übergelaufen: Signalaufzeichnung abgeschnitten.');
+ if(f.FRAME_OVERFLOW==='1')a.push('Frame-Puffer übergelaufen: weitere Telegramme fehlen.');
+ if(f.RMT_SUSPECT==='1')a.push('RMT-Aufzeichnung unvollständig oder nicht bestätigt.');
+ if(f.EARLY_DONE==='1')a.push('RMT-Aufzeichnung endete vor Abschluss des Lesevorgangs.');
+ if(f.CONFIG_RESTORED==='0'||f.CONFIG_AFTER_READ==='0')a.push('GPIO-Konfiguration verändert: Test stoppen und ESP32 neu starten.');
+ if(f.PASS==='0')a.push('Kaltstartprüfung fehlgeschlagen: FIRST='+String(f.FIRST??'–')+', LATE='+String(f.LATE??'–')+', IDENTITY='+String(f.IDENTITY??'–')+', LIVE='+String(f.LIVE??'–')+'/5.');
+ if(f.READ&&f.READ!=='CRC_OK')a.push('Registerlesung: '+f.READ+'.');
+ const w=r.raw?.split(/\r?\n/).find(l=>l.startsWith('# LAB WALL_US '));if(w){const p=fields(w);if(p.INIT&&p.INIT!=='OK_OR_NOT_REQUESTED')a.push('Initialisierung: '+p.INIT);}
+ if(!r.complete&&!a.length)a.push('Trace nicht vollständig bestätigt. Rohdaten und Firmware-Status prüfen.');
+ return a;
+}
+const api={fields,parse,cold,compare,frameList,markerLayout,diagnosis};if(typeof module==='object'&&module.exports)module.exports=api;else root.PlcTrace=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
