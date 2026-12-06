@@ -4020,10 +4020,56 @@ function createR5RecordVerifier(){
   throw Error('NVM-Recovery: kein bestätigter lesender Zugriff. Kein Power-Cycle ausgeführt. '+(last?.message||''));
   }finally{st.reinitRunning=false;renderStatus();}
  }
- async function connectBridgeChip({autoProbe=false,directI2c=false}={}){
+ // Warm access is read-only: preserve the actual firmware-selected baud and
+ // never manufacture a cold-start/NVM proof. v0.41.6 was hardware-tested
+ // with the standalone rescue tool (UID + CFG_IF, without a new cookie).
+ async function tryWarmPlcAccess(){
+  const port=st.port,session=st.sessionIndex;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.readerAlive&&!st.closing;
+  const attempt={at:new Date().toISOString(),command:'WARM_READ_ONLY',address:'0x6C',requestedBaud:null,effectiveBaud:null,result:'pending',addressProbes:[]};
+  st.bridgePlcAttempts.push(attempt);st.plcAddress=0x6C;
+  try{
+   const cfg=await readRegOnce(0x06,1000);
+   if(!(cfg&4)||((cfg>>8)&0x7E)!==0x6C){attempt.result='not-enabled-or-address-mismatch';return false;}
+   const uid=await readCalibrationUid(readRegOnce);
+   if(!/^[0-9A-F]{12}$/.test(uid)||(parseInt(uid.slice(0,4),16)&0xFFF8)!==0x0020||/^(?:0{8}|F{8})$/.test(uid.slice(4))){attempt.result='identity-unverified';return false;}
+   if(!current())throw Error('Programmer-Sitzung geändert');
+   st.psscRamRecovery=true;st.plcAddressVerified=true;st.plcAddressSource='Warmzugriff: CFG_IF / CRC8';
+   st.bridgeWarmAccess={port,session,uid,cfg,at:Date.now()};
+   attempt.result='access-confirmed';attempt.uid=uid;attempt.cfg=cfg;
+   debugAppend('events',{kind:'plcWarmAccess',uid,cfg,baud:null,nvmWrites:0});
+   logging('PLC-Warmzugriff bestätigt; Firmware-Baudrate bleibt unverändert, kein Kaltstart.');
+   return true;
+  }catch(e){
+   attempt.result='failed';attempt.error=String(e.message||e);
+   // Only a fully terminated sensor-error reply permits fallback. A missing
+   // prompt cannot be treated as a sensor failure or followed by PLC START.
+   if(!current()||!e.adapterReply||!/PLC_(?:NO_VALID_FRAME|BAD_CRC|ADDRESS_MISMATCH|IDENTITY_UNVERIFIED)/.test(e.adapterReply)){
+    if(current()&&!e.adapterReply&&/antwortet nicht auf/i.test(e.message)){st.adapterNoReply=true;st.programmerConfirmed=false;autoReconnectSuppressed=true;cancelAutoReconnect();}
+    throw e;
+   }
+   return false;
+  }
+ }
+ function startRecoveredPlcMonitor(){
+  if(st.port?.transport==='ble'||!st.psscRamRecovery||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.uid?.hex||!/\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return;
+  st.plcRecoveryMonitor={port:st.port,session:st.sessionIndex,uid:st.uid.hex,started:Date.now(),last:0,samples:0,stable:false};
+ }
+ async function monitorRecoveredPlc(){
+  const m=st.plcRecoveryMonitor;
+  if(!m||m.port!==st.port||m.session!==st.sessionIndex||m.uid!==st.uid?.hex||Date.now()-m.last<(m.stable?10000:5000))return false;
+  try{
+   const cfg=await readRegOnce(0x06,1100);
+   if(!(cfg&4)){const e=Error('PLC-Bit im RAM verloren');e.code='RAM_PROFILE_LOST';throw e;}
+   m.last=Date.now();m.samples++;m.cfg=cfg;
+   if(!m.stable&&m.last-m.started>=60000){m.stable=true;debugAppend('events',{kind:'plcRecoveryMonitor',status:'60s-observed',uid:m.uid,samples:m.samples,cfg});logging('PLC-RAM über 60 s beobachtet; keine zusätzliche Wartezeit, kein NVM-Schreiben.');}
+   return true;
+  }catch(e){debugAppend('errors',{kind:'plcRecoveryMonitor',uid:m.uid,samples:m.samples,lastCfg:m.cfg??null,error:e.message});st.plcRecoveryMonitor=null;if(!e.adapterReply&&/antwortet nicht auf/i.test(e.message)){st.adapterNoReply=true;st.programmerConfirmed=false;autoReconnectSuppressed=true;cancelAutoReconnect();}throw e;}
+ }
+ async function connectBridgeChip({autoProbe=false,directI2c=false,forceCold=false}={}){
   st.bridgeRxNote='';
   st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
-  st.bridgePlcAttempts=[];st.bridgeEffectiveBaud=null;
+  st.bridgePlcAttempts=[];st.bridgeEffectiveBaud=null;st.bridgeWarmAccess=null;st.plcRecoveryMonitor=null;st.bridgeR5Access=null;st.psscRamRecovery=false;
   const port=st.port,session=st.sessionIndex;
   // PLC START opens the short NVM startup window on a physically wired
   // VDD load switch (ESP32-C3 GPIO10 / Pro Micro D7). The user must have
@@ -4105,7 +4151,11 @@ function createR5RecordVerifier(){
    }
   };
   let found=false,earlyRecoveryTried=false;
-  if(labVariant?.mode==='recovery'){
+  const warmEligible=!forceCold&&!labVariant&&!owLabBusy&&!demoEnabled&&!hasUnresolvedNvmJournal()&&st.port?.transport!=='ble'&&st.bridgeSinglePin&&st.bridgeBoard==='ESP32-C3 SuperMini'&&/\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+  if(warmEligible)found=await tryWarmPlcAccess();
+  const warm=found;
+  if(found){/* Preserve the current baud; no PLC START. */}
+  else if(labVariant?.mode==='recovery'){
    if(!power||!st.bridgePsscRam)throw Error('Recovery-Variante nicht unterstützt oder VDD-Steuerung fehlt');
    st.psscRamRecovery=true;
    found=await attemptAccess(rates[0],true);
@@ -4155,10 +4205,12 @@ function createR5RecordVerifier(){
    debugAppend('events',detail);logging('PLC-Firmwarezugriff OK, Browser-Erkennung fehlgeschlagen: '+JSON.stringify(detail));
    throw e;
   }
-  if(st.bridgeCalibrationNvm&&power&&st.chip&&st.uid?.hex&&st.port===port&&st.sessionIndex===session){
+  if(warm&&st.bridgeWarmAccess?.uid!==st.uid?.hex){st.chip=false;stopLive();throw Error('UID nach Warmzugriff nicht bestätigt.');}
+  if(!warm&&st.bridgeCalibrationNvm&&power&&st.chip&&st.uid?.hex&&st.port===port&&st.sessionIndex===session){
    st.bridgeColdStart={port,session,uid:st.uid.hex,iface:'plc',method:st.psscRamRecovery?'ram-assisted':'direct-or-cookie'};
    renderStatus();
   }
+  startRecoveredPlcMonitor();
   if(st.psscRamRecovery&&!bridgeColdStartVerified())show('connMsg','Sensor über temporäre One-Wire-Freigabe verbunden. Live-Messung und RAM-Kalibrierung sind bereit; NVM bleibt schreibgeschützt.','success');
  }
 
@@ -5215,7 +5267,7 @@ function createR5RecordVerifier(){
  function markSensorUnavailable(reason){
   if(!st.port||st.closing||!st.chip)return;
   logging('Sensor-Kommunikation abgebrochen: '+reason);
-  st.sensorLost=true;st.chip=false;st.plcAddressVerified=false;st.calibrationPreflight=null;
+  st.sensorLost=true;st.chip=false;st.plcAddressVerified=false;st.calibrationPreflight=null;st.plcRecoveryMonitor=null;st.bridgeWarmAccess=null;
   archiveStopTelemetry();st.mode='usb';st.afe0=null;
   stopLive();
   st.adc=null;st.dsp=null;st.dspError=null;st.dspT=null;st.dspTError=null;st.afe=null;st.afe0=null;st.boot=null;st.regs={};
@@ -5319,7 +5371,7 @@ function createR5RecordVerifier(){
     if(st.adapterKind==='bridge'){
      const ready=await bridgeHello();
      if(!ready)throw Error('USB-Bridge nicht bereit');
-     await connectBridgeChip({directI2c:newCalibrationStart==='bridge-v2-i2c-power'});
+     await connectBridgeChip({directI2c:newCalibrationStart==='bridge-v2-i2c-power',forceCold:!!newCalibrationStart});
     }else await detect();
    }
    if(st.readOnlySensor){
@@ -5441,7 +5493,8 @@ function createR5RecordVerifier(){
     }
    }
    if(st.port===port&&st.chip&&st.uid?.hex&&st.adapterKind==='bridge'&&!owLabBusy&&!hasUnresolvedNvmJournal()){
-    if(background&&port.transport==='ble')logging('BLE-Reconnect: optionale NVM-Anzeigeprofilprüfung zurückgestellt; Digits bis zur nächsten bestätigten NVM-Lesung.');
+    if(st.psscRamRecovery||st.bridgeWarmAccess)logging('PLC-Recovery/Warmzugriff: optionale NVM-Anzeigeprofilprüfung zurückgestellt; Live-Digits sofort, NVM bei Bedarf.');
+    else if(background&&port.transport==='ble')logging('BLE-Reconnect: optionale NVM-Anzeigeprofilprüfung zurückgestellt; Digits bis zur nächsten bestätigten NVM-Lesung.');
     else{
      progress.update('Sensor erkannt · Anzeigeprofil wird geprüft');
      renderStatus();
@@ -5794,6 +5847,7 @@ function createR5RecordVerifier(){
    st.measurementLastChangedAt=Date.now();
   }
   const channel=liveSecondaryIndex++%5;
+  const monitored=channel===4?await monitorRecoveredPlc():false;
   if(channel===4&&st.coldStartAfeRestored&&st.adapterKind==='ssp3'&&st.iface==='plc'){
    if(await readReg(R_AFE,1350)===0){
     const error=Error('Sensorneustart erkannt: CFG_AFE1 ist wieder 0x0000');
@@ -5815,7 +5869,7 @@ function createR5RecordVerifier(){
     // DSP_T already includes the chip temperature calibration coefficients.
     st.dspT={raw:P.sign16(await readSecondary(0x2E)),time:Date.now()};
     st.dspTError=null;renderStatus();
-   }else if(channel===4){
+   }else if(channel===4&&!monitored){
     // Probe read-only temperature settings, one register per idle secondary
     // slot; never write or reconfigure the chip during live monitoring.
     const required=[0x1E,0x04,...CAL.factoryTemperatureAddresses,...CAL.programmedTemperatureAddresses];
@@ -5872,7 +5926,7 @@ function createR5RecordVerifier(){
     logging('ADC_S-Livefehler ('+st.consecutiveErrors+', Versuch '+st.liveReadAttempts+'): '+st.liveLastError);
     // One failure may be transient; two consecutive missing primary ADC replies
     // invalidate chip presence. Keep the SSP3 USB port open for manual recovery.
-    if((st.consecutiveErrors>=2||e.code==='RAM_PROFILE_LOST')&&!st.writing&&!st.calTask&&!st.nvmWorking&&!st.powerCycleRunning){
+    if((st.consecutiveErrors>=2||e.code==='RAM_PROFILE_LOST'||st.adapterNoReply)&&!st.writing&&!st.calTask&&!st.nvmWorking&&!st.powerCycleRunning){
      const resume=st.adapterKind==='ssp3'&&st.iface==='plc'&&st.uid?.hex&&
       st.uid.hex===lsGet('ssp3-auto-ram-uid')&&!st.manualLivePause;
      markSensorUnavailable(st.liveLastError);
@@ -8755,7 +8809,7 @@ function createR5RecordVerifier(){
   const log={
    tool:'ELMOS E703.11 – USB/PLC Startdiagnose',version:document.body.dataset.appVersion||'unbekannt',at:new Date().toISOString(),
    connectionSettings:{adapter:st.adapterKind,interface:st.iface,usbBaud:Number($('baud').value),preferredPlcBaud:Number($('plcBaud').value),
-    effectivePlcBaud:st.bridgeEffectiveBaud??null,automaticPlcFallback:st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc',
+    effectivePlcBaud:st.bridgeEffectiveBaud??null,warmAccess:st.bridgeWarmAccess?{uid:st.bridgeWarmAccess.uid,cfg:st.bridgeWarmAccess.cfg,at:st.bridgeWarmAccess.at}:null,plcRecoveryMonitor:st.plcRecoveryMonitor?{uid:st.plcRecoveryMonitor.uid,samples:st.plcRecoveryMonitor.samples,stable:st.plcRecoveryMonitor.stable,cfg:st.plcRecoveryMonitor.cfg??null,started:st.plcRecoveryMonitor.started,last:st.plcRecoveryMonitor.last}:null,automaticPlcFallback:st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc',
     powerSwitchCheckbox:$('plcPowerCycle').checked,powerSwitchActive:!!st.sensorPowerEnabled,
     powerPin:st.bridgeBoard==='ESP32-C3 SuperMini'?'GPIO10':st.bridgeBoard==='Arduino Pro Micro'?'D7':null,
     physicalVddVerified:null,oneWireSinglePin:$('plcGpio4Mode').checked,oneWirePinMode:st.bridgeSinglePin?'GPIO4':'SPLIT',
