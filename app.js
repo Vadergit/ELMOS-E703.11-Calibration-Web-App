@@ -2740,7 +2740,7 @@ if(typeof document!=='undefined') (function UI(){
   btn.disabled=!!nvmSessionBetaReason();
   if($('nvmSessionNormalize'))$('nvmSessionNormalize').disabled=btn.disabled||!bridgeColdStartVerified()||shouldConfirmPageLeave(st)||!!storedCalibrationCheckpoint(st.uid?.hex);
   if($('nvmSessionArmProbe'))$('nvmSessionArmProbe').disabled=btn.disabled||!bridgeColdStartVerified()||!st.bridgeUserNvm||shouldConfirmPageLeave(st)||st.bridgeColdStart?.first===true;
-  if(!nvmSessionBetaSupported()){status.textContent='Beta: ESP32-C3 über USB, Firmware v0.41 / v0.41.3.';return;}
+  if(!nvmSessionBetaSupported()){status.textContent='Beta: ESP32-C3 über USB, Firmware v0.41 / v0.41.3 / v0.41.4.';return;}
   const normalized=st.nvmSessionNormalized;if(normalized&&normalized.port===st.port&&normalized.session===st.sessionIndex&&normalized.uid===st.uid?.hex&&normalized.words===st.nvmBackup&&hasCurrentNvmBackup()&&!st.calpoints.length&&!st.calStaged){status.textContent='Letzte RAM-Ausgangszustandsprüfung · '+normalized.result.applied.length+' Register übernommen · ADC_S-Status und Registerlesung bestätigt (keine physische Messung).';}
   const p=st.nvmSessionAudit;
   if(p&&p.port===st.port&&p.session===st.sessionIndex&&p.uid===st.uid?.hex&&p.words===st.nvmBackup&&hasCurrentNvmBackup()){
@@ -3539,7 +3539,7 @@ if(typeof document!=='undefined') (function UI(){
   if(autoSearch===true){
    const frame=$('sscRecoveryFrame');
    smartR5AutoSearch={port:st.port,session:st.sessionIndex,expires:Date.now()+30000};
-   frame.src='recovery.html?embedded=1&v=0.7.428-smart-auto';
+   frame.src='recovery.html?embedded=1&v=0.7.429-smart-auto';
   }
   $('smartTroubleshooterDialog').close();
   return true;
@@ -3625,7 +3625,7 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=0.7.428" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=0.7.429" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
