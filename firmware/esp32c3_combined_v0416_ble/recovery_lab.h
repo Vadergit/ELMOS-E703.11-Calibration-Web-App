@@ -256,7 +256,13 @@ static bool sendRecordUntilAck(const char *kind,unsigned index,const char *recor
     }
     if(int32_t(millis()-nextNotice)>=0){
       // Leading newline re-synchronizes after a truncated USB line.
-      ble::out.printf("\r\n%s %s %04X\r\n",kind,record,unsigned(crc));
+      char wire[300];int length=snprintf(wire,sizeof(wire),"\r\n%s %s %04X\r\n",kind,record,unsigned(crc));
+      if(length<0||size_t(length)>=sizeof(wire)){stopRequested=true;return false;}
+      for(size_t pos=0;pos<size_t(length);){
+        const size_t chunk=min(size_t(32),size_t(length)-pos);
+        if(ble::out.write(reinterpret_cast<const uint8_t*>(wire+pos),chunk)!=chunk){stopRequested=true;return false;}
+        pos+=chunk;delay(2);
+      }
       if(ble::out.boundedFailed){stopRequested=true;return false;}
       ble::out.drainRecoveryUsb();
       nextNotice=millis()+250;
