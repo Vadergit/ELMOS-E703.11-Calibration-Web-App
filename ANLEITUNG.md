@@ -1,12 +1,24 @@
 # Bedienungsanleitung – ELMOS E703.11
 
-**Aktueller Dokumentationsstand v0.7.77** · Kalibrierassistent · Die anschliessenden älteren Versionsabschnitte bleiben als Funktionshistorie erhalten.
+**Aktueller Dokumentationsstand v0.7.426 · 06.12.2026** · Kalibrierassistent · Die anschliessenden älteren Versionsabschnitte bleiben als Funktionshistorie erhalten.
 
 **[Web-App öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/)** · **[Projektübersicht](README.md)** · **[Test / Logging](TEST_LOGGING.md)** · **[Archiv](ARCHIV_NACHMESSUNG.md)** · **[Config-Dateien & EEPROM Viewer](CONFIG_DATEIEN.md)** · **[Testbericht](TESTBERICHT.md)**
 
-Diese Anleitung beschreibt die derzeitige Benutzeroberfläche der browserbasierten App für den **ELMOS E703.11** mit **SSP3-Eval-Board**. Ziel ist ein geführter Abgleich mit möglichst wenig Vorwissen und optionalen Expertenfunktionen.
+Diese Anleitung beschreibt die derzeitige Benutzeroberfläche der browserbasierten App für den **ELMOS E703.11** mit **SSP3-Eval-Board, ESP32-C3 SuperMini oder Arduino Pro Micro**. Ziel ist ein geführter Abgleich mit möglichst wenig Vorwissen und optionalen Expertenfunktionen.
 
 > **Laborprototyp, keine Produktionsfreigabe.** Der vollständige Kalibrier- und NVM-Schreibablauf wurde noch nicht am realen E703.11 als Gesamtsystem validiert. Permanente Änderungen zunächst nur an einem entbehrlichen Testchip erproben.
+
+## Aktueller Schnellablauf (v0.7.426)
+
+1. App öffnen; Geführt ist Standard, die gewählte Ansicht bleibt gespeichert. Adapter automatisch erkennen oder manuell auswählen. ESP32-C3 v0.41 unterstützt USB und BLE.
+2. Sensor verbinden und UID-/CRC-geprüftes Original-NVM bestätigen. Aufgabe auswählen.
+3. Neuer Abgleich: 0–100 % sind voreingestellt. Negative Bereiche direkt in den Referenzgrenzen eintragen. Auto-AFE: Pmin → Pmax → Pmin; bei bipolarem Bereich DSP-Prüfung am Referenznullpunkt.
+4. Messpunkte erfassen, DSP berechnen und RAM prüfen, unabhängige Prüfung durchführen. Ausgang berechnen, prüfen und vormerken; NVM erst nach expliziter Freigabe schreiben.
+5. EEPROM Viewer: kompakte Übersicht, «Bearbeitung freigeben», Werte anklicken, RAM und NVM separat lesen oder schreiben. Im geführten Modus keine klassische Seitenleiste. Home kehrt sicher zur Aufgabenauswahl zurück.
+6. Bei Kommunikationsverlust aktiv «Sensor neu initialisieren», bei angebotener geführter Problemlösung den Ablauf nutzen. R5-Suche kann nach Zustimmung automatisch folgen, die permanente Reparatur bleibt separat freigabepflichtig. Recovery-Stand sichern, wenn angeboten.
+7. Startlog exportieren: Der Dateiname und das JSON enthalten seit v0.7.425 den bestätigten Programmer bzw. UNKNOWN ohne bestätigte Erkennung.
+
+Das [aktuelle Wiki](wiki.html) enthält die ausführlichen Bedienartikel. Die nachfolgenden älteren Versionsabschnitte bleiben als Funktionshistorie erhalten.
 
 ## Verbindung und NVM-Freigabe ohne Neustart erneut prüfen (ab v0.7.136)
 
@@ -32,7 +44,7 @@ Beim originalen SSP3 kann ein E703.11 über eine bestätigte PSSC-/Magic-Cookie-
 
 «One Wire only» ist keine allgemeine alternative Ausgangsskalierung und aktiviert permanentes One-Wire nicht nachträglich. Diese Option wird nur anerkannt, wenn sie im Original-NVM bereits aktiv ist.
 
-## Aktuelle Bedienung – v0.7.77
+## Historischer Bedienstand – v0.7.77
 
 ### Kompakte Einstellungen (v0.7.77)
 
@@ -209,7 +221,7 @@ Die Änderungsliste, das separate Leseprotokoll und die Kontrolle nach einem phy
 
 ## 9. EEPROM Viewer (eigener Reiter, unabhängig vom Kalibrierablauf)
 
-Der zusätzliche Reiter **EEPROM Viewer** ist jederzeit erreichbar und gehört nicht zu den sieben Kalibrierschritten. Er zeigt eine **nur lesbare 64-Wort-Tabelle** mit den PSSC-ähnlichen Spalten **Adresse, Bitfield, Data Hex, Data, Schutz**.
+Der zusätzliche Reiter **EEPROM Viewer** ist jederzeit erreichbar und gehört nicht zu den sieben Kalibrierschritten. Er zeigt eine **nur lesbare 64-Wort-Rohdatentabelle** (die separate Parameterübersicht bietet seit v0.7.422 einen freigabepflichtigen Editor) mit den PSSC-ähnlichen Spalten **Adresse, Bitfield, Data Hex, Data, Schutz**.
 
 - **EEPROM lesen (64 Wörter):** Benötigt einen verbundenen Sensor; die App verwendet den vorhandenen Wartungs-Leseweg und prüft CRC8/CRC16.
 - **In EEPROM-Wörtern suchen:** Nach Wortadresse, Bitfield-Name, Wert oder Schutzstatus filtern.
