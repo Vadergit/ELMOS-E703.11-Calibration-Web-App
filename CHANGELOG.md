@@ -1,3 +1,8 @@
+## v0.7.429 – V41.4 in geführter Problemlösung (06.12.2026)
+
+- Zweite Firmwareprüfung im Smart-USB-Dialog akzeptiert V41.4 nur mit bestätigter R5_PACED_USB_V1-Fähigkeit und den bestehenden PLC-Fähigkeiten. Firmwareanzeige und Cache-Version korrigiert. V41.3 bleibt exklusiv für den GPIO4-Handshake-Trace; NVM-Sperre unverändert. Keine neue Firmware nötig.
+- Regressionstest mit V41.4-Versionsantwort und fehlenden/falschen Fähigkeiten. Hardware-R5-Test weiterhin ausstehend.
+
 ## v0.7.428 – R5 USB-Schrittbestätigung (06.12.2026)
 
 - Experimentelle Firmware v0.41.4 auf V41-Basis: R5-Suche meldet Profilbeginn, Ergebnis und Schrittbestätigung, wartet maximal 8 s auf Host-ACK; begrenzte USB-Pufferprüfung und keine blockierende Flush-Anforderung im Suchpfad. Normale Firmwarepfade und elektrische Startprofile unverändert. Die Ursache des Stillstands ist noch nicht hardwarebestätigt.
