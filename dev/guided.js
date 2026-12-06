@@ -128,6 +128,7 @@ const ELMOS_GUIDED=(()=>{
     '<div class="gw-alert">Für den Sensorbrücken-Rechner und das Archiv ist keine Sensorverbindung erforderlich. Für den geführten Sensorabgleich muss zuerst der Chip über USB erkannt werden.</div></div>'+
     '<div id="gwPage1" class="gw-page" hidden><div class="gw-preset-grid">'+
     '<button class="gw-preset" data-gw-preset="quick"><strong>Schnell</strong><small>0–100 % · 2 Druckpunkte, ohne Temperaturkorrektur.</small></button>'+
+    '<button class="gw-preset" data-gw-preset="differential"><strong>Differenzdruck</strong><small>−100 bis +100 mbar · 2 Druckpunkte, Nullpunktprüfung · Bereich anpassbar.</small></button>'+
     '<button class="gw-preset" data-gw-preset="tk0"><strong>TK0 · 3 Punkte</strong><small>Nullpunkt-Temperaturgang und Druckspanne · ohne TKE.</small></button>'+
      '<button class="gw-preset" data-gw-preset="tke"><strong>TK0 + TKE · 4 Punkte</strong><small>Nullpunkt und Empfindlichkeit temperaturabhängig kalibrieren.</small></button>'+
      '<button class="gw-preset" data-gw-preset="temperature"><strong>Mit Temperatur</strong><small>0–100 % · 2 Druckpunkte × 3 Temperaturstufen.</small></button>'+
@@ -142,7 +143,7 @@ const ELMOS_GUIDED=(()=>{
    `<div id="gwPage2" class="gw-page gw-setup-page" hidden>
     <div class="gw-columns gw-setup-grid">
      <section class="gw-tile gw-setup-tile">
-      <div class="gw-section-head"><div><h3>Druckbereich und Messung</h3><p>Standardpreset 0–100 % · anpassbar</p></div></div>
+      <div class="gw-section-head"><div><h3>Druckbereich und Messung</h3><p>Unterer und oberer physikalischer Druck · negative Werte möglich</p></div></div>
       <div class="gw-fields gw-setup-pressure" id="gwSensorFields"></div>
      </section>
      <section class="gw-tile gw-setup-tile">
@@ -397,7 +398,7 @@ const ELMOS_GUIDED=(()=>{
   const rangeChanged=String($('pmin').value)!==String(p.pmin)||
    String($('pmax').value)!==String(p.pmax)||$('calUnit').value!==p.unit;
   if(rangeChanged&&(state().points||[]).length){
-   if(!window.confirm('Das Preset stellt den Druckbereich auf 0–100 % um. Bereits erfasste Messpunkte werden verworfen. Fortfahren?'))return;
+   if(!window.confirm('Das Preset ändert den Druckbereich auf '+p.pmin+' bis '+p.pmax+' '+p.unit+'. Bereits erfasste Messpunkte werden verworfen. Fortfahren?'))return;
   }
   if(rangeChanged){
    fieldValue('calUnit',p.unit);
@@ -477,7 +478,8 @@ const ELMOS_GUIDED=(()=>{
    $('gwPlanPreview').innerHTML='<strong>'+candidate.pCount+' Druckpunkte'+(candidate.tCount>1?' / '+candidate.tCount+' Temperaturstufen':'')+' · '+candidate.total+' Messungen</strong><p>'+(candidate.fitMode==='tk0'?'TK0 ohne TKE · 3 Koeffizienten':'Druckpolynom '+candidate.orderS+'. Ordnung'+(candidate.tempComp?' · Temperaturpolynom '+candidate.orderT+'. Ordnung':' · ohne Temperaturkorrektur'))+' · '+candidate.samples+' Samples je Messung</p><div class="gw-matrix">'+tags+'</div>';
    $('gwPlanPreview').className='gw-summary';
    const setup=$('gwSetupPreview');
-   if(setup)setup.textContent='Geplant: '+candidate.total+' Messungen · '+candidate.pmin+'–'+candidate.pmax+' '+candidate.unit+(candidate.tCount>1?' · Temperatur '+candidate.temperatures.join(' / ')+' °C':'');
+   const zeroNote=candidate.bipolar?' · Physikalischer Nullpunkt: 0 '+candidate.unit+' = '+Number(candidate.zeroPercent.toFixed(4))+' % FS · DSP-Prüfung bei 0 '+candidate.unit+' vorgesehen.':'';
+   if(setup)setup.textContent='Geplant: '+candidate.total+' Messungen · '+candidate.pmin+' bis '+candidate.pmax+' '+candidate.unit+(candidate.tCount>1?' · Temperatur '+candidate.temperatures.join(' / ')+' °C':'')+zeroNote;
    msg('');
   }catch(e){
    plan=null;$('gwPlanPreview').textContent=e.message;$('gwPlanPreview').className='gw-alert error';
@@ -485,7 +487,7 @@ const ELMOS_GUIDED=(()=>{
   syncTemperaturePresentation();
   document.querySelectorAll('[data-gw-preset]').forEach(btn=>{
    const p=ELMOS_GUIDED_PLAN.presets[btn.dataset.gwPreset];
-   btn.setAttribute('aria-pressed',String(p.pCount===pCount&&p.tCount===tCount&&p.complex===advanced&&(p.fitMode||'full')===(plan?.fitMode||'full')));
+   btn.setAttribute('aria-pressed',String(p.pCount===pCount&&p.tCount===tCount&&p.complex===advanced&&(p.fitMode||'full')===(plan?.fitMode||'full')&&(btn.dataset.gwPreset==='differential'?plan?.bipolar===true:!plan?.bipolar)));
   });
  }
  function fieldValue(id,value,event='change'){
@@ -551,10 +553,10 @@ const ELMOS_GUIDED=(()=>{
   }
   seriesPointFields=null;
   fieldValue('calVerifyCount',1);
-  // A newly applied matrix always starts at the midpoint in its own pressure unit.
+  // For a bipolar physical range, independently verify zero pressure, not the midpoint.
   // Re-entering the same matrix returns above, so manual verification edits stay intact.
-  const midpoint=p.pmin+(p.pmax-p.pmin)/2;
-  if(Number.isFinite(midpoint))fieldValue('calVerifyPressure',Number(midpoint.toPrecision(12)),'input');
+  const verificationPressure=p.verificationPressure;
+  if(Number.isFinite(verificationPressure))fieldValue('calVerifyPressure',Number(verificationPressure.toPrecision(12)),'input');
   signature=nextSignature;captureHighFirst=false;selectedPoint=0;plan=p;latestCapture=null;lastCaptureRenderKey=null;
   return p;
  }

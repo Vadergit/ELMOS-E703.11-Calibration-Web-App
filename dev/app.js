@@ -2985,6 +2985,12 @@ if(typeof document!=='undefined') (function UI(){
   $('pointLoDisplay').textContent=Number.isFinite(lo)?lo+' '+unit:'—';
   $('pointHiDisplay').textContent=Number.isFinite(hi)?hi+' '+unit:'—';
   $('customUnitLabel').hidden=$('calUnit').value!=='custom';
+  const note=$('calBipolarHint');
+  if(note){
+   const reference=Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo&&Number.isFinite(hi-lo)?ELMOS_GUIDED_PLAN.pressureReference(lo,hi,$('calUnit').value):null;
+   note.hidden=!reference?.bipolar;
+   note.textContent=reference?.bipolar?'Physikalischer Nullpunkt: 0 '+unit+' = '+Number(reference.zeroPercent.toFixed(4))+' % der Messspanne. DSP-Prüfung bei 0 '+unit+' empfohlen.':'';
+  }
   renderCalPoints();renderCalibrationPlan();renderLiveOverview();
  }
  function step(n){
@@ -3023,8 +3029,8 @@ if(typeof document!=='undefined') (function UI(){
   invalidateCalculation('Referenzbereich oder Einheit geändert. Bitte die Messpunkte neu aufnehmen.');
   const pmin=Number($('pmin').value),pmax=Number($('pmax').value);
   if(Number.isFinite(pmin)&&Number.isFinite(pmax)&&pmax>pmin){
-   const m=(pmin+pmax)/2;
-   for(const id of ['ptest','calVerifyPressure'])$(id).value=m;
+   const m=Number.isFinite(pmax-pmin)?ELMOS_GUIDED_PLAN.pressureReference(pmin,pmax,$('calUnit').value).verificationPressure:null;
+   if(Number.isFinite(m))for(const id of ['ptest','calVerifyPressure'])$(id).value=m;
   }
   for(let k=1;k<=8;k++)$('calExtra'+k+'Pressure').dataset.userEdited='';
   fillIntermediateReferences();refreshUnitLabels()

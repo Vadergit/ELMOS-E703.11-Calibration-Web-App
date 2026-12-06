@@ -37,6 +37,12 @@ jobs:
         run: |
           node --check beta-runtime/app.js
           node --test tests/programmer-auto-detection.test.cjs
+      - name: Check DEV differential pressure
+        run: |
+          node --check dev/guided-plan.js
+          node --check dev/guided.js
+          node --check dev/app.js
+          node --test tests/dev-differential-pressure.test.cjs
       - name: Run feature flag registry tests
         run: node --test tests/feature-flags.test.cjs
       - name: Run sensor-ID input and format regression

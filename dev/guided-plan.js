@@ -10,8 +10,16 @@ const ELMOS_GUIDED_PLAN=(()=>{
   temperature:{label:'Mit Temperatur',pCount:2,tCount:3,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true},
    tk0:{label:'TK0 · 3 Punkte',pCount:2,tCount:2,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true,fitMode:'tk0',temperatures:[25,75]},
    tke:{label:'TK0 + TKE · 4 Punkte',pCount:2,tCount:2,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true,fitMode:'full',temperatures:[25,75]},
+  differential:{label:'Differenzdruck',pCount:2,tCount:1,pmin:-100,pmax:100,unit:'mbar',complex:false,tempComp:false},
   custom:{label:'Individuell',pCount:3,tCount:2,pmin:0,pmax:100,unit:'%',complex:true,tempComp:true}
  });
+ // The physical zero is distinct from 0 % FS. Percent mode remains normalized.
+ function pressureReference(min,max,unit){
+  if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min||!Number.isFinite(max-min))throw Error('Druckbereich ungültig');
+  const bipolar=unit!=='%'&&min<0&&max>0;
+  return {bipolar,zeroPercent:bipolar?100*(-min)/(max-min):null,
+   verificationPressure:bipolar?0:min+(max-min)/2};
+ }
  function create(spec={}){
   const pCount=Number(spec.pCount??2),tCount=Number(spec.tCount??1),pmin=number(spec.pmin??0,'Unterer Druck'),pmax=number(spec.pmax??100,'Oberer Druck');
    const fitMode=spec.fitMode??'full';
@@ -52,7 +60,7 @@ const ELMOS_GUIDED_PLAN=(()=>{
   if(!Number.isInteger(outputLimit)||outputLimit<1000||outputLimit>32000)throw Error('DSP-Zielbereich zwischen ±1’000 und ±32’000 Digits wählen');
   const unit=String(spec.unit??'%');
   if(!['bar','mbar','kPa','psi','%','custom'].includes(unit))throw Error('Ungültige Druckeinheit');
-  return Object.freeze({pCount,tCount,total:points.length,pmin,pmax,unit,
+  return Object.freeze({pCount,tCount,total:points.length,pmin,pmax,unit,...pressureReference(pmin,pmax,unit),
    tempComp:requestedT>0,fitMode,temperatures,pressureValues,orderS:requestedS,orderT:requestedT,
    samples:n,outputLimit,points:Object.freeze(points)});
  }
@@ -192,6 +200,6 @@ const ELMOS_GUIDED_PLAN=(()=>{
   const verified=!!(s.nvmDone&&s.postBootVerified&&s.chip);
   return {verified,showRestart:!verified,status:verified?'NVM und Kaltstartprüfung erfolgreich.':s.nvmDone?'NVM gespeichert. Kaltstartprüfung ausstehend.':'NVM-Schreibbestätigung fehlt. Keine Hardwarefreigabe.',warning:verified?'Elektrischen Ausgang vor Freigabe extern messen.':'Kaltstart bestätigen und Ausgang extern messen.'};
  }
- return {create,presets,guidedCaptureOrder,captureReferenceDisplay,captureDelta,captureSpans,summarizeSpans,sortReferences,fixedFitModel,verificationPlot,verificationSeriesPlot,skipsPostBoot,finishPresentation};
+ return {create,presets,pressureReference,guidedCaptureOrder,captureReferenceDisplay,captureDelta,captureSpans,summarizeSpans,sortReferences,fixedFitModel,verificationPlot,verificationSeriesPlot,skipsPostBoot,finishPresentation};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_GUIDED_PLAN;
