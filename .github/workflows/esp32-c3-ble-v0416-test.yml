@@ -6,6 +6,9 @@ on:
       - 'firmware/esp32c3_combined_v0416_ble/**'
       - '.github/workflows/esp32-c3-ble-v0416-test.yml'
   workflow_dispatch:
+concurrency:
+  group: esp32-c3-v0416-release-main
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -45,7 +48,7 @@ jobs:
           strings build/flash/application.bin | grep -F 'R5_RECORDS_CRC_V1'
           strings build/flash/application.bin | grep -F 'R5_USB_DRAIN_V1'
           strings build/flash/application.bin | grep -F 'R5_USB_DRAIN=1'
-          echo '{"name":"ELMOS ESP32-C3 R5 RECORD TEST","version":"0.41.6","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}' > build/flash/manifest.json
+          echo '{"name":"ELMOS ESP32-C3 R5 RECORD TEST","version":"0.41.6","r5_record_protocol":"crc16-final-v1","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}' > build/flash/manifest.json
           (cd build/flash && sha256sum *.bin manifest.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
@@ -54,6 +57,10 @@ jobs:
       - name: Publish verified test binaries
         run: |
           set -euo pipefail
+          git fetch origin main
+          # Never publish an older candidate under the same version.
+          git diff --exit-code "$GITHUB_SHA" origin/main -- firmware/esp32c3_combined_v0416_ble .github/workflows/esp32-c3-ble-v0416-test.yml firmware/libraries
+          git reset --hard origin/main
           for prefix in . dev dev/ble; do
             dest="$prefix/firmware/releases/esp32-c3/v0.41.6-r5-records"
             mkdir -p "$dest"
@@ -65,6 +72,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if ! git diff --cached --quiet; then
             git commit -m "release: publish verified ESP32-C3 v0.41.6 BLE test"
-            git pull --rebase origin main
             git push origin HEAD:main
           fi
