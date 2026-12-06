@@ -5,7 +5,7 @@ const html=read('recovery.html'),app=read('app.js'),installer=read('programmer-i
 const fw=read('firmware/esp32c3_combined_v0414_ble/recovery_lab.h'),transport=read('firmware/esp32c3_combined_v0414_ble/ble_transport.h');
 const ackCode=html.slice(html.indexOf("if(line.startsWith('R5_PACED_USB=1 ')",html.indexOf('function onLine')),html.indexOf("if((m=line.match(/^RECOVERED UID=",html.indexOf('function onLine')));
 function scenario(extra={}){
- const ctx={adapterVersion:'0.41.4',r5Paced:false,lastTrialBegin:0,lastAckTrial:0,trial:0,lines:[],cancelRequestedAt:0,writeSent:false,unsafe:false,Date,sent:[],cancelSearch:()=>{},setStatus:()=>{},scheduleLog:()=>{},...extra};
+ const ctx={recordVerifier:null,adapterVersion:'0.41.4',r5Paced:false,lastTrialBegin:0,lastAckTrial:0,trial:0,lines:[],cancelRequestedAt:0,writeSent:false,unsafe:false,Date,sent:[],cancelSearch:()=>{},setStatus:()=>{},scheduleLog:()=>{},...extra};
  ctx.send=async c=>ctx.sent.push(c);vm.createContext(ctx);vm.runInContext('function feed(line){let m;'+ackCode+'}',ctx);return ctx;
 }
 test('ACK only once for the current profile and only with paced firmware',()=>{
@@ -89,4 +89,46 @@ test('V41.5 terminal count is authoritative even when trial detail lines are mis
  const e=evidence(raw);assert.equal(e.terminal.trials,71);assert.equal(e.startedProfiles,71);assert.equal(e.completeDetailProfiles,31);assert.equal(e.ackSentProfiles,71);assert.equal(e.missingDetailProfiles.length,40);
  assert.equal(evidence(raw.slice(0,-1)).terminal,null);
  assert.match(html,/Startversuche \(Firmware-Abschluss\)/);
+});
+
+function recordFactory(source){
+ const a=source.indexOf('function createR5RecordVerifier(){'),b=source.indexOf('\n}',a)+2;
+ assert.ok(a>=0&&b>a);
+ return new Function(source.slice(a,b)+';return createR5RecordVerifier')();
+}
+test('CRC protocol rejects damaged, missing, wrong-session and conflicting records and accepts retries',()=>{
+ const factory=recordFactory(html),parent=recordFactory(app),r=factory(),p=parent();
+ assert.equal(r.crc('123456789'),'29B1');
+ const wire=(kind,fields)=>kind+' '+fields.join(',')+' '+r.crc(fields.join(','));
+ const profile=(n,session=42,rate=125000)=>[session,n,rate,100,500,50,0,0,27654,0,0,2500,1,0,0,0,0,0,0,0,0,0,0,0];
+ const one=wire('R5_DATA',profile(1)),two=wire('R5_DATA',profile(2));
+ assert.equal(r.ingest(two),null);assert.equal(r.ingest(one.slice(0,-1)),null);
+ assert.equal(r.ingest(one.replace('125000','125001')),null);
+ assert.equal(r.ingest(one).ack,p.ingest(one).ack);
+ assert.equal(r.ingest(one).ack,p.ingest(one).ack);
+ assert.equal(r.ingest(wire('R5_DATA',profile(2,43))),null);
+ assert.equal(r.ingest(two).n,2);
+ assert.equal(r.ingest(wire('R5_DATA',profile(2,42,25000))),null);
+ assert.equal(r.evidence().conflict,true);
+});
+test('full 71 CRC-verified records and matched final summary required',()=>{
+ const r=recordFactory(html)(),wire=(kind,v)=>kind+' '+v.join(',')+' '+r.crc(v.join(','));
+ for(let n=1;n<=71;n++)assert.equal(r.ingest(wire('R5_DATA',[42,n,125000,100,500,50,0,0,27654,0,0,2500,1,0,0,0,0,0,0,0,0,0,0,0])).n,n);
+ const terminal={result:'NO_VERIFIED_UID',trials:71,crcValidReads:0,crcErrors:0,readsWithEdges:0};
+ assert.equal(r.evidence(terminal).complete,false);
+ const final=wire('R5_FINAL',[42,71,71,0,0,0,0]);
+ assert.equal(r.ingest(final).n,0);
+ assert.equal(r.evidence(terminal).complete,true);
+ assert.equal(r.evidence({...terminal,trials:70}).complete,false);
+ assert.equal(r.evidence({...terminal,result:'HOST_ACK_TIMEOUT'}).complete,false);
+ assert.equal(r.hasAck('R5_ACK 42 1 FFFF'),false);
+ assert.equal(r.evidence(terminal).profiles.length,71);
+});
+test('V41.6 repair and legacy ACK remain disabled at the host and firmware',()=>{
+ const h=read('firmware/esp32c3_combined_v0416_ble/recovery_lab.h');
+ assert.match(h,/RECOVERY_BLOCKED V41.6_DIAGNOSTIC_ONLY/);
+ assert.ok(app.includes("lease.recordMode&&(command==='+'||command.startsWith('REPAIR '))"));
+ assert.match(html,/if\(adapterVersion==='0.41.6'\|\|phase!==/);
+ assert.match(h,/if\(!sendRecordUntilAck\("R5_DATA",trials,record\)\)return false/);
+ assert.match(h,/sendRecordUntilAck\("R5_FINAL",0,finalRecord\)/);
 });
