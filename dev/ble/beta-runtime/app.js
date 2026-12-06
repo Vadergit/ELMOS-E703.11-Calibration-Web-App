@@ -4232,6 +4232,7 @@ if(typeof document!=='undefined') (function UI(){
    await firmware();
    if(!demoEnabled&&!programmerHandshakeMatches(st.adapterKind,st.programmerFamily,st.bridgeBoard,debugTrace.versionReply?.raw))throw Error('Programmer-Firmware passt nicht zur USB-Kennung oder Auswahl. Sensorzugriff gesperrt.');
    st.programmerConfirmed=true;
+  debugTrace.startupLogProgrammer={confirmed:true,demo:!!demoEnabled,adapter:st.adapterKind,board:st.bridgeBoard||null,transport:demoEnabled?'demo':port.transport==='ble'?'ble':'usb'};
    if(!demoEnabled){const transport=port.transport==='ble'?'ble':'usb';lsSet(transportPreferenceKey,transport);if(transport==='ble')lsSet(bleRememberKey,port.device.id);else lsSet(bleRememberKey,'');}
    if(!demoEnabled){lsSet('elmos-adapter-type-v1',st.adapterKind);logging('Programmer bestätigt: '+(st.bridgeBoard||'ELMOS SSP3')+' · '+st.iface);}
    progress?.update('Adapter-Firmware erkannt · Schnittstelle wird vorbereitet');
@@ -6840,7 +6841,10 @@ if(typeof document!=='undefined') (function UI(){
  }
 
  $('fullDebugExport')?.addEventListener('click',exportFullDebug);
+ function logProgrammerToken(p){if(p?.demo)return 'DEMO';if(!p?.confirmed)return 'UNKNOWN';if(p.adapter==='ssp3')return 'SSP3';if(p.adapter==='bridge'&&p.board==='ESP32-C3 SuperMini')return 'ESP32-C3';if(p.adapter==='bridge'&&p.board==='Arduino Pro Micro')return 'PRO-MICRO';return 'UNKNOWN';}
  $('plcStartupLogExport').addEventListener('click',()=>{
+  const programmer=debugTrace.startupLogProgrammer||{confirmed:false,demo:!!demoEnabled,adapter:null,board:null,transport:null};
+  const programmerToken=logProgrammerToken(programmer);
   const log={
    tool:'ELMOS E703.11 – USB/PLC Startdiagnose',version:document.body.dataset.appVersion||'unbekannt',at:new Date().toISOString(),
    connectionSettings:{adapter:st.adapterKind,interface:st.iface,usbBaud:Number($('baud').value),preferredPlcBaud:Number($('plcBaud').value),
@@ -6870,7 +6874,8 @@ if(typeof document!=='undefined') (function UI(){
     log:st.log.slice(-500),
    note:'Web-App-Befehle und PLC-Verbindungsdiagnose. Export ist rein lesend; vorausgegangene Start-/Recovery-Befehle können temporäres RAM verändert haben. VDD und Startfenster nötigenfalls mit Oszilloskop oder gesichertem Original-NVM prüfen.'
   };
-  download('E70311_SSP3_Web_Log_'+Date.now()+'.json',JSON.stringify(log,null,2));
+  log.programmer={...programmer,token:programmerToken};
+  download('E70311_'+programmerToken+'_Web_Log_'+Date.now()+'.json',JSON.stringify(log,null,2));
   $('plcStartupState').textContent='Web-App-Protokoll gespeichert. Für die fehlende Initialisierung wird auch die Befehlsfolge der Originalsoftware benötigt.';
  });
  $('expertMode').addEventListener('change',renderStatus);
