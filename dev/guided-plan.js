@@ -10,13 +10,12 @@ const ELMOS_GUIDED_PLAN=(()=>{
   temperature:{label:'Mit Temperatur',pCount:2,tCount:3,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true},
    tk0:{label:'TK0 · 3 Punkte',pCount:2,tCount:2,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true,fitMode:'tk0',temperatures:[25,75]},
    tke:{label:'TK0 + TKE · 4 Punkte',pCount:2,tCount:2,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true,fitMode:'full',temperatures:[25,75]},
-  differential:{label:'Differenzdruck',pCount:2,tCount:1,pmin:-100,pmax:100,unit:'mbar',complex:false,tempComp:false},
   custom:{label:'Individuell',pCount:3,tCount:2,pmin:0,pmax:100,unit:'%',complex:true,tempComp:true}
  });
- // The physical zero is distinct from 0 % FS. Percent mode remains normalized.
+ // Reference zero is distinct from 0 % FS, even when the reference unit is percent.
  function pressureReference(min,max,unit){
   if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min||!Number.isFinite(max-min))throw Error('Druckbereich ungültig');
-  const bipolar=unit!=='%'&&min<0&&max>0;
+  const bipolar=min<0&&max>0;
   return {bipolar,zeroPercent:bipolar?100*(-min)/(max-min):null,
    verificationPressure:bipolar?0:min+(max-min)/2};
  }

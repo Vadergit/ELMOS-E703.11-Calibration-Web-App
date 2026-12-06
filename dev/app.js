@@ -2989,7 +2989,7 @@ if(typeof document!=='undefined') (function UI(){
   if(note){
    const reference=Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo&&Number.isFinite(hi-lo)?ELMOS_GUIDED_PLAN.pressureReference(lo,hi,$('calUnit').value):null;
    note.hidden=!reference?.bipolar;
-   note.textContent=reference?.bipolar?'Physikalischer Nullpunkt: 0 '+unit+' = '+Number(reference.zeroPercent.toFixed(4))+' % der Messspanne. DSP-Prüfung bei 0 '+unit+' empfohlen.':'';
+   note.textContent=reference?.bipolar?'Referenznullpunkt: 0 '+unit+' = '+Number(reference.zeroPercent.toFixed(4))+' % der Messspanne. DSP-Prüfung bei 0 '+unit+' empfohlen.':'';
   }
   renderCalPoints();renderCalibrationPlan();renderLiveOverview();
  }

@@ -2,11 +2,11 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const P=require('../dev/guided-plan.js'),C=require('../dev/calibration.js');
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
-test('Bipolar preset and signed 2/3/5-point plans',()=>{
- const p=P.create(P.presets.differential);
+test('Generic signed 2/3/5-point plans',()=>{
+ const p=P.create({pmin:-100,pmax:100,unit:'%'});
  assert.deepEqual(p.pressureValues,[-100,100]);assert.equal(p.zeroPercent,50);assert.equal(p.verificationPressure,0);
  for(const n of [3,5]){
-  const q=P.create({...P.presets.differential,pCount:n});
+  const q=P.create({pmin:-100,pmax:100,unit:'%',pCount:n});
   assert.equal(q.pressureValues[(n-1)/2],0);
   assert.equal(q.points[0].slot,'lo');assert.equal(q.points.at(-1).slot,'hi');
  }
@@ -16,11 +16,11 @@ test('Physical zero is not necessarily midpoint; percentage convention and ordin
  near(p.zeroPercent,100/6);assert.equal(p.verificationPressure,0);
  assert.equal(P.create().verificationPressure,50);
  assert.equal(P.create({pmin:-1,pmax:0,unit:'bar'}).verificationPressure,-0.5);
- assert.equal(P.create({pmin:-20,pmax:100,unit:'%'}).verificationPressure,40);
+ assert.equal(P.create({pmin:-20,pmax:100,unit:'%'}).verificationPressure,0);
  assert.throws(()=>P.create({pmin:1,pmax:-1}));
 });
 test('DSP targets and fixed-point fit across physical zero',()=>{
- for(const [min,max,unit] of [[-100,100,'mbar'],[-1,5,'bar'],[-1,0,'bar'],[0,10,'bar']]){
+ for(const [min,max,unit] of [[-100,100,'%'],[-100,100,'mbar'],[-1,5,'bar'],[-1,0,'bar'],[0,10,'bar']]){
   for(const n of [2,3,5]){
    const p=P.create({pmin:min,pmax:max,pCount:n,unit});
    const points=p.points.map(x=>({pressure:x.pressure,temperature:25,adc_t:1000,adc_s:Math.round(-24000+48000*(x.pressure-min)/(max-min))}));

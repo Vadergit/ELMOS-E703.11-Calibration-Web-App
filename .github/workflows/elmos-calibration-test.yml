@@ -42,7 +42,8 @@ jobs:
           node --check dev/guided-plan.js
           node --check dev/guided.js
           node --check dev/app.js
-          node --test tests/dev-differential-pressure.test.cjs
+          node --check dev/guided-auto-afe.js
+          node --test tests/dev-differential-pressure.test.cjs tests/dev-differential-auto-afe.test.cjs
       - name: Run feature flag registry tests
         run: node --test tests/feature-flags.test.cjs
       - name: Run sensor-ID input and format regression
