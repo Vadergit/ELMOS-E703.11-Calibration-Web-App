@@ -238,6 +238,33 @@ static bool attempt(const Trial &t,bool qualify=false,bool quiet=false){
 }
 // The browser acknowledges each completed profile before another cold start.
 // No NVM writes; missing ACK or transport failure stops the scan.
+static bool sendRecordUntilAck(const char *kind,unsigned index,const char *record){
+  const uint16_t crc=recordCrc(record);
+  char expectedAck[64];snprintf(expectedAck,sizeof(expectedAck),"R5_ACK %lu %u %04X",(unsigned long)profileSession,index,unsigned(crc));
+  const uint32_t started=millis();uint32_t nextNotice=started;
+  char input[64]{};unsigned used=0;bool overflow=false;
+  while(uint32_t(millis()-started)<8000){
+    while(Serial.available()){
+      const char c=char(Serial.read());
+      if(c=='!'){stopRequested=true;return false;}
+      if(c=='\r')continue;
+      if(c=='\n'){
+        input[used]=0;
+        if(!overflow&&!strcmp(input,expectedAck)){return true;}
+        used=0;overflow=false;
+      }else if(used<sizeof(input)-1)input[used++]=c;else overflow=true;
+    }
+    if(int32_t(millis()-nextNotice)>=0){
+      // Leading newline re-synchronizes after a truncated USB line.
+      ble::out.printf("\r\n%s %s %04X\r\n",kind,record,unsigned(crc));
+      if(ble::out.boundedFailed){stopRequested=true;return false;}
+      ble::out.drainRecoveryUsb();
+      nextNotice=millis()+250;
+    }
+    delay(1);
+  }
+  hostAckTimeout=true;stopRequested=true;return false;
+}
 static bool scanTrial(const Trial &t){
   if(!pacedSearch)return attempt(t,true);
   if(cancelCheck()||trials>=PROFILE_LIMIT){stopRequested=true;return false;}
@@ -257,31 +284,8 @@ static bool scanTrial(const Trial &t){
     (unsigned long)probeUs,probeStatus,probeEdges,probeWord,probeInitial,probeEcho,probeCrc,unsigned(earlyCfgOk),unsigned(earlyCfg),
     frames-f0,crcErrors-c0,edgeFrames-e0,candidateChanged?3u:ok?2u:candidateSeen?1u:0u);
   if(len<0||len>=240){stopRequested=true;return false;}
-  const uint16_t crc=recordCrc(record);
-  char expectedAck[64];snprintf(expectedAck,sizeof(expectedAck),"R5_ACK %lu %u %04X",(unsigned long)profileSession,trials,unsigned(crc));
-  const uint32_t started=millis();uint32_t nextNotice=started;
-  char input[64]{};unsigned used=0;bool overflow=false;
-  while(uint32_t(millis()-started)<8000){
-    while(Serial.available()){
-      const char c=char(Serial.read());
-      if(c=='!'){stopRequested=true;return false;}
-      if(c=='\r')continue;
-      if(c=='\n'){
-        input[used]=0;
-        if(!overflow&&!strcmp(input,expectedAck)){++acknowledgedProfiles;return ok;}
-        used=0;overflow=false;
-      }else if(used<sizeof(input)-1)input[used++]=c;else overflow=true;
-    }
-    if(int32_t(millis()-nextNotice)>=0){
-      // Leading newline re-synchronizes after a truncated USB line.
-      ble::out.printf("\r\nR5_DATA %s %04X\r\n",record,unsigned(crc));
-      if(ble::out.boundedFailed){stopRequested=true;return false;}
-      ble::out.drainRecoveryUsb();
-      nextNotice=millis()+250;
-    }
-    delay(1);
-  }
-  hostAckTimeout=true;stopRequested=true;return false;
+  if(!sendRecordUntilAck("R5_DATA",trials,record))return false;
+  ++acknowledgedProfiles;return ok;
 }
 static bool scan(){
   candidateSeen=candidateChanged=false;
@@ -552,6 +556,16 @@ static void run(bool split){
   }
   const unsigned searchTrials=trials;
   // No untracked additional cold starts in this diagnostic-only build.
+  // The final counters also have a CRC and require a session-bound ACK.
+  // Aborted scans may lack this record; END alone never proves log completeness.
+  if(!stopRequested&&!ble::out.boundedFailed){
+    char finalRecord[160];
+    unsigned outcome=ok?1u:candidateChanged?3u:candidateSeen?2u:0u;
+    int length=snprintf(finalRecord,sizeof(finalRecord),"%lu,%u,%u,%u,%u,%u,%u",
+      (unsigned long)profileSession,searchTrials,acknowledgedProfiles,frames,crcErrors,edgeFrames,outcome);
+    if(length<0||size_t(length)>=sizeof(finalRecord))stopRequested=true;
+    else sendRecordUntilAck("R5_FINAL",0,finalRecord);
+  }
   ble::out.printf("R5_RECORDS_END session=%lu acknowledged=%u trials=%u\r\n",(unsigned long)profileSession,acknowledgedProfiles,searchTrials);
   ble::out.printf("END result=%s trials=%u crc_valid_reads=%u crc_errors=%u reads_with_edges=%u\n",ok&&!stopRequested&&!ble::out.boundedFailed?"UID_RECOVERED":ble::out.boundedFailed?"USB_OUTPUT_FAILED":hostAckTimeout?"HOST_ACK_TIMEOUT":stopRequested?"CANCELLED":candidateChanged?"UID_CHANGED":candidateSeen?"UID_ONLY":"NO_VERIFIED_UID",searchTrials,frames,crcErrors,edgeFrames);
   // Do not wait for a stalled USB TX flush in this read-only search.
