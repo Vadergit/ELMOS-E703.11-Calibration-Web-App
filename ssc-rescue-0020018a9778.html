@@ -1,4 +1,4 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SSC Rettungstest 0.3</title><style>body{font:16px system-ui;background:#eaf0f5;color:#18334a;margin:0}main{max-width:820px;margin:30px auto;background:white;padding:24px;border-radius:14px}h1{font-size:26px}button{font:inherit;padding:10px 14px;border:1px solid #a9bfce;border-radius:8px;margin:3px;background:#edf4f8;color:#173047}button:disabled{opacity:.5}#start{background:#145d73;color:white}aside{background:#fff1d5;padding:14px;border-radius:8px}pre{background:#f1f5f8;padding:14px;max-height:340px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin:18px 0}#status{font-weight:bold}progress{width:100%}</style></head><body><main><a href="./">Kalibrierassistent</a><h1>SSC Rettungstest 0.3</h1><p>ESP32-C3 v0.41.6 · USB · Testsensor 0020018A9778. Wiederholt den erfolgreichen PLC START mit dem eingebauten R5-Handoff. Bei Zugriff wird das NVM sofort lesend gesichert, ohne normale Live-Messung.</p><aside>Nur entbehrliche Testhardware. Die Suche kann Kaltstarts und flüchtige RAM-Änderungen auslösen. Kein Factory Reset, keine NVM-Programmierung. Nicht verwenden, wenn ein NVM-Schreibvorgang offen oder ungeklärt ist. Andere Tabs/Programme mit Programmer-Verbindung vorher schliessen. Nach einem bestätigten Start keine weiteren automatischen Kaltstarts. Der erweiterte Test verwendet den Firmware-Labormodus ohne GPIO3-Tap und protokolliert frühe Leseantworten; er benötigt keine bestehende Sensorverbindung. Ausschaltzeit ist ein Sollwert, VDD wird nicht gemessen. Neu: Kommunikationswörter 17–19 zuerst, danach CRC und restliche Wörter in kleinen Blöcken mit 150 ms Abstand. Teilabbilder enthalten null für nicht gelesene Wörter. Bei Timeout keine weiteren Befehle in derselben Sitzung.</aside><label><input id="confirm" type="checkbox"> Ich bestätige den Testsensor, keine offenen NVM-Schreibvorgänge und einen freien USB-Port.</label><button id="start" disabled>Rettungstest starten</button><button id="warm" disabled>Bestehenden Sensorzugriff prüfen (ohne Neustart)</button><button id="deep" disabled>Erweiterter Startfenster-Test</button><button id="stop" disabled>Nach laufendem Befehl stoppen</button><button id="close" disabled>USB freigeben</button><button id="download" disabled>Log / Backup herunterladen</button><p id="status" role="status">Bereit</p><progress id="progress" max="6" value="0"></progress><pre id="log"></pre></main><script>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SSC Rettungstest 0.4</title><style>body{font:16px system-ui;background:#eaf0f5;color:#18334a;margin:0}main{max-width:820px;margin:30px auto;background:white;padding:24px;border-radius:14px}h1{font-size:26px}button{font:inherit;padding:10px 14px;border:1px solid #a9bfce;border-radius:8px;margin:3px;background:#edf4f8;color:#173047}button:disabled{opacity:.5}#start{background:#145d73;color:white}aside{background:#fff1d5;padding:14px;border-radius:8px}pre{background:#f1f5f8;padding:14px;max-height:340px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin:18px 0}#status{font-weight:bold}progress{width:100%}</style></head><body><main><a href="./">Kalibrierassistent</a><h1>SSC Rettungstest 0.4</h1><p>ESP32-C3 v0.41.6 · USB · Testsensor 0020018A9778. Wiederholt den erfolgreichen PLC START mit dem eingebauten R5-Handoff. Bei Zugriff wird das NVM sofort lesend gesichert, ohne normale Live-Messung.</p><aside>Nur entbehrliche Testhardware. Die Suche kann Kaltstarts und flüchtige RAM-Änderungen auslösen. Kein Factory Reset, keine NVM-Programmierung. Nicht verwenden, wenn ein NVM-Schreibvorgang offen oder ungeklärt ist. Andere Tabs/Programme mit Programmer-Verbindung vorher schliessen. Nach einem bestätigten Start keine weiteren automatischen Kaltstarts. Der erweiterte Test verwendet den Firmware-Labormodus ohne GPIO3-Tap und protokolliert frühe Leseantworten; er benötigt keine bestehende Sensorverbindung. Ausschaltzeit ist ein Sollwert, VDD wird nicht gemessen. Neu: NVM-Blockbefehl umgangen. Einzelne CRC-geprüfte PLC-Telegramme, UID- und RAM-Prüfung, CM-Lesebefehle für Kommunikationswörter 17–19 zuerst. Teilabbilder enthalten null für nicht gelesene Wörter. Bei Timeout keine weiteren Befehle in derselben Sitzung.</aside><label><input id="confirm" type="checkbox"> Ich bestätige den Testsensor, keine offenen NVM-Schreibvorgänge und einen freien USB-Port.</label><button id="start" disabled>Rettungstest starten</button><button id="warm" disabled>Bestehenden Sensorzugriff prüfen (ohne Neustart)</button><button id="deep" disabled>Erweiterter Startfenster-Test</button><button id="stop" disabled>Nach laufendem Befehl stoppen</button><button id="close" disabled>USB freigeben</button><button id="download" disabled>Log / Backup herunterladen</button><p id="status" role="status">Bereit</p><progress id="progress" max="6" value="0"></progress><pre id="log"></pre></main><script>
 'use strict';
 const $=id=>document.getElementById(id), UID='0020018A9778', sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let port,reader,writer,pumpTask,pending=null,buffer='',running=false,stop=false,events=[],capture=null,fault=null;
@@ -11,18 +11,40 @@ async function cmd(c,ms=5000){if(stop)throw Error('Abbruch angefordert');if(faul
 function ok(r,pattern){if(/^!/m.test(r)||!pattern.test(r))throw Error('Unerwartete Antwort: '+r);return r;}
 function crc(w,bits,width,init,poly){let c=init,mask=(1<<width)-1;for(let i=0;i<bits;i++){let bit=(w[i>>4]>>((15-i%16+16-width)%16))&1;c=((c<<1)^(bit!==((c>>(width-1))&1)?poly:0))&mask;}return c;}
 function valid(w){return w.length===64&&w[0]===0x9778&&w[1]===0x018A&&crc(w,1008,16,65535,0x8005)===w[63]&&crc(w,248,8,255,7)===(w[15]>>8);}
-async function readBlock(i,count){const r=await cmd('NVM READ BLOCK '+i+' '+count,20000),m=r.match(/^# NVM READ BLOCK START=(\d+) COUNT=(\d+) UID=([0-9A-F]{12}) WORDS=([0-9A-F]{4}(?:,[0-9A-F]{4})*)$/m);if(/^!/m.test(r)||!m||+m[1]!==i||+m[2]!==count||m[3]!==UID)throw Error('NVM-Block oder Ziel-UID nicht bestätigt: '+r);const words=m[4].split(',').map(x=>parseInt(x,16));if(words.length!==count)throw Error('Falsche Blocklänge');return words;}
+let slave=0x6D;
+const hx=(v,n=2)=>v.toString(16).toUpperCase().padStart(n,'0');
+function stepCrc(state,byte,bits,width,poly){for(let i=0;i<bits;i++)state=(state<<1)^((((state>>(width-1))^(byte>>(7-i)))&1)?poly:0);return state&((1<<width)-1);}
+function header(reg){return stepCrc(stepCrc(stepCrc(15,slave,8,4,3),reg,8,4,3),0,4,4,3);}
+function dataCrc(reg,h,bytes){return [reg,h,...bytes].reduce((s,v)=>stepCrc(s,v,8,8,7),0xF3);}
+async function ping(){await sleep(25);ok(await cmd('BRIDGE_PING',3500),/# PONG ESP32-C3 SUPERMini PLC_UID/);}
+async function readReg(reg){
+ const h=header(reg),r=await cmd('PLC 02'+hx(slave)+hx(reg)+hx(h)+'.',3500);
+ const m=r.match(/^([0-9A-F]{2}) ([0-9A-F]{2}) ([0-9A-F]{2})$/m);
+ if(/^!/m.test(r)||!m)throw Error('PLC Register 0x'+hx(reg)+': '+r);
+ const [hi,lo,check]=m.slice(1).map(v=>parseInt(v,16));
+ if(dataCrc(reg,h,[2,hi,lo])!==check)throw Error('PLC Antwort-CRC falsch: '+hx(reg));
+ return hi*256+lo;
+}
+async function identity(){const words=[];for(const reg of [0x38,0x52,0x50])words.push(await readReg(reg));const uid=words.map(v=>hx(v,4)).join('');if(uid!==UID)throw Error('Ziel-UID nicht bestätigt: '+uid);return uid;}
+async function cmReadWord(i){
+ if(!Number.isInteger(i)||i<0||i>63)throw Error('NVM Index');
+ const before=await readReg(0x46);
+ if(before&7)throw Error('CM vor Lesebefehl beschäftigt: '+hx(before,4));
+ const reg=0x4E,h=header(reg),hi=0x4C,lo=i*2;
+ log('CM_READ_ONLY',{index:i,command:hx(hi*256+lo,4)});
+ ok(await cmd('PLC 02'+hx(slave&254)+hx(reg)+hx(h)+hx(hi)+hx(lo)+hx(dataCrc(reg,h,[hi,lo])),3500),/# PLC FRAME SENT/);
+ await sleep(12);let idle=0;
+ for(let n=0;n<20;n++){const flags=await readReg(0x46);if((flags&7)===0){if(++idle===2)return await readReg(0x48);}else idle=0;await sleep(15);}
+ throw Error('CM Lesebefehl bleibt beschäftigt: Wort '+i);
+}
 async function backup(pass){
- const w=Array(64).fill(null),blocks=[[17,3],[63,1],[16,1],[0,4],[4,4],[8,4],[12,4]];
- for(let i=20;i<63;i+=4)blocks.push([i,Math.min(4,63-i)]);
- capture.passes.push(w);let n=0;
- for(const [i,count] of blocks){
-  await sleep(150);const values=await readBlock(i,count);values.forEach((v,j)=>w[i+j]=v);n+=count;
-  log('NVM_BLOCK_CONFIRMED',{pass,index:i,count,words:values,uid:UID});
-  status('NVM Sicherung '+pass+'/2 · '+n+'/64 Wörter');
-  if(n===3){await sleep(150);ok(await cmd('BRIDGE_PING',3500),/# PONG ESP32-C3 SUPERMini PLC_UID/);log('USB_AFTER_COMMUNICATION_WORDS','OK');}
- }
- if(w.some(v=>v===null)||!valid(w))throw Error('NVM CRC oder UID-Wörter stimmen nicht');return w;
+ const w=Array(64).fill(null),order=[17,18,19,63,16,...Array.from({length:64},(_,i)=>i).filter(i=>![17,18,19,63,16].includes(i))];capture.passes.push(w);
+ await identity();let n=0;
+ for(const i of order){await sleep(25);const value=await cmReadWord(i);await identity();w[i]=value;n++;log('NVM_WORD_CONFIRMED',{pass,index:i,word:hx(value,4),uid:UID});status('NVM Sicherung '+pass+'/2 · '+n+'/64 Wörter');if(n<=3||n%8===0)await ping();}
+ if(!valid(w))throw Error('NVM CRC oder UID-Wörter stimmen nicht');return w;
+}
+async function inspectSession(){
+ await ping();await identity();capture.registers={};for(const reg of [0x06,0x08,0x0A,0x46]){const v=await readReg(reg);capture.registers[hx(reg)]=hx(v,4);log('RAM_REGISTER',{address:hx(reg),word:hx(v,4)});}await ping();
 }
 async function release(){try{await reader?.cancel();await pumpTask;}catch(e){log('CLOSE',String(e));}try{reader?.releaseLock();}catch{}try{writer?.releaseLock();}catch{}try{await port?.close();}catch(e){log('CLOSE',String(e));return false;}port=null;reader=null;writer=null;pumpTask=null;buttons();return true;}
 async function open(p){await p.open({baudRate:115200});port=p;fault=null;buffer='';reader=port.readable.getReader();writer=port.writable.getWriter();pumpTask=pump();await sleep(350);}
@@ -47,12 +69,12 @@ async function deepTest(){
 }
 async function run(deep=false,warm=false){if(running||port||!$('confirm').checked)return;running=true;stop=false;fault=null;events=[];capture={uid:UID,passes:[],verified:false,startConfirmed:false};$('log').textContent='';$('progress').value=0;buttons();
 try{const p=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});let ready=false;for(let n=1;n<=3;n++){status('USB-Port öffnen und Programmer prüfen '+n+'/3');try{await open(p);await handshake();ready=true;break;}catch(e){log('USB_HANDSHAKE_FAILED',String(e));if(!await release())throw Error('USB-Port konnte nicht geschlossen werden');if(stop||n===3)throw e;await sleep(500*n);}}if(!ready)throw Error('Programmer nicht bestätigt');
-if(warm){capture.mode='warm-read-only';status('ESP32 bestätigt · bestehende Sensorverbindung wird ohne Neustart geprüft');const w=await readBlock(17,3);capture.warmProof={uid:UID,index:17,words:w};capture.startConfirmed=true;await saveBoth();return;}
+if(warm){capture.mode='warm-read-only';status('ESP32 bestätigt · bestehende Sensorverbindung wird ohne Neustart geprüft');slave=0x6D;await inspectSession();capture.startConfirmed=true;await saveBoth();return;}
 status('ESP32 bestätigt · Sensorzugriff wird gesucht');ok(await cmd('IF_CFG 7 0 0'),/# PLC/);ok(await cmd('PLC IO GPIO4'),/# PLC IO GPIO4/);
 if(deep){capture.mode='extended-start-window';await deepTest();return;}
-for(let n=1;n<=6;n++){if(stop)throw Error('Abbruch');$('progress').value=n;status('Sensor-Kaltstart '+n+'/6 · normaler PLC START mit R5-Handoff');ok(await cmd('PLC_BAUD 100000'),/# PLC BAUD/);let r=await cmd('PLC START',45000);if(/^# PLC ACCESS ADDR=(?:6C|7C) RAM_RECOVERY=[01] BAUD=\d+$/m.test(r)&&!/^!/m.test(r)){capture.startConfirmed=true;capture.startReply=r;status('Sensorzugriff bestätigt · keine weiteren Kaltstarts');break;}log('START_FAILED',r);if(n<6)await sleep(750);}
+for(let n=1;n<=6;n++){if(stop)throw Error('Abbruch');$('progress').value=n;status('Sensor-Kaltstart '+n+'/6 · normaler PLC START mit R5-Handoff');ok(await cmd('PLC_BAUD 100000'),/# PLC BAUD/);let r=await cmd('PLC START',45000);if(/^# PLC ACCESS ADDR=(?:6C|7C) RAM_RECOVERY=[01] BAUD=\d+$/m.test(r)&&!/^!/m.test(r)){capture.startConfirmed=true;capture.startReply=r;slave=parseInt(r.match(/PLC ACCESS ADDR=(6C|7C)/)[1],16)|1;status('Sensorzugriff bestätigt · keine weiteren Kaltstarts');break;}log('START_FAILED',r);if(n<6)await sleep(750);}
 if(!capture.startConfirmed){status('ESP32 erreichbar, Sensor antwortet nicht. Keine NVM-Programmierung.');return;}
-await saveBoth();
-}catch(e){status((capture?.startConfirmed?'Sensorzugriff war bestätigt; Sicherung unvollständig. Keine weiteren Kaltstarts. ': 'Test beendet: ')+String(e.message||e));}finally{running=false;buttons();}}
-$('confirm').onchange=buttons;$('start').onclick=()=>void run();$('deep').onclick=()=>void run(true);$('warm').onclick=()=>void run(false,true);$('stop').onclick=()=>{stop=true;buttons();status('Abbruch nach laufendem Befehl angefordert');};$('close').onclick=async()=>{if(!running&&await release())status('USB freigegeben');};$('download').onclick=()=>{const blob=new Blob([JSON.stringify({schema:1,tool:'SSC Rettungstest 0.3',exported:new Date().toISOString(),capture,events},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='SSC_RETTUNG_'+UID+'_'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};window.addEventListener('beforeunload',e=>{if(running||port){e.preventDefault();e.returnValue='';}});if(!navigator.serial)status('Chrome oder Edge mit Web Serial über HTTPS erforderlich.');buttons();
+await inspectSession();await saveBoth();
+}catch(e){if(!fault&&!stop&&port){try{await ping();log('AFTER_ERROR_PROGRAMMER','antwortet');}catch(pe){log('AFTER_ERROR_PROGRAMMER',String(pe));}}status((capture?.startConfirmed?'Sensorzugriff war bestätigt; Sicherung unvollständig. Keine weiteren Kaltstarts. ': 'Test beendet: ')+String(e.message||e));}finally{running=false;buttons();}}
+$('confirm').onchange=buttons;$('start').onclick=()=>void run();$('deep').onclick=()=>void run(true);$('warm').onclick=()=>void run(false,true);$('stop').onclick=()=>{stop=true;buttons();status('Abbruch nach laufendem Befehl angefordert');};$('close').onclick=async()=>{if(!running&&await release())status('USB freigegeben');};$('download').onclick=()=>{const blob=new Blob([JSON.stringify({schema:1,tool:'SSC Rettungstest 0.4',exported:new Date().toISOString(),capture,events},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='SSC_RETTUNG_'+UID+'_'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};window.addEventListener('beforeunload',e=>{if(running||port){e.preventDefault();e.returnValue='';}});if(!navigator.serial)status('Chrome oder Edge mit Web Serial über HTTPS erforderlich.');buttons();
 </script></body></html>
