@@ -74,3 +74,19 @@ test('V41.5 repeats the request, not the physical trial, and drains outside PLC 
  assert.match(installer,/'0\.41\.5':'v0\.41\.5-r5-drain'/);
  assert.match(installer,/drain\.disabled=!r5DrainReady/);
 });
+
+test('V41.5 terminal count is authoritative even when trial detail lines are missing',()=>{
+ const start=html.indexOf('function recoverySearchEvidence('),end=html.indexOf('function summary(',start);
+ const evidence=new Function(html.slice(start,end)+';return recoverySearchEvidence')();
+ const raw=[];
+ for(let i=1;i<=71;i++){
+  raw.push({line:'R5_TRIAL_BEGIN n='+i+' rate=125000'});
+  if(i<=31)raw.push({line:'TRIAL n='+i+' rate=125000 result=NO_UID'});
+  if(i===40)raw.push({line:'TRIAL n=40 rate=125000 form=0R5_NEXT n=40'});
+  raw.push({line:'HOST_R5_ACK_SENT n='+i});
+ }
+ raw.push({line:'END result=NO_VERIFIED_UID trials=71 crc_valid_reads=0 crc_errors=0 reads_with_edges=0'});
+ const e=evidence(raw);assert.equal(e.terminal.trials,71);assert.equal(e.startedProfiles,71);assert.equal(e.completeDetailProfiles,31);assert.equal(e.ackSentProfiles,71);assert.equal(e.missingDetailProfiles.length,40);
+ assert.equal(evidence(raw.slice(0,-1)).terminal,null);
+ assert.match(html,/Startversuche \(Firmware-Abschluss\)/);
+});
