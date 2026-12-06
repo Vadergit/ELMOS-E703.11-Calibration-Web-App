@@ -241,11 +241,18 @@ if(typeof document!=='undefined') (function UI(){
   return board==='ESP32-C3 SuperMini'&&(!family||family==='esp')||board==='Arduino Pro Micro'&&(!family||family==='pro');
  }
  function cancelAutoReconnect(){clearTimeout(autoReconnectTimer);autoReconnectTimer=null}
+ // Only pause a repeated destructive-to-RAM startup sequence after a complete
+ // four-path failure with confirmed LOW / no edges at both PLC addresses.
+ function allPlcStartsLow(attempts){
+  const starts=attempts.filter(a=>['PLC START','PLC RECOVER START'].includes(a.command));
+  return starts.length>=4&&starts.every(a=>a.result==='failed'&&a.addressProbes?.length===2&&a.addressProbes.every(p=>p.level===0&&p.echo==='LOW'&&p.edges===0&&p.result==='PLC_NO_VALID_FRAME'));
+ }
+ function plcNoEdgeHoldActive(){return !!st.port&&st.plcNoEdgeHold===st.sessionIndex;}
  function mayAutoReconnect(){
   // BLE reconnects an already confirmed adapter's sensor, never a USB port.
   const ble=preferredTransport()==='ble'||st.port?.transport==='ble';
   const transportReady=ble?!!(st.port?.transport==='ble'&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply):webSerialAvailable();
-  return !hasUnresolvedNvmJournal()&&!stabilityReconnectHold&&!manualSensorReinitPending&&!$('smartTroubleshooterDialog')?.open&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&!$('plcSignalLoggerDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
+  return !hasUnresolvedNvmJournal()&&!stabilityReconnectHold&&!plcNoEdgeHoldActive()&&!manualSensorReinitPending&&!$('smartTroubleshooterDialog')?.open&&!$('plcStabilityDialog')?.open&&!$('sscRecoveryDialog')?.open&&!$('plcSignalLoggerDialog')?.open&&(!st.port||st.programmerConfirmed)&&!programmerBusy&&!recoveryBlocked()&&!programmerViewOpen&&!programmerAwaitingFirmware()&&!recoveryNeedsRefresh&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
   return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
@@ -565,10 +572,10 @@ if(typeof document!=='undefined') (function UI(){
   if(autoInfo){
    const recoveryOpen=!!$('sscRecoveryDialog')?.open;
    const smartOpen=!!$('smartTroubleshooterDialog')?.open;
-   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold&&!programmerAwaitingFirmware()&&!recoveryOpen&&!smartOpen;
+   const active=autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold&&!plcNoEdgeHoldActive()&&!programmerAwaitingFirmware()&&!recoveryOpen&&!smartOpen;
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
-   const autoText=ble&&!st.readerAlive?(autoReconnectEnabled?'Bluetooth unterbrochen · Wiederverbindung im Leerlauf.':'Bluetooth unterbrochen · Auto-Connect aus.'):smartOpen?'Auto-Connect pausiert · Geführte Problemlösung geöffnet.':recoveryOpen?'Auto-Connect pausiert · SSC Recovery geöffnet.':stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+   const autoText=ble&&!st.readerAlive?(autoReconnectEnabled?'Bluetooth unterbrochen · Wiederverbindung im Leerlauf.':'Bluetooth unterbrochen · Auto-Connect aus.'):smartOpen?'Auto-Connect pausiert · Geführte Problemlösung geöffnet.':recoveryOpen?'Auto-Connect pausiert · SSC Recovery geöffnet.':plcNoEdgeHoldActive()?'Auto-Connect pausiert · GPIO4 LOW / keine Antwortflanken nach vollständiger Suche. Anschluss prüfen und Sensor neu initialisieren.':stabilityReconnectHold?'Auto-Connect nach Diagnose pausiert · Sensor bei Bedarf neu initialisieren.':programmerAwaitingFirmware()?'Auto-Connect pausiert · Programmer-Firmware installieren.':!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
     'Auto-Connect: Aktiv · Sensorerkennung über '+transport+' läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
@@ -4088,7 +4095,7 @@ function createR5RecordVerifier(){
  async function connectBridgeChip({autoProbe=false,directI2c=false,forceCold=false}={}){
   st.bridgeRxNote='';
   st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
-  st.bridgePlcAttempts=[];st.bridgeEffectiveBaud=null;st.bridgeWarmAccess=null;st.plcRecoveryMonitor=null;st.bridgeR5Access=null;st.psscRamRecovery=false;
+  st.bridgePlcAttempts=[];st.plcNoEdgeHold=null;st.bridgeEffectiveBaud=null;st.bridgeWarmAccess=null;st.plcRecoveryMonitor=null;st.bridgeR5Access=null;st.psscRamRecovery=false;
   const port=st.port,session=st.sessionIndex;
   // PLC START opens the short NVM startup window on a physically wired
   // VDD load switch (ESP32-C3 GPIO10 / Pro Micro D7). The user must have
@@ -4204,6 +4211,11 @@ function createR5RecordVerifier(){
   }
   if(!found){
    const attempts=st.bridgePlcAttempts;
+   if(!labVariant&&power&&st.port?.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.bridgeSinglePin&&/\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&allPlcStartsLow(attempts)){
+    st.plcNoEdgeHold=st.sessionIndex;cancelAutoReconnect();
+    logging('Auto-Connect pausiert: alle vier Startpfade GPIO4 LOW / keine Empfangsflanken. Manuelle Initialisierung oder geführte Diagnose weiterhin möglich.');
+    debugAppend('events',{kind:'plcNoEdgeHold',reason:'all-starts-low-no-edges',session:st.sessionIndex,attempts:attempts.length});
+   }
    const zero=attempts.some(a=>a.addressProbes.some(p=>p.result==='CRC_OK'&&p.word==='0x0000'));
    const hint=zero?'CFG_AFE1=0x0000 mit gültiger CRC; Pflichtbit 11 fehlt. Keine Schreibfreigabe.':
      'Keine bestätigte Chipantwort. Baudrate, AODO, GPIO10-Lastschalter und One-Wire-Startfenster prüfen.';
@@ -8834,7 +8846,7 @@ function createR5RecordVerifier(){
   const log={
    tool:'ELMOS E703.11 – USB/PLC Startdiagnose',version:document.body.dataset.appVersion||'unbekannt',at:new Date().toISOString(),
    connectionSettings:{adapter:st.adapterKind,interface:st.iface,usbBaud:Number($('baud').value),preferredPlcBaud:Number($('plcBaud').value),
-    effectivePlcBaud:st.bridgeEffectiveBaud??null,warmAccess:st.bridgeWarmAccess?{uid:st.bridgeWarmAccess.uid,cfg:st.bridgeWarmAccess.cfg,at:st.bridgeWarmAccess.at}:null,plcRecoveryMonitor:st.plcRecoveryMonitor?{uid:st.plcRecoveryMonitor.uid,samples:st.plcRecoveryMonitor.samples,stable:st.plcRecoveryMonitor.stable,cfg:st.plcRecoveryMonitor.cfg??null,started:st.plcRecoveryMonitor.started,last:st.plcRecoveryMonitor.last}:null,automaticPlcFallback:st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc',
+    effectivePlcBaud:st.bridgeEffectiveBaud??null,autoReconnectNoEdgeHold:plcNoEdgeHoldActive(),warmAccess:st.bridgeWarmAccess?{uid:st.bridgeWarmAccess.uid,cfg:st.bridgeWarmAccess.cfg,at:st.bridgeWarmAccess.at}:null,plcRecoveryMonitor:st.plcRecoveryMonitor?{uid:st.plcRecoveryMonitor.uid,samples:st.plcRecoveryMonitor.samples,stable:st.plcRecoveryMonitor.stable,cfg:st.plcRecoveryMonitor.cfg??null,started:st.plcRecoveryMonitor.started,last:st.plcRecoveryMonitor.last}:null,automaticPlcFallback:st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc',
     powerSwitchCheckbox:$('plcPowerCycle').checked,powerSwitchActive:!!st.sensorPowerEnabled,
     powerPin:st.bridgeBoard==='ESP32-C3 SuperMini'?'GPIO10':st.bridgeBoard==='Arduino Pro Micro'?'D7':null,
     physicalVddVerified:null,oneWireSinglePin:$('plcGpio4Mode').checked,oneWirePinMode:st.bridgeSinglePin?'GPIO4':'SPLIT',
