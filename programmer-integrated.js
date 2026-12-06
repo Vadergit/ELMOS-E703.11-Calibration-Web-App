@@ -22,6 +22,7 @@ async function espReleaseAvailable(version='0.29'){
   const response=await fetch(path+'manifest.json',{cache:'no-store'});
   if(!response.ok)return false;
   const manifest=await response.json();
+  if(version==='0.41.6'&&manifest.r5_record_protocol!=='crc16-final-v1')return false;
   const parts=manifest.builds?.find(b=>b.chipFamily==='ESP32-C3')?.parts;
   const names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin'],offsets=[0,32768,57344,65536];
   if(manifest.version!==version||!Array.isArray(parts)||parts.length!==4||!parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))return false;
@@ -33,6 +34,7 @@ async function prepareEsp(version){
  const path='./firmware/releases/esp32-c3/'+versions[version]+'/';
  if(['0.32','0.33','0.34','0.35','0.36','0.37','0.38','0.39','0.40','0.41','0.41.3','0.41.4','0.41.5','0.41.6','0.42.0','0.42.1'].includes(version)&&!await espReleaseAvailable(version))throw Error('Bluetooth-Firmware noch nicht vollständig veröffentlicht. Kein Flash-Schreiben.');
  const manifest=await get(path+'manifest.json','json');
+ if(version==='0.41.6'&&manifest.r5_record_protocol!=='crc16-final-v1')throw Error('V41.6: aktuelles CRC-Protokoll-Paket fehlt. Kein Flash-Schreiben.');
  const parts=manifest.builds.find(b=>b.chipFamily==='ESP32-C3')?.parts;
  if(!parts||parts.length!==4||manifest.version!==version)throw Error('Ungültiges ESP32-C3-Firmware-Manifest.');
  const expected=[0,32768,57344,65536];
