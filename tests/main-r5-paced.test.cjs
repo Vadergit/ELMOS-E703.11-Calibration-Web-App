@@ -5,7 +5,7 @@ const html=read('recovery.html'),app=read('app.js'),installer=read('programmer-i
 const fw=read('firmware/esp32c3_combined_v0414_ble/recovery_lab.h'),transport=read('firmware/esp32c3_combined_v0414_ble/ble_transport.h');
 const ackCode=html.slice(html.indexOf("if(line.startsWith('R5_PACED_USB=1 ')",html.indexOf('function onLine')),html.indexOf("if((m=line.match(/^RECOVERED UID=",html.indexOf('function onLine')));
 function scenario(extra={}){
- const ctx={adapterVersion:'0.41.4',r5Paced:false,lastTrialBegin:0,lastAckTrial:0,trial:0,lines:[],cancelRequestedAt:0,writeSent:false,unsafe:false,Date,sent:[],cancelSearch:()=>{},setStatus:()=>{},...extra};
+ const ctx={adapterVersion:'0.41.4',r5Paced:false,lastTrialBegin:0,lastAckTrial:0,trial:0,lines:[],cancelRequestedAt:0,writeSent:false,unsafe:false,Date,sent:[],cancelSearch:()=>{},setStatus:()=>{},scheduleLog:()=>{},...extra};
  ctx.send=async c=>ctx.sent.push(c);vm.createContext(ctx);vm.runInContext('function feed(line){let m;'+ackCode+'}',ctx);return ctx;
 }
 test('ACK only once for the current profile and only with paced firmware',()=>{
@@ -35,4 +35,22 @@ test('firmware waits outside PLC timing and terminates on missing host ACK',()=>
 test('V41.4 is opt-in, checks availability and is not the standard',()=>{
  assert.match(installer,/'0\.41\.4':'v0\.41\.4-r5-paced'/);
  assert.match(installer,/paced\.disabled=!r5PacedReady/);assert.match(installer,/const standard=ble41Ready\?'0\.41'/);
+});
+
+function queueFixture(p){
+ const start=html.indexOf('let recoverySendQueue=Promise.resolve();'),end=html.indexOf('function error(e)',start);
+ assert.ok(start>=0&&end>start);
+ const section=html.slice(start,end);
+ return new Function('port','TextEncoder','return (function(){let phase="search",cancelRequestedAt=0,writeSent=false,unsafe=false;'+section+';return {send,phase:p=>phase=p};})()')(p,TextEncoder);
+}
+test('actual recovery send queue serializes ACK and EXIT',async()=>{
+ let release,received=[],held=false;
+ const p={context:{searchEnded:()=>false},writable:new WritableStream({async write(bytes){assert.equal(held,false);held=true;received.push(new TextDecoder().decode(bytes));if(received.length===1)await new Promise(r=>release=r);held=false;}})};
+ const a=queueFixture(p);const ack=a.send('+');await new Promise(r=>setImmediate(r));a.phase('exiting');const exit=a.send('RECOVERY EXIT');release();await Promise.all([ack,exit]);assert.deepEqual(received,['+','RECOVERY EXIT\n']);assert.equal(p.writable.locked,false);
+});
+test('terminal END suppresses queued ACK and permits EXIT without stream error',async()=>{
+ const sent=[];let ended=false;const p={context:{searchEnded:()=>ended},writable:new WritableStream({write(bytes){sent.push(new TextDecoder().decode(bytes));}})};
+ const a=queueFixture(p),stale=a.send('+');a.phase('exiting');const close=a.send('RECOVERY EXIT');assert.equal(await stale,false);assert.equal(await close,true);assert.deepEqual(sent,['RECOVERY EXIT\n']);
+ ended=true;const b=queueFixture(p);assert.equal(await b.send('+'),false);assert.equal(await b.send('!'),false);assert.equal(await b.send('RECOVERY EXIT'),true);assert.deepEqual(sent,['RECOVERY EXIT\n','RECOVERY EXIT\n']);assert.equal(p.writable.locked,false);
+ assert.match(app,/if\(lease\.paced&&lease\.entered&&lease\.searchEnd&&!lease\.repairSent&&!lease\.exit\)return;/);
 });
