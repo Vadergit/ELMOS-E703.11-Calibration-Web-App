@@ -53,7 +53,7 @@ test('optional trace uses only v0.41.3, target sensor and safe cleanup',()=>{
   const fn=app.slice(app.indexOf(' function smartBannerSupported(){'),app.indexOf(' async function smartPauseForOpen(){'));
   const supported=new Function('st','debugTrace','demoEnabled',fn+'return smartBannerSupported();');
   const st={port:{},readerAlive:true,programmerConfirmed:true,bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',bridgeSinglePin:true};
-  for(const [version,ok] of [['0.41',true],['0.41.3',true],...(prefix===''?[['0.41.4',true]]:[]),['0.42.0',false],['0.42.1',false],['0.41.2',false]])assert.equal(supported(st,{versionReply:{raw:'ESP32 v'+version}},false),ok);
+  for(const [version,ok] of [['0.41',true],['0.41.3',true],...(prefix===''?[['0.41.4',true],['0.41.5',true]]:[]),['0.42.0',false],['0.42.1',false],['0.41.2',false]])assert.equal(supported(st,{versionReply:{raw:'ESP32 v'+version}},false),ok);
   assert.match(app,/const traceRun=cmd==='PLC LAB HS RUN 2\\r'.*!lease.referenceOnly/);
   assert.match(app,/l\.traceRun&&\(!l\.traceHeaderSafe\|\|!l\.traceEnd\)/);
   assert.match(ui,/!report\.target\.uid&&!stop&&report\.input\.trace&&traceReady/);
@@ -148,6 +148,8 @@ test('Main Smart USB handshake accepts real V41.4 reply only with paced capabili
  const base='# E70311-BRIDGE V1 CAPS=PLC_GPIO4_IO,PLC_RX_DIAG,RECOVERY_R5_EXPLICIT';
  const fixture=(ver,caps=base)=>cmd=>Promise.resolve(cmd==='.VERSION'?'# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v'+ver+' R5 PACED TEST\r\n:\r\n':caps+'\r\n:\r\n');
  assert.equal(await check(fixture('0.41.4',base+',R5_PACED_USB_V1')),'v0.41.4');
+ assert.equal(await check(fixture('0.41.5',base+',R5_PACED_USB_V1,R5_USB_DRAIN_V1')),'v0.41.5');
+ await assert.rejects(check(fixture('0.41.5',base+',R5_PACED_USB_V1')),/Firmware oder Fähigkeiten/);
  assert.equal(await check(fixture('0.41')),'v0.41');
  assert.equal(await check(fixture('0.41.3')),'v0.41.3');
  for(const ver of ['0.41.2','0.41.40','0.42.1'])await assert.rejects(check(fixture(ver,base+',R5_PACED_USB_V1')),/Firmware oder Fähigkeiten/);
