@@ -81,20 +81,68 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
  add('Benutzerkennung',30,65535,0,null,1);
  for(const [b,label] of Object.entries(SETTINGS.statusNames)){const n=Number(b)>=12?Number(b)-2:Number(b);add('Status-Verknüpfung für EOC (ODER)',18,1<<n,n,toggle,0,'EOC:'+b);}
  add('Ausgangsbegrenzung',16,128,7,toggle);
+ // Documented ADC presets and composite fields use exact masks or complete known filter words.
+ const profileField={key:'ADC-Filter',label:'ADC-Filter, Grenzfrequenz & Abtastrate',index:24,indices:[24,25,26],options:SETTINGS.filterProfiles.map(([label],value)=>({label,value})),profile:true};
+ fields.push(profileField);
+ const sub=(label,key,index,mask,shift,options,meta={})=>fields.push({key,label,index,mask,shift,options,scale:0,...meta});
+ const limit='Ausgangsbegrenzung';
+ sub(limit,'Limit unten (DSP-Digits)',59,0xfffc,2,null,{bits:14,factor:4});
+ sub(limit,'Limit oben (DSP-Digits)',60,0xfffc,2,null,{bits:14,factor:4});
+ const hystChoices=Array.from({length:16},(_,value)=>({value,label:value===0?'Aus':(2**(value-1))+' DSP-Digits'}));
+ fields.push({key:'Limit Hysterese',label:limit,index:59,indices:[59,60],hyst:true,options:hystChoices});
+ const alarmLo='Alarm unten / DSP-Nachskalierung Offset',alarmHi='Alarm oben / DSP-Nachskalierung Faktor';
+ sub(alarmLo,'Alarm aktiv',16,0x20,5,toggle,{active:s=>isWord(s[16])&&!(s[16]&0x4000)});
+ for(const [label,key,i] of [[alarmLo,'Alarm unten',55],[alarmHi,'Alarm oben',56]]){
+  sub(label,key+' (DSP-Digits)',i,0xfffc,2,null,{bits:14,factor:4,active:s=>isWord(s[16])&&!(s[16]&0x4000)});
+  for(const [fine,scale] of [[false,4096],[true,32768]])sub(label,'DSP-Nachskalierung '+(i===55?'Offset':'Faktor')+(fine?' fein':' grob'),i,65535,0,null,{scale,active:s=>isWord(s[16])&&!!(s[16]&0x4000)&&!!(s[16]&0x20)===fine});
+ }
+ fields.push({key:'Alarm Hysterese',label:alarmHi,index:55,indices:[55,56],hyst:true,options:hystChoices,active:s=>isWord(s[16])&&!(s[16]&0x4000)});
+ sub('Fehlerreaktionen','Fehlerreaktionen aktiv',16,0x100,8,toggle);
+ for(const [i,key] of ['Ausgang unten begrenzt','Ausgang oben begrenzt','DSP-Sättigung','Brückenprüfung fehlgeschlagen','Signalerfassung fehlgeschlagen','Brückenversorgung fehlerhaft'].entries())
+  sub('Fehlerreaktionen',key,61,3<<(i*2),i*2,choices(['Keine Änderung','Unterer Ersatzwert','Oberer Ersatzwert','High-Z']));
+ sub('Fehler-Ersatzwerte','Unterer Ersatzwert (%)',62,0xff,0,null,{bits:8,factor:100/128});
+ sub('Fehler-Ersatzwerte','Oberer Ersatzwert (%)',62,0xff00,8,null,{bits:8,factor:100/128});
+ const indicesFor=f=>f.indices||[f.index];
+ const available=(f,source)=>indicesFor(f).every(i=>isWord(source[i]))&&(!f.active||f.active(source));
+ const minFor=f=>f.bits?-(2**(f.bits-1))*f.factor:f.scale===1?0:-32768/f.scale;
+ const maxFor=f=>f.bits?(2**(f.bits-1)-1)*f.factor:f.scale===1?65535:32767/f.scale;
+ function valueFor(f,source){
+  const w=source[f.index];
+  if(f.profile)return SETTINGS.filterProfiles.findIndex(([,p])=>p.every((v,i)=>v===source[24+i]));
+  if(f.hyst)return ((source[f.indices[1]]&3)<<2)|(w&3);
+  if(f.bits){const code=(w&f.mask)>>>f.shift;return (code&(1<<(f.bits-1))?code-(1<<f.bits):code)*f.factor;}
+  return fieldValue(f,w);
+ }
+ function validateCombinations(before,after,edits){
+  for(const [i,j,key,enable] of [[59,60,'Limit',!!(after[16]&128)],[55,56,'Alarm',!!(after[16]&32)&&!(after[16]&0x4000)]]){
+   if(!Object.keys(edits).some(k=>k.startsWith(key)||k==='Ausgangsbegrenzung'&&key==='Limit'||k==='Alarm aktiv'&&key==='Alarm')||!enable)continue;
+   if(!isWord(after[i])||!isWord(after[j]))throw Error(key+': beide Grenzwerte lesen.');
+   const lo=(signed(after[i])>>2)*4,hi=(signed(after[j])>>2)*4,sel=((after[j]&3)<<2)|(after[i]&3),h=sel?2**(sel-1):0;
+   if(hi<=lo||hi-lo<=2*h)throw Error(key+': Grenzen oder Hysterese überlappen.');
+  }
+  if(Object.keys(edits).some(k=>k.startsWith('EOC:')||['EOC-Signal auf Pin','Temperaturquelle','1-Wire dauerhaft','Digitale Schnittstelle'].includes(k))&&[17,18,20,29].every(i=>isWord(after[i]))&&(after[18]&0xfff)){
+   const pin=(after[20]>>7)&3,sda=(after[20]>>9)&3;
+   if(pin===3&&(after[17]&4)||pin===0&&(after[29]&3)===3||pin===0&&sda===2||pin===2&&sda===1)throw Error('EOC-Pin kollidiert mit Kommunikation oder Temperaturquelle.');
+  }
+ }
  const fieldValue=(f,w)=>f.scale===1?w:f.scale?signed(w)/f.scale:(w&f.mask)>>>f.shift;
  function planEdits(before,edits){
   if(!before||!edits||Array.isArray(edits)||typeof edits!=='object')throw Error('Ungültiger Entwurf.');
   const after=Array.isArray(before)?before.slice():{...before};
   for(const [key,v] of Object.entries(edits)){
    const f=fields.find(x=>x.key===key);
-   if(!f||!isWord(before[f.index])||!Number.isFinite(v))throw Error('Nicht freigegebener oder ungelesener Parameter: '+key);
+   if(!f||!available(f,before)||!Number.isFinite(v))throw Error('Nicht freigegebener oder ungelesener Parameter: '+key);
    let code=v;
    if(f.options){if(!f.options.some(x=>x.value===v))throw Error('Ungültiger Auswahlwert: '+key);}
+   else if(f.bits){if(v<minFor(f)||v>maxFor(f))throw Error('Wertebereich überschritten: '+key);code=Math.round(v/f.factor)&((1<<f.bits)-1);}
    else if(f.scale===1){if(!isWord(v))throw Error('Benutzerkennung: 0–65535 erforderlich.');}
    else{if(v< -32768/f.scale||v>32767/f.scale)throw Error('Wertebereich überschritten: '+key);code=Math.round(v*f.scale)&65535;}
-   after[f.index]=(after[f.index]&~f.mask)|((code<<f.shift)&f.mask);
+   if(f.profile){const p=SETTINGS.filterProfiles[code][1];for(let i=0;i<3;i++)after[24+i]=p[i];}
+   else if(f.hyst){const [lo,hi]=f.indices;after[lo]=(after[lo]&~3)|(code&3);after[hi]=(after[hi]&~3)|((code>>2)&3);}
+   else after[f.index]=(after[f.index]&~f.mask)|((code<<f.shift)&f.mask);
   }
-  return {after,changes:[...new Set(fields.map(f=>f.index))].filter(i=>isWord(before[i])&&after[i]!==before[i]).map(index=>({index,before:before[index],after:after[index]}))};
+  validateCombinations(before,after,edits);
+  return {after,changes:[...new Set(fields.flatMap(indicesFor))].filter(i=>isWord(before[i])&&after[i]!==before[i]).map(index=>({index,before:before[index],after:after[index]}))};
  }
  function nvmEditorPlan(CAL,before,edits){
   if(!validWords(before)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('CRC-geprüftes Original-NVM erforderlich.');
@@ -102,7 +150,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   if(!p.changes.length)return p;
   const startup=CAL.oneWireStartupStatus(p.after);
   if(!startup.ok)throw Error('Letzter Kommunikationsweg geschützt: '+startup.errors.join('; '));
-  if(!(p.after[28]&0x800)||(p.after[27]&3)===3)throw Error('AFE-Pflichtbit bzw. reservierter Code.');
+  if(!(p.after[28]&0x800)||(p.after[27]&3)===3||(p.after[27]&0xc00)!==0xc00)throw Error('AFE-Pflichtbit bzw. reservierter Code.');
   p.after[63]=CAL.crc16(p.after);
   if(p.after[63]!==before[63])p.changes.push({index:63,before:before[63],after:p.after[63]});
   return p;
@@ -110,21 +158,21 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
  const ramAddress=i=>i>=16&&i<=22?4+(i-16)*2:i>=24&&i<=29?0x14+(i-24)*2:i===30?0x6a:i>=31&&i<=62?0x6c+(i-31)*2:null;
  function editorCell(td,label,source,kind,editor){
   if(!source||!editor?.enabled||!['saved','ram'].includes(kind))return;
-  const list=fields.filter(f=>f.label===label&&isWord(source[f.index]));
+  const list=fields.filter(f=>f.label===label&&available(f,source));
   if(!list.length)return;
   const current=elem('small','muted',td.textContent);td.replaceChildren(current);
   const edits=editor.edits[kind];
   for(const f of list){
-   const original=fieldValue(f,source[f.index]),value=Object.hasOwn(edits,f.key)?edits[f.key]:original;
+   const original=valueFor(f,source),value=Object.hasOwn(edits,f.key)?edits[f.key]:original;
    const control=elem(f.options?'select':'input','eeprom-editor-input');
    control.disabled=editor.busy;
-   const name=f.key.startsWith('EOC:')?SETTINGS.statusNames[f.key.slice(4)]:label;
+   const name=f.key.startsWith('EOC:')?SETTINGS.statusNames[f.key.slice(4)]:f.key;
    control.setAttribute('aria-label',name+' '+(kind==='saved'?'NVM':'RAM'));
-   if(f.key.startsWith('EOC:'))td.appendChild(elem('small','muted',name));
+   if(list.length>1||f.key!==label)td.appendChild(elem('small','muted',name));
    if(f.options){
     if(!f.options.some(x=>x.value===value)){const option=elem('option','','Unbekannter Istwert');option.value=String(value);option.disabled=true;control.appendChild(option);}
     for(const x of f.options){const option=elem('option','',x.label);option.value=String(x.value);control.appendChild(option);}
-   }else{control.type='number';control.step=f.scale===1?'1':'any';control.min=String(f.scale===1?0:-32768/f.scale);control.max=String(f.scale===1?65535:32767/f.scale);}
+   }else{control.type='number';control.step=f.bits?String(f.factor):f.scale===1?'1':'any';control.min=String(minFor(f));control.max=String(maxFor(f));}
    control.value=String(value);
    if(value!==original)control.classList.add('eeprom-editor-changed');
    control.addEventListener('change',()=>{if(control.value===''||!control.checkValidity()){control.value=String(value);return;}editor.change(kind,f.key,Number(control.value),original);});
@@ -168,6 +216,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
  };
  function render(container,words,ram,staged,editor){
   if(!container)return;
+  const coeffsOpen=container.querySelector?.('.eeprom-overview-coeffs')?.open;
   container.replaceChildren();
   const sections=summarize(words,ram,staged);
   if(!sections){
@@ -204,7 +253,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   }
   container.appendChild(grid);
   const extra=elem('details','eeprom-overview-coeffs'),summary=elem('summary','','Alle DSP-Koeffizienten (S0–S15 und T0–T3) anzeigen');
-  extra.appendChild(summary);
+  extra.open=!!coeffsOpen;extra.appendChild(summary);
   const coefficients=elem('table','eeprom-overview-table eeprom-overview-coeff-table');
   const hrow=elem('tr');
   ['Koeffizient','EEPROM (Q0.15)','RAM (Q0.15)'].concat(hasPlan?['Vorgemerkt (Q0.15)']:[]).forEach(t=>hrow.appendChild(elem('th','',t)));
@@ -235,6 +284,9 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
    (hasPlan?' · Vorgemerkt = noch nicht in EEPROM programmiert':'')+
    '. Gelb hinterlegt = RAM weicht vom EEPROM ab. Nur eindeutig dokumentierte Werte werden in Klartext aufgelöst; unbekannte Werte werden nicht geschätzt. Kein Schreibvorgang.'));
  }
- return {summarize,render,validWords,planEdits,nvmEditorPlan,ramAddress};
+ function describeEdits(source,edits){
+  return Object.entries(edits).map(([key,value])=>{const f=fields.find(x=>x.key===key),old=valueFor(f,source),fmt=v=>f.options?(f.options.find(x=>x.value===v)?.label||'Individuell / unbekannt'):String(v);return key+': '+fmt(old)+' → '+fmt(value);}).join('\n');
+ }
+ return {summarize,render,validWords,planEdits,nvmEditorPlan,ramAddress,describeEdits};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EEPROM_OVERVIEW;

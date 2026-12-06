@@ -150,7 +150,7 @@ const ELMOS_EXPERT=(()=>{
   return candidates.find(x=>sameBackupImage(x.entry,previous.entry)&&x.entry.created===previous.entry.created)
    ||candidates.find(x=>sameBackupImage(x.entry,previous.entry))||null;
  }
- function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null,parameterRamWrite=null,parameterNvmWrite=null}){
+ function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null,parameterRamWrite=null,parameterNvmWrite=null,parameterEditorEligible=factoryResetEligible}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -241,7 +241,7 @@ const ELMOS_EXPERT=(()=>{
     const blocked=!valid||parameterBusy||st.calTask||st.writing||st.nvmWorking;
     for(const kind of ['saved','ram']){
      const n=Object.keys(parameterEdits[kind]).length;
-     $('parameter'+kind+'Write').disabled=blocked||!n||(kind==='ram'&&!current)||!factoryResetEligible(kind==='saved');
+     $('parameter'+kind+'Write').disabled=blocked||!n||(kind==='ram'&&!current)||!parameterEditorEligible(kind==='saved');
      $('parameter'+kind+'Count').textContent=n+' Änderungen';
      $('parameter'+kind+'Discard').disabled=parameterBusy||!n;
     }
@@ -252,22 +252,23 @@ const ELMOS_EXPERT=(()=>{
     }};
    }
    async function writeParameters(kind){
-    if(!parameterEnabled||parameterBusy||!overviewValid()||!$('expertMode').checked||!factoryResetEligible(kind==='saved'))return;
+    if(!parameterEnabled||parameterBusy||!overviewValid()||!$('expertMode').checked||!parameterEditorEligible(kind==='saved'))return;
     const before=kind==='saved'?st.nvmBackup.slice():{...overviewRam},edits={...parameterEdits[kind]};
     let plan;
     try{plan=kind==='saved'?ELMOS_EEPROM_OVERVIEW.nvmEditorPlan(CAL,before,edits):ELMOS_EEPROM_OVERVIEW.planEdits(before,edits);}
     catch(err){show('parameterEditorMsg',err.message,'error');return;}
     if(!plan.changes.length)return;
-    const description=plan.changes.map(x=>'CM '+x.index+': 0x'+hx(x.before)+' → 0x'+hx(x.after)).join('\n');
+    const description=ELMOS_EEPROM_OVERVIEW.describeEdits(before,edits);
     if(kind==='saved'){
+     if(Object.keys(parameterEdits.ram).length&&!confirm('Noch nicht geschriebene RAM-Änderungen werden nach der NVM-Verifikation verworfen. Fortfahren?'))return;
      if(!confirm('ACHTUNG – permanente NVM-Änderung. Irreversible Schäden, Kalibrierverlust und vollständiger Kommunikationsverlust sind möglich. Der Sensor kann unbrauchbar werden. Wiederherstellung nicht garantiert.\n\n'+description+'\n\nFortfahren?'))return;
      if(prompt('Zur endgültigen Bestätigung NVM eingeben:')!=='NVM')return;
     }else if(!confirm('Nur RAM ändern. Kommunikation und Sensorfunktion können ausfallen. Kein NVM wird geschrieben.\n\n'+description+'\n\nFortfahren?'))return;
     parameterBusy=true;refreshOverview();show('parameterEditorMsg','Schreiben und Rücklesen läuft …','warn');
     try{
      const request={uid:st.uid.hex,port:st.port,session:st.sessionIndex,before,edits,after:plan.after};
-     if(kind==='saved'){await parameterNvmWrite(request);resetParameterEditor();await readNvm();}
-     else{await parameterRamWrite(request);parameterEdits.ram={};overviewRam=null;await readOverviewRam();}
+     if(kind==='saved'){await parameterNvmWrite(request);resetParameterEditor();if(!await readNvm())throw Error('NVM-Programmierung war bestätigt, erneute Ansicht konnte nicht geladen werden.');}
+     else{await parameterRamWrite(request);parameterEdits.ram={};overviewRam=null;await readOverviewRam();if(!overviewRam)throw Error('RAM-Schreibprüfung abgeschlossen, neue RAM-Übersicht nicht verfügbar.');}
      show('parameterEditorMsg',kind==='saved'?'NVM-Schreibvorgang verifiziert. Neustart separat prüfen.':'RAM-Schreibvorgang verifiziert.','success');
     }catch(err){resetParameterEditor();overviewRam=null;show('parameterEditorMsg','Schreibvorgang nicht bestätigt: '+err.message,'error');}
     finally{parameterBusy=false;refreshOverview();}
@@ -355,6 +356,8 @@ const ELMOS_EXPERT=(()=>{
       st.closing||st.reinitRunning||st.powerCycleRunning){
     show('eepromOverviewStatus','Ein anderer Sensorvorgang läuft. Bitte zuerst abschliessen.','warn');return;
    }
+   if(Object.keys(parameterEdits.ram).length&&!confirm('RAM neu lesen und ungeschriebene RAM-Änderungen verwerfen?'))return;
+   parameterEdits.ram={};
    const uid=st.uid.hex,session=st.sessionIndex,crc=st.nvmBackup[63],
     resume=st.live&&!st.manualLivePause;
    const indices=[16,17,18,19,20,21,22,24,25,26,27,28,29,30,
