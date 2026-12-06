@@ -3,6 +3,25 @@
 - Gemeinsam genutzte Werkzeuge wie der EEPROM Viewer behalten den geführten Modus und zeigen keine klassische Seitenleiste. Home führt weiterhin zur Aufgabenauswahl.
 - Ein expliziter Wechsel zur klassischen Ansicht stellt deren vollständige Navigation wieder her. Keine Änderung an Sensor-, Kalibrier- oder Schreiblogik.
 
+## v0.7.425 – Eindeutige Startlog-Dateinamen (06.12.2026)
+
+- Startlog-Dateinamen verwenden den bestätigten Programmer (z. B. SSP3 oder ESP32-C3); ohne bestätigte Erkennung UNKNOWN, im Demo-Modus DEMO.
+- Programmer-Metadaten mit Bestätigung, Board und Transport im JSON.
+
+## v0.7.424 – Standardreferenz für neue Abgleiche (06.12.2026)
+
+- Neue Abgleiche beginnen wieder bei 0–100 %. Gespeicherte Sensor-Anzeigeprofile bleiben unverändert.
+
+## v0.7.423 – Negative Referenzbereiche (06.12.2026)
+
+- Signed-/bipolare Druckbereiche in der normalen Kalibrierung. Auto-AFE verwendet die eingestellten Endpunkte; Änderungen an Bereich oder Einheit machen eine erneute AFE-Bestätigung erforderlich.
+- Bipolare Referenzbereiche sehen die unabhängige DSP-Prüfung bei Referenzdruck null vor. Normierte Spannenposition und physischer Nullpunkt werden unterschieden.
+
+## v0.7.422 – EEPROM-Parameter-Editor (06.12.2026)
+
+- Kompakte, freigabepflichtige Klickbearbeitung in der Standardansicht. RAM und NVM separat lesen, Entwürfe verwerfen und schreiben. Werksdaten und bestehende Schutzprüfungen bleiben geschützt.
+- Hardwarevalidierung der neuen Editor-Schreibpfade steht aus.
+
 ## v0.7.421 – SSP3-Wiederverbindung und Ausgangs-NVM-Freigabe (06.12.2026)
 
 - Auto-Connect bestätigt die PLC-Adresse über aktuelle Chip-UID und CRC-geprüfte Register 0x06/0x0A erneut.
