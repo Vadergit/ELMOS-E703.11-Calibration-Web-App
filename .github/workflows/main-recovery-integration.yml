@@ -23,4 +23,4 @@ jobs:
         run: |
           for file in app.js archive.js calibration-recovery.js expert.js guided-auto-afe.js guided.js home-navigation.js nvm-session.js smart-troubleshooter-core.js smart-troubleshooter.js; do node --check "$file" || exit 1; done
       - name: Test Main NVM session, recovery checkpoints and Smart USB
-        run: node --test tests/main-nvm-session.test.cjs tests/main-recovery-entrypoints.test.cjs tests/main-smart-troubleshooter.test.cjs tests/main-r5-cancel-watchdog.test.cjs
+        run: node --test tests/main-nvm-session.test.cjs tests/main-recovery-entrypoints.test.cjs tests/main-smart-troubleshooter.test.cjs tests/main-r5-cancel-watchdog.test.cjs tests/main-r5-paced.test.cjs
