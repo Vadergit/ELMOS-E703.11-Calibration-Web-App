@@ -3321,7 +3321,7 @@ if(typeof document!=='undefined') (function UI(){
     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,liveUserIdProof:null,calibrationPreflight:null,plcAddressVerified:false,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,calImage:null,calStaged:false,calVerified:false,nvmDone:false});
     recoveryNeedsRefresh=true;cancelAutoReconnect();renderStatus();
    }
-   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false,cancelSent:false,searchEnd:false,ackPending:false,recordMode:/\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||''),recordVerifier:createR5RecordVerifier(),paced:debugTrace.bridgeInfo?.capabilities?.includes('R5_PACED_USB_V1')===true};
+   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false,cancelSent:false,searchEnd:false,ackPending:false,recordMode:/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||''),recordVerifier:createR5RecordVerifier(),paced:debugTrace.bridgeInfo?.capabilities?.includes('R5_PACED_USB_V1')===true};
    const readable=new ReadableStream({start(controller){lease.controller=controller},cancel(){lease.controller=null}});
    const writable=new WritableStream({async write(bytes){
     if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
@@ -3333,7 +3333,7 @@ if(typeof document!=='undefined') (function UI(){
      if(lease.searchEnd)return;
      const writer=physical.writable.getWriter();try{await writer.write(bytes)}finally{writer.releaseLock()}return;
     }
-    if(lease.recordMode&&(command==='+'||command.startsWith('REPAIR ')))throw Error('V41.6: nur Diagnose, kein Legacy-ACK oder Reparatur.');
+    if(lease.recordMode&&(command==='+'||command.startsWith('REPAIR ')))throw Error('V41.6–V41.8: nur Diagnose, kein Legacy-ACK oder Reparatur.');
     if(command==='+'){
      // A stale ACK after terminal END must not poison the WritableStream.
      if(lease.paced&&lease.entered&&lease.searchEnd&&!lease.repairSent&&!lease.exit)return;
@@ -3555,7 +3555,7 @@ if(typeof document!=='undefined') (function UI(){
   if(autoSearch===true){
    const frame=$('sscRecoveryFrame');
    smartR5AutoSearch={port:st.port,session:st.sessionIndex,expires:Date.now()+30000};
-   frame.src='recovery.html?embedded=1&v=0.7.433-r2-smart-auto';
+   frame.src='recovery.html?embedded=1&v=0.7.439-smart-auto';
   }
   $('smartTroubleshooterDialog').close();
   return true;
@@ -3664,15 +3664,40 @@ function createR5RecordVerifier(){
   if(l.controller)try{l.controller.enqueue(bytes.slice())}catch(e){l.controller=null;}
   return true;
  }
+
+ let sscRamRecoveryRunning=false;
+ function sscRamEligibility(){
+  const e=recoveryEligibility();if(!e?.allowed&&e?.code!=='auto-draining')return typeof e==='string'?{allowed:false,message:e}:e;
+  if(!/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')||!debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_SYNC_V1'))return {allowed:false,message:'RAM-Schnellrettung benötigt v0.41.6, v0.41.7 oder v0.41.8.'};
+  if(!st.sensorPowerEnabled||!$('plcGpio4Mode')?.checked||st.iface!=='plc')return {allowed:false,message:'One-Wire, GPIO4 und GPIO10-Lastschalter zuerst konfigurieren.'};
+  return {allowed:true,message:e.code==='auto-draining'?'Laufender Auto-Connect wird zuerst abgeschlossen.':'RAM-Schnellrettung bereit.'};
+ }
+ async function runSscRamRecovery(){
+  if(sscRamRecoveryRunning)throw Error('RAM-Recovery läuft bereits.');
+  if(!$('sscRecoveryDialog')?.open)throw Error('SSC Recovery zuerst öffnen.');
+  const initial=sscRamEligibility();if(!initial.allowed)throw Error(initial.message);
+  const port=st.port,session=st.sessionIndex;sscRamRecoveryRunning=true;cancelAutoReconnect();
+  try{
+   if(autoReconnectBusy&&autoReconnectPromise)await Promise.race([autoReconnectPromise.catch(()=>{}),sleep(45000)]);
+   if(st.port!==port||st.sessionIndex!==session||autoReconnectBusy)throw Error('USB-Sitzung geändert oder vorheriger Befehl noch aktiv.');
+   if(st.chip&&st.uid?.hex&&!manualRecoveryAllowed())return {connected:true,alreadyConnected:true,uid:st.uid.hex,attempts:[],nvmWrites:0,monitorPending:false};
+   const e=sscRamEligibility();if(!e.allowed)throw Error(e.message);
+   await reinitializeSensorOperation({ramOnlyRecovery:true});
+   const connected=st.port===port&&st.sessionIndex===session&&st.chip&&!!st.uid?.hex&&st.psscRamRecovery&&!!st.plcRecoveryMonitor;
+   recoveryNeedsRefresh=false;
+   if(!connected){stabilityReconnectHold=true;cancelAutoReconnect();}
+   return {connected,uid:connected?st.uid.hex:null,baud:connected?st.bridgeEffectiveBaud:null,attempts:st.bridgePlcAttempts.map(a=>({...a})),nvmWrites:0,monitorPending:connected,adapterNoReply:!!st.adapterNoReply};
+  }finally{sscRamRecoveryRunning=false;renderStatus();}
+ }
  function openSscRecovery(){
   if(demoEnabled){show('connMsg','SSC Recovery benötigt echte Hardware.','warn');return;}
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=0.7.433-r2" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=0.7.439" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
-    if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
+    if(recoveryBlocked()||sscRamRecoveryRunning){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
     dialog.close();smartR5ReferenceUid=null;smartR5AutoSearch=null;recoveryManualRequest=null;recoveryRetryProof=null;$('sscRecoveryOverride').disabled=false;$('sscRecoveryOverride').textContent='Instabile Verbindung für Recovery freigeben';
     if(recoveryNeedsRefresh){recoveryNeedsRefresh=false;cancelAutoReconnect();if(st.port&&st.readerAlive){st.iface='plc';$('iface').value='plc';lsSet('elmos8-iface','plc');await reinitializeSensorOperation({newCalibrationStart:'recovery-return'});}}
     if(st.chip&&!st.manualLivePause)startLive();else if(!st.chip||!st.uid?.hex)scheduleAutoReconnect();renderStatus();
@@ -3692,7 +3717,7 @@ function createR5RecordVerifier(){
   // probe finish normally; its finally block cannot schedule another one.
   cancelAutoReconnect();renderStatus();
  }
- window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,forbiddenUid:()=>smartR5ReferenceUid,consumeSmartAutoSearch,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
+ window.ELMOS_SSC_RECOVERY=Object.freeze({open:openSscRecovery,acquire:acquireRecoveryPort,eligibility:recoveryEligibility,ramEligibility:sscRamEligibility,runRam:runSscRamRecovery,forbiddenUid:()=>smartR5ReferenceUid,consumeSmartAutoSearch,connected:()=>!!(st.port&&st.readerAlive&&st.adapterKind==='bridge'),close:()=> $('sscRecoveryClose')?.click()});
  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-ssc-recovery]');if(b){e.preventDefault();openSscRecovery();}});
 
  // A USB reopen does not reset the ESP32 command dispatcher. A previously
@@ -4078,7 +4103,7 @@ function createR5RecordVerifier(){
   }
  }
  function startRecoveredPlcMonitor(){
-  if(st.port?.transport==='ble'||!st.psscRamRecovery||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.uid?.hex||!/\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return;
+  if(st.port?.transport==='ble'||!st.psscRamRecovery||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.uid?.hex||!/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return;
   st.plcRecoveryMonitor={port:st.port,session:st.sessionIndex,uid:st.uid.hex,started:Date.now(),last:0,samples:0,stable:false};
  }
  async function monitorRecoveredPlc(){
@@ -4092,7 +4117,7 @@ function createR5RecordVerifier(){
    return true;
   }catch(e){debugAppend('errors',{kind:'plcRecoveryMonitor',uid:m.uid,samples:m.samples,lastCfg:m.cfg??null,error:e.message});st.plcRecoveryMonitor=null;if(!e.adapterReply&&/antwortet nicht auf/i.test(e.message)){st.adapterNoReply=true;st.programmerConfirmed=false;autoReconnectSuppressed=true;cancelAutoReconnect();}throw e;}
  }
- async function connectBridgeChip({autoProbe=false,directI2c=false,forceCold=false}={}){
+ async function connectBridgeChip({autoProbe=false,directI2c=false,forceCold=false,ramOnlyRecovery=false}={}){
   st.bridgeRxNote='';
   st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
   st.bridgePlcAttempts=[];st.plcNoEdgeHold=null;st.bridgeEffectiveBaud=null;st.bridgeWarmAccess=null;st.plcRecoveryMonitor=null;st.bridgeR5Access=null;st.psscRamRecovery=false;
@@ -4177,9 +4202,23 @@ function createR5RecordVerifier(){
    }
   };
   let found=false,earlyRecoveryTried=false;
-  const warmEligible=!forceCold&&!labVariant&&!owLabBusy&&!demoEnabled&&!hasUnresolvedNvmJournal()&&st.port?.transport!=='ble'&&st.bridgeSinglePin&&st.bridgeBoard==='ESP32-C3 SuperMini'&&/\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+  const warmEligible=!forceCold&&!labVariant&&!owLabBusy&&!demoEnabled&&!hasUnresolvedNvmJournal()&&st.port?.transport!=='ble'&&st.bridgeSinglePin&&st.bridgeBoard==='ESP32-C3 SuperMini'&&/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
   if(warmEligible)found=await tryWarmPlcAccess();
   const warm=found;
+  if(ramOnlyRecovery&&!found){
+   if(!power||!st.bridgeSinglePin||!st.bridgePsscRam||!debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_SYNC_V1'))throw Error('RAM-Recovery benötigt GPIO4 und konfigurierten GPIO10-Lastschalter.');
+   for(let n=1;n<=3;n++){
+    if(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing)throw Error('USB-Sitzung geändert.');
+    const attempt={at:new Date().toISOString(),command:'PLC START',requestedBaud:100000,number:n,result:'pending',addressProbes:[],vddPhysicalMeasurement:null};st.bridgePlcAttempts.push(attempt);
+    await exchange('PLC_BAUD 100000');
+    try{await bridgeAccess({power:true,recover:false});attempt.result='access-confirmed';attempt.effectiveBaud=st.bridgeEffectiveBaud;found=true;break;}
+    catch(e){attempt.result='failed';attempt.error=String(e.message||e);attempt.startReply=e.adapterReply||null;
+     if(!e.adapterReply||!/(?:^|[\r\n])!BRIDGE PLC_NO_VALID_FRAME(?:[\r\n]|$)/.test(e.adapterReply)||/PLC_(?:BAD_CRC|ADDRESS_MISMATCH|IDENTITY_UNVERIFIED)|PLC ACCESS ADDR=|HANDOFF VERIFIED/.test(e.adapterReply))throw e;
+     if(n<3)await sleep(750);
+    }
+   }
+   if(!found)throw Error('RAM-Recovery: drei normale Startversuche ohne Antwort. Erweiterte R5-Diagnose separat starten.');
+  }
   if(found){/* Preserve the current baud; no PLC START. */}
   else if(labVariant?.mode==='recovery'){
    if(!power||!st.bridgePsscRam)throw Error('Recovery-Variante nicht unterstützt oder VDD-Steuerung fehlt');
@@ -4211,7 +4250,7 @@ function createR5RecordVerifier(){
   }
   if(!found){
    const attempts=st.bridgePlcAttempts;
-   if(!labVariant&&power&&st.port?.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.bridgeSinglePin&&/\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&allPlcStartsLow(attempts)){
+   if(!labVariant&&power&&st.port?.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.bridgeSinglePin&&/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&allPlcStartsLow(attempts)){
     st.plcNoEdgeHold=st.sessionIndex;cancelAutoReconnect();
     logging('Auto-Connect pausiert: alle vier Startpfade GPIO4 LOW / keine Empfangsflanken. Manuelle Initialisierung oder geführte Diagnose weiterhin möglich.');
     debugAppend('events',{kind:'plcNoEdgeHold',reason:'all-starts-low-no-edges',session:st.sessionIndex,attempts:attempts.length});
@@ -4221,6 +4260,13 @@ function createR5RecordVerifier(){
      'Keine bestätigte Chipantwort. Baudrate, AODO, GPIO10-Lastschalter und One-Wire-Startfenster prüfen.';
    st.bridgeRxNote=hint+' Details für jede Baudrate/Adresse im USB-Protokoll.';
    throw Error('PLC-Erkennung fehlgeschlagen: '+hint+' '+(attempts.at(-1)?.error||''));
+  }
+  let ramOnlyUid=null;
+  if(ramOnlyRecovery){
+   const cfg=await readRegOnce(0x06,1100);ramOnlyUid=await readCalibrationUid(readRegOnce);
+   if(!(cfg&4)||((cfg>>8)&0x7E)!==st.plcAddress||!/^[0-9A-F]{12}$/.test(ramOnlyUid)||(parseInt(ramOnlyUid.slice(0,4),16)&0xFFF8)!==0x0020||/^(?:0{8}|F{8})$/.test(ramOnlyUid.slice(4))||ramOnlyUid!==await readCalibrationUid(readRegOnce))throw Error('RAM-Freigabe oder UID nicht bestätigt. Kein weiterer Kaltstart.');
+   st.psscRamRecovery=true;st.bridgeColdStart=null;st.bridgeR5Access=null;
+   debugAppend('events',{kind:'sscRamRecoveryVerified',uid:ramOnlyUid,cfg,baud:st.bridgeEffectiveBaud,nvmWrites:0});
   }
   if(st.bridgePsscRam){
    // The bridge has already verified address and CRC on AFE, ADC and CFG.
@@ -4237,7 +4283,8 @@ function createR5RecordVerifier(){
    throw e;
   }
   if(warm&&st.bridgeWarmAccess?.uid!==st.uid?.hex){st.chip=false;stopLive();throw Error('UID nach Warmzugriff nicht bestätigt.');}
-  if(!warm&&st.bridgeCalibrationNvm&&power&&st.chip&&st.uid?.hex&&st.port===port&&st.sessionIndex===session){
+  if(ramOnlyRecovery&&ramOnlyUid!==st.uid?.hex){st.chip=false;stopLive();throw Error('UID nach RAM-Recovery geändert.');}
+  if(!ramOnlyRecovery&&!warm&&st.bridgeCalibrationNvm&&power&&st.chip&&st.uid?.hex&&st.port===port&&st.sessionIndex===session){
    st.bridgeColdStart={port,session,uid:st.uid.hex,iface:'plc',method:st.psscRamRecovery?'ram-assisted':'direct-or-cookie'};
    renderStatus();
   }
@@ -5343,7 +5390,7 @@ function createR5RecordVerifier(){
    if(!st.chip||!st.uid?.hex)scheduleAutoReconnect();
   }
  }
- async function reinitializeSensorOperation({newCalibrationStart=null}={}){
+ async function reinitializeSensorOperation({newCalibrationStart=null,ramOnlyRecovery=false}={}){
   if(hasUnresolvedNvmJournal()){
    if(st.chip&&nvmPendingWrite(st.uid?.hex))throw Error('NVM-Schreibzustand ungeklärt. Zuerst lesend prüfen.');
    if(st.port&&st.programmerConfirmed&&!st.chip)return connectPendingNvmReadOnly();
@@ -5407,10 +5454,11 @@ function createR5RecordVerifier(){
     if(st.adapterKind==='bridge'){
      const ready=await bridgeHello();
      if(!ready)throw Error('USB-Bridge nicht bereit');
-     await connectBridgeChip({directI2c:newCalibrationStart==='bridge-v2-i2c-power',forceCold:!!newCalibrationStart});
+     await connectBridgeChip({directI2c:newCalibrationStart==='bridge-v2-i2c-power',forceCold:!!newCalibrationStart,ramOnlyRecovery});
     }else await detect();
    }
    if(st.readOnlySensor){
+    if(ramOnlyRecovery)throw Error('Nur Lesezugriff bestätigt; kein automatischer RAM-Messstart.');
     if(!st.ramRecoveryAttempted){showReadOnlySensor();await startRamMeasurementOperation();}
     return;
    }
@@ -5426,12 +5474,12 @@ function createR5RecordVerifier(){
     'Sensor-Kommunikation fehlgeschlagen. Sensor und Verkabelung prüfen und «Sensor neu initialisieren» erneut wählen. Technische Details im USB-Protokoll.','warn');
   }finally{
    st.reinitRunning=false;renderStatus();
-   if(!st.chip&&!st.adapterNoReply)scheduleAutoReconnect();
+   if(!st.chip&&!st.adapterNoReply&&!ramOnlyRecovery)scheduleAutoReconnect();
   }
-  if(!newCalibrationStart&&st.port===port&&st.chip&&nvmSessionBetaSupported()&&$('nvmSessionAutoNormalize')?.checked&&bridgeColdStartVerified()&&!shouldConfirmPageLeave(st)&&!storedCalibrationCheckpoint(st.uid?.hex)){
+  if(!ramOnlyRecovery&&!newCalibrationStart&&st.port===port&&st.chip&&nvmSessionBetaSupported()&&$('nvmSessionAutoNormalize')?.checked&&bridgeColdStartVerified()&&!shouldConfirmPageLeave(st)&&!storedCalibrationCheckpoint(st.uid?.hex)){
    try{await normalizeNvmSession({automatic:true});}catch(e){logging('NVM-first: automatische RAM-Normalisierung nicht bestätigt: '+e.message);show('nvmSessionBetaStatus',e.message,'warn');}
   }
-  if(port.transport!=='ble'&&!newCalibrationStart&&st.port===port&&st.adapterNoReply&&!st.closing)await reopenSsp3Port();
+  if(!ramOnlyRecovery&&port.transport!=='ble'&&!newCalibrationStart&&st.port===port&&st.adapterNoReply&&!st.closing)await reopenSsp3Port();
  }
  // Reopen the SAME previously authorised Web Serial port, without F5
  // or requesting fresh permissions. Only invoked by a deliberate click.
