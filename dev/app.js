@@ -2907,7 +2907,8 @@ if(typeof document!=='undefined') (function UI(){
     '1-Wire-Startschutz: '+saved.errors.join('; ')+'. NVM-Schreiben gesperrt.';
   }
   const eepromReadBtn=$('eepromRead');
-  if(eepromReadBtn)eepromReadBtn.disabled=!st.port||!st.chip||st.calTask||st.writing||st.nvmWorking;
+  if(eepromReadBtn)eepromReadBtn.disabled=!st.port||!st.chip||st.calTask||st.writing||st.nvmWorking||!!expert.parameterReadLocked?.();
+   expert.refreshParameterButtons?.();
   const outputNvmRead=$('outputNvmRead');if(outputNvmRead)outputNvmRead.disabled=!st.port||!st.chip||st.writing||st.calTask||st.nvmWorking;
   if(!nvmReason&&!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire&&
      (!timedOneWire?.checked||timedOneWire.disabled||!timedOneWireReady(st.nvmBackup)))
@@ -7040,10 +7041,10 @@ if(typeof document!=='undefined') (function UI(){
  async function fullRestoreWrite(request){return userNvmImageWrite(request,true);}
  async function directAnalogWrite(request){return userNvmImageWrite({...request,directAnalog:true},true);}
  function parameterEditorEligible(requireCold=true){
-   return $('expertMode').checked&&factoryResetEligible(requireCold)&&hasCurrentNvmBackup()&&st.readerAlive&&!st.nvmArmUnsafePort&&!recoveryBlocked()&&!programmerBusy&&!autoReconnectBusy&&!usbConnectBusy&&!postConnectProfileBusy&&!st.magicRunning&&!st.diagRunning&&!st.ramMeasurementStarting;
+   return factoryResetEligible(requireCold)&&hasCurrentNvmBackup()&&st.readerAlive&&!st.nvmArmUnsafePort&&!recoveryBlocked()&&!programmerBusy&&!autoReconnectBusy&&!usbConnectBusy&&!postConnectProfileBusy&&!st.magicRunning&&!st.diagRunning&&!st.ramMeasurementStarting;
   }
   async function parameterRamWrite(request){
-   if(!parameterEditorEligible(false))throw Error('Expertenmodus, freie Sensorsitzung und aktuelles NVM erforderlich.');
+   if(!parameterEditorEligible(false))throw Error('Freie Sensorsitzung und aktuelles NVM erforderlich.');
    const {uid,port,session,before,edits}=request;
    const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
    const guard=()=>{if(!same())throw Error('Sensorsitzung geändert.');};
@@ -7082,7 +7083,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }
   async function parameterNvmWrite(request){
-   if(!parameterEditorEligible())throw Error('Expertenmodus, freie Sensorsitzung und NVM-Schreibfreigabe erforderlich.');
+   if(!parameterEditorEligible())throw Error('Freie Sensorsitzung und NVM-Schreibfreigabe erforderlich.');
    return userNvmImageWrite({...request,parameterEditor:true},true);
   }
   async function userNvmImageWrite(request,restore){
@@ -7176,7 +7177,7 @@ if(typeof document!=='undefined') (function UI(){
      }
     }catch(e){verified=false;problem=problem||e;}
     if(editorJournal&&(verified||(!attempted&&editorReleased))){try{persistNvmPending(uid,null);}catch(e){verified=false;problem=problem||e;}}
-    if(parameterEditor)st.nvmPendingActive=null;
+    if(parameterEditor){st.nvmPendingActive=null;if(verified)st.nvmSessionOriginal=null;}
     st.ramWriteScope=null;st.nvmWorking=false;st.writing=false;st.calTask=false;
     if(attempted){
      st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;st.nvmDone=false;st.postBootProof=null;
@@ -7361,7 +7362,7 @@ if(typeof document!=='undefined') (function UI(){
     evidence.classification=CAL.sameNvmImage(second,record.original)?'original':CAL.sameNvmImage(second,record.target)?'target':'unknown';
     if(evidence.classification==='unknown')throw Error('Weder Original noch Ziel bestätigt. Keine erneute Programmierung.');
     await maintWrite(0x4E,0);persistNvmPending(uid,null);stabilityReconnectHold=false;
-    st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;st.calibrationPreflight=null;st.manualLivePause=true;
+    st.nvmSessionOriginal=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;st.calibrationPreflight=null;st.manualLivePause=true;
     const msg='Parametereditor: '+evidence.classification+' zweimal mit CRC bestätigt. Kein erneutes Schreiben. EEPROM neu lesen und Neustart separat prüfen.';
     show('nvmRecheckMsg',msg,'success');show('connMsg',msg,'warn');expert.refreshEEPROMViewer();return;
    }

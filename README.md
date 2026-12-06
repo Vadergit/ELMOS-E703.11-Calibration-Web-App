@@ -1,6 +1,8 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
-**Aktueller Main (06.12.2026):** App v0.7.421, ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
+**Aktueller Main (06.12.2026):** App v0.7.422, ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
+
+EEPROM-Viewer: kompakter Parameter-Editor im Standardmodus, separate RAM-/NVM-Lesung und Schreibfreigaben, Werksdaten geschützt. Hardwareprüfung der neuen Editor-Schreibvorgänge steht aus.
 
 ## Development Roadmap – geplante Weiterentwicklungen
 

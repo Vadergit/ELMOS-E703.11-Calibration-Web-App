@@ -17,3 +17,17 @@ test('compact editing renders value buttons instead of persistent inputs',()=>{
   assert.equal(nodes.filter(x=>x.tagName==='button'&&x.textContent==='4 ms').length,1);
  }finally{global.document=old;}
 });
+
+test('standard editor and independent read controls in both builds',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ for(const prefix of ['', 'dev/']){
+  const read=p=>fs.readFileSync(path.join(__dirname,'..',prefix+p),'utf8');
+  const h=read('index.html'),e=read('expert.js'),a=read('app.js');
+  assert.equal(h.includes('id="parameterEditorActions" hidden'),false);
+  for(const id of ['parameterReadNvm','parameterReadRam','parametersavedWrite','parameterramWrite'])assert.equal(h.includes('id="'+id+'"'),true);
+  assert.equal(e.includes("$('parameterReadNvm').addEventListener('click',refreshParameterNvm)"),true);
+  assert.equal(e.includes("$('parameterReadRam').addEventListener('click',refreshParameterRam)"),true);
+  assert.equal(a.includes("return $('expertMode').checked&&factoryResetEligible(requireCold)"),false);
+  assert.equal(a.includes("if(verified)st.nvmSessionOriginal=null"),true);
+ }
+});
