@@ -1,6 +1,6 @@
 # Config-Dateien und EEPROM Viewer
 
-**Projektstand v0.7.75 · 15. November 2026 · ELMOS E703.11 Kalibrierassistent**
+**Dokumentationsstand v0.7.426 · 06.12.2026 · ELMOS E703.11 Kalibrierassistent**
 
 Die nachfolgenden Abschnitte dokumentieren teilweise ältere Config-Formate und deren Abwärtskompatibilität. Aktuelle Arbeitsschritte, EEPROM Viewer, Archivformate sowie die ausschliesslich unterstützten DIY-Programmer ESP32-C3 SuperMini und Arduino Pro Micro sind in [Bedienungsanleitung](ANLEITUNG.md), [Archiv & Nachmessung](ARCHIV_NACHMESSUNG.md) und [DIY-Programmer](docs/USB_BRIDGE_GUIDE.md) beschrieben.
 
@@ -67,7 +67,17 @@ Besonders wichtig: **AODO_F und AODO_O in der Config sind nur Ausgangs-Zielparam
 
 ## EEPROM Viewer
 
-In der Navigation gibt es zusätzlich zu den **sieben Kalibrierschritten** den eigenständigen Reiter **EEPROM Viewer**. Er ist von jedem Schritt aus erreichbar.
+### Aktueller Parameter-Editor (seit v0.7.422)
+
+- EEPROM lesen und bei Bedarf aktuelle RAM-Werte vergleichen. «Bearbeitung freigeben» mit Sicherheitshinweis; kein Expertenmodus erforderlich.
+- Werte in der RAM- oder EEPROM-Spalte anklicken und freigegebene Einstellungen bearbeiten. Änderungen sind zunächst Entwürfe.
+- Je Bereich separat «Neu lesen», «Verwerfen» oder «RAM schreiben» bzw. «NVM schreiben». RAM ist flüchtig; NVM dauerhaft. Schreibfreigabe, Rücklesung und Werksdatenschutz bleiben aktiv.
+- Bei Sensor-/Sitzungswechsel werden alte Entwürfe verworfen. Bei unklarem Schreibzustand zuerst prüfen, nicht blind wiederholen. Hardwarevalidierung der neuen Editor-Schreibpfade steht aus.
+- Im geführten Modus bleibt die klassische Seitenleiste ausgeblendet; Home führt zur Aufgabenauswahl.
+
+Siehe [Wiki: EEPROM-Editor](wiki.html#config/eeprom-editor). Die nachfolgenden Beschreibungen älterer Viewer-Versionen sind historische Referenz.
+
+In der klassischen Navigation gibt es den eigenständigen Reiter **EEPROM Viewer**; im geführten Modus ist er über die Aufgabenauswahl erreichbar.
 
 ### Sensoreinstellungen im Überblick (ab v0.7.111)
 
