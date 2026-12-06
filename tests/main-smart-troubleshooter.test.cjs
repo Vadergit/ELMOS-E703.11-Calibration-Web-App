@@ -53,7 +53,7 @@ test('optional trace uses only v0.41.3, target sensor and safe cleanup',()=>{
   const fn=app.slice(app.indexOf(' function smartBannerSupported(){'),app.indexOf(' async function smartPauseForOpen(){'));
   const supported=new Function('st','debugTrace','demoEnabled',fn+'return smartBannerSupported();');
   const st={port:{},readerAlive:true,programmerConfirmed:true,bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',bridgeSinglePin:true};
-  for(const [version,ok] of [['0.41',true],['0.41.3',true],['0.42.0',false],['0.42.1',false],['0.41.2',false]])assert.equal(supported(st,{versionReply:{raw:'ESP32 v'+version}},false),ok);
+  for(const [version,ok] of [['0.41',true],['0.41.3',true],...(prefix===''?[['0.41.4',true]]:[]),['0.42.0',false],['0.42.1',false],['0.41.2',false]])assert.equal(supported(st,{versionReply:{raw:'ESP32 v'+version}},false),ok);
   assert.match(app,/const traceRun=cmd==='PLC LAB HS RUN 2\\r'.*!lease.referenceOnly/);
   assert.match(app,/l\.traceRun&&\(!l\.traceHeaderSafe\|\|!l\.traceEnd\)/);
   assert.match(ui,/!report\.target\.uid&&!stop&&report\.input\.trace&&traceReady/);
@@ -138,4 +138,20 @@ test('explicit failed manual click offers Smart USB even after early return, and
  }
  const x=fixture(true);x.setAttempt(async()=>{x.st.chip=true;x.st.uid={hex:'002112345678'};});await x.click();
  x.st.chip=false;x.st.uid=null;x.render();assert.equal(x.nodes.sensorReconnectTroubleshooter.hidden,true);
+});
+
+test('Main Smart USB handshake accepts real V41.4 reply only with paced capability',async()=>{
+ const fs=require('node:fs'),p=require('node:path'),s=fs.readFileSync(p.join(__dirname,'../smart-troubleshooter.js'),'utf8');
+ const line=s.split('\n').find(l=>l.includes("const v=await command('.VERSION'),caps=await command('BRIDGE_INFO')"));
+ assert.ok(line);
+ const check=new Function('command','return (async()=>{'+line+';return versionMatch[0];})()');
+ const base='# E70311-BRIDGE V1 CAPS=PLC_GPIO4_IO,PLC_RX_DIAG,RECOVERY_R5_EXPLICIT';
+ const fixture=(ver,caps=base)=>cmd=>Promise.resolve(cmd==='.VERSION'?'# ESP32-C3 SuperMini ELMOS PLC/I2C bridge v'+ver+' R5 PACED TEST\r\n:\r\n':caps+'\r\n:\r\n');
+ assert.equal(await check(fixture('0.41.4',base+',R5_PACED_USB_V1')),'v0.41.4');
+ assert.equal(await check(fixture('0.41')),'v0.41');
+ assert.equal(await check(fixture('0.41.3')),'v0.41.3');
+ for(const ver of ['0.41.2','0.41.40','0.42.1'])await assert.rejects(check(fixture(ver,base+',R5_PACED_USB_V1')),/Firmware oder Fähigkeiten/);
+ await assert.rejects(check(fixture('0.41.4')),/Firmware oder Fähigkeiten/);
+ await assert.rejects(check(fixture('0.41.4',base.replace('PLC_RX_DIAG','PLC_RX_DIAG_FAKE')+',R5_PACED_USB_V1')),/Firmware oder Fähigkeiten/);
+ assert.match(s,/const traceReady=\/\\bv0\\.41\\.3\\b/);
 });
