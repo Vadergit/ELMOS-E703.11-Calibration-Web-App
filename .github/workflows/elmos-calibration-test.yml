@@ -37,6 +37,11 @@ jobs:
         run: |
           node --check beta-runtime/app.js
           node --test tests/programmer-auto-detection.test.cjs
+      - name: Check MAIN signed pressure and Auto-AFE
+        run: |
+          node --check guided-plan.js
+          node --check guided-auto-afe.js
+          node --test tests/main-differential-pressure.test.cjs tests/main-differential-auto-afe.test.cjs tests/guided-auto-afe.test.cjs tests/pressure-preset.test.cjs
       - name: Check DEV differential pressure
         run: |
           node --check dev/guided-plan.js

@@ -498,7 +498,8 @@ const ELMOS_GUIDED=(()=>{
    $('gwPlanPreview').innerHTML='<strong>'+candidate.pCount+' Druckpunkte'+(candidate.tCount>1?' / '+candidate.tCount+' Temperaturstufen':'')+' · '+candidate.total+' Messungen</strong><p>'+(candidate.fitMode==='tk0'?'TK0 ohne TKE · 3 Koeffizienten':'Druckpolynom '+candidate.orderS+'. Ordnung'+(candidate.tempComp?' · Temperaturpolynom '+candidate.orderT+'. Ordnung':' · ohne Temperaturkorrektur'))+' · '+candidate.samples+' Samples je Messung</p><div class="gw-matrix">'+tags+'</div>';
    $('gwPlanPreview').className='gw-summary';
    const setup=$('gwSetupPreview');
-   if(setup)setup.textContent='Geplant: '+candidate.total+' Messungen · '+candidate.pmin+'–'+candidate.pmax+' '+candidate.unit+(candidate.tCount>1?' · Temperatur '+candidate.temperatures.join(' / ')+' °C':'');
+   const zeroNote=candidate.bipolar?' · Referenznullpunkt: 0 '+candidate.unit+' = '+Number(candidate.zeroPercent.toFixed(4))+' % FS · DSP-Prüfung bei 0 '+candidate.unit+' vorgesehen.':'';
+   if(setup)setup.textContent='Geplant: '+candidate.total+' Messungen · '+candidate.pmin+' bis '+candidate.pmax+' '+candidate.unit+(candidate.tCount>1?' · Temperatur '+candidate.temperatures.join(' / ')+' °C':'')+zeroNote;
    msg('');
   }catch(e){
    plan=null;$('gwPlanPreview').textContent=e.message;$('gwPlanPreview').className='gw-alert error';
@@ -572,10 +573,10 @@ const ELMOS_GUIDED=(()=>{
   }
   seriesPointFields=null;
   fieldValue('calVerifyCount',1);
-  // A newly applied matrix always starts at the midpoint in its own pressure unit.
+  // New matrices verify at reference zero for bipolar ranges, otherwise at midpoint.
   // Re-entering the same matrix returns above, so manual verification edits stay intact.
-  const midpoint=p.pmin+(p.pmax-p.pmin)/2;
-  if(Number.isFinite(midpoint))fieldValue('calVerifyPressure',Number(midpoint.toPrecision(12)),'input');
+  const verificationPressure=p.verificationPressure;
+  if(Number.isFinite(verificationPressure))fieldValue('calVerifyPressure',Number(verificationPressure.toPrecision(12)),'input');
   signature=nextSignature;captureHighFirst=false;selectedPoint=0;plan=p;latestCapture=null;lastCaptureRenderKey=null;
   return p;
  }

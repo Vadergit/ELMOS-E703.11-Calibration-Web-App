@@ -16,7 +16,8 @@ test('Guided capture target display distinguishes thermal and reference temperat
 const vm=require('node:vm'),fs=require('node:fs');
 function simulatedAfe(){
  const nodes=new Map(),buttons=['manual','auto'].map(mode=>({dataset:{afeMode:mode},attrs:{},setAttribute(k,v){this.attrs[k]=v}}));
- function element(id){if(!nodes.has(id))nodes.set(id,{id,hidden:false,disabled:false,value:'',dataset:{},children:[],classList:{toggle(){}},replaceChildren(){this.children=[]},append(...xs){this.children.push(...xs)},setAttribute(){},querySelectorAll(){return buttons}});return nodes.get(id)}
+ function element(id){if(!nodes.has(id))nodes.set(id,{id,hidden:false,disabled:false,value:'',dataset:{},children:[],classList:{toggle(){}},replaceChildren(){this.children=[]},append(...xs){this.children.push(...xs)},setAttribute(){},addEventListener(){},querySelectorAll(){return buttons}});return nodes.get(id)}
+ element('pmin').value='0';element('pmax').value='100';element('calUnit').value='%';
  const document={getElementById:element,createElement:()=>element(Symbol()),activeElement:null};
  let pressure=0,writes=0,reads=0,points=[];
  const session={chip:true,uid:'A',session:1,afe:{...base},svdd:0,filter:[1,2,3],backupVerified:true,demo:false};
