@@ -1,3 +1,8 @@
+## v0.7.437 – 2026-12-06
+
+- Integrate the separate ESP32-C3 v0.41.7 R5 stage-trace test firmware into the normal Main DIY programmer selector. Availability, manifest and SHA-256 checks are mandatory before flashing; standard v0.41 and existing rollback options remain unchanged.
+- No sensor communication or calibration logic changes.
+
 ## v0.7.433 – R5 CRC-Protokoll (06.12.2026)
 
 ## v0.7.436 – 2026-12-06
