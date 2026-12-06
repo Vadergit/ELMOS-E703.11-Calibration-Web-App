@@ -2723,7 +2723,7 @@ if(typeof document!=='undefined') (function UI(){
   return '';
  }
  function nvmSessionBetaSupported(){
-  return !demoEnabled&&!!window.ELMOS_NVM_SESSION&&st.adapterKind==='bridge'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.port?.transport!=='ble'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.3)?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+  return !demoEnabled&&!!window.ELMOS_NVM_SESSION&&st.adapterKind==='bridge'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.port?.transport!=='ble'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.[34])?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
  }
  function nvmSessionOriginalCurrent(){
   const p=st.nvmSessionOriginal;
@@ -2731,7 +2731,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function nvmSessionBetaReason({automatic=false}={}){
   if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre nicht bestätigt: ESP32 neu starten und USB neu verbinden.';
-  if(!nvmSessionBetaSupported()||!st.chip||!st.uid?.hex||!st.readerAlive)return 'Bestätigten ESP32-C3 / USB / 1-Wire mit v0.41 oder v0.41.3 verbinden.';
+  if(!nvmSessionBetaSupported()||!st.chip||!st.uid?.hex||!st.readerAlive)return 'Bestätigten ESP32-C3 / USB / 1-Wire mit v0.41, v0.41.3 oder v0.41.4 verbinden.';
   if(st.closing||st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.afeWriteActive||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||recoveryBlocked()||programmerBusy||autoReconnectBusy||(!automatic&&(usbConnectBusy||postConnectProfileBusy)))return 'Laufenden Vorgang abschliessen.';
   return '';
  }
@@ -3314,13 +3314,17 @@ if(typeof document!=='undefined') (function UI(){
     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,liveUserIdProof:null,calibrationPreflight:null,plcAddressVerified:false,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,calImage:null,calStaged:false,calVerified:false,nvmDone:false});
     recoveryNeedsRefresh=true;cancelAutoReconnect();renderStatus();
    }
-   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false,cancelSent:false,searchEnd:false};
+   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false,cancelSent:false,searchEnd:false,ackPending:false,paced:debugTrace.bridgeInfo?.capabilities?.includes('R5_PACED_USB_V1')===true};
    const readable=new ReadableStream({start(controller){lease.controller=controller},cancel(){lease.controller=null}});
    const writable=new WritableStream({async write(bytes){
     if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
     const command=new TextDecoder().decode(bytes).trim();
     // Firmware cancelCheck consumes a single ! between search trials.
     // Never allow cancellation during an explicit repair or after exit.
+    if(command==='+'){
+     if(!lease.paced||!lease.entered||lease.repairSent||lease.cancelSent||lease.searchEnd||lease.exit||!lease.ackPending)throw Error('R5-Schrittbestätigung nicht freigegeben.');
+     lease.ackPending=false;const writer=physical.writable.getWriter();try{await writer.write(new Uint8Array([43]))}finally{writer.releaseLock()}return;
+    }
     if(command==='!'){
      if(!lease.entered||lease.repairSent||lease.exit||lease.cancelSent)throw Error('Suchabbruch nicht freigegeben.');
      lease.cancelSent=true;
@@ -3504,7 +3508,7 @@ if(typeof document!=='undefined') (function UI(){
  document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-signal-logger]')){e.preventDefault();openSignalLogger();}});
  // Guided USB troubleshooter: exclusive, bounded, read-only/volatile commands.
  function smartBannerSupported(){
-  return !st.nvmArmUnsafePort&&!demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.3)?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+  return !st.nvmArmUnsafePort&&!demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.[34])?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
  }
  async function smartPauseForOpen(){
   // Opening the wizard reserves the UI, not the hardware. An in-flight
@@ -3535,7 +3539,7 @@ if(typeof document!=='undefined') (function UI(){
   if(autoSearch===true){
    const frame=$('sscRecoveryFrame');
    smartR5AutoSearch={port:st.port,session:st.sessionIndex,expires:Date.now()+30000};
-   frame.src='recovery.html?embedded=1&v=0.7.427-smart-auto';
+   frame.src='recovery.html?embedded=1&v=0.7.428-smart-auto';
   }
   $('smartTroubleshooterDialog').close();
   return true;
@@ -3553,7 +3557,7 @@ if(typeof document!=='undefined') (function UI(){
   if(st.adapterNoReply)return 'Programmer antwortet nicht. Zuerst USB-Verbindung wiederherstellen.';
   if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre nicht bestätigt. ESP32 neu starten und USB neu verbinden.';
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed||st.port.transport==='ble'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.bridgeSinglePin)return 'ESP32-C3 zuerst über USB im PLC/GPIO4-Modus verbinden.';
-  if(!/\bv0\.41(?:\.3)?\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Beta: ESP32-Firmware v0.41 (Standard) oder v0.41.3 (GPIO4-Diagnose).';
+  if(!/\bv0\.41(?:\.[34])?\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Beta: ESP32-Firmware v0.41 (Standard), v0.41.3 (GPIO4-Diagnose) oder v0.41.4 (R5-Test).';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
   return '';
  }
@@ -3604,7 +3608,7 @@ if(typeof document!=='undefined') (function UI(){
  function recoveryReceive(bytes){
   const l=recoveryLease;if(!l)return false;
   l.tail+=new TextDecoder().decode(bytes);
-  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(l.entered&&!l.kind&&line.startsWith('END '))l.searchEnd=true;if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;if(l.kind==='signal-logger')signalLoggerLine(l,line);if(l.kind==='smart-troubleshooter'){
+  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(l.entered&&!l.kind&&line.startsWith('END ')){l.searchEnd=true;l.ackPending=false;}if(l.paced&&l.entered&&!l.cancelSent&&!l.searchEnd&&!l.repairSent&&/^R5_NEXT n=\d+$/.test(line))l.ackPending=true;if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;if(l.kind==='signal-logger')signalLoggerLine(l,line);if(l.kind==='smart-troubleshooter'){
     if(l.traceRun){
      if(line.startsWith('# HS MODE=')){const f=Object.fromEntries([...line.matchAll(/([A-Z_0-9]+)=([^\s]+)/g)].map(m=>[m[1],m[2]]));l.traceHeaderSafe=f.MODE==='2'&&f.RESTORED==='1'&&f.CLEANUP==='ESP_OK'&&f.NVM_WRITES==='0';}
      if(line==='# HS END')l.traceEnd=true;
@@ -3621,7 +3625,7 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=0.7.427" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=0.7.428" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
@@ -3964,7 +3968,7 @@ if(typeof document!=='undefined') (function UI(){
   try{
   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});guard();
   st.bridgeSinglePin=!!st.bridgePlcIo&&$('plcGpio4Mode').checked;
-  if(!nvmSessionBetaSupported())throw Error('Recovery: ESP32-C3 GPIO4 USB mit Firmware v0.41 oder v0.41.3 erforderlich. Kein Neustart.');
+  if(!nvmSessionBetaSupported())throw Error('Recovery: ESP32-C3 GPIO4 USB mit Firmware v0.41, v0.41.3 oder v0.41.4 erforderlich. Kein Neustart.');
   await exchange('PLC IO '+st.bridgePlcIo);
   const locked=await exchange('NVM DISARM');if(!/^# NVM DISARMED\r?$/m.test(locked))throw Error('NVM-Sperre nicht bestätigt.');
   let last=null;
