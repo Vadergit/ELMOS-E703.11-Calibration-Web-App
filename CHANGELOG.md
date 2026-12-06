@@ -1,3 +1,8 @@
+## v0.7.431 – R5 USB-Ausgabe (06.12.2026)
+
+- Experimentelle ESP32-Firmware v0.41.5: Nach dem abgeschlossenen Sensorprofil wird die ACK-Anforderung alle 250 ms wiederholt und der HWCDC-Sendepuffer mit dem Treiber-Flush bedient. Keine erneute Sensoransteuerung, keine Änderung der PLC-Timings, weiterhin 8 s ACK-Timeout. Flush kann bei Transportverlust Daten verwerfen; Host-Freigabe weiterhin nur nach bestätigtem END/EXIT. Ursache der verspäteten Ausgabe nicht hardwarebestätigt.
+- Main akzeptiert V41.5 in Smart USB nur mit R5_PACED_USB_V1 und R5_USB_DRAIN_V1. Installer prüft vollständige Veröffentlichung, V41 bleibt Standard. Doppelte ACK-Anforderungen bleiben idempotent. Keine Erweiterung der normalen NVM-Session-Freigabe. Nur Testhardware und vorerst keine NVM-Reparatur.
+
 ## v0.7.430 – R5-USB-Schreibwarteschlange (06.12.2026)
 
 - Alle Recovery-USB-Befehle laufen seriell über eine gemeinsame Promise-Warteschlange. Verspätete Schrittbestätigungen und Abbruchzeichen nach erkanntem Suchende werden verworfen, ohne den WritableStream zu beschädigen; bestätigter Moduswechsel bleibt zwingend. ACK-Export unterscheidet gesendet/übersprungen, nicht Empfangsbestätigung.
