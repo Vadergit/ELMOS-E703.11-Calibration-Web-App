@@ -1028,9 +1028,10 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionToggle').textContent=stage===0&&s.chip&&window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()?'Abgleich wieder aufnehmen':'← Zurück zum Assistenten';
   const preparing=connectionBusy||s.connectionPreparing;
   const connected=!!s.chip,usb=!!s.usbConnected;
+  const programmerReady=usb&&s.usbReady&&s.programmerConfirmed&&s.programmerInfo?.status==='confirmed';
   const bleActive=s.transport==='ble',bleSelected=$('gwConnectionTransport').value==='ble';
   const bleSupported=!!window.ELMOS_BLE?.available();
-  $('gwTransportActive').textContent=preparing?(s.connectionPhase||'Verbindung wird vorbereitet'):connected?(bleActive?'Bluetooth verbunden':'USB verbunden'):usb?(bleActive?'Bluetooth · kein Sensor':'USB · kein Sensor'):'Nicht verbunden';
+  $('gwTransportActive').textContent=preparing?(s.connectionPhase||'Verbindung wird vorbereitet'):connected?(bleActive?'Bluetooth verbunden':'USB verbunden'):usb?(!programmerReady?(bleActive?'Bluetooth offen · Programmer nicht bestätigt':'USB offen · Programmer nicht bestätigt'):(bleActive?'Bluetooth · kein Sensor':'USB · kein Sensor')):'Nicht verbunden';
   $('gwTransportDot').dataset.state=preparing?'pending':connected?'connected':usb?'pending':'offline';
   $('gwTransportUsb').disabled=$('gwTransportBle').disabled=!!working;
   $('gwTransportHint').textContent=bleSelected&&!bleSupported?'Bluetooth benötigt einen kompatiblen Browser (Chrome oder Edge).':usb&&bleActive!==bleSelected?'Wechsel wird erst beim Verbinden ausgeführt.':bleSelected?'ESP32-C3 kabellos verbinden.':'Programmer über USB verbinden.';
@@ -1053,8 +1054,8 @@ const ELMOS_GUIDED=(()=>{
   const ssp3=usb&&s.adapter==='ssp3'&&s.iface==='plc';
   const diagnostic=$('gwConnectionDiagnostics'),fault=usb&&!connected;
    diagnostic.dataset.fault=String(fault);
-  $('gwConnectionDiagnosticState').textContent=fault?'Sensor nicht erkannt':connected?(bleActive?'Sensor verbunden · Bluetooth':'Sensor verbunden'):'Bei Bedarf öffnen';
-  $('gwDiagRecommendation').textContent=working?'Verbindungsoperation läuft. Weitere Tests erst nach Abschluss starten.':connected?'Sensor verbunden. Bei sporadischen Fehlern zuerst das Kommunikationsprotokoll sichern; bei ESP32-PLC-Problemen den Kommunikationslogger verwenden.':fault?(ssp3?'Programmer verbunden, Sensor fehlt. Zuerst erneut erkennen, danach Registerdiagnose oder SSP3-Lesetest.':bleActive?'Bluetooth verbunden, Sensor fehlt. Zuerst erneut erkennen; separate USB-Tests nur nach Trennung von Bluetooth.':'Programmer verbunden, Sensor fehlt. Zuerst erneut erkennen, danach Registerdiagnose; bei ESP32-PLC den Kommunikationslogger nutzen.'):'Noch keine Verbindung. Zuerst Programmer verbinden; bei SSP3-USB-Portproblemen den separaten USB-Test verwenden.';
+  $('gwConnectionDiagnosticState').textContent=fault?(programmerReady?'Sensor nicht erkannt':'Programmer antwortet nicht oder ist nicht bestätigt'):connected?(bleActive?'Sensor verbunden · Bluetooth':'Sensor verbunden'):'Bei Bedarf öffnen';
+  $('gwDiagRecommendation').textContent=working?'Verbindungsoperation läuft. Weitere Tests erst nach Abschluss starten.':connected?'Sensor verbunden. Bei sporadischen Fehlern zuerst das Kommunikationsprotokoll sichern; bei ESP32-PLC-Problemen den Kommunikationslogger verwenden.':fault?(!programmerReady?'Schnittstelle offen, aber keine bestätigte Programmer-Verbindung. Zuerst Verbindung neu öffnen; noch kein Sensorfehler nachgewiesen.':ssp3?'Programmer verbunden, Sensor fehlt. Zuerst erneut erkennen, danach Registerdiagnose oder SSP3-Lesetest.':bleActive?'Bluetooth verbunden, Sensor fehlt. Zuerst erneut erkennen; separate USB-Tests nur nach Trennung von Bluetooth.':'Programmer verbunden, Sensor fehlt. Zuerst erneut erkennen, danach Registerdiagnose; bei ESP32-PLC den Kommunikationslogger nutzen.'):'Noch keine Verbindung. Zuerst Programmer verbinden; bei SSP3-USB-Portproblemen den separaten USB-Test verwenden.';
   if(!ssp3){
    $('gwConnectionAdvanced').open=false;
    $('gwConnectionMagicConfirm').checked=false;
