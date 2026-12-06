@@ -108,7 +108,7 @@ function renderActivity(now=Date.now()){
  let detail='',warning='';
  if(phase==='connecting')detail='Warte auf USB-Port-Auswahl und Verbindung.';
  else if(phase==='version')detail='Firmware-Handschlag läuft.';
- else if(phase==='search'&&!uid)detail='Kommunikationsvarianten prüfen · Versuch '+trial;
+ else if(phase==='search'&&!uid)detail='Kommunikationsvarianten prüfen · Versuch '+Math.max(trial,lastTrialBegin);
  else if(phase==='search')detail='Original-NVM lesen · '+Object.keys(first).length+' / 64 Wörter empfangen.';
  else if(phase==='plan')detail='NVM erneut lesen und Reparaturplan prüfen · '+Object.keys(base).length+' / 64 Wörter des bestätigten Abbilds empfangen.';
  else if(phase==='review'){state='review';label='Benutzeraktion erforderlich';detail='UID und NVM geprüft · warte auf Reparaturfreigabe.';}
@@ -132,9 +132,20 @@ function renderActivity(now=Date.now()){
 }
 function scheduleLog(){if(!timer)timer=setTimeout(()=>{timer=null;const tail=$('tail');const atBottom=tail.scrollHeight-tail.scrollTop-tail.clientHeight<35;tail.textContent=lines.slice(-100).map(v=>v.line).join('\n')||'Noch kein Test gestartet.';if(atBottom)tail.scrollTop=tail.scrollHeight;sync();},120);}
 
+function recoverySearchEvidence(entries){
+ const begun=new Set(),detailed=new Set(),ackSent=new Set();let terminal=null;
+ for(const {line} of entries){
+  let m;
+  if((m=line.match(/^R5_TRIAL_BEGIN n=(\d+) /)))begun.add(+m[1]);
+  if((m=line.match(/^TRIAL n=(\d+) .* result=NO_UID$/))||(m=line.match(/^TRIAL n=(\d+) .* first_edges=\d+$/)))detailed.add(+m[1]);
+  if((m=line.match(/^HOST_R5_ACK_SENT n=(\d+)$/)))ackSent.add(+m[1]);
+  if((m=line.match(/^END result=([A-Z_]+) trials=(\d+) crc_valid_reads=(\d+) crc_errors=(\d+) reads_with_edges=(\d+)$/)))terminal={result:m[1],trials:+m[2],crcValidReads:+m[3],crcErrors:+m[4],readsWithEdges:+m[5]};
+ }
+ return {terminal,startedProfiles:begun.size,completeDetailProfiles:detailed.size,ackSentProfiles:ackSent.size,missingDetailProfiles:[...begun].filter(n=>!detailed.has(n)).sort((a,b)=>a-b)};
+}
 function summary(title,msg,completed=false){
  $('result').hidden=false;$('headline').textContent=title;$('explanation').textContent=msg;$('outputReconfigure').hidden=!(completed||success);
- const rows=[];if(uid)rows.push(['Sensor-UID',uid]);if(trial||uid)rows.push(['Startversuche',String(trial)]);if(successfulTrial)rows.push(['Erfolgreiche Startsequenz',successfulTrial]);if(initialCrc)rows.push(['Original-NVM','64 Wörter · CRC8/CRC16 bestätigt (Firmware)']);
+ const evidence=recoverySearchEvidence(lines);const rows=[];if(uid)rows.push(['Sensor-UID',uid]);if(evidence.terminal)rows.push(['Startversuche (Firmware-Abschluss)',String(evidence.terminal.trials)],['CRC-gültige Antworten',String(evidence.terminal.crcValidReads)],['Leseversuche mit Flanken',String(evidence.terminal.readsWithEdges)]);else if(trial||lastTrialBegin||uid)rows.push(['Letzter beobachteter Startversuch',String(Math.max(trial,lastTrialBegin))]);if(r5Paced&&evidence.startedProfiles){rows.push(['Vollständige Profil-Detailmeldungen',evidence.completeDetailProfiles+' / '+evidence.startedProfiles]);if(evidence.missingDetailProfiles.length)rows.push(['Protokollhinweis','Detailmeldungen fehlen oder sind unvollständig: '+evidence.missingDetailProfiles.join(', ')+'. Firmware-Abschluss und Detailprotokoll getrennt bewerten.']);}if(successfulTrial)rows.push(['Erfolgreiche Startsequenz',successfulTrial]);if(initialCrc)rows.push(['Original-NVM','64 Wörter · CRC8/CRC16 bestätigt (Firmware)']);
  if(Object.keys(base).length===64){
  const w=base,win=['4 ms','10 ms','200 ms','aus'][(w[18]>>>12)&3];
  rows.push(['PLC dauerhaft',((w[17]&4)?'Ein':'Aus')+(completed?' → Ein':'')],['Startfenster',win+(completed?' → 200 ms':'')],['Upstream / Register / Downstream',[(w[19]&0x80)?'Ein':'Aus',(w[19]&0x100)?'Ein':'Aus',(w[19]&0x800)?'Ein':'Aus'].join(' / ')+(completed?' → Ein / Ein / Ein':'')]);
@@ -285,7 +296,7 @@ async function startRecovery(){
   phase='search';setStatus('One-Wire-Kommunikation suchen',1);await send('RECOVERY START');
  }catch(e){error(e);if(reader)try{await reader.cancel()}catch{}else{phase='idle';sync();}}
 }
-$('download').onclick=()=>{const data={schema:1,tool:'ELMOS SSC Recovery',started,exported:new Date().toISOString(),firmware,recoveryVersion:firmware,adapterVersion,adapterVersionRaw,appVersion:'0.7.431',r5Paced,lastTrialBegin,lastAckTrial,confirmedExit,cancelRequestedAt,cancelReason,cancelTimedOut,uid,trial,successfulTrial,phase,success,writeSent,unsafe,reason,originalNvm:base,targetNvm:target,initialNvm:first,plan,changes,ram,previousCheckpoint:previous,storedCheckpoints:(()=>{try{return checkpoints()}catch(e){return {error:e.message}}})(),activity:{lastRxAt,lastLineAt,rxLines,rxBytes,phaseAt,repairWords,nvmVerified},rawLines:lines,limitations:['VDD nicht physikalisch gemessen','Rate ist Firmware-Timingparameter','AFE und Kalibrierkoeffizienten werden nicht repariert','Ursache nicht allein anhand eines Registerbefunds bewiesen']};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='ELMOS_SSC_Recovery_'+(uid||previous?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+$('download').onclick=()=>{const data={schema:1,tool:'ELMOS SSC Recovery',started,exported:new Date().toISOString(),firmware,recoveryVersion:firmware,adapterVersion,adapterVersionRaw,appVersion:'0.7.432',r5Paced,lastTrialBegin,lastAckTrial,searchEvidence:recoverySearchEvidence(lines),confirmedExit,cancelRequestedAt,cancelReason,cancelTimedOut,uid,trial,successfulTrial,phase,success,writeSent,unsafe,reason,originalNvm:base,targetNvm:target,initialNvm:first,plan,changes,ram,previousCheckpoint:previous,storedCheckpoints:(()=>{try{return checkpoints()}catch(e){return {error:e.message}}})(),activity:{lastRxAt,lastLineAt,rxLines,rxBytes,phaseAt,repairWords,nvmVerified},rawLines:lines,limitations:['VDD nicht physikalisch gemessen','Rate ist Firmware-Timingparameter','AFE und Kalibrierkoeffizienten werden nicht repariert','Ursache nicht allein anhand eines Registerbefunds bewiesen']};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='ELMOS_SSC_Recovery_'+(uid||previous?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{previous=loadCheckpoint(KEY);if(previous?.state==='write-pending'){reason='Offener Recovery-Vorgang für Sensor '+previous.uid+'. Neue Sensorsuche ohne NVM-Schreiben möglich.';setStatus(reason);summary('Offener Recovery-Schreibzustand',reason);}}catch(e){unsafe=true;setStatus('Interne Sicherung nicht lesbar. Recovery gesperrt.');}
 window.addEventListener('beforeunload',e=>{if(port||unsafe){e.preventDefault();e.returnValue='';}});setInterval(()=>{resumeVerifiedSnapshot();checkSearchWatchdog();sync()},1000);sync();
  // Only a one-shot authorization from the active parent Smart USB session
