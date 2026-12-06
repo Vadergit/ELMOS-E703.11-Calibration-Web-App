@@ -54,3 +54,23 @@ test('terminal END suppresses queued ACK and permits EXIT without stream error',
  ended=true;const b=queueFixture(p);assert.equal(await b.send('+'),false);assert.equal(await b.send('!'),false);assert.equal(await b.send('RECOVERY EXIT'),true);assert.deepEqual(sent,['RECOVERY EXIT\n','RECOVERY EXIT\n']);assert.equal(p.writable.locked,false);
  assert.match(app,/if\(lease\.paced&&lease\.entered&&lease\.searchEnd&&!lease\.repairSent&&!lease\.exit\)return;/);
 });
+
+test('V41.5 accepts repeated identical ACK notices only once',()=>{
+ const s=scenario({adapterVersion:'0.41.5'});
+ s.feed('R5_PACED_USB=1 PROFILES=71 ACK_TIMEOUT_MS=8000');
+ s.feed('R5_USB_DRAIN=1 NEXT_REPEAT_MS=250');
+ s.feed('R5_TRIAL_BEGIN n=1 rate=125000');
+ for(let i=0;i<10;i++)s.feed('R5_NEXT n=1');
+ assert.deepEqual(s.sent,['+']);
+});
+test('V41.5 repeats the request, not the physical trial, and drains outside PLC timing',()=>{
+ const h=read('firmware/esp32c3_combined_v0415_ble/recovery_lab.h'),b=read('firmware/esp32c3_combined_v0415_ble/ble_transport.h');
+ const p=h.slice(h.indexOf('static bool scanTrial('),h.indexOf('static bool scan(){'));
+ assert.equal((p.match(/const bool ok=attempt\(t,true\)/g)||[]).length,1);
+ assert.ok(p.indexOf('const bool ok=attempt(t,true)')<p.indexOf('while(uint32_t(millis()-started)<8000)'));
+ assert.match(p,/nextNotice=millis\(\)\+250/);
+ assert.match(p,/ble::out\.drainRecoveryUsb\(\)/);
+ assert.match(b,/void drainRecoveryUsb\(\)\{if\(!route&&boundedUsb&&!boundedFailed\)Serial\.flush\(\);\}/);
+ assert.match(installer,/'0\.41\.5':'v0\.41\.5-r5-drain'/);
+ assert.match(installer,/drain\.disabled=!r5DrainReady/);
+});
