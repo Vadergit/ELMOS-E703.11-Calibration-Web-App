@@ -33,6 +33,11 @@ jobs:
           node --check app.js
           node --check guided.js
           node --check home-navigation.js
+      - name: Check main warm PLC recovery and CM read safety
+        run: |
+          node --check smart-troubleshooter-core.js
+          node --check smart-troubleshooter.js
+          node --test tests/main-warm-plc-recovery.test.cjs
       - name: Check programmer detection in both runtimes
         run: |
           node --check beta-runtime/app.js
