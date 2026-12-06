@@ -1,5 +1,13 @@
 ## v0.7.433 – R5 CRC-Protokoll (06.12.2026)
 
+## v0.7.434 – 2026-12-06
+
+- ESP32 v0.41.6 / USB / GPIO4: CRC-checked warm PLC access at the existing firmware rate before cold start (0x6C), no fabricated NVM write proof. Explicit new calibration keeps its cold-start path.
+- Recovered connections defer optional NVM display-profile reads; PLC bit monitored in spare live slots, UID rechecked at the 60-second observation milestone. Successful R5 profile logged and stored as diagnostic metadata.
+- Smart USB recovery checks RAM communication first, uses exact read-only CM single-word commands and validates UID per word; cold-start repeat is opt-in on v0.41.6. No automatic persistent repair.
+- Main regression tests for warm access and CM reads; unchanged programmer firmware. Physical VDD, block-read timeout root cause and hardware timing still require verification.
+
+
 - V41.6 Diagnose-Firmware hält Profilresultate im RAM, überträgt nummerierte CRC16-CCITT-Datensätze mit Sitzungskennung und wiederholt dieselben Daten bis zur passenden Bestätigung. Keine Wiederholung des Sensorzugriffs; CRC-geschützter Abschlusszähler mit eigenem ACK. Zusatzmeldungen, physische VDD und vollständiger Oszilloskop-Trace nicht durch diese Prüfsumme abgedeckt. Keine persistente Firmware-Speicherung bei Reset.
 - Browser und exklusiver Host-Lease prüfen Datensätze, exportieren Profil-/Abschlussnachweise, erkennen fehlende, widersprüchliche und wiederholte Daten. R5-NVM-Reparatur und Analyzer in V41.6 absichtlich gesperrt; Standardfirmware bleibt V41. Keine Erweiterung der normalen NVM-Session-Freigabe. Hardwaretest ausstehend.
 
