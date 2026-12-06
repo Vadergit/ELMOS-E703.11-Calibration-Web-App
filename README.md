@@ -1,10 +1,12 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**Experimentelle ESP32 v0.41.6:** CRC16-CCITT-gesicherte Profil- und Abschlussdatensätze mit Sitzungsnummer, Profilnummer und Wiederholung bis zur passenden Bestätigung. R5-Diagnose ohne NVM-Reparatur; V41 bleibt Standard. Nur Profil- und Abschlussdaten sind CRC-gesichert, zusätzliche Rohdiagnosemeldungen nicht. Hardwarevalidierung ausstehend.
+
 **Experimentelle ESP32 v0.41.5:** zusätzliche USB-Drain-Aufrufe und wiederholte ACK-Anforderung alle 250 ms, ohne Wiederholung des Sensorprofils. V41 bleibt Standard. Hardwarevalidierung ausstehend.
 
 **Experimentelle ESP32 v0.41.4:** R5-Suchprofile mit Host-ACK und begrenzter USB-Ausgabe; Auswahl im integrierten Programmer erst nach vollständigem Build und Prüfsummen. Kein Standardwechsel, keine Hardwarefreigabe. Nur Testhardware, vorerst keine NVM-Reparatur.
 
-**Aktueller Main (06.12.2026):** App v0.7.432 (R5-Protokollvollständigkeit), ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
+**Aktueller Main (06.12.2026):** App v0.7.433 (R5 CRC-Protokoll), ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
 
 ### Aktuelle Bedienung und Diagnose (v0.7.422–426)
 
