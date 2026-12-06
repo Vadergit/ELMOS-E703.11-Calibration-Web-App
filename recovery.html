@@ -155,7 +155,7 @@ function createR5RecordVerifier(){
   const outcomes=['NO_VERIFIED_UID','UID_RECOVERED','UID_ONLY','UID_CHANGED'];
   const v=final?.values;
   const complete=!!(v&&terminal&&!conflict&&v[1]===records.size&&v[2]===records.size&&terminal.trials===v[1]&&terminal.crcValidReads===v[3]&&terminal.crcErrors===v[4]&&terminal.readsWithEdges===v[5]&&terminal.result===outcomes[v[6]]&&(v[6]!==0||v[1]===71));
-  return {session,verifiedProfiles:records.size,finalVerified:!!final,complete,conflict,rejected,repeats,missing:Array.from({length:terminal?.trials??v?.[1]??71},(_,i)=>i+1).filter(n=>!records.has(n)),profiles:[...records.values()],final};
+  return {session,verifiedProfiles:records.size,finalVerified:!!final,complete,conflict,rejected,repeats,missing:Array.from({length:Math.min(71,terminal?.trials??v?.[1]??71)},(_,i)=>i+1).filter(n=>!records.has(n)),profiles:[...records.values()],final};
  }
  return {ingest,evidence,hasAck:cmd=>[...records.values(),...(final?[final]:[])].some(x=>x.ack===cmd),crc};
 }
