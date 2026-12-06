@@ -598,7 +598,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   button.disabled=manualSensorReinitPending||working||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
   button.textContent=working?'Initialisierung läuft …':
-   st.adapterNoReply?(ble?'Bluetooth neu verbinden':'USB-Port neu öffnen'):'Sensor neu initialisieren';
+   (st.adapterNoReply||!st.readerAlive||!st.programmerConfirmed)?(ble?'Bluetooth neu verbinden':'USB-Port neu öffnen'):'Sensor neu initialisieren';
  }
  const runningOperations=[];
  let programmerViewOpen=false,programmerProgressReporter=null;
@@ -4063,7 +4063,7 @@ function createR5RecordVerifier(){
    const cfg=await readRegOnce(0x06,1100);
    if(!(cfg&4)){const e=Error('PLC-Bit im RAM verloren');e.code='RAM_PROFILE_LOST';throw e;}
    m.last=Date.now();m.samples++;m.cfg=cfg;
-   if(!m.stable&&m.last-m.started>=60000){m.stable=true;debugAppend('events',{kind:'plcRecoveryMonitor',status:'60s-observed',uid:m.uid,samples:m.samples,cfg});logging('PLC-RAM über 60 s beobachtet; keine zusätzliche Wartezeit, kein NVM-Schreiben.');}
+   if(!m.stable&&m.last-m.started>=60000){if(await readCalibrationUid(readRegOnce)!==m.uid){const e=Error('UID während PLC-Stabilitätsprüfung geändert');e.code='RAM_PROFILE_LOST';throw e;}m.stable=true;debugAppend('events',{kind:'plcRecoveryMonitor',status:'60s-observed',uid:m.uid,samples:m.samples,cfg});logging('PLC-RAM über 60 s beobachtet; keine zusätzliche Wartezeit, kein NVM-Schreiben.');}
    return true;
   }catch(e){debugAppend('errors',{kind:'plcRecoveryMonitor',uid:m.uid,samples:m.samples,lastCfg:m.cfg??null,error:e.message});st.plcRecoveryMonitor=null;if(!e.adapterReply&&/antwortet nicht auf/i.test(e.message)){st.adapterNoReply=true;st.programmerConfirmed=false;autoReconnectSuppressed=true;cancelAutoReconnect();}throw e;}
  }
@@ -4210,6 +4210,11 @@ function createR5RecordVerifier(){
   if(!warm&&st.bridgeCalibrationNvm&&power&&st.chip&&st.uid?.hex&&st.port===port&&st.sessionIndex===session){
    st.bridgeColdStart={port,session,uid:st.uid.hex,iface:'plc',method:st.psscRamRecovery?'ram-assisted':'direct-or-cookie'};
    renderStatus();
+  }
+  if(!warm&&st.bridgeR5Access&&st.uid?.hex){
+   const profile={uid:st.uid.hex,baud:st.bridgeEffectiveBaud,address:st.plcAddress,startupDelayUs:1500,gapUs:20,powerOffMs:1000,at:new Date().toISOString()};
+   try{lsSet('elmos-last-r5-profile-v1',JSON.stringify(profile));}catch(_){}
+   debugAppend('events',{kind:'plcRecoveryProfile',...profile});
   }
   startRecoveredPlcMonitor();
   if(st.psscRamRecovery&&!bridgeColdStartVerified())show('connMsg','Sensor über temporäre One-Wire-Freigabe verbunden. Live-Messung und RAM-Kalibrierung sind bereit; NVM bleibt schreibgeschützt.','success');
