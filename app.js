@@ -284,7 +284,7 @@ if(typeof document!=='undefined') (function UI(){
      if(st.port!==port||st.closing||!st.readerAlive)throw Error(activeTransportLabel(port)+'-Verbindung während Auto-Connect unterbrochen.');
      if(!await bridgeHello())throw Error(activeTransportLabel(port)+'-Bridge nicht bereit.');
      await connectBridgeChip();
-    }else await detect({requireUid:true});
+    }else await detect({requireUid:true,verifyPlcAddress:st.adapterKind==='ssp3'&&st.iface==='plc'});
     if(!st.chip||!st.uid?.hex)throw Error('Chipkennung beim Auto-Connect nicht bestätigt.');
     logging('Auto-Connect: Sensor-UID '+st.uid.hex+' über '+activeTransportLabel()+' bestätigt.');
    }else if(!st.port){
@@ -4506,7 +4506,23 @@ if(typeof document!=='undefined') (function UI(){
   }
   st.plcAddress=previous;renderStatus();return false;
  }
- async function detect({requireUid=false}={}){
+ // Fresh CRC-checked address proof, bound to the current UID and port.
+ async function verifySsp3PlcAddress(){
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,address=st.plcAddress;
+  st.plcAddressVerified=false;st.plcAddressSource='';
+  const guard=()=>{if(!port||!uid||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.plcAddress!==address||st.adapterKind!=='ssp3'||st.iface!=='plc'||!st.chip||!st.readerAlive||st.closing||st.sensorLost)throw Error('PLC-Adressprüfung: Sensor oder Sitzung geändert.');};
+  guard();
+  if(await readCalibrationUid()!==uid)throw Error('PLC-Adressprüfung: Chip-UID stimmt nicht überein.');
+  guard();
+  const cfg=await readReg(0x06),pads=await readReg(0x0A);
+  guard();
+  if(P.plcAddressFromConfig(cfg,pads)!==address)throw Error('PLC-Adresskonflikt: aktive Adresse stimmt nicht mit den Sensorregistern überein.');
+  if(await readCalibrationUid()!==uid)throw Error('PLC-Adressprüfung: Chip-UID geändert.');
+  guard();
+  st.plcAddressVerified=true;st.plcAddressSource='Aktuelle UID + CFG_SPI_I2C + CFG_PADS1 / CRC8';
+  logging('PLC-Adresse 0x'+h(address)+' durch aktuelle UID und Sensor-Rücklesung bestätigt (ohne Neustart).');
+ }
+ async function detect({requireUid=false,verifyPlcAddress=false}={}){
   st.liveUserIdProof=null;renderLiveUserId();
   // AFE and ADC_S form the minimum real chip-presence proof.
   // Do not make the entire live display dependent on less reliable temperature
@@ -4551,7 +4567,8 @@ if(typeof document!=='undefined') (function UI(){
     stopLive();
     throw Error('Sensor-UID nach Registererkennung nicht bestätigt.');
    }
-   // The optional EEPROM/DSP display profile is NOT part of the confirmed
+   if(verifyPlcAddress)await verifySsp3PlcAddress();
+    // The optional EEPROM/DSP display profile is NOT part of the confirmed
    // sensor connection. The post-connect job runs once startup is complete.
   }finally{checkingDSPScale=false}
   renderStatus();
@@ -4592,7 +4609,7 @@ if(typeof document!=='undefined') (function UI(){
      const word=await readReg(R_AFE,240);
      decodeSafeAFE(word); // Plausibility only: not an independent CRC8 proof.
      if(st.startupAbort||st.closing||st.port!==port)break;
-     await detect(); // Retain all existing readback and write-access safety gates.
+     await detect({requireUid:true,verifyPlcAddress:true}); // Retain all existing readback and write-access safety gates.
      success=true;
      logging('PLC-Starttest erfolgreich bei Versuch '+st.startupAttempts+' nach '+(Date.now()-started)+' ms.');
      $('plcStartupState').textContent='Chip erkannt nach '+st.startupAttempts+' Leseversuchen. Keine NVM-Änderung.';
@@ -7185,7 +7202,9 @@ if(typeof document!=='undefined') (function UI(){
     await readReg(0x06);
     await readReg(0x0A);
    }
-   await verifyRam('Vor NVM-Lesung');
+   if(st.adapterKind==='ssp3'&&st.iface==='plc')await verifySsp3PlcAddress();
+    confirmSameSession();
+    await verifyRam('Vor NVM-Lesung');
    // This existing operation reissues PLC P/T and reads each EEPROM word
    // through CM_CMD read-only commands. It never calls PWR_OFF / PWR_ON.
    const readOk=await nvmScan({preview:true});
@@ -7193,7 +7212,8 @@ if(typeof document!=='undefined') (function UI(){
    confirmSameSession();
    stopLive();
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-   await verifyRam('Nach NVM-Lesung');
+   if(st.adapterKind==='ssp3'&&st.iface==='plc')await verifySsp3PlcAddress();
+    await verifyRam('Nach NVM-Lesung');
    confirmSameSession();
    if(st.uid.ser0!==st.nvmBackup[0]||st.uid.ser1!==st.nvmBackup[1])
     throw Error('Die NVM-Seriennummer passt nicht zum verbundenen Sensor.');
@@ -7203,8 +7223,8 @@ if(typeof document!=='undefined') (function UI(){
    if(!st.calImage)
     throw Error('Kommunikation und RAM geprüft, aber der NVM-Plan bleibt gesperrt: '+$('nvmMsg').textContent);
    confirmSameSession();
-   const timedBlocked=st.expertOutputPlan?.timedOneWire&&st.adapterKind==='bridge'&&(!timedOneWireReady(st.nvmBackup)||!$('outputTimedOneWire')?.checked||$('outputTimedOneWire')?.disabled);
-   show('nvmRecheckMsg',timedBlocked?'RAM, UID und NVM geprüft; 4-ms-Schreibfreigabe fehlt: '+timedBridgeBlockReason(st.nvmBackup)+' Kein Neustart, Messpunkte erhalten.':'Erneute Prüfung bestanden: 64-Wort-NVM/CRC und Chip-UID bestätigt, alle DSP-RAM-Koeffizienten unverändert, NVM-Änderungsplan neu erstellt. Kein Sensorneustart und keine NVM-Programmierung. Bitte Änderungsliste und Freigabe kontrollieren.',timedBlocked?'warn':'success');
+   const timedBlocked=st.expertOutputPlan?.timedOneWire&&(!timedOneWireReady(st.nvmBackup)||!$('outputTimedOneWire')?.checked||$('outputTimedOneWire')?.disabled);
+   show('nvmRecheckMsg',timedBlocked?'RAM, UID und NVM geprüft; 4-ms-Schreibfreigabe fehlt: '+(st.adapterKind==='bridge'?timedBridgeBlockReason(st.nvmBackup):'PLC-Adresse oder RAM-/NVM-Schnittstelle nicht bestätigt.')+' Kein Neustart, Messpunkte erhalten.':'Erneute Prüfung bestanden: 64-Wort-NVM/CRC und Chip-UID bestätigt, alle DSP-RAM-Koeffizienten unverändert, NVM-Änderungsplan neu erstellt. Kein Sensorneustart und keine NVM-Programmierung. Bitte Änderungsliste und Freigabe kontrollieren.',timedBlocked?'warn':'success');
   }catch(error){
    st.calImage=null; // A failed recheck must never leave an old writable plan.
    if(ramIntegrityFailed){
