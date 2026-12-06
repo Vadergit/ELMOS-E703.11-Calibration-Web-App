@@ -23,6 +23,8 @@ const ELMOS_GUIDED=(()=>{
  let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
  let connectionOpen=false,connectionBusy=false,chipResetPending=false;
+ // Shared diagnostic tools use the classic DOM without switching the selected view.
+ let toolMode=false;
  let bleConfigBusy=false,bleConfigSession=null,bleConfigLoaded=false,bleLoadAttempt=null,loadBleConfig=null;
  const originalCaptureLabels=new Map();
  const subscriptions=[];
@@ -1761,20 +1763,21 @@ const ELMOS_GUIDED=(()=>{
   goto(stage-1);
  }
  function syncTopMode(){
+  const guided=mode||toolMode;
+  document.documentElement.classList.toggle('guided-tool-active',toolMode);
+  document.documentElement.classList.toggle('top-guided-active',guided);
   const button=$('guidedLaunchTop');
   if(!button)return;
-  const guided=mode;
   button.textContent=guided?'▦ Klassisch':'◇ Geführt';
   button.title=guided?'Zur klassischen Ansicht wechseln':'Zur geführten Ansicht wechseln';
   button.setAttribute('aria-label',button.title);
   button.setAttribute('aria-pressed',String(guided));
   button.classList.toggle('is-guided-mode',guided);
-  document.documentElement.classList.toggle('top-guided-active',guided);
  }
  function toggleTopView(){
-  // The left sidebar already navigates all classic pages. View switching must
-  // use the same archival confirmation as the guided task-chooser shortcut.
-  if(mode){
+  // Both the guided workspace and its shared tools keep the selected view.
+  // Explicit view switching uses the central navigation safety checks.
+  if(mode||toolMode){
    window.ELMOS_HOME_NAVIGATION?.requestClassic?.();
   }else{
    window.ELMOS_HOME_NAVIGATION?.requestHome?.();
@@ -1800,6 +1803,7 @@ const ELMOS_GUIDED=(()=>{
    if($('connMsg')){$('connMsg').textContent='Geführte Ansicht konnte nicht gestartet werden: '+e.message;$('connMsg').className='callout error'}
    return;
   }
+  toolMode=false;
   document.documentElement.classList.add('guided-active');
   root.hidden=false;render();
   syncTopMode();
@@ -1808,7 +1812,12 @@ const ELMOS_GUIDED=(()=>{
   window.scrollTo({top:0,behavior:'auto'});
  }
  function close({preservePreference=false}={}){
-  if(!mode||nextSensorPending||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
+  if(!mode){
+   // Explicit switch to classic while a guided shared tool is open.
+   if(toolMode&&!preservePreference){toolMode=false;saveView('classic');syncTopMode();}
+   return;
+  }
+  if(nextSensorPending||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
   if(window.ELMOS_TEST_LOGGER?.isBusy()){
    msg('Bitte die Testaufzeichnung zuerst beenden, bevor du die Ansicht wechselst.','warn');return;
   }
@@ -1825,6 +1834,7 @@ const ELMOS_GUIDED=(()=>{
   if($('gwAFEPanel'))$('gwAFEPanel').hidden=false;if($('gwGain'))$('gwGain').hidden=false;
   restore();root.hidden=true;root.replaceChildren();
   document.documentElement.classList.remove('guided-active','guided-task-open');
+  toolMode=preservePreference;
   syncTopMode();
   if(!preservePreference)saveView('classic');
   window.ELMOS_GUIDED_API?.refresh?.();
