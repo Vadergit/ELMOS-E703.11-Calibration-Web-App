@@ -1,6 +1,8 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
-**Aktueller Main (06.12.2026):** App v0.7.427 (R5-Abbruchdiagnose), ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
+**Experimentelle ESP32 v0.41.4:** R5-Suchprofile mit Host-ACK und begrenzter USB-Ausgabe; Auswahl im integrierten Programmer erst nach vollständigem Build und Prüfsummen. Kein Standardwechsel, keine Hardwarefreigabe. Nur Testhardware, vorerst keine NVM-Reparatur.
+
+**Aktueller Main (06.12.2026):** App v0.7.428 (R5-Schrittbestätigung), ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
 
 ### Aktuelle Bedienung und Diagnose (v0.7.422–426)
 
