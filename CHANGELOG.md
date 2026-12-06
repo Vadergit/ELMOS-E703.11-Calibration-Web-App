@@ -1,3 +1,8 @@
+## v0.7.427 – R5-Abbruchdiagnose und eindeutige Firmwareversion (06.12.2026)
+
+- SSC-Recovery unterscheidet die bestätigte Adapterfirmware und das R5-Protokoll im Export. Ein 30-s-Stillstand ohne vollständige Zeile löst einen Suchabbruch aus; bleibt END weitere 15 s aus, erscheint ein expliziter gesperrter Zustand statt einer endlosen Aktivitätsanzeige. Verspätetes END darf ausschliesslich zum bestätigten Moduswechsel führen.
+- Host sperrt weitere Such- und Reparaturbefehle nach Suchabbruch. Kein automatischer Reset, keine Freigabe ohne bestätigtes Firmware-Ende, keine Änderung der NVM-Reparaturberechtigung oder des One-Wire-Timings. Standardfirmware bleibt v0.41. Hardwareprüfung ausstehend; Ursache des sensorbezogenen Kommunikationsverlusts nicht bewiesen.
+
 ## v0.7.426 – Konsistente Navigation im geführten Modus (06.12.2026)
 
 - Gemeinsam genutzte Werkzeuge wie der EEPROM Viewer behalten den geführten Modus und zeigen keine klassische Seitenleiste. Home führt weiterhin zur Aufgabenauswahl.
