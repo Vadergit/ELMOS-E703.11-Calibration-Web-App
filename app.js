@@ -2922,10 +2922,10 @@ if(typeof document!=='undefined') (function UI(){
   $('nvmBackupDownload').disabled=!st.nvmBackupVerified||!st.nvmBackup;
   $('nvmAutoBackup').disabled=st.nvmWorking||st.writing||st.calTask;
   $('nvmPrepare').disabled=!!blankRamOnlyReason()||!verificationComplete()||!st.port||!st.chip||st.writing||st.calTask||st.nvmWorking||st.nvmRechecking||!!st.restorePlan||!!st.outputOnlyPlan||!!(st.alarmOnlyPlan&&!st.alarmOnlyPlan.duringCalibration);
-  $('nvmRecheck').disabled=!verificationComplete()||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported()||
+  $('nvmRecheck').disabled=(!verificationComplete()&&!st.outputOnlyPlan)||!st.port||!st.chip||st.mode!=='usb'||!nvmTransportSupported()||
    st.writing||st.calTask||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.closing||
    st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||
-   st.afeWriteActive||!!st.restorePlan||!!st.outputOnlyPlan||!!(st.alarmOnlyPlan&&!st.alarmOnlyPlan.duringCalibration);
+   st.afeWriteActive||!!st.restorePlan||!!(st.alarmOnlyPlan&&!st.alarmOnlyPlan.duringCalibration)||autoReconnectBusy||hasUnresolvedNvmJournal();
   const restoring=expert.restoreReady(),outputOnly=expert.outputReady(),alarmOnly=ELMOS_ALARM_EDITOR.ready();
   $('nvmProgram').textContent=demoEnabled?'NVM-Programmierung simulieren':restoring?'Backup auf diesem Chip wiederherstellen':outputOnly?'AODO-Ausgangseinstellungen im NVM speichern':alarmOnly?'Alarme & Fehler dauerhaft ins NVM speichern':'Kalibrierung dauerhaft ins NVM schreiben';
   const recognizedUid=st.uid?.hex||'';
@@ -3067,6 +3067,7 @@ if(typeof document!=='undefined') (function UI(){
   if(/Temperaturprofil|Temperaturquelle|AFE.*(?:verändert|erneut prüfen)/i.test(failure))return 'afe';
   if(!standalone&&!fitReady)return 'fit';if(!standalone&&!ramStaged)return 'fit';if(!standalone&&!verified)return 'dsp';
   if(outputRequired||/Ausgang.*(?:erneut|vormerken|Skalierung)/i.test(failure))return 'output';
+  if(/4-ms-NVM-Umstellung|PLC-Adresse nicht bestätigt/i.test(reason)&&!/Kaltstartnachweis|Recovery-Sitzungsnachweis/i.test(reason))return 'recheck';
   if(/Kaltstart|Magic.Cookie|Schnittstelle|Schreibfreigabe.*USB.Bridge|Sensorverbindung|UID/i.test(reason+' '+failure))return 'connection';
   return 'recheck';
  }
@@ -3076,7 +3077,7 @@ if(typeof document!=='undefined') (function UI(){
   const failure=error?[$('nvmMsg')?.textContent,$('nvmWriteStatusText')?.textContent,$('nvmRecheckMsg')?.textContent].filter(Boolean).join(' '):'';
   const kind=nvmRecoveryActionFor({pending,connected:!!st.chip&&!!st.port,fitReady:coefficientSettingsCurrent(),ramStaged:st.calStaged,verified:verificationComplete(),outputRequired:outputPreflight.required,reason:nvmReason,failure,standalone:restoring||outputOnly||alarmOnly});
   const labels={journal:'NVM-Schreibzustand klären',connection:'Verbindung & Diagnose öffnen',archive:'Archivordner korrigieren',afe:'AFE / Temperaturprofil prüfen',fit:'Koeffizienten und RAM korrigieren',dsp:'DSP erneut prüfen',output:'Ausgang korrigieren und vormerken',recheck:'NVM-Prüfung erneut ausführen'};
-  b.dataset.recovery=kind;b.textContent=labels[kind];b.hidden=!!pending||st.nvmDone||(!error&&!outputPreflight.required&&kind!=='dsp'&&kind!=='fit'&&kind!=='connection');
+  b.dataset.recovery=kind;b.textContent=labels[kind];b.hidden=!!pending||st.nvmDone||(!error&&!outputPreflight.required&&kind!=='dsp'&&kind!=='fit'&&kind!=='connection'&&!(kind==='recheck'&&!!nvmReason));
   b.disabled=!!(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.closing)||(kind==='recheck'&&$('nvmRecheck').disabled);
  }
  function navigateNvmRecovery(kind){
@@ -7152,9 +7153,51 @@ if(typeof document!=='undefined') (function UI(){
   }
   return words;
  }
+ // Standalone output proposals do not need a new DSP calibration.
+ async function recheckOutputNvmWithoutRestart(){
+  const plan=st.outputOnlyPlan,values=st.expertOutputPlan;
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  const guard=()=>{if(!port||!uid||!plan||!values||plan.uid!==uid||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip||!st.readerAlive||st.closing||st.sensorLost||st.outputOnlyPlan!==plan||st.expertOutputPlan!==values)throw Error('Sensor oder Ausgangsplan geändert. Ausgang erneut prüfen und vormerken.');};
+  const resume=st.live&&!st.manualLivePause;
+  st.nvmRechecking=true;st.calImage=null;renderFlowState();
+  show('nvmRecheckMsg','Ausgangsfreigabe wird erneut geprüft: UID, PLC-Adresse, RAM und Original-NVM. Kein Neustart, keine NVM-Programmierung.','warn');
+  try{
+   stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   guard();
+   if(st.adapterKind==='ssp3'&&st.iface==='plc')await verifySsp3PlcAddress();
+   guard();
+   if(!await nvmScan({expertRead:true,preview:true,skipDisplayProfile:true}))throw Error('Vollständige NVM-Lesung fehlgeschlagen: '+$('backupMsg').textContent);
+   stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   guard();
+   if(!hasCurrentNvmBackup()||!CAL.sameNvmImage(plan.before,st.nvmBackup))throw Error('Original-NVM hat sich verändert. Ausgang erneut prüfen und vormerken.');
+   if(await readCalibrationUid()!==uid)throw Error('Chip-UID geändert.');
+   guard();
+   if(st.adapterKind==='ssp3'&&st.iface==='plc')await verifySsp3PlcAddress();
+   else if(st.iface==='plc'){await readReg(0x06);await readReg(0x0A);}
+   guard();
+   if(plan.limit!==expert.currentOutputLimit())throw Error('DSP-Zielbereich geändert. Ausgang erneut prüfen und vormerken.');
+   const target=CAL.prepareOutputConfig(st.nvmBackup,values,plan.limit,{interfaceMode:st.iface});
+   target[63]=CAL.crc16(target);
+   if(!CAL.sameNvmImage(target,plan.after))throw Error('Ausgangsplan weicht von der ursprünglichen Vorschau ab. Ausgang erneut prüfen und vormerken.');
+   st.calImage=plan;
+   const blocked=values.timedOneWire&&!timedOneWireReady(st.nvmBackup);
+   show('nvmRecheckMsg',blocked?'UID und Original-NVM geprüft, aber 4-ms-Schreibfreigabe fehlt weiterhin. Recovery-Schutz bleibt aktiv.':'Ausgangsplan, UID und Original-NVM erneut geprüft. Bitte die aktuelle Schreibfreigabe kontrollieren. Kein Neustart, keine NVM-Programmierung.',blocked?'warn':'success');
+  }catch(error){
+   if(st.outputOnlyPlan===plan)st.calImage=null;
+   logging('Ausgangs-NVM-Neuprüfung: '+error.message);
+   show('nvmRecheckMsg','Ausgangsfreigabe nicht bestätigt: '+error.message,'error');
+  }finally{
+   st.nvmRechecking=false;renderStatus();
+   if(resume&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.manualLivePause&&!st.writing&&!st.calTask&&!st.nvmWorking)startLive();
+  }
+ }
  async function recheckNvmWithoutRestart(){
   const status=$('nvmRecheckMsg');
-  if(st.nvmRechecking)return;
+  if(st.nvmRechecking||autoReconnectBusy||hasUnresolvedNvmJournal())return;
+  if(st.outputOnlyPlan){
+   if($('nvmRecheck').disabled)return;
+   return recheckOutputNvmWithoutRestart();
+  }
   if(!verificationComplete()||!st.calStaged||!st.calfit)
    return show('nvmRecheckMsg','Zuerst DSP-RAM-Kalibrierung und unabhängige Prüfung abschliessen. Vorhandene Messpunkte bleiben erhalten.','warn');
   if(st.mode!=='usb'||!st.port||!st.chip||!nvmTransportSupported()||!st.uid?.hex)
