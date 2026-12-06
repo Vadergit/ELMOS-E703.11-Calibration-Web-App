@@ -1,3 +1,8 @@
+## v0.7.430 – R5-USB-Schreibwarteschlange (06.12.2026)
+
+- Alle Recovery-USB-Befehle laufen seriell über eine gemeinsame Promise-Warteschlange. Verspätete Schrittbestätigungen und Abbruchzeichen nach erkanntem Suchende werden verworfen, ohne den WritableStream zu beschädigen; bestätigter Moduswechsel bleibt zwingend. ACK-Export unterscheidet gesendet/übersprungen, nicht Empfangsbestätigung.
+- HOST_ACK_TIMEOUT und USB_OUTPUT_FAILED werden als Transportfehler ausgewiesen. Regressionstests für asynchronen WritableStream und END im selben Empfangsblock. NVM-Schutz unverändert; V41.4 bleibt Testfirmware, die USB-Verzögerung selbst ist nicht nachgewiesen behoben.
+
 ## v0.7.429 – V41.4 in geführter Problemlösung (06.12.2026)
 
 - Zweite Firmwareprüfung im Smart-USB-Dialog akzeptiert V41.4 nur mit bestätigter R5_PACED_USB_V1-Fähigkeit und den bestehenden PLC-Fähigkeiten. Firmwareanzeige und Cache-Version korrigiert. V41.3 bleibt exklusiv für den GPIO4-Handshake-Trace; NVM-Sperre unverändert. Keine neue Firmware nötig.
