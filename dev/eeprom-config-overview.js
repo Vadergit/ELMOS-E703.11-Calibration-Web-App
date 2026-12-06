@@ -126,7 +126,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   }
  }
  const fieldValue=(f,w)=>f.scale===1?w:f.scale?signed(w)/f.scale:(w&f.mask)>>>f.shift;
- function planEdits(before,edits){
+ function buildDraft(before,edits){
   if(!before||!edits||Array.isArray(edits)||typeof edits!=='object')throw Error('Ungültiger Entwurf.');
   const after=Array.isArray(before)?before.slice():{...before};
   for(const [key,v] of Object.entries(edits)){
@@ -141,9 +141,14 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
    else if(f.hyst){const [lo,hi]=f.indices;after[lo]=(after[lo]&~3)|(code&3);after[hi]=(after[hi]&~3)|((code>>2)&3);}
    else after[f.index]=(after[f.index]&~f.mask)|((code<<f.shift)&f.mask);
   }
-  validateCombinations(before,after,edits);
   return {after,changes:[...new Set(fields.flatMap(indicesFor))].filter(i=>isWord(before[i])&&after[i]!==before[i]).map(index=>({index,before:before[index],after:after[index]}))};
  }
+ // The preview may show a temporarily inconsistent combination while editing.
+ // Only the validated plan is available to the hardware transaction.
+ function planEdits(before,edits){
+  const p=buildDraft(before,edits);validateCombinations(before,p.after,edits);return p;
+ }
+ function previewEdits(before,edits){return buildDraft(before,edits).after;}
  function nvmEditorPlan(CAL,before,edits){
   if(!validWords(before)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('CRC-geprüftes Original-NVM erforderlich.');
   const p=planEdits(before,edits);
@@ -156,28 +161,91 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   return p;
  }
  const ramAddress=i=>i>=16&&i<=22?4+(i-16)*2:i>=24&&i<=29?0x14+(i-24)*2:i===30?0x6a:i>=31&&i<=62?0x6c+(i-31)*2:null;
- function editorCell(td,label,source,kind,editor){
+ function displayDraft(label,source,edits,fallback){
+  try{
+   const preview=previewEdits(source,edits),entry=entries.find(x=>x.label===label);
+   if(entry)return getValue(preview,entry)?.text||fallback;
+   const f=fields.find(x=>x.label===label);
+   return f?q15(preview[f.index]):fallback;
+  }catch(_){return fallback;}
+ }
+ let activeEditorDialog=null;
+ function openCellEditor(label,source,kind,editor,list,trigger){
+  if(editor.busy||!editor.isCurrent?.(kind,source))return;
+  if(activeEditorDialog?.open)activeEditorDialog.close();
+  const dialog=elem('dialog','eeprom-editor-dialog');
+  activeEditorDialog=dialog;
+  const area=kind==='saved'?'EEPROM / NVM':'RAM';
+  dialog.setAttribute('aria-label',label+' – '+area);
+  const form=elem('form','eeprom-editor-form');
+  const header=elem('div','eeprom-editor-dialog-head');
+  header.appendChild(elem('strong','',label));
+  header.appendChild(elem('span','eeprom-editor-area',area));
+  form.appendChild(header);
+  const inputs=elem('div','eeprom-editor-dialog-fields'),controls=[];
+  const draft=editor.edits[kind];
+  for(const f of list){
+   const original=valueFor(f,source),value=Object.hasOwn(draft,f.key)?draft[f.key]:original;
+   const name=f.key.startsWith('EOC:')?SETTINGS.statusNames[f.key.slice(4)]:f.key;
+   const line=elem('label','eeprom-editor-field');
+   const control=elem(f.options?'select':'input','eeprom-editor-input');
+   control.setAttribute('aria-label',name+' '+area);
+   if(f.options){
+    if(!f.options.some(x=>x.value===value)){const option=elem('option','','Aktueller individueller / unbekannter Wert');option.value=String(value);option.disabled=true;control.appendChild(option);}
+    for(const x of f.options){const option=elem('option','',x.label);option.value=String(x.value);control.appendChild(option);}
+   }else{control.type='number';control.required=true;control.step=f.bits?String(f.factor):f.scale===1?'1':'any';control.min=String(minFor(f));control.max=String(maxFor(f));}
+   control.value=String(value);
+   if(list.length>1||name!==label)line.appendChild(elem('span','',name));
+   line.appendChild(control);inputs.appendChild(line);
+   controls.push({f,original,value,control});
+  }
+  form.appendChild(inputs);
+  form.appendChild(elem('p','eeprom-editor-hint','Nur vormerken. Der Sensor wird erst über «'+(kind==='saved'?'NVM schreiben':'RAM schreiben')+'» beschrieben.'));
+  const error=elem('p','eeprom-editor-error');error.hidden=true;error.setAttribute('role','alert');form.appendChild(error);
+  const actions=elem('div','eeprom-editor-dialog-actions');
+  const cancel=elem('button','','Abbrechen');cancel.type='button';cancel.addEventListener('click',()=>dialog.close());
+  const apply=elem('button','primary','Übernehmen');apply.type='submit';actions.appendChild(cancel);actions.appendChild(apply);form.appendChild(actions);
+  form.addEventListener('submit',event=>{
+   event.preventDefault();
+   try{
+    if(!editor.isCurrent?.(kind,source))throw Error('Sensorzustand oder Entwurf hat sich geändert. Bitte Feld erneut öffnen.');
+    const patch={};
+    for(const {f,original,value,control} of controls){
+     if(control.value===''||!control.checkValidity())throw Error('Bitte einen gültigen Wert wählen.');
+     const v=Number(control.value);
+     // An unchanged undocumented code is not an edit.
+     if(v!==value)patch[f.key]=v===original?null:v;
+    }
+    const candidate={...draft};for(const [key,value] of Object.entries(patch)){if(value===null)delete candidate[key];else candidate[key]=value;}
+    previewEdits(source,candidate); // typed validation, without triggering hardware.
+    if(Object.keys(patch).length&&!editor.changeMany(kind,source,patch))throw Error('Entwurf nicht mehr aktuell. Bitte erneut öffnen.');
+    dialog.close();
+   }catch(err){error.textContent=err.message;error.hidden=false;}
+  });
+  dialog.appendChild(form);document.body.appendChild(dialog);
+  dialog.addEventListener('close',()=>{if(activeEditorDialog===dialog)activeEditorDialog=null;dialog.remove();if(trigger.isConnected)trigger.focus();},{once:true});
+  dialog.showModal();
+  controls[0]?.control.focus();
+  // A single choice can be selected immediately; composite settings use one compact form.
+  if(list.length===1&&list[0].options){
+   const select=controls[0].control;
+   select.addEventListener('change',()=>form.requestSubmit());
+   try{select.showPicker?.();}catch(_){}
+  }
+ }
+ function editorCell(td,label,source,kind,editor,visibleText){
   if(!source||!editor?.enabled||!['saved','ram'].includes(kind))return;
   const list=fields.filter(f=>f.label===label&&available(f,source));
   if(!list.length)return;
-  const current=elem('small','muted',td.textContent);td.replaceChildren(current);
-  const edits=editor.edits[kind];
-  for(const f of list){
-   const original=valueFor(f,source),value=Object.hasOwn(edits,f.key)?edits[f.key]:original;
-   const control=elem(f.options?'select':'input','eeprom-editor-input');
-   control.disabled=editor.busy;
-   const name=f.key.startsWith('EOC:')?SETTINGS.statusNames[f.key.slice(4)]:f.key;
-   control.setAttribute('aria-label',name+' '+(kind==='saved'?'NVM':'RAM'));
-   if(list.length>1||f.key!==label)td.appendChild(elem('small','muted',name));
-   if(f.options){
-    if(!f.options.some(x=>x.value===value)){const option=elem('option','','Unbekannter Istwert');option.value=String(value);option.disabled=true;control.appendChild(option);}
-    for(const x of f.options){const option=elem('option','',x.label);option.value=String(x.value);control.appendChild(option);}
-   }else{control.type='number';control.step=f.bits?String(f.factor):f.scale===1?'1':'any';control.min=String(minFor(f));control.max=String(maxFor(f));}
-   control.value=String(value);
-   if(value!==original)control.classList.add('eeprom-editor-changed');
-   control.addEventListener('change',()=>{if(control.value===''||!control.checkValidity()){control.value=String(value);return;}editor.change(kind,f.key,Number(control.value),original);});
-   td.appendChild(control);
-  }
+  const edits=editor.edits[kind],pending=list.some(f=>Object.hasOwn(edits,f.key));
+  const display=pending?displayDraft(label,source,edits,visibleText):visibleText;
+  const trigger=elem('button','eeprom-editor-value'+(pending?' eeprom-editor-pending':''),display);
+  trigger.type='button';trigger.disabled=editor.busy;
+  trigger.setAttribute('aria-label',label+' '+(kind==='saved'?'NVM':'RAM')+' bearbeiten: '+display+(pending?' (vorgemerkt)':''));
+  trigger.title=pending?'Vorgemerkt · Istwert: '+visibleText+' · Zum Bearbeiten anklicken':'Zum Bearbeiten anklicken · '+td.title;
+  if(!pending&&kind==='ram'&&td.className==='eeprom-overview-ram-different')trigger.classList.add('eeprom-overview-value-diff');
+  td.replaceChildren(trigger);
+  trigger.addEventListener('click',()=>openCellEditor(label,source,kind,editor,list,trigger));
  }
  const groups=[...new Set(entries.map(x=>x.group))];
  const getValue=(source,item)=>{
@@ -244,7 +312,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
      td.title=source?kind.toUpperCase()+' · '+row.register+' · Rohwert '+source.raw+
       (ramDifferent?' · Abweichung zum EEPROM: '+row.saved.raw:''):
       (kind==='ram'?'RAM noch nicht gelesen':'Keine Werte');
-     editorCell(td,row.label,kind==='saved'?words:kind==='ram'?ram:null,kind,editor);
+     editorCell(td,row.label,kind==='saved'?words:kind==='ram'?ram:null,kind,editor,source?.text||'—');
      line.appendChild(td);
     }
     body.appendChild(line);
@@ -271,7 +339,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
      if(ramDifferent)cell.appendChild(elem('span','eeprom-overview-value-diff',q15(v)));
      else cell.textContent=known?q15(v):'—';
      if(known)cell.title=raw(v)+(ramDifferent?' · EEPROM '+raw(words[i]):'');
-     editorCell(cell,i<=50?'S'+(i-35):'T'+(i-51),source,kind,editor);
+     editorCell(cell,i<=50?'S'+(i-35):'T'+(i-51),source,kind,editor,known?q15(v):'—');
      row.appendChild(cell);
     }
     tb.appendChild(row);
@@ -282,11 +350,11 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   container.appendChild(elem('p','muted small',
    'EEPROM = gespeicherter, CRC-geprüfter Stand · RAM = einmalig gelesener Arbeitsstand'+
    (hasPlan?' · Vorgemerkt = noch nicht in EEPROM programmiert':'')+
-   '. Gelb hinterlegt = RAM weicht vom EEPROM ab. Nur eindeutig dokumentierte Werte werden in Klartext aufgelöst; unbekannte Werte werden nicht geschätzt. Kein Schreibvorgang.'));
+   '. Gelb = RAM-Abweichung. '+(editor?.enabled?'Gestrichelte Werte anklicken; gelb mit Sternmarkierung = vorgemerkt, noch nicht geschrieben.':'Nur lesend. Unbekannte Werte werden nicht geschätzt.')));
  }
  function describeEdits(source,edits){
   return Object.entries(edits).map(([key,value])=>{const f=fields.find(x=>x.key===key),old=valueFor(f,source),fmt=v=>f.options?(f.options.find(x=>x.value===v)?.label||'Individuell / unbekannt'):String(v);return key+': '+fmt(old)+' → '+fmt(value);}).join('\n');
  }
- return {summarize,render,validWords,planEdits,nvmEditorPlan,ramAddress,describeEdits};
+ return {summarize,render,validWords,planEdits,nvmEditorPlan,ramAddress,describeEdits,previewEdits};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EEPROM_OVERVIEW;

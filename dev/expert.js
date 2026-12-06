@@ -245,10 +245,16 @@ const ELMOS_EXPERT=(()=>{
      $('parameter'+kind+'Count').textContent=n+' Änderungen';
      $('parameter'+kind+'Discard').disabled=parameterBusy||!n;
     }
-    return {enabled:parameterEnabled,busy:blocked,edits:parameterEdits,change(kind,key,value,original){
-     if(!parameterEnabled||parameterBusy)return;
-     if(value===original)delete parameterEdits[kind][key];else parameterEdits[kind][key]=value;
-     refreshOverview();
+    const capturedKey=parameterKey,capturedEdits=parameterEdits;
+    const isCurrent=(kind,source)=>parameterEnabled&&!parameterBusy&&$('expertMode').checked&&overviewValid()&&
+     parameterKey===capturedKey&&parameterEdits===capturedEdits&&parameterEdits[kind]===capturedEdits[kind]&&
+     (kind==='saved'?st.nvmBackup===source:overviewRam===source&&overviewRamSession===st.sessionIndex&&overviewRamUid===st.uid.hex)&&
+     !st.calTask&&!st.writing&&!st.nvmWorking;
+    return {enabled:parameterEnabled,busy:blocked,edits:capturedEdits,isCurrent,changeMany(kind,source,patch){
+     if(!isCurrent(kind,source))return false;
+     const next={...parameterEdits[kind]};for(const [key,value] of Object.entries(patch)){if(value===null)delete next[key];else next[key]=value;}
+     ELMOS_EEPROM_OVERVIEW.previewEdits(source,next);
+     parameterEdits={...parameterEdits,[kind]:next};refreshOverview();return true;
     }};
    }
    async function writeParameters(kind){
@@ -268,14 +274,14 @@ const ELMOS_EXPERT=(()=>{
     try{
      const request={uid:st.uid.hex,port:st.port,session:st.sessionIndex,before,edits,after:plan.after};
      if(kind==='saved'){await parameterNvmWrite(request);resetParameterEditor();if(!await readNvm())throw Error('NVM-Programmierung war bestätigt, erneute Ansicht konnte nicht geladen werden.');}
-     else{await parameterRamWrite(request);parameterEdits.ram={};overviewRam=null;await readOverviewRam();if(!overviewRam)throw Error('RAM-Schreibprüfung abgeschlossen, neue RAM-Übersicht nicht verfügbar.');}
+     else{await parameterRamWrite(request);parameterEdits={...parameterEdits,ram:{}};overviewRam=null;await readOverviewRam();if(!overviewRam)throw Error('RAM-Schreibprüfung abgeschlossen, neue RAM-Übersicht nicht verfügbar.');}
      show('parameterEditorMsg',kind==='saved'?'NVM-Schreibvorgang verifiziert. Neustart separat prüfen.':'RAM-Schreibvorgang verifiziert.','success');
     }catch(err){resetParameterEditor();overviewRam=null;show('parameterEditorMsg','Schreibvorgang nicht bestätigt: '+err.message,'error');}
     finally{parameterBusy=false;refreshOverview();}
    }
    if($('parameterEditorToggle')){
     $('parameterEditorToggle').addEventListener('click',async()=>{
-     if(parameterEnabled){resetParameterEditor();refreshOverview();return;}
+     if(parameterEnabled){if((Object.keys(parameterEdits.saved).length||Object.keys(parameterEdits.ram).length)&&!confirm('Ungeschriebene Änderungen verwerfen und Bearbeitung beenden?'))return;resetParameterEditor();refreshOverview();return;}
      if(!overviewValid()||!$('expertMode').checked)return;
      if(!confirm('Expertenmodus: Manuelle Änderungen können Kommunikation, Kalibrierung und Sensorfunktion beeinträchtigen. Nur für Entwicklungsversuche auf eigene Verantwortung. Bearbeitung freigeben?'))return;
      parameterEnabled=true;refreshOverview();
@@ -283,7 +289,7 @@ const ELMOS_EXPERT=(()=>{
     });
     for(const kind of ['saved','ram']){
      $('parameter'+kind+'Write').addEventListener('click',()=>writeParameters(kind));
-     $('parameter'+kind+'Discard').addEventListener('click',()=>{parameterEdits[kind]={};refreshOverview();});
+     $('parameter'+kind+'Discard').addEventListener('click',()=>{parameterEdits={...parameterEdits,[kind]:{}};refreshOverview();});
     }
     $('expertMode').addEventListener('change',refreshOverview);
    }
@@ -327,7 +333,7 @@ const ELMOS_EXPERT=(()=>{
     'EEPROM: 64 Wörter CRC-geprüft · RAM: '+(current?
      'am '+new Date(overviewRamAt).toLocaleTimeString('de-CH')+' gelesen':
      'noch nicht gelesen')+(plan?' · Vorgemerkte Änderungen vorhanden':'')+
-    '. Die Ansicht verändert keine Register.');
+    (parameterEnabled?'. Wert anklicken zum Bearbeiten. Änderungen werden nur vorgemerkt.':'. Die Ansicht verändert keine Register.'));
   }
   async function readAlarmStatus(){
    if(!overviewValid()||alarmStatusReading||st.calTask||st.writing||st.nvmWorking||
@@ -357,7 +363,7 @@ const ELMOS_EXPERT=(()=>{
     show('eepromOverviewStatus','Ein anderer Sensorvorgang läuft. Bitte zuerst abschliessen.','warn');return;
    }
    if(Object.keys(parameterEdits.ram).length&&!confirm('RAM neu lesen und ungeschriebene RAM-Änderungen verwerfen?'))return;
-   parameterEdits.ram={};
+   parameterEdits={...parameterEdits,ram:{}};
    const uid=st.uid.hex,session=st.sessionIndex,crc=st.nvmBackup[63],
     resume=st.live&&!st.manualLivePause;
    const indices=[16,17,18,19,20,21,22,24,25,26,27,28,29,30,
