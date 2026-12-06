@@ -1,3 +1,8 @@
+## v0.7.428 – R5 USB-Schrittbestätigung (06.12.2026)
+
+- Experimentelle Firmware v0.41.4 auf V41-Basis: R5-Suche meldet Profilbeginn, Ergebnis und Schrittbestätigung, wartet maximal 8 s auf Host-ACK; begrenzte USB-Pufferprüfung und keine blockierende Flush-Anforderung im Suchpfad. Normale Firmwarepfade und elektrische Startprofile unverändert. Die Ursache des Stillstands ist noch nicht hardwarebestätigt.
+- Main-Host erlaubt ACK nur im exklusiven R5-Suchmodus, protokolliert Profilbeginn und letzte ACK, behält Abbruch- und Reparatursperren bei. V41 bleibt Standard; V41.4 nur manuell nach vollständigem Build und Prüfsummen verfügbar. Keine NVM-Reparatur an funktionierenden Sensoren zum Testen.
+
 ## v0.7.427 – R5-Abbruchdiagnose und eindeutige Firmwareversion (06.12.2026)
 
 - SSC-Recovery unterscheidet die bestätigte Adapterfirmware und das R5-Protokoll im Export. Ein 30-s-Stillstand ohne vollständige Zeile löst einen Suchabbruch aus; bleibt END weitere 15 s aus, erscheint ein expliziter gesperrter Zustand statt einer endlosen Aktivitätsanzeige. Verspätetes END darf ausschliesslich zum bestätigten Moduswechsel führen.
