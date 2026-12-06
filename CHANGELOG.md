@@ -1,3 +1,8 @@
+## v0.7.426 – Konsistente Navigation im geführten Modus (06.12.2026)
+
+- Gemeinsam genutzte Werkzeuge wie der EEPROM Viewer behalten den geführten Modus und zeigen keine klassische Seitenleiste. Home führt weiterhin zur Aufgabenauswahl.
+- Ein expliziter Wechsel zur klassischen Ansicht stellt deren vollständige Navigation wieder her. Keine Änderung an Sensor-, Kalibrier- oder Schreiblogik.
+
 ## v0.7.421 – SSP3-Wiederverbindung und Ausgangs-NVM-Freigabe (06.12.2026)
 
 - Auto-Connect bestätigt die PLC-Adresse über aktuelle Chip-UID und CRC-geprüfte Register 0x06/0x0A erneut.
