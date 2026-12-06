@@ -1,0 +1,68 @@
+name: Build ESP32-C3 BLE v0.41.5 test
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/esp32c3_combined_v0415_ble/**'
+      - '.github/workflows/esp32-c3-ble-v0415-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reuse verified v0.40 headers at pinned base
+        run: |
+          mkdir -p build/base040
+          git archive 7b497e78a0b63fec4fc89ce9a34d05329cc00c92 firmware/esp32c3_combined_v040_ble | tar -x -C build/base040
+          for f in build/base040/firmware/esp32c3_combined_v040_ble/*.h; do
+            name=$(basename "$f")
+            if [ "$name" != recovery_lab.h ] && [ "$name" != ble_transport.h ]; then cp "$f" firmware/esp32c3_combined_v0415_ble/; fi
+          done
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Build firmware test candidate
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "NimBLE-Arduino@2.6.0"
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app --libraries firmware/libraries --output-dir build/ble firmware/esp32c3_combined_v0415_ble
+      - name: Verify and package
+        run: |
+          set -euo pipefail
+          mkdir -p build/flash
+          cp build/ble/esp32c3_combined_v0415_ble.ino.bin build/flash/application.bin
+          cp build/ble/esp32c3_combined_v0415_ble.ino.bootloader.bin build/flash/bootloader.bin
+          cp build/ble/esp32c3_combined_v0415_ble.ino.partitions.bin build/flash/partitions.bin
+          cp firmware/releases/esp32-c3/v0.10/boot_app0.bin build/flash/boot_app0.bin
+          strings build/flash/application.bin | grep -F 'bridge v0.41.5 R5 DRAIN TEST'
+          strings build/flash/application.bin | grep -F 'R5_PACED_USB_V1'
+          strings build/flash/application.bin | grep -F 'R5_NEXT n='
+          strings build/flash/application.bin | grep -F 'R5_USB_DRAIN_V1'
+          strings build/flash/application.bin | grep -F 'R5_USB_DRAIN=1'
+          echo '{"name":"ELMOS ESP32-C3 R5 DRAIN TEST","version":"0.41.5","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}' > build/flash/manifest.json
+          (cd build/flash && sha256sum *.bin manifest.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-c3-v0415-ble-test
+          path: build/flash/
+      - name: Publish verified test binaries
+        run: |
+          set -euo pipefail
+          for prefix in . dev dev/ble; do
+            dest="$prefix/firmware/releases/esp32-c3/v0.41.5-r5-drain"
+            mkdir -p "$dest"
+            cp build/flash/{application.bin,bootloader.bin,partitions.bin,boot_app0.bin,manifest.json,SHA256SUMS.txt} "$dest/"
+            (cd "$dest" && sha256sum -c SHA256SUMS.txt)
+            git add -f "$dest"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "release: publish verified ESP32-C3 v0.41.5 BLE test"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
