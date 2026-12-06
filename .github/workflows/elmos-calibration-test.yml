@@ -41,6 +41,7 @@ jobs:
         run: |
           node --check guided-plan.js
           node --check guided-auto-afe.js
+          node --test tests/new-calibration-default-range.test.cjs
           node --test tests/main-differential-pressure.test.cjs tests/main-differential-auto-afe.test.cjs tests/guided-auto-afe.test.cjs tests/pressure-preset.test.cjs
       - name: Check DEV differential pressure
         run: |

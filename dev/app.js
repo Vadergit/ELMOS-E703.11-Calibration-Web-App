@@ -9373,6 +9373,14 @@ if(typeof document!=='undefined') (function UI(){
   logging('Schnellstart: bestehender Kaltstartnachweis, UID, CRC8/CRC16 und RAM bestätigt; kein Sensorneustart ('+(Date.now()-started)+' ms).');
   return ram;
  }
+ // A verified display profile describes the existing sensor, not the next calibration.
+ // Reset only new calibration reference fields; keep live/NVM display profiles intact.
+ function resetNewCalibrationReference(){
+  $('calUnit').value='%';
+  $('calUnitOther').value='';
+  $('pmin').value='0';$('pmax').value='100';
+  handleReferenceChange();
+ }
  async function prepareNewCalibration({onWait,onPhase,isCancelled,seriesRetryArchiveId=null,preferSeriesFilter=false}={}){
   if(newCalibrationBusy)throw Error('Vorbereitung eines neuen Abgleichs läuft bereits.');
   if(!st.chip||!st.port||st.closing)throw Error('Zuerst Sensor verbinden.');
@@ -9390,7 +9398,7 @@ if(typeof document!=='undefined') (function UI(){
     demoPort.clearPtcProfile();demoPort.reboot();
     st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.nvmDone=false;st.trend=[];st.history=[];erasePoints();
     resetDspRiskForNewCalibration();
-    await readADC();calibrationReady=true;logging('Neuer Demo-Abgleich: Sensor-RAM simuliert neu gestartet.');
+    await readADC();resetNewCalibrationReference();calibrationReady=true;logging('Neuer Demo-Abgleich: Sensor-RAM simuliert neu gestartet.');
     return;
    }
    if(!priorUid)throw Error('Sensor-UID fehlt.');
@@ -9454,6 +9462,7 @@ if(typeof document!=='undefined') (function UI(){
    show('connMsg',blankRamOnly?'Erstabgleich im RAM bereit: Sensor-UID und Original-NVM geprüft; NVM-Schreiben bleibt gesperrt.':(reusedRam?'Neuer Abgleich bereit: Bestehende Verbindung, NVM und RAM geprüft.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.'),blankRamOnly?'warn':'success');
    retireCalibrationRecovery(priorUid,'new-calibration',true);
    localStorage.removeItem(checkpointKey(priorUid));
+   resetNewCalibrationReference();
    calibrationReady=true;
   }finally{
    newCalibrationBusy=false;
