@@ -55,6 +55,82 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   {group:'Ausgang & Grenzwerte',label:'Fehler-Ersatzwerte',index:62,decode:x=>SETTINGS.errorValues(x)},
   {group:'Ausgang & Grenzwerte',label:'Benutzerkennung',index:30,decode:x=>String(x)+' (dezimal)'}
  ];
+
+ // Explicit customer-field allowlist; no raw register input or factory access.
+ const fields=[];
+ const choices=labels=>labels.map((label,value)=>({label,value}));
+ const toggle=choices(['Aus','Ein']);
+ const add=(label,index,mask,shift,options,scale=0,key=label)=>fields.push({key,label,index,mask,shift,options,scale});
+ entries.splice(3,0,{group:'Betrieb & Kommunikation',label:'Digitale Schnittstelle',index:17,decode:x=>({0:'Deaktiviert',2:'I²C'}[x&3]||'Anderer Schnittstellencode '+(x&3))});
+ add('Ausgangsmodus',16,0xe00,9,choices(modeNames));
+ add('DSP-Ausgangsskalierung',16,64,6,toggle);
+ add('1-Wire dauerhaft',17,4,2,toggle);
+ add('Digitale Schnittstelle',17,3,0,[{value:0,label:'Deaktiviert'},{value:2,label:'I²C'}]);
+ add('1-Wire-Startfenster',18,0x3000,12,choices(['4 ms','10 ms','200 ms','Deaktiviert']));
+ add('Registerzugriff dauerhaft',19,0x100,8,toggle);
+ add('EOC-Signal auf Pin',20,0x180,7,choices(['EOC-Pin','NCS/SA0-Pin','MOSI-Pin','AODO-Pin']));
+ add('I²C-Signalfilter',20,0x1000,12,choices(['Aktiv','Deaktiviert']));
+ add('Brückenspannung SVDD',27,3,0,choices(['2,4 V','1,6 V','2,0 V']));
+ add('Brückenpolarität (SIP / SIN)',28,0x1000,12,choices(['Normal','Invertiert']));
+ add('PGA1',28,3,0,choices(pga1.map(x=>x+'×')));
+ add('Offset-DAC',28,0x7c,2,[0,...Array.from({length:8},(_,i)=>i+1),...Array.from({length:8},(_,i)=>i+17)].map(value=>({value,label:(value>16?16-value:value)+' Stufen'})));
+ add('PGA2',28,0x780,7,choices(pga2.map(x=>x+'×')));
+ add('Temperaturquelle',29,3,0,[0,2,3].map(value=>({value,label:SETTINGS.tempSource(value)})));
+ for(const [i,label] of [[31,'Temperatur-Offset T_O'],[32,'Temperatur-Faktor T_F'],[33,'Druck-Normierung Offset S_O'],[34,'Druck-Normierung Faktor S_F'],[57,'Ausgangs-Offset AODO_O'],[58,'Ausgangs-Faktor AODO_F']])add(label,i,65535,0,null,4096);
+ for(let i=35;i<=54;i++)add(i<=50?'S'+(i-35):'T'+(i-51),i,65535,0,null,32768);
+ add('Benutzerkennung',30,65535,0,null,1);
+ for(const [b,label] of Object.entries(SETTINGS.statusNames)){const n=Number(b)>=12?Number(b)-2:Number(b);add('Status-Verknüpfung für EOC (ODER)',18,1<<n,n,toggle,0,'EOC:'+b);}
+ add('Ausgangsbegrenzung',16,128,7,toggle);
+ const fieldValue=(f,w)=>f.scale===1?w:f.scale?signed(w)/f.scale:(w&f.mask)>>>f.shift;
+ function planEdits(before,edits){
+  if(!before||!edits||Array.isArray(edits)||typeof edits!=='object')throw Error('Ungültiger Entwurf.');
+  const after=Array.isArray(before)?before.slice():{...before};
+  for(const [key,v] of Object.entries(edits)){
+   const f=fields.find(x=>x.key===key);
+   if(!f||!isWord(before[f.index])||!Number.isFinite(v))throw Error('Nicht freigegebener oder ungelesener Parameter: '+key);
+   let code=v;
+   if(f.options){if(!f.options.some(x=>x.value===v))throw Error('Ungültiger Auswahlwert: '+key);}
+   else if(f.scale===1){if(!isWord(v))throw Error('Benutzerkennung: 0–65535 erforderlich.');}
+   else{if(v< -32768/f.scale||v>32767/f.scale)throw Error('Wertebereich überschritten: '+key);code=Math.round(v*f.scale)&65535;}
+   after[f.index]=(after[f.index]&~f.mask)|((code<<f.shift)&f.mask);
+  }
+  return {after,changes:[...new Set(fields.map(f=>f.index))].filter(i=>isWord(before[i])&&after[i]!==before[i]).map(index=>({index,before:before[index],after:after[index]}))};
+ }
+ function nvmEditorPlan(CAL,before,edits){
+  if(!validWords(before)||CAL.crc8(before)!==(before[15]>>>8)||CAL.crc16(before)!==before[63])throw Error('CRC-geprüftes Original-NVM erforderlich.');
+  const p=planEdits(before,edits);
+  if(!p.changes.length)return p;
+  const startup=CAL.oneWireStartupStatus(p.after);
+  if(!startup.ok)throw Error('Letzter Kommunikationsweg geschützt: '+startup.errors.join('; '));
+  if(!(p.after[28]&0x800)||(p.after[27]&3)===3)throw Error('AFE-Pflichtbit bzw. reservierter Code.');
+  p.after[63]=CAL.crc16(p.after);
+  if(p.after[63]!==before[63])p.changes.push({index:63,before:before[63],after:p.after[63]});
+  return p;
+ }
+ const ramAddress=i=>i>=16&&i<=22?4+(i-16)*2:i>=24&&i<=29?0x14+(i-24)*2:i===30?0x6a:i>=31&&i<=62?0x6c+(i-31)*2:null;
+ function editorCell(td,label,source,kind,editor){
+  if(!source||!editor?.enabled||!['saved','ram'].includes(kind))return;
+  const list=fields.filter(f=>f.label===label&&isWord(source[f.index]));
+  if(!list.length)return;
+  const current=elem('small','muted',td.textContent);td.replaceChildren(current);
+  const edits=editor.edits[kind];
+  for(const f of list){
+   const original=fieldValue(f,source[f.index]),value=Object.hasOwn(edits,f.key)?edits[f.key]:original;
+   const control=elem(f.options?'select':'input','eeprom-editor-input');
+   control.disabled=editor.busy;
+   const name=f.key.startsWith('EOC:')?SETTINGS.statusNames[f.key.slice(4)]:label;
+   control.setAttribute('aria-label',name+' '+(kind==='saved'?'NVM':'RAM'));
+   if(f.key.startsWith('EOC:'))td.appendChild(elem('small','muted',name));
+   if(f.options){
+    if(!f.options.some(x=>x.value===value)){const option=elem('option','','Unbekannter Istwert');option.value=String(value);option.disabled=true;control.appendChild(option);}
+    for(const x of f.options){const option=elem('option','',x.label);option.value=String(x.value);control.appendChild(option);}
+   }else{control.type='number';control.step=f.scale===1?'1':'any';control.min=String(f.scale===1?0:-32768/f.scale);control.max=String(f.scale===1?65535:32767/f.scale);}
+   control.value=String(value);
+   if(value!==original)control.classList.add('eeprom-editor-changed');
+   control.addEventListener('change',()=>{if(control.value===''||!control.checkValidity()){control.value=String(value);return;}editor.change(kind,f.key,Number(control.value),original);});
+   td.appendChild(control);
+  }
+ }
  const groups=[...new Set(entries.map(x=>x.group))];
  const getValue=(source,item)=>{
   const indexes=item.indices||[item.index];
@@ -90,7 +166,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   if(text!==undefined)el.textContent=text;
   return el;
  };
- function render(container,words,ram,staged){
+ function render(container,words,ram,staged,editor){
   if(!container)return;
   container.replaceChildren();
   const sections=summarize(words,ram,staged);
@@ -119,6 +195,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
      td.title=source?kind.toUpperCase()+' · '+row.register+' · Rohwert '+source.raw+
       (ramDifferent?' · Abweichung zum EEPROM: '+row.saved.raw:''):
       (kind==='ram'?'RAM noch nicht gelesen':'Keine Werte');
+     editorCell(td,row.label,kind==='saved'?words:kind==='ram'?ram:null,kind,editor);
      line.appendChild(td);
     }
     body.appendChild(line);
@@ -145,6 +222,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
      if(ramDifferent)cell.appendChild(elem('span','eeprom-overview-value-diff',q15(v)));
      else cell.textContent=known?q15(v):'—';
      if(known)cell.title=raw(v)+(ramDifferent?' · EEPROM '+raw(words[i]):'');
+     editorCell(cell,i<=50?'S'+(i-35):'T'+(i-51),source,kind,editor);
      row.appendChild(cell);
     }
     tb.appendChild(row);
@@ -157,6 +235,6 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
    (hasPlan?' · Vorgemerkt = noch nicht in EEPROM programmiert':'')+
    '. Gelb hinterlegt = RAM weicht vom EEPROM ab. Nur eindeutig dokumentierte Werte werden in Klartext aufgelöst; unbekannte Werte werden nicht geschätzt. Kein Schreibvorgang.'));
  }
- return {summarize,render,validWords};
+ return {summarize,render,validWords,planEdits,nvmEditorPlan,ramAddress};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EEPROM_OVERVIEW;

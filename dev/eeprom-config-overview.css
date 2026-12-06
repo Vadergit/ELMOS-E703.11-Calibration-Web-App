@@ -26,3 +26,5 @@
 @media(max-width:540px){.eeprom-overview{padding:9px}.eeprom-overview-table th,.eeprom-overview-table td{padding:6px 5px}}
 
 .eeprom-overview-error{color:var(--red,#a1313f);font-weight:650}
+
+#parameterEditorActions{margin:8px 0}.parameter-editor-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.parameter-editor-actions[hidden],#parameterEditorActions[hidden]{display:none!important}.parameter-editor-actions>div{padding:8px;border:1px solid var(--line);border-radius:8px}.eeprom-editor-input{width:100%;min-width:0;margin:3px 0;padding:4px;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:4px}.eeprom-editor-changed{background:#fff0b4!important;color:#352600!important;border-color:#ad7900!important}.eeprom-overview-table td>small{display:block}.parameter-editor-actions #parametersavedWrite{border-color:#b74b31;color:var(--danger,#b74b31)}
