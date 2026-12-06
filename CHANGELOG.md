@@ -1,5 +1,13 @@
 ## v0.7.433 – R5 CRC-Protokoll (06.12.2026)
 
+## v0.7.435 – 2026-12-06
+
+- Initial ESP32 USB handshake separates terminated late PLC replies from BRIDGE_INFO/.VERSION; stale frames are logged and discarded.
+- Extended response budget (up to 40 s, no fixed wait) for an ESP32 still executing a previous command. No automatic repeated handshake after timeout.
+- Do not close a live bridge port while a response is pending. No changes to sensor startup or NVM programming.
+- Hardware verification pending; GPIO4 LOW/no edges remains a separate unresolved sensor-side symptom.
+
+
 ## v0.7.434 – 2026-12-06
 
 - ESP32 v0.41.6 / USB / GPIO4: CRC-checked warm PLC access at the existing firmware rate before cold start (0x6C), no fabricated NVM write proof. Explicit new calibration keeps its cold-start path.
