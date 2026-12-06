@@ -1,3 +1,8 @@
+## v0.7.438 – 2026-12-06
+
+- Add opt-in ESP32-C3 v0.41.8 GPIO4/GPIO10 digital power trace candidate and SSC rescue v0.9, with five bounded power-only profiles and one guarded R5 transmission per requested run. GPIO10 is a command, VDD not measured; software sampling gaps reported. No NVM writes in diagnostic commands.
+- Standard firmware and calibration logic unchanged.
+
 ## v0.7.437 – 2026-12-06
 
 - Integrate the separate ESP32-C3 v0.41.7 R5 stage-trace test firmware into the normal Main DIY programmer selector. Availability, manifest and SHA-256 checks are mandatory before flashing; standard v0.41 and existing rollback options remain unchanged.
