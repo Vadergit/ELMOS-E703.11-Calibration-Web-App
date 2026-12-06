@@ -3314,13 +3314,19 @@ if(typeof document!=='undefined') (function UI(){
     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,liveUserIdProof:null,calibrationPreflight:null,plcAddressVerified:false,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,calImage:null,calStaged:false,calVerified:false,nvmDone:false});
     recoveryNeedsRefresh=true;cancelAutoReconnect();renderStatus();
    }
-   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false,cancelSent:false,searchEnd:false,ackPending:false,paced:debugTrace.bridgeInfo?.capabilities?.includes('R5_PACED_USB_V1')===true};
+   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false,cancelSent:false,searchEnd:false,ackPending:false,recordMode:/\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||''),recordVerifier:createR5RecordVerifier(),paced:debugTrace.bridgeInfo?.capabilities?.includes('R5_PACED_USB_V1')===true};
    const readable=new ReadableStream({start(controller){lease.controller=controller},cancel(){lease.controller=null}});
    const writable=new WritableStream({async write(bytes){
     if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
     const command=new TextDecoder().decode(bytes).trim();
     // Firmware cancelCheck consumes a single ! between search trials.
     // Never allow cancellation during an explicit repair or after exit.
+    if(/^R5_ACK /.test(command)){
+     if(!lease.recordMode||!lease.paced||!lease.entered||lease.repairSent||lease.cancelSent||lease.exit||!lease.recordVerifier.hasAck(command))throw Error('CRC-Schrittbestätigung nicht freigegeben.');
+     if(lease.searchEnd)return;
+     const writer=physical.writable.getWriter();try{await writer.write(bytes)}finally{writer.releaseLock()}return;
+    }
+    if(lease.recordMode&&(command==='+'||command.startsWith('REPAIR ')))throw Error('V41.6: nur Diagnose, kein Legacy-ACK oder Reparatur.');
     if(command==='+'){
      // A stale ACK after terminal END must not poison the WritableStream.
      if(lease.paced&&lease.entered&&lease.searchEnd&&!lease.repairSent&&!lease.exit)return;
@@ -3511,7 +3517,7 @@ if(typeof document!=='undefined') (function UI(){
  document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-signal-logger]')){e.preventDefault();openSignalLogger();}});
  // Guided USB troubleshooter: exclusive, bounded, read-only/volatile commands.
  function smartBannerSupported(){
-  return !st.nvmArmUnsafePort&&!demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.[345])?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+  return !st.nvmArmUnsafePort&&!demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.[3456])?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
  }
  async function smartPauseForOpen(){
   // Opening the wizard reserves the UI, not the hardware. An in-flight
@@ -3542,7 +3548,7 @@ if(typeof document!=='undefined') (function UI(){
   if(autoSearch===true){
    const frame=$('sscRecoveryFrame');
    smartR5AutoSearch={port:st.port,session:st.sessionIndex,expires:Date.now()+30000};
-   frame.src='recovery.html?embedded=1&v=0.7.432-smart-auto';
+   frame.src='recovery.html?embedded=1&v=0.7.433-smart-auto';
   }
   $('smartTroubleshooterDialog').close();
   return true;
@@ -3560,7 +3566,7 @@ if(typeof document!=='undefined') (function UI(){
   if(st.adapterNoReply)return 'Programmer antwortet nicht. Zuerst USB-Verbindung wiederherstellen.';
   if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre nicht bestätigt. ESP32 neu starten und USB neu verbinden.';
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed||st.port.transport==='ble'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.bridgeSinglePin)return 'ESP32-C3 zuerst über USB im PLC/GPIO4-Modus verbinden.';
-  if(!/\bv0\.41(?:\.[345])?\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Beta: ESP32-Firmware v0.41 (Standard), v0.41.3 (GPIO4-Diagnose) oder v0.41.4/v0.41.5 (R5-Test).';
+  if(!/\bv0\.41(?:\.[3456])?\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Beta: ESP32-Firmware v0.41 (Standard), v0.41.3 (GPIO4-Diagnose) oder v0.41.4/v0.41.5/v0.41.6 (R5-Test).';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
   return '';
  }
@@ -3608,10 +3614,37 @@ if(typeof document!=='undefined') (function UI(){
  }
  window.ELMOS_SMART_USB=Object.freeze({validateOriginal(uid,hexWords){return window.ELMOS_NVM_SESSION.verifyOriginal(CAL,uid,hexWords.map(x=>parseInt(x,16)));},inspectOriginal(original,ram,options){return window.ELMOS_NVM_SESSION.inspect(CAL,original,ram,options);},eligibility:smartEligibility,r5Eligibility:smartR5Eligibility,openR5:smartOpenR5,pauseForOpen:smartPauseForOpen,resumeAfterClose:smartResumeAfterClose,acquire:acquireSmartTroubleshooter,verifyNvm(hexWords){const w=hexWords.map(x=>parseInt(x,16));if(w.length!==64||w.some(x=>!Number.isInteger(x)||x<0||x>65535))throw Error('Ungültiges NVM-Abbild');return {crc8:CAL.crc8(w)===(w[15]>>>8),crc16:CAL.crc16(w)===w[63],startup:CAL.oneWireStartupStatus(w)};}});
 
+function createR5RecordVerifier(){
+ const records=new Map();let session=null,final=null,conflict=false,rejected=0,repeats=0;
+ function crc(s){let c=0xffff;for(let i=0;i<s.length;i++){c^=s.charCodeAt(i)<<8;for(let j=0;j<8;j++)c=((c<<1)^((c&0x8000)?0x1021:0))&0xffff;}return c.toString(16).toUpperCase().padStart(4,'0');}
+ function ingest(line){
+  if(!/^R5_(DATA|FINAL)\b/.test(line))return null;
+  const m=line.match(/^R5_(DATA|FINAL) ([0-9]+(?:,[0-9]+)+) ([0-9A-F]{4})$/);
+  if(!m||crc(m[2])!==m[3]){rejected++;return null;}
+  const v=m[2].split(',').map(Number),isFinal=m[1]==='FINAL',n=isFinal?0:v[1];
+  if(v.length!==(isFinal?7:24)||v.some(x=>!Number.isSafeInteger(x)||x<0||x>0xffffffff)||!v[0]||
+    (!isFinal&&(n<1||n>71||v[7]>2||v[9]>2||v[10]>1||v[12]>2||v[14]>65535||v[15]>1||v[16]>255||v[17]>255||v[18]>1||v[19]>65535||v[23]>3))||
+    (isFinal&&(v[1]>71||v[2]>v[1]||v[6]>3))){rejected++;return null;}
+  if(session!==null&&session!==v[0]){rejected++;return null;}
+  if(conflict)return null;
+  const old=isFinal?final:records.get(n);
+  if(old){if(old.payload!==m[2]){conflict=true;return null;}repeats++;return old;}
+  if(isFinal?(v[1]!==records.size||v[2]!==records.size):!!final||n!==records.size+1){rejected++;return null;}
+  session=v[0];const item={kind:m[1],n,payload:m[2],crc:m[3],values:v,ack:'R5_ACK '+session+' '+n+' '+m[3]};
+  if(isFinal)final=item;else records.set(n,item);return item;
+ }
+ function evidence(terminal=null){
+  const outcomes=['NO_VERIFIED_UID','UID_RECOVERED','UID_ONLY','UID_CHANGED'];
+  const v=final?.values;
+  const complete=!!(v&&terminal&&!conflict&&v[1]===records.size&&v[2]===records.size&&terminal.trials===v[1]&&terminal.crcValidReads===v[3]&&terminal.crcErrors===v[4]&&terminal.readsWithEdges===v[5]&&terminal.result===outcomes[v[6]]&&(v[6]!==0||v[1]===71));
+  return {session,verifiedProfiles:records.size,finalVerified:!!final,complete,conflict,rejected,repeats,missing:Array.from({length:terminal?.trials??v?.[1]??71},(_,i)=>i+1).filter(n=>!records.has(n)),profiles:[...records.values()],final};
+ }
+ return {ingest,evidence,hasAck:cmd=>[...records.values(),...(final?[final]:[])].some(x=>x.ack===cmd),crc};
+}
  function recoveryReceive(bytes){
   const l=recoveryLease;if(!l)return false;
   l.tail+=new TextDecoder().decode(bytes);
-  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(l.entered&&!l.kind&&line.startsWith('END ')){l.searchEnd=true;l.ackPending=false;}if(l.paced&&l.entered&&!l.cancelSent&&!l.searchEnd&&!l.repairSent&&/^R5_NEXT n=\d+$/.test(line))l.ackPending=true;if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;if(l.kind==='signal-logger')signalLoggerLine(l,line);if(l.kind==='smart-troubleshooter'){
+  let n;while((n=l.tail.indexOf('\n'))>=0){const line=l.tail.slice(0,n).replace(/\r$/,'');l.tail=l.tail.slice(n+1);if(l.entered&&!l.kind&&line.startsWith('END ')){l.searchEnd=true;l.ackPending=false;}if(l.recordMode&&l.entered&&!l.cancelSent&&!l.searchEnd&&!l.repairSent)l.recordVerifier.ingest(line);if(l.paced&&l.entered&&!l.cancelSent&&!l.searchEnd&&!l.repairSent&&/^R5_NEXT n=\d+$/.test(line))l.ackPending=true;if(line==='RECOVERY_EXIT_OK STANDARD_MODE'||(l.kind==='stability'&&line==='# DIAG END'))l.exit=true;if(l.kind==='signal-logger')signalLoggerLine(l,line);if(l.kind==='smart-troubleshooter'){
     if(l.traceRun){
      if(line.startsWith('# HS MODE=')){const f=Object.fromEntries([...line.matchAll(/([A-Z_0-9]+)=([^\s]+)/g)].map(m=>[m[1],m[2]]));l.traceHeaderSafe=f.MODE==='2'&&f.RESTORED==='1'&&f.CLEANUP==='ESP_OK'&&f.NVM_WRITES==='0';}
      if(line==='# HS END')l.traceEnd=true;
@@ -3628,7 +3661,7 @@ if(typeof document!=='undefined') (function UI(){
   let dialog=$('sscRecoveryDialog');
   if(!dialog){
    dialog=document.createElement('dialog');dialog.id='sscRecoveryDialog';dialog.style.cssText='width:min(1050px,96vw);max-width:96vw;height:90vh;max-height:90vh;padding:0;border:1px solid var(--line,#8497a6);border-radius:12px;background:var(--panel,#fff);overflow:hidden';
-   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=0.7.432" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
+   dialog.innerHTML='<div style="display:flex;justify-content:flex-end;padding:8px 12px"><button type="button" id="sscRecoveryOverride" style="margin-right:8px">Instabile Verbindung für Recovery freigeben</button><button type="button" id="sscRecoveryClose" class="guided-home-top" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div><iframe id="sscRecoveryFrame" title="SSC Recovery" src="recovery.html?embedded=1&v=0.7.433" style="display:block;width:100%;height:calc(100% - 54px);border:0"></iframe>';
    document.body.append(dialog);
    const close=async()=>{
     if(recoveryBlocked()){show('connMsg','Recovery noch aktiv oder Schreibzustand unklar. Diagnose exportieren.','warn');return;}
