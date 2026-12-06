@@ -582,7 +582,7 @@ if(typeof document!=='undefined') (function UI(){
    st.magicRunning||st.startupRunning||st.diagRunning);
   const adapter=st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3';
   const statusText=working?'Verbindung wird geprüft und initialisiert …':
-   programmerAwaitingFirmware()?'DIY-Programmer per USB erkannt, ELMOS-Firmware nicht bestätigt. Unter Einstellungen → DIY-Programmer-Firmware installieren.':
+   programmerAwaitingFirmware()?'DIY-Programmer per USB erkannt, antwortet aber nicht bestätigt. USB-Port neu öffnen; Firmware nur bei anhaltendem Fehler prüfen.':
    st.adapterNoReply?(ble?`Der ${adapter} antwortet nicht über Bluetooth. Verbindung erneut herstellen und Stromversorgung sowie Funkreichweite prüfen.`:`Der ${adapter} antwortet nicht auf USB-Befehle. USB-Port neu öffnen und prüfen, ob ein anderes Programm den Port verwendet.`):
    st.sensorLost?`Sensor-Kommunikation unterbrochen. Der ${adapter} bleibt über ${transport} erreichbar. Bei Bedarf neu initialisieren.`:
    `Noch keine bestätigte Sensorantwort. Der ${adapter} ist über ${transport} verbunden. Sensoranschluss prüfen.`;
@@ -673,7 +673,7 @@ if(typeof document!=='undefined') (function UI(){
   if($('readBlePin'))$('readBlePin').disabled=connected||demoEnabled||usbConnectBusy||!webSerialAvailable();
   if($('chooseBle')){$('chooseBle').disabled=connected||demoEnabled||usbConnectBusy||!window.ELMOS_BLE?.available();$('transportLabel').textContent=connected?(st.port.transport==='ble'?'Bluetooth':'USB'):'USB oder Bluetooth wählen';}
   if($('adapterAuto')){$('adapterAuto').checked=st.adapterAuto;$('adapterAuto').disabled=demoEnabled||connected||st.closing;}
-  if($('adapterIdentity'))$('adapterIdentity').textContent=connected?(st.programmerConfirmed?'Programmer bestätigt: '+(st.bridgeBoard||'ELMOS SSP3'):'Programmer nicht bestätigt – Sensorzugriff gesperrt'):(st.adapterAuto?'Automatische USB-Erkennung aktiv':'Manuelle Auswahl · Firmwareprüfung erforderlich');
+  if($('adapterIdentity'))$('adapterIdentity').textContent=connected?(connectedProgrammerInfo().status==='confirmed'?'Programmer bestätigt: '+(st.bridgeBoard||'ELMOS SSP3'):'Programmer nicht bestätigt – Sensorzugriff gesperrt'):(st.adapterAuto?'Automatische USB-Erkennung aktiv':'Manuelle Auswahl · Firmwareprüfung erforderlich');
    // Synchronize expert-only controls without resetting their values or open state.
    const showExpert=$('expertMode').checked;
    document.querySelectorAll('[data-expert-area]').forEach(area=>{
@@ -3695,7 +3695,7 @@ function createR5RecordVerifier(){
     st.readerAlive=false;st.adapterNoReply=true;st.chip=false;stopLive();renderStatus();
     if(port.transport==='ble'){autoReconnectSuppressed=true;cancelAutoReconnect();
      if(st.responseWait){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);st.replyBuffer='';waiter.reject(Error('Bluetooth-Verbindung während des Befehls unterbrochen'));}
-     st.uid=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmDone=false;st.calStaged=false;st.calVerified=false;st.nvmBackupProof=null;st.calImage=null;st.programmedSnapshot=null;st.calfit=null;erasePoints();window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:true,preserveView:true});show('connMsg','Bluetooth unterbrochen. '+(autoReconnectEnabled?'Automatische Wiederverbindung nur im Leerlauf.':'Manuell neu verbinden.')+' Kein automatisches Wiederholen von Schreibvorgängen.','error');if(bleRetrySafe()&&!bleRetryBusy)scheduleBleRetry(port);}else show('connMsg','USB-Lesekanal zum SSP3 ist beendet. Kein zuverlässiger Adapterzugriff mehr. «SSP3-Port neu öffnen» verwenden.','warn');
+     st.uid=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmDone=false;st.calStaged=false;st.calVerified=false;st.nvmBackupProof=null;st.calImage=null;st.programmedSnapshot=null;st.calfit=null;erasePoints();window.ELMOS_GUIDED?.onSensorReset?.({portDisconnected:true,preserveView:true});show('connMsg','Bluetooth unterbrochen. '+(autoReconnectEnabled?'Automatische Wiederverbindung nur im Leerlauf.':'Manuell neu verbinden.')+' Kein automatisches Wiederholen von Schreibvorgängen.','error');if(bleRetrySafe()&&!bleRetryBusy)scheduleBleRetry(port);}else show('connMsg','USB-Lesekanal zum Programmer ist beendet. Kein zuverlässiger Adapterzugriff mehr. «USB-Port neu öffnen» verwenden.','warn');
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
@@ -3797,9 +3797,9 @@ function createR5RecordVerifier(){
    st.adapterNoReply=false;
   }catch(error){
    st.adapterNoReply=true;st.chip=false;stopLive();
-   logging('SSP3-Handshake fehlgeschlagen: '+String(error.message||error));
+   logging('Programmer-Handshake fehlgeschlagen: '+String(error.message||error));
    renderStatus();
-   show('connMsg','SSP3 antwortet nicht auf .VERSION. Das ist ein USB-/Programmieradapterproblem, noch kein Nachweis für einen Sensorfehler. «SSP3-Port neu öffnen» wählen oder andere Programme am COM-Port schliessen.','warn');
+   show('connMsg','Programmer antwortet nicht auf .VERSION. Das ist ein USB-/Programmerproblem, noch kein Nachweis für einen Sensorfehler. «USB-Port neu öffnen» wählen oder andere Programme am COM-Port schliessen.','warn');
    throw error;
   }
   // SSP3 firmware replies as @02 08 02 04; retain the actual firmware version.
@@ -5423,7 +5423,8 @@ function createR5RecordVerifier(){
    for(let n=1;n<=3;n++){
     progress.update('Verbindung wird aufgebaut · '+activeTransportLabel(port)+' '+n+'/'+(port.transport==='ble'?1:3));
     result=await connectOperation(port,progress);
-    if(port.transport==='ble'||st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||autoReconnectSuppressed||n===3||programmerAwaitingFirmware()||programmerBusy)break;
+    const retryableBridgeHandshake=result?.retryableBridgeHandshake===true;
+    if(port.transport==='ble'||st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||n===3||programmerBusy||(!retryableBridgeHandshake&&(autoReconnectSuppressed||programmerAwaitingFirmware())))break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
     cancelAutoReconnect();
@@ -5570,8 +5571,10 @@ function createR5RecordVerifier(){
    }
   }catch(e){
    if(st.closing||st.port!==port)return;
+   const retryableBridgeHandshake=!st.programmerConfirmed&&st.adapterKind==='bridge'&&port.transport!=='ble'&&/antwortet nicht auf (?:BRIDGE_INFO|\.VERSION)/i.test(e.message);
    if(!st.programmerConfirmed){st.adapterNoReply=true;autoReconnectSuppressed=true;cancelAutoReconnect();}
    logging('Handshake: '+e.message);
+   if(retryableBridgeHandshake){show('connMsg','USB-Port offen, aber keine ESP32-Firmwareantwort. Programmer-Verbindung nicht bestätigt.','warn');return {retryableBridgeHandshake:true};}
    if(programmerAwaitingFirmware()){
     cancelAutoReconnect();
     show('connMsg','DIY-Programmer per USB verbunden, ELMOS-Firmware noch nicht bestätigt. Unter Einstellungen → DIY-Programmer-Firmware installieren oder aktualisieren.','warn');
