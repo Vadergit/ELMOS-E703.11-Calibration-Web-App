@@ -1,3 +1,7 @@
+## v0.7.432 – R5-Protokollvollständigkeit (06.12.2026)
+
+- Recovery zeigt den bestätigten Firmware-Endzähler separat von beobachteten Startprofilen und vollständigen Detailmeldungen an; fehlende Detailmeldungen werden ausgewiesen und als strukturierte Evidenz exportiert. Live-Fortschritt berücksichtigt R5_TRIAL_BEGIN. Hardwarelog mit V41.5: 71 Startprofile, 31 vollständige NO_UID-Detailmeldungen, bestätigter Standardmodus, keine NVM-Reparatur. Ursache der fehlenden Detailmeldungen bleibt offen. Firmware und Reparaturpfade unverändert.
+
 ## v0.7.431 – R5 USB-Ausgabe (06.12.2026)
 
 - Experimentelle ESP32-Firmware v0.41.5: Nach dem abgeschlossenen Sensorprofil wird die ACK-Anforderung alle 250 ms wiederholt und der HWCDC-Sendepuffer mit dem Treiber-Flush bedient. Keine erneute Sensoransteuerung, keine Änderung der PLC-Timings, weiterhin 8 s ACK-Timeout. Flush kann bei Transportverlust Daten verwerfen; Host-Freigabe weiterhin nur nach bestätigtem END/EXIT. Ursache der verspäteten Ausgabe nicht hardwarebestätigt.
