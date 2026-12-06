@@ -1,5 +1,11 @@
 ## v0.7.433 – R5 CRC-Protokoll (06.12.2026)
 
+## v0.7.436 – 2026-12-06
+
+- ESP32-C3 v0.41.6 USB GPIO4: pause automatic repeated cold starts after four failed paths with LOW and no receive edges at both addresses. Manual initialization and guided recovery remain available.
+- Log and display the pause reason. No firmware or NVM changes. Physical VDD/AODO comparison with a working sensor remains necessary.
+
+
 ## v0.7.435 – 2026-12-06
 
 - Initial ESP32 USB handshake separates terminated late PLC replies from BRIDGE_INFO/.VERSION; stale frames are logged and discarded.
