@@ -1,3 +1,10 @@
+## v0.7.421 – SSP3-Wiederverbindung und Ausgangs-NVM-Freigabe (06.12.2026)
+
+- Auto-Connect bestätigt die PLC-Adresse über aktuelle Chip-UID und CRC-geprüfte Register 0x06/0x0A erneut.
+- NVM-Neuprüfung ohne Neustart auch bei reinen Ausgangsänderungen: vollständige Original-NVM-Lesung, UID-Abgleich, erneute Berechnung und Vergleich des vorgemerkten Zielbilds.
+- Bestehende Schreib-, CRC-, Kaltstart- und Recovery-Schutzprüfungen bleiben aktiv. Keine automatische NVM-Programmierung.
+- Gezielte simulierte Prüfungen erfolgreich; vollständiger Hardware- und Browser-Test steht aus. ESP32-Firmware unverändert.
+
 ## v0.7.420 – Aktivitätsanzeige für Diagnose und R5 (05.12.2026)
 
 - Sichtbarer animierter Spinner und Aktivitätsbalken in der geführten Problemlösung und R5, beim Scrollen sichtbar. Zustände für laufende Prüfung, Antwortwartezeit, erforderliche Benutzeraktion, Abbruch und Stillstand getrennt. Bewegungsreduktion wird berücksichtigt.
