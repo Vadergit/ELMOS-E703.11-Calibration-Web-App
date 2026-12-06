@@ -40,7 +40,8 @@ jobs:
           cp firmware/releases/esp32-c3/v0.10/boot_app0.bin build/flash/boot_app0.bin
           strings build/flash/application.bin | grep -F 'bridge v0.41.6 R5 RECORD TEST'
           strings build/flash/application.bin | grep -F 'R5_PACED_USB_V1'
-          strings build/flash/application.bin | grep -F 'R5_DATA %s %04X'
+          strings build/flash/application.bin | grep -F 'R5_DATA'
+          strings build/flash/application.bin | grep -F 'R5_FINAL'
           strings build/flash/application.bin | grep -F 'R5_RECORDS_CRC_V1'
           strings build/flash/application.bin | grep -F 'R5_USB_DRAIN_V1'
           strings build/flash/application.bin | grep -F 'R5_USB_DRAIN=1'
