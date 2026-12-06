@@ -1,3 +1,8 @@
+## v0.7.433 – R5 CRC-Protokoll (06.12.2026)
+
+- V41.6 Diagnose-Firmware hält Profilresultate im RAM, überträgt nummerierte CRC16-CCITT-Datensätze mit Sitzungskennung und wiederholt dieselben Daten bis zur passenden Bestätigung. Keine Wiederholung des Sensorzugriffs; CRC-geschützter Abschlusszähler mit eigenem ACK. Zusatzmeldungen, physische VDD und vollständiger Oszilloskop-Trace nicht durch diese Prüfsumme abgedeckt. Keine persistente Firmware-Speicherung bei Reset.
+- Browser und exklusiver Host-Lease prüfen Datensätze, exportieren Profil-/Abschlussnachweise, erkennen fehlende, widersprüchliche und wiederholte Daten. R5-NVM-Reparatur und Analyzer in V41.6 absichtlich gesperrt; Standardfirmware bleibt V41. Keine Erweiterung der normalen NVM-Session-Freigabe. Hardwaretest ausstehend.
+
 ## v0.7.432 – R5-Protokollvollständigkeit (06.12.2026)
 
 - Recovery zeigt den bestätigten Firmware-Endzähler separat von beobachteten Startprofilen und vollständigen Detailmeldungen an; fehlende Detailmeldungen werden ausgewiesen und als strukturierte Evidenz exportiert. Live-Fortschritt berücksichtigt R5_TRIAL_BEGIN. Hardwarelog mit V41.5: 71 Startprofile, 31 vollständige NO_UID-Detailmeldungen, bestätigter Standardmodus, keine NVM-Reparatur. Ursache der fehlenden Detailmeldungen bleibt offen. Firmware und Reparaturpfade unverändert.
