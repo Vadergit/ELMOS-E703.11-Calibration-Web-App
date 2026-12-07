@@ -28,7 +28,7 @@ test('resume state does not persist DSP write authorization and save requires cu
  const checkpoint=src.slice(src.indexOf('function persist()'),src.indexOf('function loadSnapshot'));
  assert.ok(checkpoint.includes('snapshotKey(uid)'));
  assert.ok(!checkpoint.includes('nvmVerification,'));
- assert.ok(src.includes('if(busy||!currentProof()||nvmVerification.nvmBlock||nvmSaved||completion?.phase==='pending')return;'));
+ assert.ok(src.includes("if(busy||!currentProof()||nvmVerification.nvmBlock||nvmSaved||completion?.phase==='pending')return;"));
  assert.ok(src.includes('s.connectionSession===proofSession'));
 });
 
