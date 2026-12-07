@@ -165,8 +165,15 @@ function temperatureVerificationWindow(readings,referenceC,settings={}){
  const spread=window.length?Math.max(...window.map(r=>r.actualC))-Math.min(...window.map(r=>r.actualC)):Infinity;
  return {ok:consecutive&&spread<=0.5,count:window.length,spread,consecutive};
 }
+function demoTemperatureSample(t,source,profile,uid='DEMO-TEMPERATURE'){return {uid,profile,source,channel:source==='bridge'?'bridge':'temperature',at:new Date().toISOString(),adcS:Math.round(1200+18*t+0.06*t*t),adcT:Math.round(-16000+250*t),adcTC:Math.round(-8000+100*t),spreadS:6,spreadT:8,pressureProof:{ok:true},demo:true};}
+function demoVerification(referenceC,fail=false){const readings=Array.from({length:10},(_,i)=>{const error=fail?1.6+i*.02:1.5*Math.exp(-i/2.1)+.08;return {elapsedMs:i*400,actualC:referenceC+error,modelC:referenceC+error-.12,dspS:12000+Math.round(error*28),expectedS:12000,pressureProof:{ok:true}}});return {referenceC,readings,window:temperatureVerificationWindow(readings,referenceC)};}
 function referenceValue(target,record,draft){return draft??record?.temperature??target.target;}
-if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput,pressureTemperatureCoupled};
+// Presentation uses exactly the existing hardware acceptance limits; it cannot authorize NVM.
+function verificationSeries(proof){
+ const reference=proof?.referenceC, readings=proof?.settling?.readings||proof?.diagnostic?.readings||proof?.readings||[];
+ return readings.map((r,i)=>({x:finite(r.elapsedMs)?r.elapsedMs/1000:i,temperature:finite(r.actualC)&&finite(reference)?r.actualC-reference:null,model:finite(r.actualC)&&finite(r.modelC)?r.actualC-r.modelC:null,pressure:finite(r.dspS)&&finite(r.expectedS)?r.dspS-r.expectedS:null}));
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,verificationSeries,demoTemperatureSample,demoVerification,nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput,pressureTemperatureCoupled};
 if(!root?.document)return;
 const doc=root.document,$=id=>doc.getElementById(id);
 const sourceNames={auto:'Aktive Quelle des Sensors',internal:'Interne Chipdiode',bridge:'Brückenwiderstand / PTC',external:'Externer Sensor am EOC-Pin'};
@@ -175,22 +182,84 @@ const steps=['Messplanung','Sensor vorbereiten','Messpunkte','Auswertung','Absch
 const headings=['Temperaturabgleich planen','Sensor und Referenz vorbereiten','Temperaturmesspunkte aufnehmen','Temperaturkennlinie auswerten','Messreihe abgeschlossen'];
 let settings=defaults(),targets=[],points=[],identity=null,step=0,index=0,busy=false,host=null,oldShell=null,handlers=null,notice='',verifiedUid=null,reference=null,stable=false,exported=false,sourceProof=null,temporaryProfile=false,autoAfeEvidence=null,nvmReview=null,nvmVerification=null,nvmSaved=false,nvmSafe=true,verifyRefDraft=null,pressureEvidence={before:null,after:null,failedPoint:null},lastFailure=null;
 const fmt=(v,d=3)=>finite(v)?Number(v.toFixed(d)).toString():'—';
-const state=()=>root.ELMOS_GUIDED_API?.state?.()||{};
+const hardwareState=()=>root.ELMOS_GUIDED_API?.state?.()||{};
+let demoDisconnected=false,demoSession=1,demoFail=false,demoProfile=null;
+const demoMode=()=>hardwareState().demo===true;
+const state=()=>demoMode()?{...hardwareState(),uid:'DEMO-TEMPERATURE',chip:!demoDisconnected,connectionSession:demoSession,connectionBusy:false,demo:true}:hardwareState();
+const demoSource=()=>settings.source==='auto'?'internal':settings.source;
+const demoInspect=()=>{const source=demoSource();if(!demoProfile||demoProfile.source!==source)demoProfile={source,profile:Array.from({length:31},(_,i)=>i===26?96:0)};return {uid:'DEMO-TEMPERATURE',source,profile:demoProfile.profile,sourceReady:true,pressureReady:true,period:1,previousAfe:true,reuseAfe:true,pressureCoupled:false,channel:'temperature'};};
+const demoApi={inspect:async()=>demoInspect(),prepareStart:async()=>({uid:'DEMO-TEMPERATURE'}),pressureDiagnostic:async()=>({ok:true,uid:'DEMO-TEMPERATURE',original:Array(64).fill(0)}),configure:async()=>({...demoInspect(),setup:{measurement:{code:6,adc:12000,ohm:3500},finalProbe:{valid:true}}}),restore:async()=>{},resumeProfile:async()=>({current:demoInspect(),temporary:false}),verifyNvm:async(id,pts,cfg,ref,progress)=>{const temps=pts.map(p=>p.temperature),separation=Math.min(Math.max(.5,cfg.tolerance),(Math.max(...temps)-Math.min(...temps))/4);if(temps.some(t=>Math.abs(t-ref)<separation))throw Error('Unabhängigen Prüfpunkt wählen.');const d=demoVerification(ref,demoFail);progress?.('DEMO · DSP-Nachprüfung simuliert');if(!d.window.ok){const e=Error('DEMO: Temperatur ausserhalb der Toleranz. Fehlersimulation deaktivieren und erneut prüfen.');e.temperatureDiagnostic=d;throw e;}return {uid:id.uid,referenceC:ref,readings:d.readings.slice(-5),settling:d,extrapolation:ref<Math.min(...temps)||ref>Math.max(...temps),nvmBlock:null,changes:[],original:Array(64).fill(0),demo:true};},saveNvm:async()=>({verified:true,safeToRestart:true,demo:true})};
+const sourceApi=()=>demoMode()?demoApi:root.ELMOS_TEMPERATURE_ONLY_SOURCE;
 const active=()=>!!host?.isConnected;
-const status=(s)=>{notice=s;if($('toStatus'))$('toStatus').textContent=s};
-function download(ext,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=doc.createElement('a');a.href=url;a.download='ELMOS_Temperatur_'+(identity?.uid||pressureEvidence.after?.uid||pressureEvidence.before?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);exported=true;}
+let proofSession=null, measurementSession=null, resumeIndex=null, resumeReference=null, storageWarning='', completion=null;
+const snapshotKey=uid=>(demoMode()?'elmos-temperature-demo-resume-v1:':'elmos-temperature-resume-v1:')+uid;
+function persist(){
+ if(busy||!active())return;
+ const uid=identity?.uid||sourceProof?.uid||state().uid;if(!uid||!targets.length)return;
+ try{
+  if(step===4&&!nvmSaved&&!completion){root.localStorage.removeItem(snapshotKey(uid));return;}
+  // Store measurement evidence, never a reusable DSP/NVM write authorization.
+  const raw=JSON.stringify({schema:1,uid,settings,targets,points,identity,step,index,reference,verifyRefDraft,autoAfeEvidence,pressureEvidence,lastFailure,resumeIndex,resumeReference,completion,at:new Date().toISOString()});root.localStorage.setItem(snapshotKey(uid),raw);if(root.localStorage.getItem(snapshotKey(uid))!==raw)throw Error('Sicherung nicht bestätigt.');
+  storageWarning='';
+ }catch(e){storageWarning='Lokale Sicherung fehlgeschlagen. JSON exportieren.';}
+}
+function loadSnapshot(uid){
+ if(!uid)return false;
+ try{
+  const d=JSON.parse(root.localStorage.getItem(snapshotKey(uid))||'null');
+  if(!d||d.schema!==1||d.uid!==uid||!d.settings||!Array.isArray(d.points))return false;
+  const planned=validate(d.settings);
+  if(JSON.stringify(planned)!==JSON.stringify(d.targets)||d.points.length>planned.length)return false;
+  if(d.identity&&d.identity.uid!==uid)return false;
+  if(d.points.some((p,i)=>p&&(!d.identity||p.uid!==uid||!finite(p.temperature)||!finite(p.adcS)||!finite(p.adcT)||p.target!==planned[i].target||Math.abs(p.temperature-p.target)>d.settings.tolerance||JSON.stringify(p.profile)!==JSON.stringify(d.identity.profile))))return false;
+  settings={...defaults(),...d.settings};targets=planned;points=d.points;identity=d.identity||null;
+  index=Number.isInteger(d.index)&&d.index>=0&&d.index<targets.length?d.index:0;
+  resumeIndex=Number.isInteger(d.resumeIndex)&&d.resumeIndex>=0&&d.resumeIndex<targets.length?d.resumeIndex:index;const draft=d.resumeReference??d.reference;resumeReference=draft!==null&&draft!==undefined&&draft!==''&&finite(Number(draft))?Number(draft):null;
+  verifyRefDraft=d.verifyRefDraft!==null&&d.verifyRefDraft!==''&&finite(Number(d.verifyRefDraft))?Number(d.verifyRefDraft):null;
+  autoAfeEvidence=d.autoAfeEvidence||null;pressureEvidence=d.pressureEvidence||{before:null,after:null,failedPoint:null};lastFailure=d.lastFailure||null;
+  nvmReview=null;nvmVerification=null;proofSession=null;sourceProof=null;temporaryProfile=false;nvmSaved=false;nvmSafe=true;
+  if(d.completion?.uid===uid&&['pending','written','bootVerified'].includes(d.completion.phase)){completion=d.completion;nvmSaved=completion.phase!=='pending';nvmSafe=completion.phase!=='pending'&&completion.safe===true;step=4;notice='NVM-Abschluss wieder geladen. Kein erneutes Schreiben; Status und Neustart prüfen.';return true;}
+  step=1;notice='Gesicherter Zwischenstand geladen. Messprofil und Sensor zuerst erneut bestätigen; DSP-Schreibfreigaben werden nicht übernommen.';return true;
+ }catch(e){storageWarning='Lokaler Zwischenstand konnte nicht gelesen werden.';return false;}
+}
+function deleteSnapshot(){const uid=identity?.uid||sourceProof?.uid||state().uid;try{if(uid)root.localStorage.removeItem(snapshotKey(uid));}catch(_){}}
+function currentProof(){const s=state();return !!(nvmVerification&&s.chip&&s.uid===nvmVerification.uid&&s.connectionSession===proofSession);}
+
+const status=(s)=>{notice=s;if($('toStatus')){$('toStatus').textContent=s;$('toStatus').hidden=!s;}};
+function download(ext,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=doc.createElement('a');a.href=url;a.download=(demoMode()?'DEMO_':'')+'ELMOS_Temperatur_'+(identity?.uid||pressureEvidence.after?.uid||pressureEvidence.before?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);exported=true;}
 function result(){return analyze(points.filter(Boolean),settings.span,settings.order)}
-function json(){download('json',JSON.stringify({schema:'elmos-temperature-characterization-v2',version:doc.body.dataset.appVersion,settings,targets,identity,autoAfe:autoAfeEvidence,pressureEvidence,lastFailure,prueftemperatur:verifyRefDraft,nvmReview,nvmVerification,nvmSaved,points:points.filter(Boolean),analysis:result(),notice:'Temperaturabgleich; NVM-Status siehe nvmSaved. ADC_TC ist ein begleitender Registerwert ohne separate Freshness-Prüfung.'},null,2),'application/json')}
+function json(){download('json',JSON.stringify({schema:'elmos-temperature-characterization-v2',version:doc.body.dataset.appVersion,demo:demoMode(),settings,targets,identity,autoAfe:autoAfeEvidence,pressureEvidence,lastFailure,prueftemperatur:verifyRefDraft,nvmReview,nvmVerification,nvmSaved,completion,points:points.filter(Boolean),analysis:result(),notice:'Temperaturabgleich; NVM-Status siehe nvmSaved. ADC_TC ist ein begleitender Registerwert ohne separate Freshness-Prüfung.'},null,2),'application/json')}
 function csv(){download('csv','uid;timestamp;source;target_C;reference_C;direction;ADC_S;ADC_T;ADC_TC;spread_S;spread_T\n'+points.filter(Boolean).map(p=>[p.uid,p.at,p.source,p.target,p.temperature,p.direction,p.adcS,p.adcT,p.adcTC,p.spreadS,p.spreadT].join(';')).join('\n'),'text/csv;charset=utf-8')}
-function clear(){pressureEvidence={before:null,after:null,failedPoint:null};lastFailure=null;verifyRefDraft=null;nvmReview=null;nvmVerification=null;nvmSaved=false;nvmSafe=true;settings=defaults();targets=[];points=[];identity=null;step=0;index=0;notice='';verifiedUid=null;reference=null;stable=false;exported=false;autoAfeEvidence=null;sourceProof=null;}
-function detach(){if(busy||temporaryProfile)return false;if(host)host.remove();if(oldShell)oldShell.hidden=false;host=null;oldShell=null;handlers=null;return true;}
+function clear(){deleteSnapshot();completion=null;proofSession=null;measurementSession=null;resumeIndex=null;resumeReference=null;pressureEvidence={before:null,after:null,failedPoint:null};lastFailure=null;verifyRefDraft=null;nvmReview=null;nvmVerification=null;nvmSaved=false;nvmSafe=true;settings=defaults();targets=[];points=[];identity=null;step=0;index=0;notice='';verifiedUid=null;reference=null;stable=false;exported=false;autoAfeEvidence=null;sourceProof=null;}
+let mounted=[],suspended=[],slots=null;
+function mountGuided(container){
+ oldShell=container.querySelector('.gw-shell');
+ const main=oldShell?.querySelector('.gw-main'),sidebar=oldShell?.querySelector('.gw-sidebar'),nav=sidebar?.querySelector('.gw-sideitems');
+ if(!main||!sidebar||!nav)throw Error('Geführter Arbeitsbereich fehlt.');
+ suspended=[...main.children,nav];
+ suspended.forEach(el=>el.classList.add('to-suspended'));
+ function add(parent,tag,cls,id){
+  const el=doc.createElement(tag);el.className=cls;if(id)el.id=id;parent.append(el);mounted.push(el);return el;
+ }
+ const style=add(main,'style','','toMountStyle');
+ style.textContent='.to-suspended{display:none!important}#temperatureGuidedWorkspace [hidden],#toFooter [hidden],#toTop [hidden]{display:none!important}';
+ // The existing shell and design system stay mounted. Only its task-specific
+ // navigation and content slots change, with the original nodes preserved.
+ slots={nav:add(sidebar,'nav','gw-sideitems','toNav'),top:add(main,'div','gw-topline','toTop'),progress:add(main,'div','gw-progressbar','toProgress'),heading:add(main,'div','gw-heading-row','toHeading'),status:null,footer:null};
+ host=add(main,'div','gw-page','temperatureGuidedWorkspace');
+ nav.after(slots.nav);slots.status=add(main,'div','gw-alert','toStatus');slots.status.setAttribute('role','status');slots.status.setAttribute('aria-live','polite');
+ slots.footer=add(main,'footer','gw-footer','toFooter');
+}
+function detach(){
+ if(busy||temporaryProfile)return false;
+ mounted.forEach(el=>el.remove());suspended.forEach(el=>el.classList.remove('to-suspended'));mounted=[];suspended=[];slots=null;host=null;oldShell=null;handlers=null;return true;
+}
 function open(container,callbacks={}){
- if(!root.ELMOS_TEMPERATURE_ONLY_CAPTURE)throw Error('Temperaturmessung ist in diesem App-Modus nicht verfügbar.');
+ if(!demoMode()&&!root.ELMOS_TEMPERATURE_ONLY_CAPTURE)throw Error('Temperaturmessung ist in diesem App-Modus nicht verfügbar.');
  if(active())return;
  if(!container)throw Error('Geführter Arbeitsbereich fehlt.');
- const s=state();if(identity&&s.uid&&s.uid!==identity.uid)notice='Gespeicherte Messreihe gehört zu '+identity.uid+'. Exportieren oder mit dem ursprünglichen Sensor fortsetzen.';
- oldShell=container.querySelector('.gw-shell');if(!oldShell)throw Error('Geführter Arbeitsbereich fehlt.');
- handlers=callbacks;host=doc.createElement('div');host.className='gw-shell';host.id='temperatureGuidedWorkspace';oldShell.hidden=true;container.append(host);
+ const s=state();if((identity?.uid||sourceProof?.uid)&&s.uid&&s.uid!==(identity?.uid||sourceProof?.uid)){if(temporaryProfile||nvmVerification&&!nvmSaved)throw Error('Ursprünglichen Sensor für RAM-Rücksetzung verbinden.'); /* keep other UID snapshot */ settings=defaults();targets=[];points=[];identity=null;step=0;index=0;reference=null;resumeIndex=null;resumeReference=null;verifyRefDraft=null;sourceProof=null;autoAfeEvidence=null;nvmReview=null;nvmVerification=null;proofSession=null;nvmSaved=false;nvmSafe=true;pressureEvidence={before:null,after:null,failedPoint:null};lastFailure=null;completion=null;}if(!targets.length)loadSnapshot(s.uid);else if(identity&&!nvmSaved&&!nvmVerification&&step!==4){resumeIndex=resumeIndex??index;resumeReference=resumeReference??reference;step=1;notice='Messprofil für Wiedereinstieg erneut bestätigen.';}
+ handlers=callbacks;mountGuided(container);
  render();host.scrollIntoView({block:'start'});
 }
 function readSettings(){
@@ -201,7 +270,7 @@ function validate(s){if(!Object.hasOwn(sourceNames,s.source)||!['both','zero','t
 function planning(){
  const opts=(xs,v)=>xs.map(([key,label])=>'<option value="'+key+'"'+(String(key)===String(v)?' selected':'')+'>'+label+'</option>').join('');
  const num=(id,label,v,attrs='')=>'<label>'+label+'<input type="number" id="'+id+'" value="'+(v??'')+'" '+attrs+'></label>';
- return '<div class="gw-preset-grid">'+[['both','Temperatur + TK0','Temperaturkennlinie der gewählten Quelle und Nullpunktdrift'],['zero','Nur TK0','Temperaturdrift des Drucksignals'],['temp','Nur Temperaturkennlinie','ADC-Temperatursignal auswerten']].map(([v,t,d])=>'<button type="button" class="gw-preset" data-to-mode="'+v+'" aria-pressed="'+(settings.mode===v)+'"><strong>'+t+'</strong><small>'+d+'</small></button>').join('')+'</div><input type="hidden" id="toMode" value="'+settings.mode+'"><div class="gw-summary"><strong>Temperaturmessquelle</strong><label>Quelle<select id="toSource">'+opts(Object.entries(sourceNames),settings.source)+'</select></label><p class="muted small">ADC_T misst die gewählte Quelle. Auswahl wird am Chip geprüft; bei Bedarf Temperatur-AFE separat einstellen.</p><strong>Temperaturstufen festlegen</strong><div class="gw-fields gw-3">'+num('toMin','Min. Temperatur [°C]',settings.min,'min="-40" max="125" step="0.1"')+num('toMax','Max. Temperatur [°C]',settings.max,'min="-40" max="125" step="0.1"')+'<label>Anzahl Stufen<select id="toCount">'+opts(Array.from({length:11},(_,i)=>[i+2,i+2]),settings.count)+'</select></label></div><div class="gw-fields gw-3"><label>Messrichtung<select id="toCycle">'+opts([['heat','Aufheizen'],['cool','Abkühlen'],['both','Aufheizen + Abkühlen']],settings.cycle)+'</select></label><label>Kurvenanpassung<select id="toOrder">'+opts([[1,'Linear'],[2,'Quadratisch'],[3,'Kubisch']],settings.order)+'</select></label><label>Samples pro Messpunkt<select id="toSamples">'+opts([5,9,13,21].map(n=>[n,n]),settings.samples)+'</select></label></div><details><summary>Erweiterte Messoptionen</summary><div class="gw-fields gw-3">'+num('toSpreadS','Max. ADC_S-Streuung [Digits]',settings.spreadS,'min="1" max="1000"')+num('toSpreadT','Max. ADC_T-Streuung [Digits]',settings.spreadT,'min="1" max="1000"')+num('toTolerance','Referenztoleranz [K]',settings.tolerance,'min=".01" max="5" step=".01"')+'</div>'+num('toSpan','ADC_S-Vollspanne [Digits] (optional für %FS/K)',settings.span,'min="1" step="any"')+'</details></div><div class="gw-summary" id="toPreview"></div><p class="muted small">Temperatur-AFE im RAM einstellen; dauerhaftes Speichern nach bestandener DSP-Prüfung möglich.</p>';
+ return '<div class="gw-preset-grid">'+[['both','Temperatur + TK0','Temperaturkennlinie der gewählten Quelle und Nullpunktdrift'],['zero','Nur TK0','Temperaturdrift des Drucksignals'],['temp','Nur Temperaturkennlinie','ADC-Temperatursignal auswerten']].map(([v,t,d])=>'<button type="button" class="gw-preset" data-to-mode="'+v+'" aria-pressed="'+(settings.mode===v)+'"><strong>'+t+'</strong><small>'+d+'</small></button>').join('')+'</div><input type="hidden" id="toMode" value="'+settings.mode+'"><section class="gw-tile is-soft"><h3>Temperaturmessquelle</h3><label>Quelle<select id="toSource">'+opts(Object.entries(sourceNames),settings.source)+'</select></label><p class="muted small">ADC_T misst die gewählte Quelle. Auswahl wird am Chip geprüft; bei Bedarf Temperatur-AFE separat einstellen.</p><h3>Temperaturstufen festlegen</h3><div class="gw-fields gw-3">'+num('toMin','Min. Temperatur [°C]',settings.min,'min="-40" max="125" step="0.1"')+num('toMax','Max. Temperatur [°C]',settings.max,'min="-40" max="125" step="0.1"')+'<label>Anzahl Stufen<select id="toCount">'+opts(Array.from({length:11},(_,i)=>[i+2,i+2]),settings.count)+'</select></label></div><div class="gw-fields gw-3"><label>Messrichtung<select id="toCycle">'+opts([['heat','Aufheizen'],['cool','Abkühlen'],['both','Aufheizen + Abkühlen']],settings.cycle)+'</select></label><label>Kurvenanpassung<select id="toOrder">'+opts([[1,'Linear'],[2,'Quadratisch'],[3,'Kubisch']],settings.order)+'</select></label><label>Samples pro Messpunkt<select id="toSamples">'+opts([5,9,13,21].map(n=>[n,n]),settings.samples)+'</select></label></div><details><summary>Erweiterte Messoptionen</summary><div class="gw-fields gw-3">'+num('toSpreadS','Max. ADC_S-Streuung [Digits]',settings.spreadS,'min="1" max="1000"')+num('toSpreadT','Max. ADC_T-Streuung [Digits]',settings.spreadT,'min="1" max="1000"')+num('toTolerance','Referenztoleranz [K]',settings.tolerance,'min=".01" max="5" step=".01"')+'</div>'+num('toSpan','ADC_S-Vollspanne [Digits] (optional für %FS/K)',settings.span,'min="1" step="any"')+'</details></section><div class="gw-summary" id="toPreview"></div><p class="muted small">Temperatur-AFE im RAM einstellen; dauerhaftes Speichern nach bestandener DSP-Prüfung möglich.</p>';
 }
 function preview(){try{const s=readSettings(),t=validate(s);$('toPreview').textContent=t.length+' Messungen: '+t.map(p=>p.target+' °C').join(' → ')+(s.cycle==='both'?' · Vergleich wiederholter Temperaturpunkte':'');$('toNext').disabled=false;}catch(e){$('toPreview').textContent=e.message;$('toNext').disabled=true}}
 function sourceSetup(){
@@ -216,7 +285,7 @@ function readySource(p){return sourceMatches(p)&&(settings.source!=='bridge'||au
 function sourceMatches(p){return p&&p.sourceReady&&p.pressureReady&&[1,2].includes(p.period)&&(settings.source==='auto'||p.source===settings.source)}
 async function inspectSource(configure=false){
  if(busy)return;
- const api=root.ELMOS_TEMPERATURE_ONLY_SOURCE;
+ const api=sourceApi();
  if(!api){status('Quellenprüfung nicht verfügbar. Seite neu laden.');return false}
  let attemptedSetup=false;
  busy=true;sourceProof=null;verifiedUid=null;sync();status('Temperaturquelle wird geprüft …');
@@ -235,7 +304,7 @@ async function inspectSource(configure=false){
     if(model.autoMeasured){
      if(!sourceProof.setup?.measurement||!sourceProof.setup?.finalProbe?.valid)throw Error('Auto-AFE-Ergebnis nicht bestätigt.');
      autoAfeEvidence={uid:sourceProof.uid,profile:sourceProof.profile,...sourceProof.setup};
-    }
+    }else if(model.source==='external'){autoAfeEvidence={uid:sourceProof.uid,profile:sourceProof.profile,model,anchor,...sourceProof.setup};}
    }else sourceProof=before;
   }else sourceProof=await api.inspect({loadStored:settings.source==='bridge'});
   if(!sourceMatches(sourceProof))throw Error('Aktive Quelle: '+(sourceNames[sourceProof.source]||sourceProof.source)+'. Gewählte Quelle oder ADC-Messmodus nicht bestätigt. Temperatur-AFE einstellen bzw. bestehendes Sensorprofil prüfen.');
@@ -250,23 +319,27 @@ async function inspectSource(configure=false){
  finally{busy=false;sync();}
 }
 async function restoreProfile(){
- if(nvmSaved&&!nvmSafe){status('NVM-Schreibzustand zuerst lesend klären. Kein Neustart.');return false;}if(!temporaryProfile&&!nvmVerification||nvmSaved)return true;
+ if(completion?.phase==='pending'||nvmSaved&&!nvmSafe){status('NVM-Schreibzustand zuerst lesend klären. Kein Neustart.');return false;}if(!temporaryProfile&&!nvmVerification||nvmSaved)return true;
  busy=true;sync();status('Ursprüngliches Temperatur-AFE wird wiederhergestellt …');
- try{await root.ELMOS_TEMPERATURE_ONLY_SOURCE.restore();temporaryProfile=false;nvmVerification=null;sourceProof=null;verifiedUid=null;status('RAM-Profil wiederhergestellt.');return true}
+ try{await sourceApi().restore();temporaryProfile=false;nvmVerification=null;proofSession=null;sourceProof=null;verifiedUid=null;status('RAM-Profil wiederhergestellt.');return true}
  catch(e){status('RAM-Rücksetzung nicht bestätigt: '+e.message);return false}
  finally{busy=false;sync()}
 }
 function pressureFailure(d){return 'Druck-Vorprüfung fehlgeschlagen: '+d.reasons.join(' · ')+' Tatsächlichen Referenzdruck und bestehenden Druckabgleich prüfen. Kein NVM-Schreiben.';}
-function prepare(){return '<div class="gw-summary"><strong>Sensorverbindung</strong><p id="toConnection"></p><p>Gewählte Quelle: <strong>'+sourceNames[settings.source]+'</strong></p><p id="toSourceStatus">Quelle noch nicht geprüft.</p><button id="toRestore" type="button" hidden>Original-RAM wiederherstellen</button><details id="toPressureDetails"><summary>Druck-Vorprüfung und Diagnose</summary><p id="toPressureStatus" class="small muted">Noch nicht geprüft.</p><button id="toPrepJson" type="button">Diagnose-JSON exportieren</button></details>'+sourceSetup()+'<p class="small muted">Druck- und Temperatur-ADC müssen aktiv sein. Vor Beginn eines speicherbaren Abgleichs wird das Original-NVM und die Startfreigabe geprüft; bei Bedarf erfolgt ein kontrollierter Sensorneustart. Temporäre AFE-Einstellung verändert den Ausgang möglicherweise bis zur Rücksetzung.</p></div><div class="gw-summary"><strong>Referenzbedingungen</strong><p>Bei Differenzdruck beide Anschlüsse auf gleichem Druck halten; bei Absolutdruck tatsächlichen Referenzdruck berücksichtigen. Druck während der ganzen Reihe nicht ändern. Externe Referenztemperatur verwenden und thermisches Gleichgewicht abwarten.</p><p><strong>Mit der Hauptaktion unten bestätigst du, dass Sensor und Referenz vorbereitet sind.</strong></p></div><div class="gw-summary"><strong>Messfolge</strong><p>'+targets.map(p=>p.target+' °C').join(' → ')+'</p></div>'}
+function prepare(){return '<div class="gw-columns"><section class="gw-tile gw-control"><h3>Sensor und Temperatur-AFE</h3><p id="toConnection"></p><p>Gewählte Quelle: <strong>'+sourceNames[settings.source]+'</strong></p><p id="toSourceStatus">Quelle noch nicht geprüft.</p><button id="toRestore" type="button" hidden>Original-RAM wiederherstellen</button><details id="toPressureDetails"><summary>Druck-Vorprüfung und Diagnose</summary><p id="toPressureStatus" class="small muted">Noch nicht geprüft.</p><button id="toPrepJson" type="button">Diagnose-JSON exportieren</button></details>'+sourceSetup()+'<p class="small muted">Druck- und Temperatur-ADC müssen aktiv sein. Vor Beginn eines speicherbaren Abgleichs wird das Original-NVM und die Startfreigabe geprüft; bei Bedarf erfolgt ein kontrollierter Sensorneustart. Temporäre AFE-Einstellung verändert den Ausgang möglicherweise bis zur Rücksetzung.</p></section><section class="gw-tile"><h3>Referenzbedingungen</h3><p>Bei Differenzdruck beide Anschlüsse auf gleichem Druck halten; bei Absolutdruck tatsächlichen Referenzdruck berücksichtigen. Druck während der ganzen Reihe nicht ändern. Externe Referenztemperatur verwenden und thermisches Gleichgewicht abwarten.</p><p><strong>Mit der Hauptaktion unten bestätigst du, dass Sensor und Referenz vorbereitet sind.</strong></p><div class="gw-summary"><strong>Messfolge</strong><p>'+targets.map(p=>p.target+' °C').join(' → ')+'</p></div></section></div>'}
 function table(){return '<div style="overflow:auto"><table style="width:100%;text-align:right"><thead><tr><th>Punkt</th><th>Soll °C</th><th>Ist °C</th><th>ADC_S</th><th>ADC_T</th><th>ADC_TC*</th><th>Streuung S/T</th></tr></thead><tbody>'+targets.map((t,i)=>{const p=points[i];return '<tr><td style="text-align:left">'+(i+1)+' · '+t.direction+(p?' ✓':'')+'</td><td>'+t.target+'</td><td>'+fmt(p?.temperature)+'</td><td>'+fmt(p?.adcS)+'</td><td>'+fmt(p?.adcT)+'</td><td>'+fmt(p?.adcTC)+'</td><td>'+(p?p.spreadS+' / '+p.spreadT:'—')+'</td></tr>'}).join('')+'</tbody></table></div><p class="muted small">* ADC_TC: begleitender Registerwert; nicht separat auf frische Konversion geprüft.</p>'}
-function measurement(){const t=targets[index];return '<div class="gw-summary"><div class="between"><strong>Messpunkt '+(index+1)+' / '+targets.length+' · '+t.direction+'</strong><span class="pill">'+points.filter(Boolean).length+' aufgenommen</span></div><div class="gw-fields gw-3"><label>Temperatur Soll [°C]<strong class="reference-value">'+t.target+'</strong></label><label>Referenz Ist [°C]<input id="toRef" type="number" min="-40" max="125" step=".01" value="'+referenceValue(t,points[index],reference)+'"></label><label>Sensor-UID<strong id="toConnection" class="reference-value"></strong></label></div><div class="gw-fields gw-3"><div>ADC_S live <strong id="toLiveS">—</strong></div><div>ADC_T live <strong id="toLiveT">—</strong></div><div>SSC-Temperatur <strong id="toLiveC">—</strong></div></div><p class="small muted">Die geplante Temperatur ist bereits eingetragen. Bei Bedarf den tatsächlichen Referenzwert korrigieren. Sobald Temperatur und Druck stabil sind, Messpunkt aufnehmen. UID, ADC-Sättigung und Streuung werden automatisch geprüft.</p><div class="flex"><button id="toCapture" type="button" class="primary">'+(points[index]?'Messpunkt erneut aufnehmen':'Messpunkt aufnehmen')+'</button></div><details><summary>Messpunkt korrigieren</summary><div class="flex"><button id="toPrevPoint" type="button">Vorheriger Punkt</button><button id="toNextPoint" type="button">Nächster Punkt</button></div></details></div><details class="to-details"><summary>Messdaten &amp; Export</summary>'+table()+'<button id="toPartialJson" type="button">Zwischenstand exportieren</button></details>'}
+function measurement(){
+ const t=targets[index];
+ const nav=targets.map((p,i)=>'<button type="button" data-to-point="'+i+'" class="'+(i===index?'gw-selected ':'')+(points[i]?'gw-done':'gw-pending')+'" aria-current="'+(i===index?'step':'false')+'"><span class="gw-point-nav-label">'+(i+1)+' · '+p.target+' °C</span><br><span class="gw-point-nav-state">'+(points[i]?'Aufgenommen':'Offen')+' · '+p.direction+'</span>'+(points[i]?'<br><span class="gw-point-nav-data">Ist '+fmt(points[i].temperature,2)+' °C · ADC_T '+fmt(points[i].adcT,0)+'</span>':'')+'</button>').join('');
+ return '<div class="gw-points-layout"><div class="gw-point-nav">'+nav+'</div><section class="gw-tile gw-control"><div class="gw-summary gw-next-point"><strong>Messpunkt '+(index+1)+' / '+targets.length+' · '+t.direction+'</strong><p>'+points.filter(Boolean).length+' von '+targets.length+' aufgenommen</p></div><div class="gw-fields gw-3"><label>Temperatur Soll [°C]<strong class="reference-value">'+t.target+'</strong></label><label>Referenz Ist [°C]<input id="toRef" type="number" min="-40" max="125" step=".01" value="'+referenceValue(t,points[index],reference)+'"></label><label>Sensor-UID<strong id="toConnection" class="reference-value"></strong></label></div><div class="gw-fields gw-3"><div class="gw-summary">ADC_S live <strong id="toLiveS">—</strong></div><div class="gw-summary">ADC_T live <strong id="toLiveT">—</strong></div><div class="gw-summary">SSC-Temperatur <strong id="toLiveC">—</strong></div></div><div class="gw-panel-actions"><button id="toCapture" type="button" class="primary">'+(points[index]?'Messpunkt erneut aufnehmen':'Messpunkt aufnehmen')+'</button><button id="toPrevPoint" type="button" hidden>Vorheriger Punkt</button><button id="toNextPoint" type="button" hidden>Nächster Punkt</button></div></section></div><details class="gw-inline-help"><summary>Messdaten &amp; Export</summary>'+table()+'<div class="gw-panel-actions"><button id="toPartialJson" type="button">Zwischenstand exportieren</button></div></details><details class="gw-inline-help"><summary>Hinweise zur Referenzmessung</summary><p>Referenztemperatur bei Bedarf korrigieren. Temperatur und Druck stabilisieren, danach Messpunkt aufnehmen. UID, ADC-Sättigung und Streuung werden geprüft.</p></details>';
+}
 function reviewMarkup(){
  const hex=w=>'0x'+w.toString(16).toUpperCase().padStart(4,'0');
  const temps=[...new Set(points.filter(Boolean).map(p=>p.temperature))].sort((a,b)=>a-b);
  let a=temps[0],b=temps[1];for(let i=1;i<temps.length;i++)if(temps[i]-temps[i-1]>b-a){a=temps[i-1];b=temps[i]}
  const ref=verifyRefDraft??Math.round((a+b)*50)/100;
  const lower=temps[0],upper=temps[temps.length-1];
- return '<div class="gw-summary to-action"><strong>'+ (nvmSaved?'NVM gespeichert':nvmVerification?'DSP-Prüfung bestanden':'Temperaturabgleich abschliessen')+'</strong>'+(nvmSaved?'<p>64/64 NVM-Wörter rückgelesen und verifiziert. Neustart und Funktionsprüfung noch erforderlich.</p>':step===3?(settings.mode==='zero'?'<p>Nur TK0: permanente Speicherung noch nicht freigegeben. Temperatur + TK0 verwenden.</p>':nvmVerification?'<p class="small">Prüfpunkt '+fmt(nvmVerification.referenceC)+' °C · '+(nvmVerification.nvmBlock?'Startfreigabe fehlt':'Bereit zum Speichern')+(nvmVerification.extrapolation?' · Extrapolation':'')+'</p>'+(nvmVerification.nvmBlock?'<p class="small muted">NVM gesperrt: '+nvmVerification.nvmBlock+' Die Messpunkte bleiben erhalten. Sensor bei der angegebenen Prüftemperatur und konstantem Druck halten. Kein NVM geschrieben.</p><button class="primary" id="toRetryStart" type="button">Startfreigabe herstellen &amp; DSP erneut prüfen</button>':'<button class="primary" id="toSaveNvm" type="button">NVM speichern</button>'):'<p class="small muted">Abgleich: '+lower+' bis '+upper+' °C · Referenz frei wählbar (−40 bis 125 °C). Sensorgrenzwerte beachten, Druck konstant halten.</p><div class="to-verify-row"><label>Prüftemperatur [°C]<input type="number" min="-40" max="125" step="any" id="toVerifyRef" value="'+ref+'"></label><button class="primary" id="toVerifyNvm" type="button">DSP prüfen</button></div><p class="small muted" id="toVerifyRange"></p>'):'<p>Messreihe ohne NVM-Schreiben abgeschlossen.</p>')+(step===3&&!nvmVerification?'<details class="to-details"><summary>NVM-Zielplan (optional)</summary><button id="toNvmReview" type="button">Zielplan berechnen</button></details>':'')+(nvmReview?'<details><summary>'+nvmReview.changes.length+' geänderte NVM-Wörter</summary><table style="width:100%"><thead><tr><th>Wort</th><th>Original</th><th>Ziel</th></tr></thead><tbody>'+nvmReview.changes.map(c=>'<tr><td>'+c.index+'</td><td>'+hex(c.from)+'</td><td>'+hex(c.to)+'</td></tr>').join('')+'</tbody></table><button type="button" id="toNvmExport">Zielplan exportieren</button></details>':'')+'</div>';
+ return '<section class="gw-tile gw-control to-action"><h3>'+ (nvmSaved?'NVM gespeichert':nvmVerification?'DSP-Prüfung bestanden':'Temperaturabgleich abschliessen')+'</h3>'+(nvmSaved?(demoMode()?'<p>DEMO · NVM-Rücklesung simuliert.</p>':'<p>64/64 NVM-Wörter rückgelesen und verifiziert. Neustart und Funktionsprüfung noch erforderlich.</p>'):step===3?(settings.mode==='zero'?'<p>Nur TK0: permanente Speicherung noch nicht freigegeben. Temperatur + TK0 verwenden.</p>':nvmVerification?'<p class="small">Prüfpunkt '+fmt(nvmVerification.referenceC)+' °C · '+(nvmVerification.nvmBlock?'Startfreigabe fehlt':'Bereit zum Speichern')+(nvmVerification.extrapolation?' · Extrapolation':'')+'</p>'+(nvmVerification.nvmBlock?'<p class="small muted">NVM gesperrt: '+nvmVerification.nvmBlock+' Die Messpunkte bleiben erhalten. Sensor bei der angegebenen Prüftemperatur und konstantem Druck halten. Kein NVM geschrieben.</p><button class="primary" id="toRetryStart" type="button">Startfreigabe herstellen &amp; DSP erneut prüfen</button><button id="toRecheck" type="button">Prüfung zurücksetzen</button>':'<button class="primary" id="toSaveNvm" type="button">NVM speichern</button><button id="toRecheck" type="button">Erneut prüfen</button>'):'<p class="small muted">Abgleich: '+lower+' bis '+upper+' °C · Referenz frei wählbar (−40 bis 125 °C). Sensorgrenzwerte beachten, Druck konstant halten.</p><div class="gw-fields gw-3"><label>Prüftemperatur [°C]<input type="number" min="-40" max="125" step="any" id="toVerifyRef" value="'+ref+'"></label><button class="primary" id="toVerifyNvm" type="button">DSP prüfen</button></div><p class="small muted" id="toVerifyRange"></p>'):'<p>Messreihe ohne NVM-Schreiben abgeschlossen.</p>')+(step===3&&!nvmVerification?'<details class="gw-inline-help"><summary>NVM-Zielplan (optional)</summary><button id="toNvmReview" type="button">Zielplan berechnen</button></details>':'')+(nvmReview?'<details><summary>'+nvmReview.changes.length+' geänderte NVM-Wörter</summary><table style="width:100%"><thead><tr><th>Wort</th><th>Original</th><th>Ziel</th></tr></thead><tbody>'+nvmReview.changes.map(c=>'<tr><td>'+c.index+'</td><td>'+hex(c.from)+'</td><td>'+hex(c.to)+'</td></tr>').join('')+'</tbody></table><button type="button" id="toNvmExport">Zielplan exportieren</button></details>':'')+'</section>';
 }
 function updateVerifyRange(){
  const field=$('toVerifyRef'),hint=$('toVerifyRange');if(!field||!hint)return;
@@ -279,41 +352,71 @@ async function verifyNvm(){
  verifyRefDraft=$('toVerifyRef').value;
  if(!finite(ref)||ref< -40||ref>125){status('Prüftemperatur zwischen −40 und 125 °C eingeben.');return;}
  busy=true;sync();status('Koeffizienten werden berechnet und am DSP geprüft …');
- try{nvmVerification=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.verifyNvm(identity,points.filter(Boolean),settings,ref,status);temporaryProfile=true;status('DSP-Prüfung bestanden'+(nvmVerification.extrapolation?' (Extrapolation)':'')+(nvmVerification.nvmBlock?'. NVM noch gesperrt: '+nvmVerification.nvmBlock:'. NVM speichern ist freigegeben.'));}
+ try{nvmVerification=await sourceApi().verifyNvm(identity,points.filter(Boolean),settings,ref,status);proofSession=state().connectionSession;temporaryProfile=true;status('DSP-Prüfung bestanden'+(nvmVerification.extrapolation?' (Extrapolation)':'')+(nvmVerification.nvmBlock?'. NVM noch gesperrt: '+nvmVerification.nvmBlock:'. NVM speichern ist freigegeben.'));}
  catch(e){lastFailure={stage:'DSP-Prüfung',message:e.message,referenceC:ref,at:new Date().toISOString(),diagnostic:e.temperatureDiagnostic||null};status('DSP-Prüfung fehlgeschlagen: '+e.message)}
  finally{busy=false;render();}
 }
 async function retryStart(){
- if(busy||!nvmVerification?.nvmBlock||nvmSaved)return;
+ if(busy||!currentProof()||!nvmVerification?.nvmBlock||nvmSaved)return;
  const proof=nvmVerification;
  busy=true;sync();status('Startfreigabe wird hergestellt. Messpunkte bleiben erhalten …');
  try{
-  nvmVerification=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.retryStart(identity,points.filter(Boolean),settings,proof.referenceC,proof.original,autoAfeEvidence,status);
+  nvmVerification=await sourceApi().retryStart(identity,points.filter(Boolean),settings,proof.referenceC,proof.original,autoAfeEvidence,status);proofSession=state().connectionSession;
   temporaryProfile=true;
   status(nvmVerification.nvmBlock?'NVM noch gesperrt: '+nvmVerification.nvmBlock:'DSP erneut geprüft. NVM speichern ist freigegeben.');
  }catch(e){nvmVerification=proof;lastFailure={stage:'Startfreigabe/DSP',message:e.message,referenceC:proof.referenceC,at:new Date().toISOString(),diagnostic:e.temperatureDiagnostic||null};status('Startfreigabe nicht hergestellt: '+e.message+' · Messpunkte bleiben erhalten.');}
  finally{busy=false;render();}
 }
 async function saveNvm(){
- if(busy||!nvmVerification||nvmVerification.nvmBlock||nvmSaved)return;
+ if(busy||!currentProof()||nvmVerification.nvmBlock||nvmSaved||completion?.phase==='pending')return;
+ const target=nvmVerification.settling?.target; if(!demoMode()&&(!Array.isArray(target)||target.length!==64)){status('Vollständiges Ziel-NVM fehlt. DSP erneut prüfen.');return;}
+ completion={uid:identity.uid,phase:'pending',safe:false,target:demoMode()?null:target,original:nvmVerification.original,referenceC:nvmVerification.referenceC,evidence:{referenceC:nvmVerification.referenceC,readings:nvmVerification.readings,settling:nvmVerification.settling},at:new Date().toISOString()};persist();if(storageWarning&&!demoMode()){completion=null;status('Zwischenstand konnte nicht gesichert werden. Kein NVM-Schreiben.');return;}
  busy=true;sync();status('Original-NVM sichern, schreiben und rücklesen …');
- try{const r=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.saveNvm();if(r?.cancelled){status('Speichern abgebrochen.');return;}if(!r?.verified)throw Error('NVM nicht bestätigt.');nvmSaved=true;nvmSafe=r.safeToRestart!==false;temporaryProfile=!nvmSafe;step=4;status(nvmSafe?'NVM vollständig rückgelesen und verifiziert. Sensor kontrolliert neu starten und Ausgang prüfen.'+(r.archiveWarning?' Archivabschluss prüfen.':''):'NVM rückgelesen, Schreibsperre oder Journalabschluss nicht bestätigt. Kein Neustart; zuerst NVM-Recovery prüfen.');}
- catch(e){status(e.message)}
+ try{const r=await sourceApi().saveNvm();if(r?.cancelled){completion=null;status('Speichern abgebrochen.');return;}if(!r?.verified)throw Error('NVM nicht bestätigt.');nvmSaved=true;nvmSafe=r.safeToRestart!==false;completion={...completion,phase:'written',safe:nvmSafe};temporaryProfile=!nvmSafe;step=4;status(demoMode()?'DEMO · NVM-Schreiben und Rücklesen simuliert.':nvmSafe?'NVM vollständig rückgelesen und verifiziert. Sensor kontrolliert neu starten und Ausgang prüfen.'+(r.archiveWarning?' Archivabschluss prüfen.':''):'NVM rückgelesen, Schreibsperre oder Journalabschluss nicht bestätigt. Kein Neustart; zuerst NVM-Recovery prüfen.');}
+ catch(e){nvmSafe=false;step=4;status('Schreibzustand zuerst klären. Kein erneutes Schreiben. '+e.message)}
  finally{busy=false;render();}
 }
 async function buildReview(){
  if(busy)return;
  busy=true;nvmReview=null;sync();status('Original-NVM und DSP-Koeffizienten werden geprüft …');
  try{
-  const snapshot=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.nvmReview(identity);
+  if(demoMode()){nvmReview={uid:identity.uid,changes:[],demo:true};status('DEMO · NVM-Zielplan simuliert; keine echten Registerwerte.');return;}const snapshot=await sourceApi().nvmReview(identity);
   nvmReview={...nvmCandidate(snapshot.original,snapshot.profile,points.filter(Boolean),settings,root.ELMOS_CAL_DISPATCH),uid:snapshot.uid};
   status('NVM-Zielplan berechnet. Noch keine Schreibfreigabe.');
  }catch(e){status('Kein NVM-Zielplan: '+e.message)}
  finally{busy=false;render();}
 }
+function verificationMarkup(){
+ const proof=nvmVerification||completion?.evidence||((lastFailure?.stage==='DSP-Prüfung'||lastFailure?.stage==='Startfreigabe/DSP')?lastFailure:null);
+ const rows=verificationSeries(proof);
+ if(!rows.length)return '<section class="gw-tile gw-verify-chart"><div class="gw-section-head"><div><h3>Prüfergebnis und Toleranz</h3><p>Noch keine DSP-Messwerte.</p></div></div><div class="gw-alert">Prüftemperatur wählen und DSP prüfen.</div></section>';
+ const last=rows[rows.length-1], limits=[['temperature','Temperaturabweichung zur Referenz','K',1],['model','DSP-Abweichung zum ADC-Modell','K',1],['pressure','Druckabweichung','Digits',100]];
+ const statusLabel=(nvmSaved||completion?.evidence)?'Historisches Prüfergebnis':nvmVerification?(currentProof()?'Bestanden':'Erneute Sitzungsprüfung erforderlich'):'Nicht bestanden';
+ return '<section class="gw-tile gw-verify-chart"><div class="gw-section-head"><div><h3>Prüfergebnis und Toleranz</h3><p>'+statusLabel+' · '+rows.length+' Messungen</p></div></div><div class="gw-afe-kpis">'+limits.map(([key,label,unit,limit])=>'<div class="stat"><small>'+label+'</small><strong>'+fmt(last[key],2)+' '+unit+'</strong><small>Grenze ±'+limit+' '+unit+' · '+(finite(last[key])?(Math.abs(last[key])<=limit?'innerhalb':'ausserhalb'):'nicht bewertbar')+'</small></div>').join('')+'</div><div id="toVerificationPlots" class="gw-verify-side"></div><p class="small muted">Freigabe: 5 aufeinanderfolgende gültige Messungen, Temperaturstreuung ≤ 0.5 K, Druckmodell bestätigt. Die Grafik zeigt die bestehende DSP-Freigabetoleranz, nicht eine Produktspezifikation.</p></section>';
+}
+function verificationPlots(){
+ const parent=$('toVerificationPlots');if(!parent)return;
+ const proof=nvmVerification||completion?.evidence||lastFailure,rows=verificationSeries(proof);
+ for(const [key,title,limit,unit] of [['temperature','Temperaturfehler',1,'K'],['model','Modellfehler',1,'K'],['pressure','Druckfehler',100,'Digits']]){
+  const wrap=doc.createElement('div');wrap.className='gw-summary';const h=doc.createElement('strong');h.textContent=title+' ['+unit+']';wrap.append(h);
+  const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 340 150');svg.setAttribute('style','width:100%;max-height:150px');svg.setAttribute('role','img');svg.setAttribute('aria-label',title+', Soll 0, Toleranz ±'+limit+' '+unit);
+  const add=(tag,attrs,txt)=>{const e=doc.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(txt!==undefined)e.textContent=txt;svg.append(e);};
+  const max=Math.max(limit*1.2,...rows.map(r=>finite(r[key])?Math.abs(r[key])*1.1:0)),minX=rows[0].x,maxX=rows[rows.length-1].x;
+  const x=v=>54+272*(v-minX)/(maxX-minX||1),y=v=>65-49*v/max;
+  add('rect',{x:54,y:y(limit),width:272,height:y(-limit)-y(limit),fill:'#309866',opacity:.16});
+  for(const v of [-limit,0,limit]){add('line',{x1:54,x2:326,y1:y(v),y2:y(v),stroke:'currentColor',opacity:v===0?.65:.35,'stroke-dasharray':v===0?'':'4 3'});add('text',{x:48,y:y(v)+4,'text-anchor':'end','font-size':10,fill:'currentColor'},fmt(v));}
+  let segment=[];const flush=()=>{if(segment.length>1)add('polyline',{points:segment.join(' '),fill:'none',stroke:'var(--blue,#2476ae)','stroke-width':1.8});segment=[];};
+  for(const r of rows){if(!finite(r[key])){flush();continue;}segment.push(x(r.x)+','+y(r[key]));}flush();
+  for(const r of rows)if(finite(r[key]))add('circle',{cx:x(r.x),cy:y(r[key]),r:2.8,fill:Math.abs(r[key])<=limit?'var(--blue,#2476ae)':'#c53b31',stroke:'currentColor','stroke-width':.4});
+  add('text',{x:54,y:137,'font-size':10,fill:'currentColor'},fmt(minX,1)+' s');add('text',{x:326,y:137,'text-anchor':'end','font-size':10,fill:'currentColor'},fmt(maxX,1)+' s');wrap.append(svg);parent.append(wrap);
+ }
+}
+function completionMarkup(){if(!completion)return '';const phase=completion.phase;return '<section class="gw-tile gw-control"><h3>NVM-Abschluss</h3><p>'+ (phase==='pending'?'Schreibzustand nicht bestätigt. Keine erneute Programmierung und kein Neustart.':phase==='bootVerified'?'Neustartprüfung bestanden. Elektrische Ausgangsfunktion separat am Prüfplatz verifizieren.':'NVM geschrieben und rückgelesen. '+(completion.safe?'Kontrollierten stromlosen Neustart durchführen und Sensor erneut verbinden.':'Schreibsperre oder Journalabschluss nicht bestätigt. Kein Neustart.'))+'</p>'+(phase==='written'&&completion.safe?'<button id="toPostBoot" type="button" class="primary">'+(demoMode()?'Neustart simulieren und prüfen':'Neustart bestätigen & prüfen')+'</button>':phase==='pending'||!completion.safe?'<p class="small muted">Messdaten und Zielbild bleiben erhalten. Keine erneute Programmierung.</p><button id="toRecoverNvm" type="button" class="primary">NVM-Zustand prüfen</button>':'')+'</section>';}
+async function recoverPendingNvm(){if(busy||!completion||completion.phase==='bootVerified')return;busy=true;sync();try{const r=demoMode()?{classification:'original',safe:true}:await sourceApi().recoverNvm(completion,status);if(!r?.safe)throw Error('NVM-Zustand nicht bestätigt.');temporaryProfile=false;nvmVerification=null;proofSession=null;sourceProof=null;if(r.classification==='target'){completion={...completion,phase:'written',safe:true};nvmSaved=true;nvmSafe=true;status('Ziel-NVM bestätigt. Kein weiteres Schreiben; Neustartprüfung erforderlich.');}else if(r.classification==='original'){completion=null;nvmSaved=false;nvmSafe=true;step=1;notice='Original-NVM bestätigt. Messprofil erneut bestätigen; anschliessend DSP neu prüfen.';}else throw Error('NVM-Zustand ungeklärt.');}catch(e){status(e.message)}finally{busy=false;render()}}
+async function checkPostBoot(){if(busy||completion?.phase!=='written'||!completion.safe)return;if(!demoMode()&&!confirm('Sensor war tatsächlich stromlos und wurde erneut verbunden?'))return;busy=true;sync();try{const r=demoMode()?{verified:true}:await sourceApi().postBoot(completion.uid,completion.target,true);if(!r?.verified)throw Error('Neustartprüfung nicht bestätigt.');completion={...completion,phase:'bootVerified',verifiedAt:new Date().toISOString()};status(demoMode()?'DEMO · Neustartprüfung bestanden (simuliert).':'Neustartprüfung bestanden. Elektrische Ausgangsfunktion separat prüfen.');}catch(e){status(e.message)}finally{busy=false;render()}}
 function analysisMarkup(){const a=result(),p=a.pressure,t=a.temperature;
  const box=(label,v,unit)=>'<div class="stat"><small>'+label+'</small><strong>'+fmt(v)+'</strong><em>'+unit+'</em></div>';
- return reviewMarkup()+'<details class="to-details" id="toResults"><summary>Messdaten &amp; Kennlinien · '+points.filter(Boolean).length+' Punkte</summary><div class="to-stat-grid">'+(settings.mode!=='temp'?box('Mittlere ADC_S-Drift',p?.slope,'Digits/K')+box('TK0 (nur bei Nulldruck)',a.tk0PercentPerK,'%FS/K')+box('Max. Fit-Restfehler ADC_S',p?.maxResidual,'Digits'):'')+(settings.mode!=='zero'?box('Temperaturquelle ADC_T',t?.slope,'Digits/K')+box('Max. Temperatur-Fit-Restfehler',t?.maxResidual,'Digits'):'')+(settings.cycle==='both'?box('Max. Differenz Wiederholpunkte',a.repeatDifferenceS,'Digits · ADC_S'):'')+'</div><p class="small muted">'+('Temperaturquelle: '+(sourceNames[identity?.source]||'nicht bestätigt')+' · ADC_T.')+' · Polynom '+settings.order+'. Ordnung. Keine TKE-Ermittlung.</p><div id="toPlots" class="to-plot-grid"></div>'+table()+'</details><details class="to-details" id="toExport"><summary>Export &amp; Diagnose</summary><div class="flex"><button id="toJson">JSON exportieren</button><button id="toCsv">CSV exportieren</button></div></details>'}
+ return '<div class="gw-columns">'+(step===4&&completion?completionMarkup():reviewMarkup())+'<div class="gw-verify-side">'+verificationMarkup()+'</div></div>'+'<details class="gw-inline-help" id="toResults"><summary>Messdaten &amp; Kennlinien · '+points.filter(Boolean).length+' Punkte</summary><div class="gw-afe-kpis">'+(settings.mode!=='temp'?box('Mittlere ADC_S-Drift',p?.slope,'Digits/K')+box('TK0 (nur bei Nulldruck)',a.tk0PercentPerK,'%FS/K')+box('Max. Fit-Restfehler ADC_S',p?.maxResidual,'Digits'):'')+(settings.mode!=='zero'?box('Temperaturquelle ADC_T',t?.slope,'Digits/K')+box('Max. Temperatur-Fit-Restfehler',t?.maxResidual,'Digits'):'')+(settings.cycle==='both'?box('Max. Differenz Wiederholpunkte',a.repeatDifferenceS,'Digits · ADC_S'):'')+'</div><p class="small muted">'+('Temperaturquelle: '+(sourceNames[identity?.source]||'nicht bestätigt')+' · ADC_T.')+' · Polynom '+settings.order+'. Ordnung. Keine TKE-Ermittlung.</p><div id="toPlots" class="gw-verify-side"></div>'+table()+'</details><details class="gw-inline-help" id="toExport"><summary>Export &amp; Diagnose</summary><div class="flex"><button id="toJson">JSON exportieren</button><button id="toCsv">CSV exportieren</button></div></details>'}
 function plot(parent,key,f,title){
  if(!f)return;
  const data=points.filter(Boolean),xs=data.map(p=>p.temperature),lo=Math.min(...xs),hi=Math.max(...xs),curve=Array.from({length:61},(_,i)=>[lo+(hi-lo)*i/60,predict(f,lo+(hi-lo)*i/60)]),ys=data.map(p=>p[key]).concat(curve.map(p=>p[1])),min=Math.min(...ys),max=Math.max(...ys);
@@ -331,38 +434,50 @@ function plot(parent,key,f,title){
 }
 function render(){
  if(!active())return;
- const css='<style>#temperatureGuidedWorkspace .gw-main{padding:16px 20px}#temperatureGuidedWorkspace .gw-summary{padding:12px;margin:0 0 8px}#temperatureGuidedWorkspace .gw-page{gap:8px}#temperatureGuidedWorkspace .gw-footer{margin-top:8px;padding-top:8px}#temperatureGuidedWorkspace .gw-summary p{margin:5px 0}#temperatureGuidedWorkspace .to-details{margin:8px 0;padding:8px 12px;border:1px solid var(--line,#ccd8e4);border-radius:7px}#temperatureGuidedWorkspace .to-details summary{cursor:pointer;font-weight:600}#temperatureGuidedWorkspace .to-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:10px}#temperatureGuidedWorkspace .to-stat-grid .stat{padding:8px}#temperatureGuidedWorkspace .to-plot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:8px}#temperatureGuidedWorkspace .to-verify-row{display:flex;align-items:end;gap:10px;flex-wrap:wrap}#temperatureGuidedWorkspace .to-verify-row label{flex:0 1 220px}#temperatureGuidedWorkspace .to-action{margin-bottom:10px}#temperatureGuidedWorkspace #toNext.to-secondary{background:transparent;color:var(--ink);border:1px solid var(--line,#ccd8e4)}#temperatureGuidedWorkspace #toStatus{margin:6px 0;overflow-wrap:anywhere}#temperatureGuidedWorkspace #toStatus:empty{display:none}#temperatureGuidedWorkspace #toResults table td,#temperatureGuidedWorkspace #toResults table th{padding:5px 7px}</style>';
- host.innerHTML=css+'<aside class="gw-sidebar"><div class="gw-backlogo">◆ E703.11 · Temperaturabgleich</div><nav class="gw-sideitems">'+steps.map((v,i)=>'<button type="button" class="gw-sideitem '+(step===i?'is-active':i<step?'is-done':'')+'" disabled><span class="gw-no">'+(i+1)+'</span><span>'+v+'</span></button>').join('')+'</nav><div class="gw-sidebar-footer">Temperaturabgleich · NVM nach DSP-Prüfung</div></aside><main class="gw-main"><div class="gw-topline"><span class="gw-kicker">Schritt '+(step+1)+' von '+steps.length+'</span><button id="toConnect" class="gw-connection-link" type="button">Verbindung &amp; Diagnose</button></div><div class="gw-progressbar"><span style="width:'+((step+1)*20)+'%"></span></div><div class="gw-heading-row"><h2 class="gw-title">'+headings[step]+'</h2><button type="button" id="toHome">Home</button></div><div class="gw-page">'+(step===0?planning():step===1?prepare():step===2?measurement():step===3?analysisMarkup():'<div class="callout success">Messreihe abgeschlossen. '+points.filter(Boolean).length+' Messpunkte aufgenommen. '+(nvmSaved?'Sensor-NVM gespeichert und rückgelesen.':'Sensor-NVM unverändert.')+'</div>'+analysisMarkup()+'<button id="toNew" type="button">Neue Temperaturmessreihe</button>')+'</div><p id="toStatus" role="status" aria-live="polite"></p><div class="gw-footer"><div class="flex"><button id="toBack" type="button">Zurück</button>'+(step===1&&settings.source==='bridge'?'<button id="toSkipAfe" type="button" hidden>AFE überspringen</button>':'')+'<button id="toNext" class="primary" type="button">'+(step===4?'Fertig':step===3?'Ohne Speichern abschliessen':'Weiter')+'</button></div></div></main>';
- $('toStatus').textContent=notice;
+ const demoDetailsOpen=!!$('toDemoOptions')?.open;
+ slots.nav.innerHTML=steps.map((v,i)=>'<button type="button" class="gw-sideitem '+(step===i?'is-active':i<step?'is-done':'')+'" aria-current="'+(step===i?'step':'false')+'" disabled><span class="gw-no">'+(i+1)+'</span><span>'+v+'</span></button>').join('');
+ slots.top.innerHTML='<span class="gw-kicker">Schritt '+(step+1)+' von '+steps.length+'</span><div class="gw-connection-top-actions"><span id="toChipStatus" class="gw-chipstatus"></span><button id="toConnect" class="gw-connection-link" type="button">Verbindung &amp; Diagnose</button></div>';
+ slots.progress.innerHTML='<span style="width:'+((step+1)*100/steps.length)+'%"></span>';
+ slots.heading.innerHTML='<div><h2 class="gw-title">'+headings[step]+'</h2><p class="gw-desc">'+['Temperaturquelle und Messfolge definieren.','Temperatur-AFE und Referenzbedingungen prüfen.','Referenztemperatur einstellen und stabile Messwerte aufnehmen.','Kennlinie und unabhängigen DSP-Prüfpunkt kontrollieren.','NVM- und Neustartstatus prüfen.'][step]+'</p></div><div class="gw-heading-actions"><button type="button" class="guided-home-top workspace-home" id="toHome" title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div>';
+ host.innerHTML=(demoMode()?'<details id="toDemoOptions" class="gw-inline-help" '+(demoDetailsOpen?'open':'')+'><summary>Demo · Fehler und Wiedereinstiege testen</summary><p>Alle Messwerte und Schreibvorgänge sind simuliert.</p><div class="gw-panel-actions"><label class="toggle"><input type="checkbox" id="toDemoFail" '+(demoFail?'checked':'')+'> DSP-Prüffehler simulieren</label><button type="button" id="toDemoLink">'+(demoDisconnected?'Demo-Sensor verbinden':'Demo-Verbindung trennen')+'</button></div></details>':'')+(step===0?planning():step===1?prepare():step===2?measurement():step===3?analysisMarkup():'<div class="gw-summary"><strong>Messreihe abgeschlossen · '+points.filter(Boolean).length+' Messpunkte</strong><p>'+(completion?.phase==='pending'?'NVM-Schreibzustand ungeklärt.':nvmSaved?(demoMode()?'NVM-Speichern simuliert.':'Sensor-NVM gespeichert und rückgelesen.'):'Sensor-NVM unverändert.')+'</p></div>'+analysisMarkup()+'<div class="gw-panel-actions"><button id="toNew" type="button">Neue Temperaturmessreihe</button></div>');
+ slots.footer.innerHTML='<small>E703.11 · Kalibrierassistent'+(demoMode()?' · Demo':'')+'</small><div class="gw-actions"><button id="toBack" type="button">Zurück</button>'+(step===1&&settings.source==='bridge'?'<button id="toSkipAfe" type="button" hidden>AFE überspringen</button>':'')+'<button id="toNext" class="primary" type="button">'+(step===4?'Fertig':step===3?'Ohne Speichern abschliessen':'Weiter')+'</button></div>';
+ status(notice);
+ if($('toDemoFail'))$('toDemoFail').onchange=()=>{demoFail=$('toDemoFail').checked;};if($('toDemoLink'))$('toDemoLink').onclick=()=>{if(busy)return;demoDisconnected=!demoDisconnected;if(!demoDisconnected)demoSession++;render();};
  $('toBack').onclick=back;$('toNext').onclick=()=>next((sourceProof?.pressureCoupled||points.some(Boolean))&&step===1&&settings.source==='bridge'?'skip':'auto');$('toHome').onclick=()=>leave('home');$('toConnect').onclick=()=>leave('connection');
  if(step===0){if(points.some(Boolean)){const b=doc.createElement('button');b.type='button';b.textContent='Neue Messreihe';b.onclick=()=>{if(exported||confirm('Bisherige Messpunkte verwerfen?')){clear();render()}};$('toPreview').after(b);}host.querySelectorAll('[data-to-mode]').forEach(b=>b.onclick=()=>{$('toMode').value=b.dataset.toMode;host.querySelectorAll('[data-to-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));preview()});host.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',preview));preview()}
  if(step===1){$('toRestore').onclick=()=>restoreProfile();$('toPrepJson').onclick=json;if($('toSkipAfe'))$('toSkipAfe').onclick=()=>next('skip');}
- if(step===2){$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;sync()};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
- if(step>=3){if($('toVerifyRef')){$('toVerifyRef').oninput=()=>{verifyRefDraft=$('toVerifyRef').value;updateVerifyRange();};updateVerifyRange();}if($('toVerifyNvm'))$('toVerifyNvm').onclick=verifyNvm;if($('toSaveNvm'))$('toSaveNvm').onclick=saveNvm;if($('toRetryStart'))$('toRetryStart').onclick=retryStart;if($('toNvmReview'))$('toNvmReview').onclick=buildReview;if($('toNvmExport'))$('toNvmExport').onclick=()=>download('json',JSON.stringify(nvmReview,null,2),'application/json');$('toJson').onclick=json;$('toCsv').onclick=csv;const a=result();if(lastFailure&&!nvmVerification&&!nvmSaved)$('toExport').open=true;if(settings.mode!=='temp')plot($('toPlots'),'adcS',a.pressure,'Drucksignal ADC_S [Digits]');if(settings.mode!=='zero'){plot($('toPlots'),'adcT',a.temperature,(sourceNames[identity?.source]||'ADC_T')+' · ADC_T [Digits]')}}
- if(step===4)$('toNew').onclick=()=>{if(nvmSafe&&(exported||confirm('Messreihe ohne Export verwerfen?'))){clear();render()}};
- sync();
+ if(step===2){if(measurementSession===null||!identity)measurementSession=state().connectionSession;host.querySelectorAll('[data-to-point]').forEach(b=>b.onclick=()=>{if(!busy){index=Number(b.dataset.toPoint);reference=null;render();}});$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;sync();persist()};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
+ if(step>=3){if($('toPostBoot'))$('toPostBoot').onclick=checkPostBoot;if($('toRecoverNvm'))$('toRecoverNvm').onclick=recoverPendingNvm;if($('toRecheck'))$('toRecheck').onclick=async()=>{if(busy||nvmSaved)return;if(!await restoreProfile())return;proofSession=null;step=1;notice='DSP-Prüfung zurückgesetzt. Messprofil bestätigen, danach Prüftemperatur erneut prüfen.';render();};verificationPlots();if($('toVerifyRef')){$('toVerifyRef').oninput=()=>{verifyRefDraft=$('toVerifyRef').value;updateVerifyRange();persist();};updateVerifyRange();}if($('toVerifyNvm'))$('toVerifyNvm').onclick=verifyNvm;if($('toSaveNvm'))$('toSaveNvm').onclick=saveNvm;if($('toRetryStart'))$('toRetryStart').onclick=retryStart;if($('toNvmReview'))$('toNvmReview').onclick=buildReview;if($('toNvmExport'))$('toNvmExport').onclick=()=>download('json',JSON.stringify(nvmReview,null,2),'application/json');$('toJson').onclick=json;$('toCsv').onclick=csv;const a=result();if(lastFailure&&!nvmVerification&&!nvmSaved)$('toExport').open=true;if(settings.mode!=='temp')plot($('toPlots'),'adcS',a.pressure,'Drucksignal ADC_S [Digits]');if(settings.mode!=='zero'){plot($('toPlots'),'adcT',a.temperature,(sourceNames[identity?.source]||'ADC_T')+' · ADC_T [Digits]')}}
+ if(storageWarning)status((notice?notice+' · ':'')+storageWarning);
+ if(step===4&&completion?.phase==='pending')status(notice||'NVM-Zustand ungeklärt. Keine weiteren Schreibversuche.');
+ if(step===4)$('toNew').onclick=()=>{if(nvmSafe&&(!completion||completion.phase==='bootVerified')&&(exported||confirm('Messreihe ohne Export verwerfen?'))){clear();render()}};
+ sync();persist();
 }
 function sync(){
  if(!active())return;
- const s=state(),connected=!!s.chip&&!!s.uid,match=connected&&(!identity||s.uid===identity.uid);
+ const s=state();if(step===2&&!busy&&s.chip&&identity&&s.uid===identity.uid&&measurementSession!==null&&s.connectionSession!==measurementSession){resumeIndex=index;resumeReference=reference;step=1;sourceProof=null;notice='Verbindung erneuert. Messprofil vor Fortsetzung bestätigen.';render();return;}
+ const connected=!!s.chip&&!!s.uid,match=connected&&(!identity||s.uid===identity.uid);
+ if($('toChipStatus')){$('toChipStatus').textContent=demoMode()?(connected?'Demo · Simulation':'Demo · getrennt'):connected?s.uid:'Nicht verbunden';$('toChipStatus').classList.toggle('is-offline',!match);}
  if($('toConnection'))$('toConnection').textContent=connected?s.uid+(match?'':' · andere Sensor-UID'):'Nicht verbunden';
- if($('toLiveS')){$('toLiveS').textContent=connected?($('liveAdcS')?.textContent||'—'):'—';$('toLiveT').textContent=connected?($('liveAdcT')?.textContent||'—'):'—';$('toLiveC').textContent=connected?($('liveTempC')?.textContent||'—'):'—'}
- for(const id of ['toBack','toHome','toConnect'])$(id).disabled=busy;
- if(step>=3){$('toNext').classList.toggle('to-secondary',step===3);$('toBack').hidden=!!nvmVerification||nvmSaved;$('toBack').disabled=busy||nvmSaved||!!nvmVerification;$('toNext').disabled=busy||!nvmSafe;for(const id of ['toVerifyNvm','toVerifyRef','toSaveNvm','toRetryStart','toNvmReview','toNvmExport','toJson','toCsv','toNew'])if($(id))$(id).disabled=busy||(id==='toNew'&&!nvmSafe);}
+ if($('toLiveS')&&demoMode()){const p=demoTemperatureSample(Number($('toRef')?.value)||0,demoSource(),demoInspect().profile);$('toLiveS').textContent=connected?p.adcS:'—';$('toLiveT').textContent=connected?p.adcT:'—';$('toLiveC').textContent=connected?fmt(Number($('toRef')?.value),2)+' °C':'—';}else if($('toLiveS')){$('toLiveS').textContent=connected?($('liveAdcS')?.textContent||'—'):'—';$('toLiveT').textContent=connected?($('liveAdcT')?.textContent||'—'):'—';$('toLiveC').textContent=connected?($('liveTempC')?.textContent||'—'):'—'}
+ for(const id of ['toBack','toHome','toConnect','toDemoFail','toDemoLink'])if($(id))$(id).disabled=busy;
+ if(step>=3){if($('toPostBoot'))$('toPostBoot').disabled=busy||!match||s.connectionBusy;if($('toRecoverNvm'))$('toRecoverNvm').disabled=busy||!match||s.connectionBusy;if(nvmVerification&&!nvmSaved&&!currentProof()&&!busy)status('Verbindung geändert. Alte DSP-Freigabe gesperrt. Erneut prüfen.');if($('toRecheck'))$('toRecheck').disabled=busy||!match||s.connectionBusy;if($('toSaveNvm'))$('toSaveNvm').title=currentProof()?'':'DSP-Prüfung nach Verbindungswechsel erneut erforderlich';$('toNext').classList.toggle('to-secondary',step===3);$('toBack').hidden=!!nvmVerification||nvmSaved;$('toBack').disabled=busy||nvmSaved||!!nvmVerification;$('toNext').disabled=busy||!nvmSafe||(step===4&&completion&&completion.phase!=='bootVerified');for(const id of ['toVerifyNvm','toVerifyRef','toSaveNvm','toRetryStart','toNvmReview','toNvmExport','toJson','toCsv','toNew'])if($(id))$(id).disabled=busy||(id==='toNew'&&(!nvmSafe||completion&&completion.phase!=='bootVerified'))||(['toSaveNvm','toRetryStart'].includes(id)&&!currentProof())||(['toVerifyNvm','toRetryStart','toNvmReview'].includes(id)&&(!match||s.connectionBusy));}
  if(step===1){
+  const resuming=!!identity;
   const ready=readySource(sourceProof)&&sourceProof.uid===s.uid;
    const d=pressureEvidence.after||pressureEvidence.before;if($('toPressureStatus'))$('toPressureStatus').textContent=d?(d.ok?'Druck-Normalisierung bestätigt.':pressureFailure(d)):'Noch nicht geprüft.';
    if($('toPrepJson'))$('toPrepJson').disabled=busy||!d;if(d&&!d.ok&&$('toPressureDetails'))$('toPressureDetails').open=true;
   const configurable=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
   $('toSourceStatus').textContent=ready?'Bestätigt: '+sourceNames[sourceProof.source]+' · ADC_T':busy?'Temperaturquelle wird geprüft …':'Quelle oder AFE noch nicht bestätigt.';
   $('toRestore').hidden=!temporaryProfile||ready;$('toRestore').disabled=busy||!match||s.connectionBusy;
-  if($('toSkipAfe')){const skip=canSkipAfe(sourceProof)&&!sourceProof?.pressureCoupled&&!autoAfeMatches(sourceProof)&&!temporaryProfile&&!points.some(Boolean)&&sourceProof.uid===s.uid;$('toSkipAfe').hidden=!skip;$('toSkipAfe').disabled=busy||!match||s.connectionBusy||!skip;$('toAfeChoiceHint').textContent=sourceProof?.pressureCoupled?'Bestehende TK-Kompensation: AFE bleibt unverändert.':skip?'Früherer Abgleich bestätigt. Auto-AFE starten oder vorhandene AFE übernehmen.':'Auto-AFE ist der Standard. Überspringen nur bei bestätigtem früherem Abgleich.';}
+  if($('toSkipAfe')){const skip=!resuming&&canSkipAfe(sourceProof)&&!sourceProof?.pressureCoupled&&!autoAfeMatches(sourceProof)&&!temporaryProfile&&!points.some(Boolean)&&sourceProof.uid===s.uid;$('toSkipAfe').hidden=!skip;$('toSkipAfe').disabled=busy||!match||s.connectionBusy||!skip;$('toAfeChoiceHint').textContent=sourceProof?.pressureCoupled?'Bestehende TK-Kompensation: AFE bleibt unverändert.':skip?'Früherer Abgleich bestätigt. Auto-AFE starten oder vorhandene AFE übernehmen.':'Auto-AFE ist der Standard. Überspringen nur bei bestätigtem früherem Abgleich.';}
   if($('toAutoResult')){const m=autoAfeEvidence?.measurement;$('toAutoResult').textContent=m?'RPGA '+m.code+' · ADC_T '+fmt(m.adc,0)+' Digits · Gesamtwiderstand ≈ '+fmt(m.ohm,0)+' Ω · aktuelle Temperatur geprüft; Temperaturgrenzen noch offen.':canSkipAfe(sourceProof)?'Gespeicherte AFE · RPGA '+((sourceProof.profile[26]>>4)&15)+' · geprüft.':sourceProof?.afeReason||'';}
   if($('toSetup'))$('toSetup').hidden=ready;
-  $('toNext').textContent=busy?'Prüfung läuft …':settings.source==='bridge'?(points.some(Boolean)?'Messung fortsetzen':autoAfeMatches(sourceProof)?'Messung starten':sourceProof?.pressureCoupled?'AFE übernehmen & weiter':'Auto-AFE starten & weiter'):ready?'Messung starten':configurable?'Temperatur-AFE einstellen & weiter':'Erneut prüfen';
-  $('toNext').disabled=busy||!match||s.connectionBusy||(settings.source==='bridge'&&sourceProof?.pressureCoupled&&!canSkipAfe(sourceProof));
+  $('toNext').textContent=busy?'Prüfung läuft …':resuming?'Messreihe fortsetzen':settings.source==='bridge'?(points.some(Boolean)?'Messung fortsetzen':autoAfeMatches(sourceProof)?'Messung starten':sourceProof?.pressureCoupled?'AFE übernehmen & weiter':'Auto-AFE starten & weiter'):ready?'Messung starten':configurable?'Temperatur-AFE einstellen & weiter':'Erneut prüfen';
+  $('toNext').disabled=busy||!match||s.connectionBusy||(!resuming&&settings.source==='bridge'&&sourceProof?.pressureCoupled&&!canSkipAfe(sourceProof));
  }
  if(step===2){
+  host.querySelectorAll('[data-to-point]').forEach(b=>b.disabled=busy);
   for(const id of ['toCapture','toRef','toPrevPoint','toNextPoint'])$(id).disabled=busy;
   const t=$('toRef').valueAsNumber;
   $('toCapture').disabled=busy||!match||s.connectionBusy||!finite(t);
@@ -374,20 +489,44 @@ function sync(){
 async function leave(kind){
  if(busy||!await restoreProfile())return;
  if(step===0&&!points.some(Boolean))try{const draft=readSettings();validate(draft);settings=draft}catch(_){}
- const cb=handlers;detach();if(kind==='home')cb?.home?.();else if(kind==='connection')cb?.connection?.();else cb?.back?.();
+ persist();const cb=handlers;detach();if(kind==='home')cb?.home?.();else if(kind==='connection')cb?.connection?.();else cb?.back?.();
 }
-async function back(){if(busy||nvmVerification||nvmSaved)return;if(step===1&&temporaryProfile&&!await restoreProfile())return;if(step===0){leave('back');return}if(step===2){reference=null;stable=false}step--;notice='';render()}
+async function back(){if(busy||nvmVerification||nvmSaved)return;if(step===1&&temporaryProfile&&!await restoreProfile())return;if(step===0){leave('back');return}if(step===2){resumeIndex=index;resumeReference=reference;stable=false}step--;notice='';render()}
 async function next(afeAction='auto'){
  if(busy)return;
  try{
- if(step===0){const s=readSettings(),t=validate(s);if(points.some(Boolean)&&JSON.stringify([settings,t])!==JSON.stringify([s,targets])){if(!confirm('Messplan geändert. Bisherige Punkte löschen?'))return;points=[];identity=null;exported=false;autoAfeEvidence=null;nvmReview=null;verifyRefDraft=null;}settings=s;targets=t;index=Math.max(0,targets.findIndex((_,i)=>!points[i]));verifiedUid=null;sourceProof=null;step=1}
+ if(step===0){const s=readSettings(),t=validate(s);if(points.some(Boolean)&&JSON.stringify([settings,t])!==JSON.stringify([s,targets])){if(!confirm('Messplan geändert. Bisherige Punkte löschen?'))return;points=[];identity=null;exported=false;autoAfeEvidence=null;nvmReview=null;verifyRefDraft=null;}if(identity&&!points.some(Boolean)&&JSON.stringify([settings,targets])!==JSON.stringify([s,t])){identity=null;autoAfeEvidence=null;pressureEvidence={before:null,after:null,failedPoint:null};}settings=s;targets=t;index=Math.max(0,targets.findIndex((_,i)=>!points[i]));verifiedUid=null;sourceProof=null;step=1}
  else if(step===1){
   let s=state();
+  // Re-entry never starts a new automatic AFE sweep for an existing series.
+  if(identity){
+   if(!s.chip||s.connectionBusy||s.uid!==identity.uid)throw Error('Ursprünglichen Sensor verbinden.');
+   busy=true;sync();
+   try{
+    const api=sourceApi();
+    let current=await api.inspect({loadStored:true});
+    const original=pressureEvidence.after?.original||pressureEvidence.before?.original;
+    if(JSON.stringify(current.profile)!==JSON.stringify(identity.profile)&&['bridge','external'].includes(identity.source)&&original&&autoAfeEvidence){
+     const recovered=await api.resumeProfile(identity,original,autoAfeEvidence,settings,points.filter(Boolean).at(-1)?.temperature??targets[index]?.target??25,status);current=recovered.current;temporaryProfile=temporaryProfile||recovered.temporary;
+    }
+    if(current.uid!==identity.uid||!sourceMatches(current)||JSON.stringify(current.profile)!==JSON.stringify(identity.profile))throw Error('Messprofil nach Wiedereinstieg nicht identisch. Ursprüngliches AFE-Profil wiederherstellen; Messpunkte bleiben gespeichert.');
+    sourceProof=current;
+    if(settings.mode!=='zero'){
+     const fresh=await sourceApi().pressureDiagnostic(s.uid);
+     if(!fresh.ok||original&&JSON.stringify(original)!==JSON.stringify(fresh.original))throw Error('Original-NVM oder Druckprofil verändert. Messreihe nicht fortsetzen.');
+     pressureEvidence.after=fresh;
+    }
+    const all=targets.every((_,i)=>!!points[i]);
+    measurementSession=state().connectionSession;step=all?3:2;index=resumeIndex??Math.max(0,targets.findIndex((_,i)=>!points[i]));reference=resumeReference;resumeIndex=null;resumeReference=null;
+    notice='Sensor und Messprofil bestätigt. Gesicherte Messreihe wird fortgesetzt.';
+   }catch(e){if(e.temperatureRestorePending)temporaryProfile=true;throw e;}finally{busy=false;}
+   render();return;
+  }
   const explicitAuto=settings.source==='bridge'&&afeAction!=='skip';
   if(!s.chip||s.connectionBusy||identity&&s.uid!==identity.uid)throw Error('Sensor zuerst verbinden.');
   if(settings.mode!=='zero'&&!points.some(Boolean)&&!temporaryProfile){
    busy=true;sync();
-   try{await root.ELMOS_TEMPERATURE_ONLY_SOURCE.prepareStart(s.uid,status);sourceProof=null;verifiedUid=null;pressureEvidence.after=null;status('Druck-Normalisierung vor Auto-AFE prüfen …');pressureEvidence.before=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.pressureDiagnostic(s.uid);if(!pressureEvidence.before.ok)throw Error(pressureFailure(pressureEvidence.before));}
+   try{await sourceApi().prepareStart(s.uid,status);sourceProof=null;verifiedUid=null;pressureEvidence.after=null;status('Druck-Normalisierung vor Auto-AFE prüfen …');pressureEvidence.before=await sourceApi().pressureDiagnostic(s.uid);if(!pressureEvidence.before.ok)throw Error(pressureFailure(pressureEvidence.before));}
    finally{busy=false;sync();}
    s=state();
   }
@@ -412,16 +551,16 @@ async function next(afeAction='auto'){
   if(!readySource(sourceProof)||!s.chip||s.connectionBusy||sourceProof.uid!==s.uid||identity&&s.uid!==identity.uid)throw Error('Sensor oder Messprofil nicht bestätigt.');
   if(settings.mode!=='zero'){
    busy=true;sync();status('Druck-Normalisierung mit aktivem Temperaturprofil prüfen …');
-   try{pressureEvidence.after=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.pressureDiagnostic(s.uid);if(!pressureEvidence.after.ok)throw Error(pressureFailure(pressureEvidence.after));}
+   try{pressureEvidence.after=await sourceApi().pressureDiagnostic(s.uid);if(!pressureEvidence.after.ok)throw Error(pressureFailure(pressureEvidence.after));}
    finally{busy=false;sync();}
   }
-  step=2;
+  identity={uid:sourceProof.uid,profile:sourceProof.profile,source:sourceProof.source,channel:sourceProof.channel};measurementSession=state().connectionSession;step=2;
  }
  else if(step===2){if(targets.some((_,i)=>!points[i]))throw Error('Alle Messpunkte aufnehmen.');const a=result();if(!a.pressure||!a.temperature)throw Error('Zu wenige unterschiedliche Ist-Temperaturen oder ungültiger Fit. Messpunkte prüfen.');step=3}
  else if(step===3){if(!await restoreProfile())return;step=4;}
  else {leave('home');return}
  notice='';reference=null;stable=false;render();if(step===1)void inspectSource();
- }catch(e){status(e.message)}
+ }catch(e){status(e.message);sync();}
 }
 function move(delta){if(busy)return;const n=index+delta;if(n>=0&&n<targets.length){index=n;reference=null;stable=false;notice='';render()}}
 async function capture(){
@@ -431,7 +570,7 @@ async function capture(){
  if(!finite(t)||t< -40||t>125||Math.abs(t-target.target)>settings.tolerance){status('Ist-Temperatur muss innerhalb '+settings.tolerance+' K der geplanten Temperatur liegen.');return}
  if(points[index]&&!confirm('Diesen Messpunkt ersetzen?'))return;
  busy=true;sync();status('UID, Messprofil und '+settings.samples+' frische ADC-Messungen werden geprüft …');
- try{const p=await root.ELMOS_TEMPERATURE_ONLY_CAPTURE(identity||sourceProof,settings.samples,settings.source,settings.mode!=='zero');
+ try{const p=demoMode()?demoTemperatureSample(t,demoSource(),demoInspect().profile):await root.ELMOS_TEMPERATURE_ONLY_CAPTURE(identity||sourceProof,settings.samples,settings.source,settings.mode!=='zero');
  if(p.uid!==s.uid)throw Error('Sensor gewechselt.');
  if(settings.mode!=='zero'&&pressureEvidence.after?.uid===p.uid){const proof=p.pressureProof;if(!proof?.ok){pressureEvidence.failedPoint={...p,temperature:t};throw Error('Druck-Normalisierung am Messpunkt nicht durch sättigungsfreie DSP-Messung bestätigt. Referenzdruck und Druckabgleich prüfen.');}}
  if(p.spreadS>settings.spreadS||p.spreadT>settings.spreadT)throw Error('ADC-Streuung S/T '+p.spreadS+'/'+p.spreadT+' Digits über Grenzwert. Stabilisierung abwarten und wiederholen.');
