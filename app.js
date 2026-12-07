@@ -9854,7 +9854,7 @@ function createR5RecordVerifier(){
  window.ELMOS_TEMPERATURE_ONLY_CAPTURE=temperatureOnlyCapture;
  // Optional explicit AFE setup via the existing, guarded experimental path.
  // Never switch source just by selecting an option in the plan.
- let temperatureOnlyOriginal=null;
+ let temperatureOnlyOriginal=null,temperatureNvmProof=null;
  window.ELMOS_TEMPERATURE_ONLY_SOURCE=Object.freeze({
   inspect:()=>temperatureOnlyCapture(null,0),
   nvmReview:async(identity)=>{
@@ -9877,6 +9877,66 @@ function createR5RecordVerifier(){
     return {uid,original,profile};
    }finally{st.calTask=false;renderStatus();if(resume&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.closing)startLive();}
   },
+  verifyNvm:async(identity,points,settings,referenceC)=>{
+   if(!window.ELMOS_TEMPERATURE_ONLY?.active?.()||!identity?.uid||!Number.isFinite(referenceC)||referenceC< -40||referenceC>125||settings.mode==='zero')throw Error('Temperaturkennlinie mit unabhängigem Referenzpunkt erforderlich.');
+   if(st.mode!=='usb'||st.iface!=='plc'||!(st.adapterKind==='ssp3'||st.bridgeUserNvm&&st.bridgeGenericRam)||!nvmTransportSupported()||st.calTask||st.writing||st.nvmWorking||st.closing||nvmPendingWrite(identity.uid)||st.nvmArmUnsafePort===st.port)throw Error('Freie und bestätigte NVM-fähige USB-/One-Wire-Verbindung erforderlich.');
+   if(st.adapterKind==='bridge'&&!bridgeColdStartVerified())throw Error('Vor NVM ist ein bestätigter Sensor-Kaltstart erforderlich.');
+   if(st.psscRamRecovery||st.coldStartAfeRestored)throw Error('Temperatur-NVM nach temporärer Recovery noch nicht freigegeben. Normalen Kaltstart durchführen.');
+   if(!Array.isArray(points)||points.length<2||points.some(p=>p.uid!==identity.uid||JSON.stringify(p.profile)!==JSON.stringify(identity.profile)))throw Error('Messreihe nicht eindeutig.');
+   const temps=points.map(p=>p.temperature),min=Math.min(...temps),max=Math.max(...temps);
+   if(referenceC<min||referenceC>max||temps.some(t=>Math.abs(t-referenceC)<Math.min(5,(max-min)/4)))throw Error('Unabhängigen Temperaturprüfpunkt zwischen den Messpunkten wählen.');
+   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
+   if(!hasCurrentNvmBackup()||st.uid?.hex!==identity.uid||!CAL.oneWireStartupStatus(st.nvmBackup).ok)throw Error('Original-NVM oder One-Wire-Startprofil nicht bestätigt.');
+   const port=st.port,session=st.sessionIndex,uid=identity.uid,before=st.nvmBackup.slice();
+   const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
+   const guard=async()=>{if(!same()||await readCalibrationUid()!==uid||!same())throw Error('Sensor gewechselt.');};
+   const resume=st.live&&!st.manualLivePause;
+   let saved=null,dirty=false;
+   temperatureNvmProof=null;st.calTask=true;st.writing=true;st.ramWriteScope='calibration';stopLive();renderStatus();
+   try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await guard();
+    const profile=await readCalibrationProfile();if(JSON.stringify(profile)!==JSON.stringify(identity.profile))throw Error('Messprofil verändert.');
+    saved=await Promise.all(CAL_REGS.map(a=>readReg(a)));
+    if(saved.some((v,i)=>v!==before[31+i]))throw Error('DSP-RAM/NVM vor Verifikation unterschiedlich.');
+    const plan=window.ELMOS_TEMPERATURE_ONLY.buildNvmCandidate(before,profile,points,settings,CAL);
+    if(plan.stats.maxTemperatureErrorC>0.5||plan.stats.maxPressureDriftDigits>100)throw Error('Quantisierter Fit ausserhalb Freigabetoleranz.');
+    const normal=plan.after.slice();for(const i of [16,27,29])normal[i]=before[i];normal[63]=CAL.crc16(normal);CAL.protectStartupCommunication(before,normal,{interfaceMode:st.iface});
+    if(profile[14]!==1)throw Error('DSP-Prüfung benötigt kontinuierliche Messung.');
+    const beforeDsp=await readFreshDevTemperature(0x30,8);
+    await ramGrant();
+    for(let i=0;i<CAL_REGS.length;i++){await guard();if(saved[i]!==plan.after[31+i]){dirty=true;await maintWrite(CAL_REGS[i],plan.after[31+i]);}if(await readReg(CAL_REGS[i])!==plan.after[31+i])throw Error('DSP-RAM-Rücklesen fehlgeschlagen.');}
+    await sleep(300);
+    const readings=[];
+    for(let i=0;i<5;i++){
+     await guard();
+     const t=await readFreshDevTemperature(0x2E,0x10),d=await readFreshDevTemperature(0x30,8);
+     if((t.status|d.status)&0x0400||[t.value,d.value].some(v=>v<=-32768||v>=32767))throw Error('DSP-Sättigung bei Nachmessung.');
+     const actualC=CAL.dspTemperatureCelsius(t.value);
+     const expectedS=settings.mode==='temp'?beforeDsp.value:plan.reference.dspDigits;
+     if(!Number.isFinite(actualC)||Math.abs(actualC-referenceC)>1||Math.abs(d.value-expectedS)>100)throw Error('DSP-Prüfung ausserhalb Toleranz: Temperatur '+actualC?.toFixed(2)+' °C, DSP_S '+d.value+' / '+Math.round(expectedS)+'.');
+     readings.push({actualC,dspT:t.value,dspS:d.value,expectedS,statusT:t.status,statusS:d.status});
+    }
+    await guard();if(JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Messprofil verändert.');
+    const proof={port,session,uid,profile,plan,readings,referenceC,at:Date.now(),saved,settings:structuredClone(settings),points:structuredClone(points)};
+    temperatureNvmProof=proof;return {uid,readings,referenceC,changes:plan.changes,stats:plan.stats};
+   }catch(e){
+    if(dirty&&saved&&same()){
+     try{await guard();await ramGrant();for(let i=0;i<CAL_REGS.length;i++){if(await readReg(CAL_REGS[i])!==saved[i])await maintWrite(CAL_REGS[i],saved[i]);if(await readReg(CAL_REGS[i])!==saved[i])throw Error('DSP-Rücksetzung nicht bestätigt.');}}
+     catch(err){markSensorUnavailable('DSP-Rücksetzung nicht bestätigt: '+err.message);throw Error(e.message+' · '+err.message);}
+    }
+    throw e;
+   }finally{try{await ramLock()}finally{st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();if(resume&&same())startLive();}}
+  },
+  saveNvm:async()=>{
+   const p=temperatureNvmProof;
+   if(!p||!window.ELMOS_TEMPERATURE_ONLY?.active?.()||st.port!==p.port||st.sessionIndex!==p.session||st.uid?.hex!==p.uid||!hasCurrentNvmBackup()||!CAL.sameNvmImage(st.nvmBackup,p.plan.before)||st.calTask||st.writing||st.nvmWorking||st.closing||nvmPendingWrite(p.uid))throw Error('DSP-Prüfung oder NVM-Basis nicht mehr bestätigt.');
+   if(!window.confirm('Geprüfte Temperaturkoeffizienten dauerhaft in Sensor '+p.uid+' speichern? Original-NVM wird gesichert.'))return {cancelled:true};
+   $('nvmAutoBackup').checked=true;
+   st.calImage={before:p.plan.before,after:p.plan.after,changes:p.plan.changes,temperatureOnly:true};
+   const result=await nvmProgram();
+   if(result?.verified){temperatureOnlyOriginal=null;temperatureNvmProof=null;return result;}
+   throw Error($('nvmMsg').textContent||'NVM nicht verifiziert.');
+  },
   configure:async(profile,temperature,onProgress)=>{
    if(!['bridge','external'].includes(profile?.source))throw Error('Nur Brücke und EOC können hier temporär eingestellt werden.');
    if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing||st.calpoints.length||st.calStaged||st.temperatureBaseline||storedCalibrationCheckpoint(st.uid?.hex)||window.ELMOS_ARCHIVE?.active)throw Error('Freier Sensor ohne Abgleichentwurf oder temporäres Temperaturprofil erforderlich.');
@@ -9893,6 +9953,14 @@ function createR5RecordVerifier(){
    return {...confirmed,setup:{measurement:setup.measurement,finalProbe:setup.finalProbe,probes:setup.probes,warnings:setup.warnings,plan:setup.plan}};
   },
   restore:async()=>{
+   const p=temperatureNvmProof;
+   if(p){
+    if(nvmPendingWrite(p.uid)||st.nvmArmUnsafePort===st.port)throw Error('NVM-Schreibzustand zuerst lesend klären. Kein Neustart.');
+    if(st.port!==p.port||st.sessionIndex!==p.session||st.uid?.hex!==p.uid||!st.chip||st.calTask||st.writing||st.nvmWorking)throw Error('Ursprüngliche DSP-Sitzung für Rücksetzung erforderlich.');
+    const resume=st.live&&!st.manualLivePause;stopLive();st.calTask=true;st.writing=true;st.ramWriteScope='calibration';
+    try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});if(await readCalibrationUid()!==p.uid)throw Error('UID geändert.');await ramGrant();for(let i=0;i<CAL_REGS.length;i++){if(await readReg(CAL_REGS[i])!==p.saved[i])await maintWrite(CAL_REGS[i],p.saved[i]);if(await readReg(CAL_REGS[i])!==p.saved[i])throw Error('DSP-Rücksetzung nicht bestätigt.');}temperatureNvmProof=null;}
+    finally{try{await ramLock()}finally{st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();if(resume&&st.chip&&!st.closing)startLive();}}
+   }
    if(!temperatureOnlyOriginal)return;
    if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor für RAM-Rücksetzung verbinden.');
    if(temperatureOnlyOriginal.uid!==st.uid?.hex)throw Error('Ursprünglichen Sensor für RAM-Rücksetzung verbinden.');
