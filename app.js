@@ -9891,6 +9891,7 @@ function createR5RecordVerifier(){
   if(expectedOriginal&&!CAL.sameNvmImage(original,expectedOriginal))throw Error('Original-NVM seit Messreihe verändert. Messpunkte bleiben erhalten; kein Schreiben.');
   if(!CAL.oneWireStartupStatus(original).ok)throw Error('One-Wire-Startprofil nicht sicher. Kein Neustart und kein NVM-Schreiben.');
   if(!temperatureNvmStartupBlock())return {uid,original};
+  if(st.bridgeColdStart?.first===true&&bridgeColdStartVerified()||verifiedBlankRamStart())throw Error('Erstabgleich benötigt einen vollständigen Druck-/Temperaturabgleich. Kein Neustart.');
   if(st.temperatureBaseline||temperatureNvmProof||temperatureOnlyOriginal)throw Error('Temporäres Temperaturprofil zuerst kontrolliert zurücksetzen.');
   if(st.adapterKind==='bridge'&&!st.sensorPowerEnabled)throw Error('Für den bestätigten Kaltstart die schaltbare Sensorversorgung am Programmer aktivieren. Messreihe bleibt erhalten.');
   if(st.adapterKind==='ssp3'&&!$('plcPowerConfirm').checked){
@@ -9898,6 +9899,7 @@ function createR5RecordVerifier(){
    $('plcPowerConfirm').checked=true;
   }
   const path=st.adapterKind==='bridge'?'bridge-power':'ssp3-power';
+  const pending=newCalibrationBlocker();if(pending)throw Error(pending.label+' läuft. Kein Neustart.');
   const priorPause=st.manualLivePause;st.manualLivePause=true;stopLive();
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
