@@ -8182,6 +8182,13 @@ function createR5RecordVerifier(){
     for(let i=0;i<CAL_REGS.length;i++)if(await readReg(CAL_REGS[i])!==modified[31+i])throw Error('Verifizierte DSP-RAM-Koeffizienten verändert.');
     if(await readCalibrationUid()!==id)throw Error('Temperatur-UID geändert.');
     if((await readReg(0x32))&0x0400)throw Error('DSP-Sättigung vor NVM-Schreiben.');
+    if(tempProof.plan.pressureProof?.some(p=>p.extended)){
+     const rawS=await readFreshDevTemperature(0x2A,2),rawT=await readFreshDevTemperature(0x28,4),dsp=await readFreshDevTemperature(0x30,8);
+     const normT=CAL.fromQ(modified[32],12)*rawT.value/32768+CAL.fromQ(modified[31],12);
+     const proof=window.ELMOS_TEMPERATURE_ONLY.pressureSampleEvidence(modified,{adcS:rawS.value,dspS:dsp.value,statusDSP:dsp.status},CAL,normT,true);
+     if(!proof.ok||normT< -1||normT>32767/32768||(rawT.status&0x0400)!==0)throw Error('Erweiterter Druckzwischenwert vor NVM-Schreiben nicht erneut bestätigt.');
+     if(await readCalibrationUid()!==id)throw Error('Temperatur-UID geändert.');
+    }
    }
    // Journal must be durable before ARM or the first persistent command.
    if((nvmSessionBetaSupported()||tempOnly)&&st.calImage.changes.length){
@@ -9854,6 +9861,7 @@ function createR5RecordVerifier(){
     if([s,t].some(v=>v<=-32768||v>=32767))throw Error('ADC-Sättigung; Messpunkt verworfen.');
     if(actualSource==='bridge'){const A=ELMOS_TEMPERATURE_AFE,svdd=A.SUPPLIES[bridgeSupplyCode(profile[26])];if(!A.estimate({adc:t,svdd,afe0:profile[26],afe2:profile[30]}).valid)throw Error('ADC_T ausserhalb des gültigen RPGA-/MUX-Bereichs. Keine automatische Gain-Änderung innerhalb der Messreihe.');}
     const dsp=await readFreshDevTemperature(0x30,8);
+    if(dsp.value<=-32768||dsp.value>=32767||(dsp.status&0x0400)!==0)throw Error('Druck-DSP meldet Sättigung am Messpunkt.');
     samples.push({at:new Date().toISOString(),s,t,tc,dspS:dsp.value,statusDSP:dsp.status});
     if(i<count-1)await sleep(80);
    }
