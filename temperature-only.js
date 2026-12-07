@@ -33,8 +33,66 @@ function makeTargets(min,max,count,cycle,order){
  return (cycle==='cool'?up.slice().reverse():cycle==='both'?up.concat(up.slice(0,-1).reverse()):up).map((target,i)=>({id:i,target,direction:cycle==='cool'||cycle==='both'&&i>=count?'Abkühlen':'Aufheizen'}));
 }
 // Use the planned setpoint as a real editable reference value, not a placeholder.
+// Build a review-only, quantized EEPROM candidate. Never grant a write.
+function nvmCandidate(original,profile,points,settings,CAL){
+ const validWord=w=>Number.isInteger(w)&&w>=0&&w<=65535;
+ if(!Array.isArray(original)||original.length!==64||!original.every(validWord)||CAL.crc16(original)!==original[63]||CAL.crc8(original)!==(original[15]>>>8))throw Error('Original-NVM/CRC nicht bestätigt.');
+ if(!['both','zero','temp'].includes(settings.mode)||![1,2,3].includes(settings.order))throw Error('Ungültiger Temperaturplan.');
+ if(!Array.isArray(points)||points.length<settings.order+1||points.some(p=>!Number.isFinite(p.temperature)||p.temperature< -40||p.temperature>125||!Number.isInteger(p.adcT)||p.adcT<=-32768||p.adcT>=32767||!Number.isInteger(p.adcS)||p.adcS<=-32768||p.adcS>=32767))throw Error('Unvollständige oder ungültige Messpunkte.');
+ const source=CAL.temperatureSourceFromAfe2(profile[30]),oldSource=CAL.temperatureSourceFromAfe2(original[29]);
+ if(!['internal','bridge','external'].includes(source)||points.some(p=>p.source!==source))throw Error('Temperaturquelle der Messpunkte nicht einheitlich.');
+ if((original[16]&3)!==2||(profile[4]&3)!==2)throw Error('Bestehende Druckkalibrierung zuerst bestätigen.');
+ if(CAL.uncalibratedPressureBlank(original))throw Error('Kein bestätigter Druckabgleich vorhanden. Vollständigen Druck-/Temperaturabgleich verwenden.');
+ for(const [addr,i] of CAL.PROFILE_REGS){
+  const mask=addr===4?0x100c:addr===26?0x00f0:addr===30?0x0fff:0;
+  if(!validWord(profile[addr])||((profile[addr]^original[i])&~mask)!==0)throw Error('RAM/NVM-Druckmessprofil unterscheidet sich (Wort '+i+'). Kein Zielplan.');
+ }
+ const q=CAL.q,f=CAL.fromQ,after=original.slice(),pressureCoupled=Array.from({length:16},(_,i)=>i).some(i=>i%4!==0&&original[35+i]!==0);
+ const changedSource=source!==oldSource||((original[27]^profile[26])&0xf0)!==0||((original[29]^profile[30])&0x0fff)!==0||((original[16]^profile[4])&0x100c)!==0;
+ if(changedSource&&pressureCoupled)throw Error('Temperaturquelle/RPGA geändert und bestehende Druck-Temperaturkompensation vorhanden. Vollständiger Druck-/Temperaturabgleich erforderlich.');
+ const hasT=settings.mode!=='zero',hasZero=settings.mode!=='temp';
+ if(changedSource&&!hasT)throw Error('Quellenwechsel benötigt auch eine neue Temperaturkennlinie.');
+ if((profile[4]&0x100c)!==(source==='bridge'?0x1008:0x1004))throw Error('Temperatur-DSP-Modus für neuen Zielplan nicht bestätigt.');
+ if(hasT){
+  if(!pressureCoupled){
+   const lo=Math.min(...points.map(p=>p.adcT)),hi=Math.max(...points.map(p=>p.adcT));
+   if(hi===lo)throw Error('Temperaturhub fehlt.');
+   after[32]=q(Math.min(1.70*32768/(hi-lo),32767/4096),12,'T_F');
+   after[31]=q(-f(after[32],12)*(hi+lo)/(2*32768),12,'T_O');
+  }
+  after[27]=(original[27]&~0xf0)|(profile[26]&0xf0);
+  after[29]=(original[29]&~0x0fff)|(profile[30]&0x0fff);
+  after[16]=(original[16]&~0x100c)|(profile[4]&0x100c);
+ }
+ const normalizedT=p=>f(after[32],12)*p.adcT/32768+f(after[31],12);
+ const normalizedS=p=>f(original[34],12)*p.adcS/32768+f(original[33],12);
+ const ts=points.map(normalizedT),ss=points.map(normalizedS);
+ if(after[32]===0||ts.some(v=>v< -1||v>32767/32768)||ss.some(v=>v< -1||v>32767/32768))throw Error('Bestehende DSP-Normalisierung übersteuert oder Temperaturhub fehlt.');
+ const rows=ts.map(v=>Array.from({length:settings.order+1},(_,i)=>v**i));
+ const evalPoly=(words,s,t)=>words.reduce((sum,w,i)=>sum+f(w,15)*s**Math.floor(i/4)*t**(i%4),0)*32768;
+ const base=original.slice(35,51);
+ const beforeS=ss.map((v,i)=>evalPoly(base,v,ts[i]));
+ const anchor=points.reduce((best,p,i)=>Math.abs(p.temperature-25)<Math.abs(points[best].temperature-25)?i:best,0);
+ if(hasT){
+  const coef=CAL.solveFit(rows,points.map(p=>CAL.elmosTemperatureTarget(p.temperature)/32768));
+  for(let i=0;i<4;i++)after[51+i]=q(coef[i]??0,15,'T'+i);
+ }
+ if(hasZero){
+  const coef=CAL.solveFit(rows,beforeS.map(v=>(beforeS[anchor]-v)/32768));
+  for(let i=0;i<coef.length;i++)after[35+i]=q(f(base[i],15)+coef[i],15,'S'+i);
+ }
+ const afterS=ss.map((v,i)=>evalPoly(after.slice(35,51),v,ts[i]));
+ if(afterS.some(v=>v< -32768||v>32767))throw Error('Berechneter Druck-DSP übersteuert.');
+ const tempErrors=hasT?points.map((p,i)=>(after.slice(51,55).reduce((sum,w,k)=>sum+f(w,15)*ts[i]**k,0)*32768-CAL.elmosTemperatureTarget(p.temperature))/387.88):[];
+ const pressureErrors=hasZero?afterS.map(v=>v-beforeS[anchor]):[];
+ after[63]=CAL.crc16(after);
+ const permitted=new Set([63,...(hasT?[16,27,29,31,32,51,52,53,54]:[]),...(hasZero?[35,36,37,38]:[])]);
+ const changes=after.flatMap((w,i)=>w===original[i]?[]:[{index:i,address:i*2,from:original[i],to:w}]);
+ if(changes.some(c=>!permitted.has(c.index))||CAL.crc8(after)!==(after[15]>>>8))throw Error('Unzulässige Änderung im NVM-Zielplan.');
+ return {schema:'temperature-nvm-review-v1',reviewOnly:true,writeAuthorized:false,source,changedSource,pressureCoupled,mode:settings.mode,before:original.slice(),after,changes,reference:{temperature:points[anchor].temperature,dspDigits:beforeS[anchor]},stats:{maxTemperatureErrorC:tempErrors.length?Math.max(...tempErrors.map(Math.abs)):null,maxPressureDriftDigits:pressureErrors.length?Math.max(...pressureErrors.map(Math.abs)):null},notice:'Nur rechnerischer Zielplan. Druck-DSP-Anker bei konstantem Referenzdruck; kein Nachweis des absoluten Nullpunkts oder TKE. Unabhängiger DSP-RAM-Test und Druckprüfung vor NVM-Schreibfreigabe zwingend.'};
+}
 function referenceValue(target,record,draft){return draft??record?.temperature??target.target;}
-if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue};
+if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,nvmCandidate};
 if(!root?.document)return;
 const doc=root.document,$=id=>doc.getElementById(id);
 const sourceNames={auto:'Aktive Quelle des Sensors',internal:'Interne Chipdiode',bridge:'Brückenwiderstand / PTC',external:'Externer Sensor am EOC-Pin'};
