@@ -1854,7 +1854,7 @@ const ELMOS_GUIDED=(()=>{
    if(toolMode&&!preservePreference){toolMode=false;saveView('classic');syncTopMode();}
    return;
   }
-  if(nextSensorPending||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.())return;
+  if(nextSensorPending||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())return;
   if(window.ELMOS_TEST_LOGGER?.isBusy()){
    msg('Bitte die Testaufzeichnung zuerst beenden, bevor du die Ansicht wechselst.','warn');return;
   }
@@ -1880,7 +1880,7 @@ const ELMOS_GUIDED=(()=>{
  // Only called after the central home navigation has safely stopped and archived
  // an unfinished task. Pure navigation: no sensor writes or USB changes.
  function resetForHome(){
-  if(!mode||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.())return false;
+  if(!mode||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())return false;
   window.ELMOS_TEMPERATURE_ONLY?.detach?.();temperaturePlanning=false;
   window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
   closeNvmCalculator({restoreScroll:false});
@@ -1899,7 +1899,7 @@ const ELMOS_GUIDED=(()=>{
   return !s.nvmBusy&&!s.connectionBusy&&ELMOS_GUIDED_PLAN.finishPresentation(s).verified;
  }
  function hasUnfinishedTask(){if(window.ELMOS_TEMPERATURE_ONLY?.active?.())return false;return !!(mode&&((stage>0&&(stage!==10||!hasVerifiedCompletion()))||nextSensorPending))}
- function hasPendingOperation(){return !!(mode&&(window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
+ function hasPendingOperation(){return !!(mode&&((window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())||taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
  function onSensorReset({portDisconnected=false,preserveView=false}={}){
   if(!mode||nextSensorPending)return;
   if(window.ELMOS_TEMPERATURE_ONLY?.active?.()){window.ELMOS_TEMPERATURE_ONLY.sync();return;}
