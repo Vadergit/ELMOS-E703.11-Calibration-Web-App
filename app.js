@@ -1577,7 +1577,25 @@ if(typeof document!=='undefined') (function UI(){
    };
    await ramGrant();
    if(bridge){
-    if(code===null){
+    if(code===null&&standalone&&profile.autoMeasured===true){
+     if(await readReg(0x0E)!==1)throw Error('Automatische RPGA-Suche benötigt kontinuierliche Messung (CFG_PERIOD=1).');
+     const order=A.probeOrder({svddCode});
+     for(const c of order){
+      onProgress?.('Auto-AFE: RPGA '+c+' · '+(probes.length+1)+' / '+order.length+' Messreihen …');
+      await probe(bridgeTarget(c));
+     }
+     const best=A.selectMeasuredRpga(probes);
+     if(!best)throw Error('Keine gültige RPGA-Stufe gefunden. Brückenbeschaltung, SVDD und ADC_T prüfen.');
+     code=best.code;target=bridgeTarget(code);
+     onProgress?.('RPGA '+code+' · optimale gemessene Reserve wird rückgeprüft …');
+     finalProbe=await probe(target);
+     if(!finalProbe.valid||!A.selectMeasuredRpga([finalProbe]))throw Error('Gewählte RPGA-Stufe bei Rückprüfung nicht stabil oder ausserhalb Messbereich.');
+     if(Math.abs(finalProbe.resistanceOhm/best.resistanceOhm-1)>0.05)throw Error('Widerstand hat sich während Auto-AFE verändert. Temperatur stabilisieren und erneut starten.');
+     measurement={ohm:finalProbe.resistanceOhm,temp:Number.isFinite(temperature)?temperature:null,adc:finalProbe.adc,current:finalProbe.current,code,spread:finalProbe.spread,source:'adc-t-estimate',bounds:A.resistanceBounds({adc:finalProbe.adc,svddCode,afe0:target.afe0,afe2:target.afe2})};
+     plan={method:'measured-rpga',selection:{best:A.rpga(code)},tested:order.length,headroom:best.headroom,normalizedHeadroom:best.normalizedHeadroom};
+     nominalOnly=true;
+     warnings.push('RPGA aus realen Messungen ohne Widerstands-/TKR-Modell gewählt. Reserve bei aktueller Temperatur geprüft; vollständiger Temperaturbereich erst durch reale Messpunkte bestätigt.');
+    }else if(code===null){
      if(!Number.isFinite(temperature)||temperature<profile.minTemp||temperature>profile.maxTemp)throw Error('Tatsächliche Referenztemperatur im Betriebsbereich eingeben.');
      if(await readReg(0x0E)!==1)throw Error('Automatische RPGA-Suche benötigt kontinuierliche Messung (CFG_PERIOD=1).');
      const nominal=PTC_PROFILE.range(profile).nominalOhm;
@@ -9821,6 +9839,7 @@ function createR5RecordVerifier(){
     }
     if(!fresh)throw Error('Keine frischen ADC_S/ADC_T-Konversionen bestätigt.');
     if([s,t].some(v=>v<=-32768||v>=32767))throw Error('ADC-Sättigung; Messpunkt verworfen.');
+    if(actualSource==='bridge'){const A=ELMOS_TEMPERATURE_AFE,svdd=A.SUPPLIES[bridgeSupplyCode(profile[26])];if(!A.estimate({adc:t,svdd,afe0:profile[26],afe2:profile[30]}).valid)throw Error('ADC_T ausserhalb des gültigen RPGA-/MUX-Bereichs. Keine automatische Gain-Änderung innerhalb der Messreihe.');}
     samples.push({at:new Date().toISOString(),s,t,tc});
     if(i<count-1)await sleep(80);
    }
@@ -9838,19 +9857,20 @@ function createR5RecordVerifier(){
  let temperatureOnlyOriginal=null;
  window.ELMOS_TEMPERATURE_ONLY_SOURCE=Object.freeze({
   inspect:()=>temperatureOnlyCapture(null,0),
-  configure:async(profile,temperature)=>{
+  configure:async(profile,temperature,onProgress)=>{
    if(!['bridge','external'].includes(profile?.source))throw Error('Nur Brücke und EOC können hier temporär eingestellt werden.');
    if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing||st.calpoints.length||st.calStaged||st.temperatureBaseline||storedCalibrationCheckpoint(st.uid?.hex)||window.ELMOS_ARCHIVE?.active)throw Error('Freier Sensor ohne Abgleichentwurf oder temporäres Temperaturprofil erforderlich.');
    const before=await temperatureOnlyCapture(null,0);
    if(!before.pressureReady||before.period!==1)throw Error('Für die Temperatur-AFE-Einstellung muss der Druck-ADC kontinuierlich messen.');
-   if(before.source===profile.source&&before.sourceReady)return before;
+   if(before.source===profile.source&&before.sourceReady&&!profile.autoMeasured)return before;
    const svddCode=bridgeSupplyCode(before.profile[26]);
    const model={...profile,svddCode};
    const code=model.source==='bridge'?null:ELMOS_EXTERNAL_AFE.plan(model).best;
    if(model.source==='external'&&!code)throw Error('EOC-Modell liegt ausserhalb des spezifizierten Messbereichs.');
    temperatureOnlyOriginal=before;
-   await configureHardwareTemperature(model,code,temperature,undefined,true);
-   return temperatureOnlyCapture(null,0);
+   const setup=await configureHardwareTemperature(model,code,temperature,onProgress,true);
+   const confirmed=await temperatureOnlyCapture(null,0);
+   return {...confirmed,setup:{measurement:setup.measurement,finalProbe:setup.finalProbe,probes:setup.probes,warnings:setup.warnings,plan:setup.plan}};
   },
   restore:async()=>{
    if(!temperatureOnlyOriginal)return;
