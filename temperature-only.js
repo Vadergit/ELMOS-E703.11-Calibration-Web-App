@@ -71,10 +71,10 @@ function planning(){
 }
 function preview(){try{const s=readSettings(),t=validate(s);$('toPreview').textContent=t.length+' Messungen: '+t.map(p=>p.target+' °C').join(' → ')+(s.cycle==='both'?' · Vergleich wiederholter Temperaturpunkte':'');$('toNext').disabled=false;}catch(e){$('toPreview').textContent=e.message;$('toNext').disabled=true}}
 function sourceSetup(){
- if(settings.source==='bridge')return '<div class="gw-summary"><strong>Auto-AFE · Brücke / PTC</strong><p>Die Software misst die RPGA-Stufen und wählt die passende Verstärkung automatisch. Kein Brückenwiderstand, PTC-Widerstand oder TKR erforderlich.</p><button class="primary" type="button" id="toConfigure">Auto-AFE starten</button><div id="toAutoResult" role="status" aria-live="polite"></div><p class="small muted">Nur am Prüfplatz und bei stabiler Temperatur. Temporäre RAM-Einstellung; kein NVM-Schreiben. Die Verstärkung bleibt für alle Temperaturpunkte konstant.</p></div>';
+ if(settings.source==='bridge')return '<div class="gw-summary"><strong>Auto-AFE · Brücke / PTC</strong><p>Die Software misst die RPGA-Stufen und wählt die passende Verstärkung automatisch. Kein Brückenwiderstand, PTC-Widerstand oder TKR erforderlich.</p><div id="toAutoResult" role="status" aria-live="polite"></div><p class="small muted">Nur am Prüfplatz und bei stabiler Temperatur. Temporäre RAM-Einstellung; kein NVM-Schreiben. Die Verstärkung bleibt für alle Temperaturpunkte konstant.</p></div>';
  if(settings.source!=='external')return '';
  const input=(id,label,v)=>'<label>'+label+'<input type="number" id="'+id+'" step="any" value="'+v+'"></label>';
- return '<details id="toSetup"><summary>Temperatur-AFE im RAM einstellen · Beta</summary><p>Nur am Prüfplatz. Werte des realen Sensors eingeben.</p><div class="gw-fields gw-3">'+input('toEocMv','EOC-Spannung bei 25 °C [mV]',650)+input('toEocSlope','EOC-Steigung [mV/K]',-1.8)+input('toEocTol','EOC-Toleranz [mV]',10)+'</div><button type="button" id="toConfigure">Temperatur-AFE einstellen</button><p class="small muted">EOC nur mit extern versorgtem, passendem Sensor; interne Stromquelle bleibt aus. Ursprüngliches RAM-Profil vor Verlassen wiederherstellen.</p></details>';
+ return '<details id="toSetup" open><summary>EOC-Temperatur-AFE · Einstellungen (nur bei Quellenwechsel)</summary><p>Nur am Prüfplatz. Werte des realen Sensors eingeben.</p><div class="gw-fields gw-3">'+input('toEocMv','EOC-Spannung bei 25 °C [mV]',650)+input('toEocSlope','EOC-Steigung [mV/K]',-1.8)+input('toEocTol','EOC-Toleranz [mV]',10)+'</div><p class="small muted">EOC nur mit extern versorgtem, passendem Sensor; interne Stromquelle bleibt aus. Ursprüngliches RAM-Profil vor Verlassen wiederherstellen.</p></details>';
 }
 function autoAfeMatches(p){return !!(p&&autoAfeEvidence&&p.uid===autoAfeEvidence.uid&&JSON.stringify(p.profile)===JSON.stringify(autoAfeEvidence.profile));}
 function readySource(p){return sourceMatches(p)&&(settings.source!=='bridge'||autoAfeMatches(p));}
@@ -82,7 +82,7 @@ function sourceMatches(p){return p&&p.sourceReady&&p.pressureReady&&[1,2].includ
 async function inspectSource(configure=false){
  if(busy)return;
  const api=root.ELMOS_TEMPERATURE_ONLY_SOURCE;
- if(!api){status('Quellenprüfung nicht verfügbar. Seite neu laden.');return}
+ if(!api){status('Quellenprüfung nicht verfügbar. Seite neu laden.');return false}
  busy=true;sourceProof=null;verifiedUid=null;sync();status('Temperaturquelle wird geprüft …');
  try{
   if(configure){
@@ -105,8 +105,9 @@ async function inspectSource(configure=false){
   if(!sourceMatches(sourceProof))throw Error('Aktive Quelle: '+(sourceNames[sourceProof.source]||sourceProof.source)+'. Gewählte Quelle oder ADC-Messmodus nicht bestätigt. Temperatur-AFE einstellen bzw. bestehendes Sensorprofil prüfen.');
   if(identity&&(identity.uid!==sourceProof.uid||JSON.stringify(identity.profile)!==JSON.stringify(sourceProof.profile)))throw Error('Messprofil passt nicht zu bisherigen Punkten.');
   status(settings.source==='bridge'&&!autoAfeMatches(sourceProof)?'Quelle bestätigt. Auto-AFE starten, bevor die Messreihe beginnt.':'Bestätigt: '+sourceNames[sourceProof.source]+' · ADC_T.');
- }catch(e){sourceProof=null;status(e.message||String(e));}
- finally{busy=false;if($('toReady'))$('toReady').checked=false;sync();}
+  return readySource(sourceProof);
+ }catch(e){sourceProof=null;status(e.message||String(e));return false;}
+ finally{busy=false;sync();}
 }
 async function restoreProfile(){
  if(!temporaryProfile)return true;
@@ -115,9 +116,9 @@ async function restoreProfile(){
  catch(e){status('RAM-Rücksetzung nicht bestätigt: '+e.message);return false}
  finally{busy=false;sync()}
 }
-function prepare(){return '<div class="gw-summary"><strong>Sensorverbindung</strong><p id="toConnection"></p><p>Gewählte Quelle: <strong>'+sourceNames[settings.source]+'</strong></p><p id="toSourceStatus">Quelle noch nicht geprüft.</p><button id="toInspect" type="button">Temperaturquelle prüfen</button><button id="toRestore" type="button" hidden>Original-RAM wiederherstellen</button>'+sourceSetup()+'<p class="small muted">Druck- und Temperatur-ADC müssen aktiv sein. Temporäre AFE-Einstellung verändert den Ausgang möglicherweise bis zur Rücksetzung.</p></div><div class="gw-summary"><strong>Referenzbedingungen</strong><p>Bei Differenzdruck beide Anschlüsse auf gleichem Druck halten; bei Absolutdruck tatsächlichen Referenzdruck berücksichtigen. Druck während der ganzen Reihe nicht ändern. Externe Referenztemperatur verwenden und thermisches Gleichgewicht abwarten.</p><label class="toggle"><input type="checkbox" id="toReady" '+(verifiedUid?'checked':'')+'> Sensor, Druckbedingung und Referenzthermometer vorbereitet</label></div><div class="gw-summary"><strong>Messfolge</strong><p>'+targets.map(p=>p.target+' °C').join(' → ')+'</p></div>'}
+function prepare(){return '<div class="gw-summary"><strong>Sensorverbindung</strong><p id="toConnection"></p><p>Gewählte Quelle: <strong>'+sourceNames[settings.source]+'</strong></p><p id="toSourceStatus">Quelle noch nicht geprüft.</p><button id="toRestore" type="button" hidden>Original-RAM wiederherstellen</button>'+sourceSetup()+'<p class="small muted">Druck- und Temperatur-ADC müssen aktiv sein. Temporäre AFE-Einstellung verändert den Ausgang möglicherweise bis zur Rücksetzung.</p></div><div class="gw-summary"><strong>Referenzbedingungen</strong><p>Bei Differenzdruck beide Anschlüsse auf gleichem Druck halten; bei Absolutdruck tatsächlichen Referenzdruck berücksichtigen. Druck während der ganzen Reihe nicht ändern. Externe Referenztemperatur verwenden und thermisches Gleichgewicht abwarten.</p><p><strong>Mit Weiter bestätigst du, dass der Sensor und die Referenz vorbereitet sind.</strong></p></div><div class="gw-summary"><strong>Messfolge</strong><p>'+targets.map(p=>p.target+' °C').join(' → ')+'</p></div>'}
 function table(){return '<div style="overflow:auto"><table style="width:100%;text-align:right"><thead><tr><th>Punkt</th><th>Soll °C</th><th>Ist °C</th><th>ADC_S</th><th>ADC_T</th><th>ADC_TC*</th><th>Streuung S/T</th></tr></thead><tbody>'+targets.map((t,i)=>{const p=points[i];return '<tr><td style="text-align:left">'+(i+1)+' · '+t.direction+(p?' ✓':'')+'</td><td>'+t.target+'</td><td>'+fmt(p?.temperature)+'</td><td>'+fmt(p?.adcS)+'</td><td>'+fmt(p?.adcT)+'</td><td>'+fmt(p?.adcTC)+'</td><td>'+(p?p.spreadS+' / '+p.spreadT:'—')+'</td></tr>'}).join('')+'</tbody></table></div><p class="muted small">* ADC_TC: begleitender Registerwert; nicht separat auf frische Konversion geprüft.</p>'}
-function measurement(){const t=targets[index];return '<div class="gw-summary"><div class="between"><strong>Messpunkt '+(index+1)+' / '+targets.length+' · '+t.direction+'</strong><span class="pill">'+points.filter(Boolean).length+' aufgenommen</span></div><div class="gw-fields gw-3"><label>Temperatur Soll [°C]<strong class="reference-value">'+t.target+'</strong></label><label>Referenz Ist [°C]<input id="toRef" type="number" min="-40" max="125" step=".01" placeholder="'+t.target+'" value="'+reference+'"></label><label>Sensor-UID<strong id="toConnection" class="reference-value"></strong></label></div><div class="gw-fields gw-3"><div>ADC_S live <strong id="toLiveS">—</strong></div><div>ADC_T live <strong id="toLiveT">—</strong></div><div>SSC-Temperatur <strong id="toLiveC">—</strong></div></div><label class="toggle"><input type="checkbox" id="toStable" '+(stable?'checked':'')+'> Referenztemperatur stabil, Druck unverändert</label><div class="flex"><button id="toCapture" type="button" class="primary">'+(points[index]?'Messpunkt erneut aufnehmen':'Messpunkt aufnehmen')+'</button><button id="toPrevPoint" type="button">Vorheriger Punkt</button><button id="toNextPoint" type="button">Nächster Punkt</button></div></div>'+table()+'<div class="flex"><button id="toPartialJson" type="button">Zwischenstand exportieren</button></div>'}
+function measurement(){const t=targets[index];return '<div class="gw-summary"><div class="between"><strong>Messpunkt '+(index+1)+' / '+targets.length+' · '+t.direction+'</strong><span class="pill">'+points.filter(Boolean).length+' aufgenommen</span></div><div class="gw-fields gw-3"><label>Temperatur Soll [°C]<strong class="reference-value">'+t.target+'</strong></label><label>Referenz Ist [°C]<input id="toRef" type="number" min="-40" max="125" step=".01" placeholder="'+t.target+'" value="'+reference+'"></label><label>Sensor-UID<strong id="toConnection" class="reference-value"></strong></label></div><div class="gw-fields gw-3"><div>ADC_S live <strong id="toLiveS">—</strong></div><div>ADC_T live <strong id="toLiveT">—</strong></div><div>SSC-Temperatur <strong id="toLiveC">—</strong></div></div><p class="small muted">Sobald Referenztemperatur und Druck stabil sind, Ist-Temperatur eingeben und Messpunkt aufnehmen. UID, ADC-Sättigung und Streuung werden automatisch geprüft.</p><div class="flex"><button id="toCapture" type="button" class="primary">'+(points[index]?'Messpunkt erneut aufnehmen':'Messpunkt aufnehmen')+'</button></div><details><summary>Messpunkt korrigieren</summary><div class="flex"><button id="toPrevPoint" type="button">Vorheriger Punkt</button><button id="toNextPoint" type="button">Nächster Punkt</button></div></details><div class="flex"></div></div>'+table()+'<div class="flex"><button id="toPartialJson" type="button">Zwischenstand exportieren</button></div>'}
 function analysisMarkup(){const a=result(),p=a.pressure,t=a.temperature;
  const box=(label,v,unit)=>'<div class="stat"><small>'+label+'</small><strong>'+fmt(v)+'</strong><em>'+unit+'</em></div>';
  return '<div class="triple">'+(settings.mode!=='temp'?box('Mittlere ADC_S-Drift',p?.slope,'Digits/K')+box('TK0 (nur bei Nulldruck)',a.tk0PercentPerK,'%FS/K')+box('Max. Fit-Restfehler ADC_S',p?.maxResidual,'Digits'):'')+(settings.mode!=='zero'?box('Temperaturquelle ADC_T',t?.slope,'Digits/K')+box('Max. Temperatur-Fit-Restfehler',t?.maxResidual,'Digits'):'')+(settings.cycle==='both'?box('Max. Differenz Wiederholpunkte',a.repeatDifferenceS,'Digits · ADC_S'):'')+'</div><p class="small muted">'+('Temperaturquelle: '+(sourceNames[identity?.source]||'nicht bestätigt')+' · ADC_T.')+' · Polynom '+settings.order+'. Ordnung. Mittlere Steigung über den Messbereich, keine TKE-Ermittlung.</p><div id="toPlots"></div>'+table()+'<div class="flex"><button id="toJson">JSON exportieren</button><button id="toCsv">CSV exportieren</button></div>'}
@@ -142,8 +143,8 @@ function render(){
  $('toStatus').textContent=notice;
  $('toBack').onclick=back;$('toNext').onclick=next;$('toHome').onclick=()=>leave('home');$('toConnect').onclick=()=>leave('connection');
  if(step===0){if(points.some(Boolean)){const b=doc.createElement('button');b.type='button';b.textContent='Neue Messreihe';b.onclick=()=>{if(exported||confirm('Bisherige Messpunkte verwerfen?')){clear();render()}};$('toPreview').after(b);}host.querySelectorAll('[data-to-mode]').forEach(b=>b.onclick=()=>{$('toMode').value=b.dataset.toMode;host.querySelectorAll('[data-to-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));preview()});host.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',preview));preview()}
- if(step===1){$('toReady').onchange=()=>{verifiedUid=$('toReady').checked?state().uid:null;sync()};$('toInspect').onclick=()=>inspectSource();$('toRestore').onclick=()=>restoreProfile();if($('toConfigure'))$('toConfigure').onclick=()=>inspectSource(true);}
- if(step===2){$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;stable=false;$('toStable').checked=false};$('toStable').onchange=()=>{stable=$('toStable').checked};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
+ if(step===1){$('toRestore').onclick=()=>restoreProfile();}
+ if(step===2){$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;sync()};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
  if(step>=3){$('toJson').onclick=json;$('toCsv').onclick=csv;const a=result();if(settings.mode!=='temp')plot($('toPlots'),'adcS',a.pressure,'Drucksignal ADC_S [Digits]');if(settings.mode!=='zero'){plot($('toPlots'),'adcT',a.temperature,(sourceNames[identity?.source]||'ADC_T')+' · ADC_T [Digits]')}}
  if(step===4)$('toNew').onclick=()=>{if(exported||confirm('Messreihe ohne Export verwerfen?')){clear();render()}};
  sync();
@@ -154,8 +155,24 @@ function sync(){
  if($('toConnection'))$('toConnection').textContent=connected?s.uid+(match?'':' · andere Sensor-UID'):'Nicht verbunden';
  if($('toLiveS')){$('toLiveS').textContent=connected?($('liveAdcS')?.textContent||'—'):'—';$('toLiveT').textContent=connected?($('liveAdcT')?.textContent||'—'):'—';$('toLiveC').textContent=connected?($('liveTempC')?.textContent||'—'):'—'}
  for(const id of ['toBack','toHome','toConnect'])$(id).disabled=busy;
- if(step===1){const ready=readySource(sourceProof)&&sourceProof.uid===s.uid;$('toSourceStatus').textContent=ready?'Bestätigt: '+sourceNames[sourceProof.source]+' · ADC_T':'Quelle nicht bestätigt.';$('toInspect').disabled=busy||!match||s.connectionBusy;$('toRestore').hidden=!temporaryProfile;$('toRestore').disabled=busy||!match||s.connectionBusy;if($('toConfigure'))$('toConfigure').disabled=busy||!match||s.connectionBusy||temporaryProfile||points.some(Boolean);if($('toAutoResult')){const m=autoAfeEvidence?.measurement;$('toAutoResult').textContent=m?'RPGA '+m.code+' · ADC_T '+fmt(m.adc,0)+' Digits · Gesamtwiderstand ≈ '+fmt(m.ohm,0)+' Ω · aktuelle Temperatur geprüft; Temperaturgrenzen noch offen.':'';}$('toReady').disabled=!match||busy||!ready;$('toNext').disabled=busy||!ready||!match||verifiedUid!==s.uid||s.connectionBusy}
- if(step===2){for(const id of ['toCapture','toStable','toRef','toPrevPoint','toNextPoint'])$(id).disabled=busy; $('toCapture').disabled=busy||!match||s.connectionBusy;$('toPrevPoint').disabled=busy||index===0;$('toNextPoint').disabled=busy||index===targets.length-1||!points[index];$('toNext').disabled=busy||targets.some((_,i)=>!points[i]);$('toPartialJson').disabled=busy||!points.some(Boolean);}
+ if(step===1){
+  const ready=readySource(sourceProof)&&sourceProof.uid===s.uid;
+  const configurable=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
+  $('toSourceStatus').textContent=ready?'Bestätigt: '+sourceNames[sourceProof.source]+' · ADC_T':busy?'Temperaturquelle wird geprüft …':'Quelle oder AFE noch nicht bestätigt.';
+  $('toRestore').hidden=!temporaryProfile||ready;$('toRestore').disabled=busy||!match||s.connectionBusy;
+  if($('toAutoResult')){const m=autoAfeEvidence?.measurement;$('toAutoResult').textContent=m?'RPGA '+m.code+' · ADC_T '+fmt(m.adc,0)+' Digits · Gesamtwiderstand ≈ '+fmt(m.ohm,0)+' Ω · aktuelle Temperatur geprüft; Temperaturgrenzen noch offen.':'';}
+  if($('toSetup'))$('toSetup').hidden=ready;
+  $('toNext').textContent=busy?'Prüfung läuft …':ready?'Messung starten':configurable?(settings.source==='bridge'?'Auto-AFE starten & weiter':'Temperatur-AFE einstellen & weiter'):'Erneut prüfen';
+  $('toNext').disabled=busy||!match||s.connectionBusy;
+ }
+ if(step===2){
+  for(const id of ['toCapture','toRef','toPrevPoint','toNextPoint'])$(id).disabled=busy;
+  const t=$('toRef').valueAsNumber;
+  $('toCapture').disabled=busy||!match||s.connectionBusy||!finite(t);
+  $('toPrevPoint').disabled=busy||index===0;$('toNextPoint').disabled=busy||index===targets.length-1||!points[index];
+  $('toNext').hidden=targets.some((_,i)=>!points[i]);$('toNext').disabled=busy;$('toNext').textContent='Zur Auswertung';
+  $('toPartialJson').disabled=busy||!points.some(Boolean);
+ }
 }
 async function leave(kind){
  if(busy||!await restoreProfile())return;
@@ -167,7 +184,17 @@ async function next(){
  if(busy)return;
  try{
  if(step===0){const s=readSettings(),t=validate(s);if(points.some(Boolean)&&JSON.stringify([settings,t])!==JSON.stringify([s,targets])){if(!confirm('Messplan geändert. Bisherige Punkte löschen?'))return;points=[];identity=null;exported=false;autoAfeEvidence=null;}settings=s;targets=t;index=Math.max(0,targets.findIndex((_,i)=>!points[i]));verifiedUid=null;sourceProof=null;step=1}
- else if(step===1){const s=state();if(!readySource(sourceProof)||!s.chip||s.uid!==verifiedUid||sourceProof.uid!==s.uid||identity&&s.uid!==identity.uid)throw Error('Sensor und Referenzbedingungen zuerst bestätigen.');step=2}
+ else if(step===1){
+  let s=state();
+  if(!s.chip||s.connectionBusy||identity&&s.uid!==identity.uid)throw Error('Sensor zuerst verbinden.');
+  if(!readySource(sourceProof)||sourceProof.uid!==s.uid){
+   const configure=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
+   if(!await inspectSource(configure))return;
+   s=state();
+  }
+  if(!readySource(sourceProof)||!s.chip||s.connectionBusy||sourceProof.uid!==s.uid||identity&&s.uid!==identity.uid)throw Error('Sensor oder Messprofil nicht bestätigt.');
+  step=2;
+ }
  else if(step===2){if(targets.some((_,i)=>!points[i]))throw Error('Alle Messpunkte aufnehmen.');const a=result();if(!a.pressure||!a.temperature)throw Error('Zu wenige unterschiedliche Ist-Temperaturen oder ungültiger Fit. Messpunkte prüfen.');step=3}
  else if(step===3){if(!await restoreProfile())return;step=4;}
  else {leave('home');return}
@@ -180,7 +207,6 @@ async function capture(){
  const t=$('toRef').valueAsNumber,target=targets[index],s=state();
  if(!s.chip||!s.uid||s.connectionBusy||identity&&identity.uid!==s.uid){status('Sensor nicht bereit oder andere UID. Verbindung prüfen.');return}
  if(!finite(t)||t< -40||t>125||Math.abs(t-target.target)>settings.tolerance){status('Ist-Temperatur muss innerhalb '+settings.tolerance+' K der geplanten Temperatur liegen.');return}
- if(!$('toStable').checked){status('Temperaturstabilität und konstanten Druck bestätigen.');return}
  if(points[index]&&!confirm('Diesen Messpunkt ersetzen?'))return;
  busy=true;sync();status('UID, Messprofil und '+settings.samples+' frische ADC-Messungen werden geprüft …');
  try{const p=await root.ELMOS_TEMPERATURE_ONLY_CAPTURE(identity||sourceProof,settings.samples,settings.source);
@@ -188,7 +214,9 @@ async function capture(){
  if(p.spreadS>settings.spreadS||p.spreadT>settings.spreadT)throw Error('ADC-Streuung S/T '+p.spreadS+'/'+p.spreadT+' Digits über Grenzwert. Stabilisierung abwarten und wiederholen.');
  identity=identity||{uid:p.uid,profile:p.profile,source:p.source,channel:p.channel};points[index]={...p,temperature:t,target:target.target,direction:target.direction};exported=false;
  status('Messpunkt '+(index+1)+' gespeichert.');stable=false;reference=t;
- if(index<targets.length-1){index++;reference=points[index]?.temperature??'';}
+ const pending=targets.findIndex((_,i)=>!points[i]);
+ if(pending>=0){index=pending;reference='';}
+ else {const a=result();if(a.pressure&&a.temperature){step=3;notice='Alle Messpunkte aufgenommen.';}else{status('Fit nicht möglich. Ist-Temperaturen der Messpunkte prüfen.');}}
  }catch(e){status('Messpunkt nicht übernommen: '+String(e.message||e))}
  finally{busy=false;render()}
 }
