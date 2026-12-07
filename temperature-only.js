@@ -182,7 +182,7 @@ let settings=defaults(),targets=[],points=[],identity=null,step=0,index=0,busy=f
 const fmt=(v,d=3)=>finite(v)?Number(v.toFixed(d)).toString():'—';
 const state=()=>root.ELMOS_GUIDED_API?.state?.()||{};
 const active=()=>!!host?.isConnected;
-let proofSession=null, resumeIndex=null, resumeReference=null, storageWarning='';
+let proofSession=null, measurementSession=null, resumeIndex=null, resumeReference=null, storageWarning='';
 const snapshotKey=uid=>'elmos-temperature-resume-v1:'+uid;
 function persist(){
  if(busy||!active())return;
@@ -226,7 +226,7 @@ function open(container,callbacks={}){
  if(!root.ELMOS_TEMPERATURE_ONLY_CAPTURE)throw Error('Temperaturmessung ist in diesem App-Modus nicht verfügbar.');
  if(active())return;
  if(!container)throw Error('Geführter Arbeitsbereich fehlt.');
- const s=state();if((identity?.uid||sourceProof?.uid)&&s.uid&&s.uid!==(identity?.uid||sourceProof?.uid)){if(temporaryProfile||nvmVerification&&!nvmSaved)throw Error('Ursprünglichen Sensor für RAM-Rücksetzung verbinden.'); /* keep other UID snapshot */ settings=defaults();targets=[];points=[];identity=null;step=0;index=0;reference=null;resumeIndex=null;resumeReference=null;verifyRefDraft=null;sourceProof=null;autoAfeEvidence=null;nvmReview=null;nvmVerification=null;proofSession=null;nvmSaved=false;nvmSafe=true;pressureEvidence={before:null,after:null,failedPoint:null};lastFailure=null;}if(!targets.length)loadSnapshot(s.uid);
+ const s=state();if((identity?.uid||sourceProof?.uid)&&s.uid&&s.uid!==(identity?.uid||sourceProof?.uid)){if(temporaryProfile||nvmVerification&&!nvmSaved)throw Error('Ursprünglichen Sensor für RAM-Rücksetzung verbinden.'); /* keep other UID snapshot */ settings=defaults();targets=[];points=[];identity=null;step=0;index=0;reference=null;resumeIndex=null;resumeReference=null;verifyRefDraft=null;sourceProof=null;autoAfeEvidence=null;nvmReview=null;nvmVerification=null;proofSession=null;nvmSaved=false;nvmSafe=true;pressureEvidence={before:null,after:null,failedPoint:null};lastFailure=null;}if(!targets.length)loadSnapshot(s.uid);else if(identity&&points.some(Boolean)&&!nvmSaved&&!nvmVerification&&step!==4){resumeIndex=resumeIndex??index;resumeReference=resumeReference??reference;step=1;notice='Messprofil für Wiedereinstieg erneut bestätigen.';}
  oldShell=container.querySelector('.gw-shell');if(!oldShell)throw Error('Geführter Arbeitsbereich fehlt.');
  handlers=callbacks;host=doc.createElement('div');host.className='gw-shell';host.id='temperatureGuidedWorkspace';oldShell.hidden=true;container.append(host);
  render();host.scrollIntoView({block:'start'});
@@ -400,7 +400,7 @@ function render(){
  $('toBack').onclick=back;$('toNext').onclick=()=>next((sourceProof?.pressureCoupled||points.some(Boolean))&&step===1&&settings.source==='bridge'?'skip':'auto');$('toHome').onclick=()=>leave('home');$('toConnect').onclick=()=>leave('connection');
  if(step===0){if(points.some(Boolean)){const b=doc.createElement('button');b.type='button';b.textContent='Neue Messreihe';b.onclick=()=>{if(exported||confirm('Bisherige Messpunkte verwerfen?')){clear();render()}};$('toPreview').after(b);}host.querySelectorAll('[data-to-mode]').forEach(b=>b.onclick=()=>{$('toMode').value=b.dataset.toMode;host.querySelectorAll('[data-to-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));preview()});host.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',preview));preview()}
  if(step===1){$('toRestore').onclick=()=>restoreProfile();$('toPrepJson').onclick=json;if($('toSkipAfe'))$('toSkipAfe').onclick=()=>next('skip');}
- if(step===2){$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;sync();persist()};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
+ if(step===2){measurementSession=state().connectionSession;$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;sync();persist()};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
  if(step>=3){if($('toRecheck'))$('toRecheck').onclick=async()=>{if(busy||nvmSaved)return;if(!await restoreProfile())return;proofSession=null;step=1;notice='DSP-Prüfung zurückgesetzt. Messprofil bestätigen, danach Prüftemperatur erneut prüfen.';render();};verificationPlots();if($('toVerifyRef')){$('toVerifyRef').oninput=()=>{verifyRefDraft=$('toVerifyRef').value;updateVerifyRange();persist();};updateVerifyRange();}if($('toVerifyNvm'))$('toVerifyNvm').onclick=verifyNvm;if($('toSaveNvm'))$('toSaveNvm').onclick=saveNvm;if($('toRetryStart'))$('toRetryStart').onclick=retryStart;if($('toNvmReview'))$('toNvmReview').onclick=buildReview;if($('toNvmExport'))$('toNvmExport').onclick=()=>download('json',JSON.stringify(nvmReview,null,2),'application/json');$('toJson').onclick=json;$('toCsv').onclick=csv;const a=result();if(lastFailure&&!nvmVerification&&!nvmSaved)$('toExport').open=true;if(settings.mode!=='temp')plot($('toPlots'),'adcS',a.pressure,'Drucksignal ADC_S [Digits]');if(settings.mode!=='zero'){plot($('toPlots'),'adcT',a.temperature,(sourceNames[identity?.source]||'ADC_T')+' · ADC_T [Digits]')}}
  if(storageWarning)$('toStatus').textContent=(notice?notice+' · ':'')+storageWarning;
  if(step===4)$('toNew').onclick=()=>{if(nvmSafe&&(exported||confirm('Messreihe ohne Export verwerfen?'))){clear();render()}};
@@ -408,7 +408,8 @@ function render(){
 }
 function sync(){
  if(!active())return;
- const s=state(),connected=!!s.chip&&!!s.uid,match=connected&&(!identity||s.uid===identity.uid);
+ const s=state();if(step===2&&!busy&&s.chip&&identity&&s.uid===identity.uid&&measurementSession!==null&&s.connectionSession!==measurementSession){resumeIndex=index;resumeReference=reference;step=1;sourceProof=null;notice='Verbindung erneuert. Messprofil vor Fortsetzung bestätigen.';render();return;}
+ const connected=!!s.chip&&!!s.uid,match=connected&&(!identity||s.uid===identity.uid);
  if($('toConnection'))$('toConnection').textContent=connected?s.uid+(match?'':' · andere Sensor-UID'):'Nicht verbunden';
  if($('toLiveS')){$('toLiveS').textContent=connected?($('liveAdcS')?.textContent||'—'):'—';$('toLiveT').textContent=connected?($('liveAdcT')?.textContent||'—'):'—';$('toLiveC').textContent=connected?($('liveTempC')?.textContent||'—'):'—'}
  for(const id of ['toBack','toHome','toConnect'])$(id).disabled=busy;
