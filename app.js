@@ -9897,7 +9897,7 @@ function createR5RecordVerifier(){
    if(st.psscRamRecovery||st.coldStartAfeRestored)throw Error('Temperatur-NVM nach temporärer Recovery noch nicht freigegeben. Normalen Kaltstart durchführen.');
    if(!Array.isArray(points)||points.length<2||points.some(p=>p.uid!==identity.uid||JSON.stringify(p.profile)!==JSON.stringify(identity.profile)))throw Error('Messreihe nicht eindeutig.');
    const temps=points.map(p=>p.temperature),min=Math.min(...temps),max=Math.max(...temps);
-   if(referenceC<min||referenceC>max)throw Error('Prüftemperatur muss innerhalb des gemessenen Bereichs '+min+' bis '+max+' °C liegen.');
+   const extrapolation=referenceC<min||referenceC>max;
    const separation=Math.min(Math.max(0.5,Number(settings.tolerance)||0.5),(max-min)/4);
    if(temps.some(t=>Math.abs(t-referenceC)<separation))throw Error('Prüftemperatur muss mindestens '+separation.toFixed(2)+' K von den Kalibrierpunkten entfernt sein. Der vorgeschlagene Mittelpunkt ist nicht vorgeschrieben.');
    if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
@@ -9926,14 +9926,19 @@ function createR5RecordVerifier(){
      await guard();
      const t=await readFreshDevTemperature(0x2E,0x10),d=await readFreshDevTemperature(0x30,8);
      if((t.status|d.status)&0x0400||[t.value,d.value].some(v=>v<=-32768||v>=32767))throw Error('DSP-Sättigung bei Nachmessung.');
+     const rawT=await readFreshDevTemperature(0x28,4),rawS=await readFreshDevTemperature(0x2A,2);
+     const normT=CAL.fromQ(plan.after[32],12)*rawT.value/32768+CAL.fromQ(plan.after[31],12);
+     const normS=CAL.fromQ(plan.after[34],12)*rawS.value/32768+CAL.fromQ(plan.after[33],12);
+     if([rawT.value,rawS.value].some(v=>v<=-32768||v>=32767)||[normT,normS].some(v=>!Number.isFinite(v)||v< -1||v>32767/32768))throw Error('ADC/DSP-Normalisierung am Prüfpunkt ausserhalb des gültigen Bereichs. NVM bleibt gesperrt.');
+     if(identity.source==='bridge'){const A=ELMOS_TEMPERATURE_AFE,svdd=A.SUPPLIES[bridgeSupplyCode(profile[26])];if(!A.estimate({adc:rawT.value,svdd,afe0:profile[26],afe2:profile[30]}).valid)throw Error('PTC-Prüfpunkt ausserhalb des gültigen RPGA-/MUX-Bereichs. NVM bleibt gesperrt.');}
      const actualC=CAL.dspTemperatureCelsius(t.value);
      const expectedS=settings.mode==='temp'?beforeDsp.value:plan.reference.dspDigits;
      if(!Number.isFinite(actualC)||Math.abs(actualC-referenceC)>1||Math.abs(d.value-expectedS)>100)throw Error('DSP-Prüfung ausserhalb Toleranz: Temperatur '+actualC?.toFixed(2)+' °C, DSP_S '+d.value+' / '+Math.round(expectedS)+'.');
-     readings.push({actualC,dspT:t.value,dspS:d.value,expectedS,statusT:t.status,statusS:d.status});
+     readings.push({actualC,dspT:t.value,dspS:d.value,expectedS,statusT:t.status,statusS:d.status,adcT:rawT.value,adcS:rawS.value,normT,normS});
     }
     await guard();if(JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Messprofil verändert.');
-    const proof={port,session,uid,profile,plan,readings,referenceC,at:Date.now(),saved,settings:structuredClone(settings),points:structuredClone(points)};
-    temperatureNvmProof=proof;return {uid,readings,referenceC,changes:plan.changes,stats:plan.stats};
+    const proof={port,session,uid,profile,plan,readings,referenceC,extrapolation,at:Date.now(),saved,settings:structuredClone(settings),points:structuredClone(points)};
+    temperatureNvmProof=proof;return {uid,readings,referenceC,extrapolation,changes:plan.changes,stats:plan.stats};
    }catch(e){
     if(dirty&&saved&&same()){
      try{await guard();await ramGrant();for(let i=0;i<CAL_REGS.length;i++){if(await readReg(CAL_REGS[i])!==saved[i])await maintWrite(CAL_REGS[i],saved[i]);if(await readReg(CAL_REGS[i])!==saved[i])throw Error('DSP-Rücksetzung nicht bestätigt.');}}
