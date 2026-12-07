@@ -316,7 +316,11 @@ const ELMOS_GUIDED=(()=>{
    showStartRecovery(null);msg('');
   });
   $('gwStartDiagnose').addEventListener('click',()=>{showStartRecovery(null);openConnectionPanel()});
-  $('gwPresetLaunch').addEventListener('click',()=>$('gwPresetDialog').showModal());
+  $('gwPresetLaunch').addEventListener('click',async()=>{
+   if(taskOpening)return;
+   if(temperaturePlanning){temperaturePlanning=false;stage=0;await openTask('calibration',true);if(stage!==1)return;}
+   $('gwPresetDialog').showModal();
+  });
   $('gwPresetClose').addEventListener('click',()=>$('gwPresetDialog').close());
   document.querySelectorAll('[data-gw-preset]').forEach(button=>button.addEventListener('click',()=>preset(button.dataset.gwPreset)));
   for(const id of ['gwPressureCount','gwTemperatureCount','gwSOrder','gwTOrder','gwThermalFit'])$(id).addEventListener('change',renderPlan);
@@ -1267,7 +1271,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionToggle').setAttribute('aria-expanded',String(connectionOpen));
   $('gwConnectionToggle').textContent=connectionOpen?'← Zurück zum Assistenten':'Verbindung & Diagnose';
   $('gwWorkspaceHome').hidden=stage===0&&!connectionOpen&&!swapping;
-  $('gwPresetLaunch').hidden=connectionOpen||swapping||stage!==1||temperaturePlanning;
+  $('gwPresetLaunch').hidden=connectionOpen||swapping||stage!==1;
   if($('gwPresetLaunch').hidden&&$('gwPresetDialog').open)$('gwPresetDialog').close();
   root.querySelector('.gw-footer').hidden=swapping||connectionOpen;
   root.classList.toggle('gw-logger-mode',loggerPage&&!connectionOpen);
