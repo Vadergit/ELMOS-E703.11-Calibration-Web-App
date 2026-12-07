@@ -9880,6 +9880,7 @@ function createR5RecordVerifier(){
     const original=hasCurrentNvmBackup()?st.nvmBackup:null;
     const pressureCoupled=!!original&&window.ELMOS_TEMPERATURE_ONLY.pressureTemperatureCoupled(original);
     const storedAfe=!!original&&sourceReady&&profile[14]===1&&CAL.PROFILE_REGS.every(([a,i])=>profile[a]===original[i]);
+    const previousAfe=!!original&&!CAL.uncalibratedPressureBlank(original)&&CAL.temperatureSourceFromAfe2(original[29])===actualSource&&[4,26,30].every((a,i)=>((profile[a]^original[[16,27,29][i]])&[0x100c,0x00f0,0x0fff][i])===0);
     // Runtime communication bits can differ from EEPROM. Match the same
     // measurement-profile masks used by the NVM candidate, not all words.
     const pressureProfileOK=!!original&&CAL.PROFILE_REGS.every(([a,i])=>{const mask=a===4?0x100c:a===26?0x00f0:a===30?0x0fff:0;return ((profile[a]^original[i])&~mask)===0;});
@@ -9892,7 +9893,7 @@ function createR5RecordVerifier(){
      if(!reuseAfe)afeReason='Aktive Brücken-AFE, DSP-Modus oder ADC-Messbereich nicht gültig.';
     }
     guard();if(await readCalibrationUid()!==uid||JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Sensor oder Messprofil geändert.');guard();
-    return {uid,profile,source:actualSource,channel:'ADC_T',sourceReady,storedAfe,reuseAfe,afeReason,pressureCoupled,pressureReady:(profile[4]&3)===2,period:profile[14]};
+    return {uid,profile,source:actualSource,channel:'ADC_T',sourceReady,storedAfe,previousAfe,reuseAfe,afeReason,pressureCoupled,pressureReady:(profile[4]&3)===2,period:profile[14]};
    }
    if(!sourceReady||source!=='auto'&&source!==actualSource)throw Error('Temperaturquelle im Chip: '+temperatureSourceLabels[actualSource]+'. Ausgewähltes Profil zuerst im RAM einstellen und prüfen.');
    if((profile[4]&3)!==2||(profile[4]&12)===0)throw Error('Druck- und Temperatur-ADC müssen bereits aktiv sein. Keine automatische RAM-Änderung in diesem Modus.');
@@ -10046,7 +10047,14 @@ function createR5RecordVerifier(){
    onProgress?.('DSP am unveränderten Prüfpunkt erneut prüfen …');
    return api.verifyNvm(identity,points,settings,referenceC,onProgress);
   },
-  inspect:()=>temperatureOnlyCapture(null,0),
+  inspect:async({loadStored=false}={})=>{
+   if(loadStored&&!hasCurrentNvmBackup()){
+    if(!window.ELMOS_TEMPERATURE_ONLY?.active?.()||!st.chip||!st.port||!st.uid?.hex||st.closing||st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.afeWriteActive||st.sensorLost||hasUnresolvedNvmJournal()||nvmPendingWrite(st.uid.hex)||st.nvmArmUnsafePort===st.port)throw Error('Original-NVM kann momentan nicht sicher gelesen werden.');
+    const uid=st.uid.hex,port=st.port,session=st.sessionIndex;
+    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup()||st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Gespeicherter Abgleich konnte nicht bestätigt werden.');
+   }
+   return temperatureOnlyCapture(null,0);
+  },
   nvmReview:async(identity)=>{
    if(!identity?.uid||!identity.profile||demoEnabled)throw Error('Reale Messreihe mit bestätigter UID erforderlich.');
    if(st.calTask||st.writing||st.nvmWorking||st.closing||st.calpoints.length||st.calStaged||window.ELMOS_ARCHIVE?.active)throw Error('Anderer Chipvorgang aktiv.');
