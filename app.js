@@ -9857,6 +9857,26 @@ function createR5RecordVerifier(){
  let temperatureOnlyOriginal=null;
  window.ELMOS_TEMPERATURE_ONLY_SOURCE=Object.freeze({
   inspect:()=>temperatureOnlyCapture(null,0),
+  nvmReview:async(identity)=>{
+   if(!identity?.uid||!identity.profile||demoEnabled)throw Error('Reale Messreihe mit bestätigter UID erforderlich.');
+   if(st.calTask||st.writing||st.nvmWorking||st.closing||st.calpoints.length||st.calStaged||window.ELMOS_ARCHIVE?.active)throw Error('Anderer Chipvorgang aktiv.');
+   const first=await temperatureOnlyCapture(null,0);
+   if(first.uid!==identity.uid||JSON.stringify(first.profile)!==JSON.stringify(identity.profile))throw Error('Sensor oder Messprofil seit der Messung geändert. Zielplan vor RAM-Rücksetzung erstellen.');
+   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
+   if(!hasCurrentNvmBackup())throw Error('Original-NVM/UID nicht bestätigt.');
+   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,original=st.nvmBackup.slice(),resume=st.live&&!st.manualLivePause;
+   if(uid!==identity.uid||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor gewechselt oder beschäftigt.');
+   st.calTask=true;stopLive();renderStatus();
+   try{
+    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+    if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Sensor gewechselt.');
+    const profile=await readCalibrationProfile();
+    if(JSON.stringify(profile)!==JSON.stringify(identity.profile))throw Error('Messprofil seit Messreihe geändert.');
+    for(let i=0;i<CAL_REGS.length;i++)if(await readReg(CAL_REGS[i])!==original[31+i])throw Error('DSP-Koeffizienten RAM/NVM unterschiedlich. Kein Zielplan ohne bestätigte Ausgangskalibrierung.');
+    if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session||!hasCurrentNvmBackup()||!CAL.sameNvmImage(original,st.nvmBackup))throw Error('UID oder NVM-Basis geändert.');
+    return {uid,original,profile};
+   }finally{st.calTask=false;renderStatus();if(resume&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.closing)startLive();}
+  },
   configure:async(profile,temperature,onProgress)=>{
    if(!['bridge','external'].includes(profile?.source))throw Error('Nur Brücke und EOC können hier temporär eingestellt werden.');
    if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing||st.calpoints.length||st.calStaged||st.temperatureBaseline||storedCalibrationCheckpoint(st.uid?.hex)||window.ELMOS_ARCHIVE?.active)throw Error('Freier Sensor ohne Abgleichentwurf oder temporäres Temperaturprofil erforderlich.');
