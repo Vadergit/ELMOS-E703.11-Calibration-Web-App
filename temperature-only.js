@@ -99,7 +99,7 @@ const sourceNames={auto:'Aktive Quelle des Sensors',internal:'Interne Chipdiode'
 const defaults=()=>({source:'internal',mode:'both',min:0,max:60,count:3,cycle:'heat',order:1,samples:9,spreadS:35,spreadT:35,span:null,tolerance:0.5});
 const steps=['Messplanung','Sensor vorbereiten','Messpunkte','Auswertung','Abschluss'];
 const headings=['Temperaturabgleich planen','Sensor und Referenz vorbereiten','Temperaturmesspunkte aufnehmen','Temperaturkennlinie auswerten','Messreihe abgeschlossen'];
-let settings=defaults(),targets=[],points=[],identity=null,step=0,index=0,busy=false,host=null,oldShell=null,handlers=null,notice='',verifiedUid=null,reference=null,stable=false,exported=false,sourceProof=null,temporaryProfile=false,autoAfeEvidence=null,nvmReview=null,nvmVerification=null,nvmSaved=false;
+let settings=defaults(),targets=[],points=[],identity=null,step=0,index=0,busy=false,host=null,oldShell=null,handlers=null,notice='',verifiedUid=null,reference=null,stable=false,exported=false,sourceProof=null,temporaryProfile=false,autoAfeEvidence=null,nvmReview=null,nvmVerification=null,nvmSaved=false,nvmSafe=true;
 const fmt=(v,d=3)=>finite(v)?Number(v.toFixed(d)).toString():'—';
 const state=()=>root.ELMOS_GUIDED_API?.state?.()||{};
 const active=()=>!!host?.isConnected;
@@ -108,7 +108,7 @@ function download(ext,data,type){const url=URL.createObjectURL(new Blob([data],{
 function result(){return analyze(points.filter(Boolean),settings.span,settings.order)}
 function json(){download('json',JSON.stringify({schema:'elmos-temperature-characterization-v2',version:doc.body.dataset.appVersion,settings,targets,identity,autoAfe:autoAfeEvidence,nvmReview,nvmVerification,nvmSaved,points:points.filter(Boolean),analysis:result(),notice:'Temperaturabgleich; NVM-Status siehe nvmSaved. ADC_TC ist ein begleitender Registerwert ohne separate Freshness-Prüfung.'},null,2),'application/json')}
 function csv(){download('csv','uid;timestamp;source;target_C;reference_C;direction;ADC_S;ADC_T;ADC_TC;spread_S;spread_T\n'+points.filter(Boolean).map(p=>[p.uid,p.at,p.source,p.target,p.temperature,p.direction,p.adcS,p.adcT,p.adcTC,p.spreadS,p.spreadT].join(';')).join('\n'),'text/csv;charset=utf-8')}
-function clear(){nvmReview=null;nvmVerification=null;nvmSaved=false;settings=defaults();targets=[];points=[];identity=null;step=0;index=0;notice='';verifiedUid=null;reference=null;stable=false;exported=false;autoAfeEvidence=null;sourceProof=null;}
+function clear(){nvmReview=null;nvmVerification=null;nvmSaved=false;nvmSafe=true;settings=defaults();targets=[];points=[];identity=null;step=0;index=0;notice='';verifiedUid=null;reference=null;stable=false;exported=false;autoAfeEvidence=null;sourceProof=null;}
 function detach(){if(busy||temporaryProfile)return false;if(host)host.remove();if(oldShell)oldShell.hidden=false;host=null;oldShell=null;handlers=null;return true;}
 function open(container,callbacks={}){
  if(!root.ELMOS_TEMPERATURE_ONLY_CAPTURE)throw Error('Temperaturmessung ist in diesem App-Modus nicht verfügbar.');
@@ -127,7 +127,7 @@ function validate(s){if(!Object.hasOwn(sourceNames,s.source)||!['both','zero','t
 function planning(){
  const opts=(xs,v)=>xs.map(([key,label])=>'<option value="'+key+'"'+(String(key)===String(v)?' selected':'')+'>'+label+'</option>').join('');
  const num=(id,label,v,attrs='')=>'<label>'+label+'<input type="number" id="'+id+'" value="'+(v??'')+'" '+attrs+'></label>';
- return '<div class="gw-preset-grid">'+[['both','Temperatur + TK0','Temperaturkennlinie der gewählten Quelle und Nullpunktdrift'],['zero','Nur TK0','Temperaturdrift des Drucksignals'],['temp','Nur Temperaturkennlinie','ADC-Temperatursignal auswerten']].map(([v,t,d])=>'<button type="button" class="gw-preset" data-to-mode="'+v+'" aria-pressed="'+(settings.mode===v)+'"><strong>'+t+'</strong><small>'+d+'</small></button>').join('')+'</div><input type="hidden" id="toMode" value="'+settings.mode+'"><div class="gw-summary"><strong>Temperaturmessquelle</strong><label>Quelle<select id="toSource">'+opts(Object.entries(sourceNames),settings.source)+'</select></label><p class="muted small">ADC_T misst die gewählte Quelle. Auswahl wird am Chip geprüft; bei Bedarf Temperatur-AFE separat einstellen.</p><strong>Temperaturstufen festlegen</strong><div class="gw-fields gw-3">'+num('toMin','Min. Temperatur [°C]',settings.min,'min="-40" max="125" step="0.1"')+num('toMax','Max. Temperatur [°C]',settings.max,'min="-40" max="125" step="0.1"')+'<label>Anzahl Stufen<select id="toCount">'+opts(Array.from({length:11},(_,i)=>[i+2,i+2]),settings.count)+'</select></label></div><div class="gw-fields gw-3"><label>Messrichtung<select id="toCycle">'+opts([['heat','Aufheizen'],['cool','Abkühlen'],['both','Aufheizen + Abkühlen']],settings.cycle)+'</select></label><label>Kurvenanpassung<select id="toOrder">'+opts([[1,'Linear'],[2,'Quadratisch'],[3,'Kubisch']],settings.order)+'</select></label><label>Samples pro Messpunkt<select id="toSamples">'+opts([5,9,13,21].map(n=>[n,n]),settings.samples)+'</select></label></div><details><summary>Erweiterte Messoptionen</summary><div class="gw-fields gw-3">'+num('toSpreadS','Max. ADC_S-Streuung [Digits]',settings.spreadS,'min="1" max="1000"')+num('toSpreadT','Max. ADC_T-Streuung [Digits]',settings.spreadT,'min="1" max="1000"')+num('toTolerance','Referenztoleranz [K]',settings.tolerance,'min=".01" max="5" step=".01"')+'</div>'+num('toSpan','ADC_S-Vollspanne [Digits] (optional für %FS/K)',settings.span,'min="1" step="any"')+'</details></div><div class="gw-summary" id="toPreview"></div><p class="muted small">Nur Charakterisierung. Temperatur-AFE bei Bedarf im RAM einstellen; keine permanente Kompensation.</p>';
+ return '<div class="gw-preset-grid">'+[['both','Temperatur + TK0','Temperaturkennlinie der gewählten Quelle und Nullpunktdrift'],['zero','Nur TK0','Temperaturdrift des Drucksignals'],['temp','Nur Temperaturkennlinie','ADC-Temperatursignal auswerten']].map(([v,t,d])=>'<button type="button" class="gw-preset" data-to-mode="'+v+'" aria-pressed="'+(settings.mode===v)+'"><strong>'+t+'</strong><small>'+d+'</small></button>').join('')+'</div><input type="hidden" id="toMode" value="'+settings.mode+'"><div class="gw-summary"><strong>Temperaturmessquelle</strong><label>Quelle<select id="toSource">'+opts(Object.entries(sourceNames),settings.source)+'</select></label><p class="muted small">ADC_T misst die gewählte Quelle. Auswahl wird am Chip geprüft; bei Bedarf Temperatur-AFE separat einstellen.</p><strong>Temperaturstufen festlegen</strong><div class="gw-fields gw-3">'+num('toMin','Min. Temperatur [°C]',settings.min,'min="-40" max="125" step="0.1"')+num('toMax','Max. Temperatur [°C]',settings.max,'min="-40" max="125" step="0.1"')+'<label>Anzahl Stufen<select id="toCount">'+opts(Array.from({length:11},(_,i)=>[i+2,i+2]),settings.count)+'</select></label></div><div class="gw-fields gw-3"><label>Messrichtung<select id="toCycle">'+opts([['heat','Aufheizen'],['cool','Abkühlen'],['both','Aufheizen + Abkühlen']],settings.cycle)+'</select></label><label>Kurvenanpassung<select id="toOrder">'+opts([[1,'Linear'],[2,'Quadratisch'],[3,'Kubisch']],settings.order)+'</select></label><label>Samples pro Messpunkt<select id="toSamples">'+opts([5,9,13,21].map(n=>[n,n]),settings.samples)+'</select></label></div><details><summary>Erweiterte Messoptionen</summary><div class="gw-fields gw-3">'+num('toSpreadS','Max. ADC_S-Streuung [Digits]',settings.spreadS,'min="1" max="1000"')+num('toSpreadT','Max. ADC_T-Streuung [Digits]',settings.spreadT,'min="1" max="1000"')+num('toTolerance','Referenztoleranz [K]',settings.tolerance,'min=".01" max="5" step=".01"')+'</div>'+num('toSpan','ADC_S-Vollspanne [Digits] (optional für %FS/K)',settings.span,'min="1" step="any"')+'</details></div><div class="gw-summary" id="toPreview"></div><p class="muted small">Temperatur-AFE im RAM einstellen; dauerhaftes Speichern nach bestandener DSP-Prüfung möglich.</p>';
 }
 function preview(){try{const s=readSettings(),t=validate(s);$('toPreview').textContent=t.length+' Messungen: '+t.map(p=>p.target+' °C').join(' → ')+(s.cycle==='both'?' · Vergleich wiederholter Temperaturpunkte':'');$('toNext').disabled=false;}catch(e){$('toPreview').textContent=e.message;$('toNext').disabled=true}}
 function sourceSetup(){
@@ -175,7 +175,7 @@ async function inspectSource(configure=false){
  finally{busy=false;sync();}
 }
 async function restoreProfile(){
- if(!temporaryProfile&&!nvmVerification||nvmSaved)return true;
+ if(nvmSaved&&!nvmSafe){status('NVM-Schreibzustand zuerst lesend klären. Kein Neustart.');return false;}if(!temporaryProfile&&!nvmVerification||nvmSaved)return true;
  busy=true;sync();status('Ursprüngliches Temperatur-AFE wird wiederhergestellt …');
  try{await root.ELMOS_TEMPERATURE_ONLY_SOURCE.restore();temporaryProfile=false;nvmVerification=null;sourceProof=null;verifiedUid=null;status('RAM-Profil wiederhergestellt.');return true}
  catch(e){status('RAM-Rücksetzung nicht bestätigt: '+e.message);return false}
@@ -203,7 +203,7 @@ async function verifyNvm(){
 async function saveNvm(){
  if(busy||!nvmVerification||nvmSaved)return;
  busy=true;sync();status('Original-NVM sichern, schreiben und rücklesen …');
- try{const r=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.saveNvm();if(r?.cancelled){status('Speichern abgebrochen.');return;}if(!r?.verified)throw Error('NVM nicht bestätigt.');nvmSaved=true;temporaryProfile=false;step=4;status('NVM vollständig rückgelesen und verifiziert. Sensor kontrolliert neu starten und Ausgang prüfen.');}
+ try{const r=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.saveNvm();if(r?.cancelled){status('Speichern abgebrochen.');return;}if(!r?.verified)throw Error('NVM nicht bestätigt.');nvmSaved=true;nvmSafe=r.safeToRestart!==false;temporaryProfile=!nvmSafe;step=4;status(nvmSafe?'NVM vollständig rückgelesen und verifiziert. Sensor kontrolliert neu starten und Ausgang prüfen.'+(r.archiveWarning?' Archivabschluss prüfen.':''):'NVM rückgelesen, Schreibsperre oder Journalabschluss nicht bestätigt. Kein Neustart; zuerst NVM-Recovery prüfen.');}
  catch(e){status(e.message)}
  finally{busy=false;render();}
 }
@@ -244,7 +244,7 @@ function render(){
  if(step===1){$('toRestore').onclick=()=>restoreProfile();}
  if(step===2){$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;sync()};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
  if(step>=3){if($('toVerifyNvm'))$('toVerifyNvm').onclick=verifyNvm;if($('toSaveNvm'))$('toSaveNvm').onclick=saveNvm;if($('toNvmReview'))$('toNvmReview').onclick=buildReview;if($('toNvmExport'))$('toNvmExport').onclick=()=>download('json',JSON.stringify(nvmReview,null,2),'application/json');$('toJson').onclick=json;$('toCsv').onclick=csv;const a=result();if(settings.mode!=='temp')plot($('toPlots'),'adcS',a.pressure,'Drucksignal ADC_S [Digits]');if(settings.mode!=='zero'){plot($('toPlots'),'adcT',a.temperature,(sourceNames[identity?.source]||'ADC_T')+' · ADC_T [Digits]')}}
- if(step===4)$('toNew').onclick=()=>{if(exported||confirm('Messreihe ohne Export verwerfen?')){clear();render()}};
+ if(step===4)$('toNew').onclick=()=>{if(nvmSafe&&(exported||confirm('Messreihe ohne Export verwerfen?'))){clear();render()}};
  sync();
 }
 function sync(){
@@ -253,7 +253,7 @@ function sync(){
  if($('toConnection'))$('toConnection').textContent=connected?s.uid+(match?'':' · andere Sensor-UID'):'Nicht verbunden';
  if($('toLiveS')){$('toLiveS').textContent=connected?($('liveAdcS')?.textContent||'—'):'—';$('toLiveT').textContent=connected?($('liveAdcT')?.textContent||'—'):'—';$('toLiveC').textContent=connected?($('liveTempC')?.textContent||'—'):'—'}
  for(const id of ['toBack','toHome','toConnect'])$(id).disabled=busy;
- if(step>=3){$('toBack').disabled=busy||nvmSaved||!!nvmVerification;$('toNext').disabled=busy;for(const id of ['toVerifyNvm','toVerifyRef','toSaveNvm','toNvmReview','toNvmExport','toJson','toCsv','toNew'])if($(id))$(id).disabled=busy;}
+ if(step>=3){$('toBack').disabled=busy||nvmSaved||!!nvmVerification;$('toNext').disabled=busy||!nvmSafe;for(const id of ['toVerifyNvm','toVerifyRef','toSaveNvm','toNvmReview','toNvmExport','toJson','toCsv','toNew'])if($(id))$(id).disabled=busy||(id==='toNew'&&!nvmSafe);}
  if(step===1){
   const ready=readySource(sourceProof)&&sourceProof.uid===s.uid;
   const configurable=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
