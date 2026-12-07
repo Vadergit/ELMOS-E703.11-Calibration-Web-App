@@ -10052,7 +10052,7 @@ function createR5RecordVerifier(){
      const actualC=CAL.dspTemperatureCelsius(t.value);
      const expectedS=settings.mode==='temp'?beforeDsp.value:plan.reference.dspDigits;
      const modelDigits=32768*plan.after.slice(51,55).reduce((sum,w,k)=>sum+CAL.fromQ(w,15)*normT**k,0);
-     const modelC=CAL.dspTemperatureCelsius(modelDigits);
+     const modelC=CAL.dspTemperatureCelsius(Math.round(modelDigits));
      const reading={elapsedMs:Date.now()-settlingStart,actualC,modelC,dspT:t.value,dspS:d.value,expectedS,statusT:t.status,statusS:d.status,adcT:rawT.value,adcS:rawS.value,normT,normS,pressureProof};
      readings.push(reading);
      const windowResult=window.ELMOS_TEMPERATURE_ONLY.temperatureVerificationWindow(readings,referenceC);
