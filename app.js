@@ -9879,10 +9879,20 @@ function createR5RecordVerifier(){
    if(count===0){
     const original=hasCurrentNvmBackup()?st.nvmBackup:null;
     const pressureCoupled=!!original&&window.ELMOS_TEMPERATURE_ONLY.pressureTemperatureCoupled(original);
-    let storedAfe=!!original&&sourceReady&&profile[14]===1&&CAL.PROFILE_REGS.every(([a,i])=>profile[a]===original[i]);
-    if(storedAfe&&actualSource==='bridge'){const raw=await readFreshDevTemperature(0x28,4);const A=ELMOS_TEMPERATURE_AFE;storedAfe=A.estimate({adc:raw.value,svdd:A.SUPPLIES[bridgeSupplyCode(profile[26])],afe0:profile[26],afe2:profile[30]}).valid&&Math.abs(raw.value)<32767;}
+    const storedAfe=!!original&&sourceReady&&profile[14]===1&&CAL.PROFILE_REGS.every(([a,i])=>profile[a]===original[i]);
+    // Runtime communication bits can differ from EEPROM. Match the same
+    // measurement-profile masks used by the NVM candidate, not all words.
+    const pressureProfileOK=!!original&&CAL.PROFILE_REGS.every(([a,i])=>{const mask=a===4?0x100c:a===26?0x00f0:a===30?0x0fff:0;return ((profile[a]^original[i])&~mask)===0;});
+    const coupledProfileOK=!pressureCoupled||[4,26,30].every((a,i)=>((profile[a]^original[[16,27,29][i]])&[0x100c,0x00f0,0x0fff][i])===0);
+    let reuseAfe=pressureProfileOK&&coupledProfileOK&&sourceReady&&(profile[4]&3)===2&&profile[14]===1;
+    let afeReason=reuseAfe?'':'Original-NVM, Druckprofil oder Temperaturquelle nicht bestätigt.';
+    if(reuseAfe&&actualSource==='bridge'){
+     const raw=await readFreshDevTemperature(0x28,4),A=ELMOS_TEMPERATURE_AFE;
+     reuseAfe=(profile[4]&0x100c)===0x1008&&Math.abs(raw.value)<32767&&A.estimate({adc:raw.value,svdd:A.SUPPLIES[bridgeSupplyCode(profile[26])],afe0:profile[26],afe2:profile[30]}).valid;
+     if(!reuseAfe)afeReason='Aktive Brücken-AFE, DSP-Modus oder ADC-Messbereich nicht gültig.';
+    }
     guard();if(await readCalibrationUid()!==uid||JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Sensor oder Messprofil geändert.');guard();
-    return {uid,profile,source:actualSource,channel:'ADC_T',sourceReady,storedAfe,pressureCoupled,pressureReady:(profile[4]&3)===2,period:profile[14]};
+    return {uid,profile,source:actualSource,channel:'ADC_T',sourceReady,storedAfe,reuseAfe,afeReason,pressureCoupled,pressureReady:(profile[4]&3)===2,period:profile[14]};
    }
    if(!sourceReady||source!=='auto'&&source!==actualSource)throw Error('Temperaturquelle im Chip: '+temperatureSourceLabels[actualSource]+'. Ausgewähltes Profil zuerst im RAM einstellen und prüfen.');
    if((profile[4]&3)!==2||(profile[4]&12)===0)throw Error('Druck- und Temperatur-ADC müssen bereits aktiv sein. Keine automatische RAM-Änderung in diesem Modus.');
