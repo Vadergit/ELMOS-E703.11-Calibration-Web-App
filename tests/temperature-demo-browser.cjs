@@ -6,8 +6,8 @@ const {chromium}=require('playwright');
  try{
   const page=await browser.newPage({viewport:{width:1280,height:800}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:8765/');
-  await page.setContent('<html><body data-app-version="demo-test"><div id="workspace"><div class="gw-shell"></div></div></body></html>');
+  await page.route('http://127.0.0.1:8765/demo-test-fixture',route=>route.fulfill({contentType:'text/html',body:'<html><body data-app-version="demo-test"><div id="workspace"><div class="gw-shell"></div></div></body></html>'}));
+  await page.goto('http://127.0.0.1:8765/demo-test-fixture');
   await page.evaluate(()=>{window.ELMOS_GUIDED_API={state:()=>({demo:true,chip:true})};});
   await page.addScriptTag({url:'http://127.0.0.1:8765/temperature-only.js'});
   await page.evaluate(()=>ELMOS_TEMPERATURE_ONLY.open(document.getElementById('workspace')));
