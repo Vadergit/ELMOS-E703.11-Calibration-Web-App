@@ -8184,7 +8184,9 @@ function createR5RecordVerifier(){
     if((await readReg(0x32))&0x0400)throw Error('DSP-Sättigung vor NVM-Schreiben.');
     if(tempProof.plan.pressureProof?.some(p=>p.extended)){
      const rawS=await readFreshDevTemperature(0x2A,2),rawT=await readFreshDevTemperature(0x28,4),dsp=await readFreshDevTemperature(0x30,8);
-     const normT=CAL.fromQ(modified[32],12)*rawT.value/32768+CAL.fromQ(modified[31],12);
+     const probe=tempProof.bridgeProbe;
+     if(probe&&Math.abs(rawT.value-probe.rawAdcT)>35)throw Error('Temperatur seit DSP-Verifikation verändert. NVM bleibt gesperrt.');
+     const normT=CAL.fromQ(modified[32],12)*(probe?probe.effectiveAdcT:rawT.value)/32768+CAL.fromQ(modified[31],12);
      const proof=window.ELMOS_TEMPERATURE_ONLY.pressureSampleEvidence(modified,{adcS:rawS.value,dspS:dsp.value,statusDSP:dsp.status},CAL,normT,true);
      if(!proof.ok||normT< -1||normT>32767/32768||(rawT.status&0x0400)!==0)throw Error('Erweiterter Druckzwischenwert vor NVM-Schreiben nicht erneut bestätigt.');
      if(await readCalibrationUid()!==id)throw Error('Temperatur-UID geändert.');
@@ -9816,7 +9818,37 @@ function createR5RecordVerifier(){
   }finally{st.calTask=false;if(resume&&same())startLive();renderStatus();}
  }
  // Standalone temperature characterization: no configuration or NVM writes.
- async function temperatureOnlyCapture(expected,count=9,source='auto'){
+ async function probeBridgeTemperatureInput(profile,original,guard,same){
+  if(!hasCurrentNvmBackup()||!CAL.sameNvmImage(original,st.nvmBackup)||nvmPendingWrite(st.uid?.hex)||hasUnresolvedNvmJournal()||st.nvmArmUnsafePort===st.port||st.iface!=='plc'||st.mode!=='usb'||!st.programmerConfirmed||!st.plcAddressVerified||!(st.adapterKind==='ssp3'||st.bridgeGenericRam&&st.bridgeUserNvm)||profile[14]!==1||(profile[4]&0x100c)!==0x1008||original.slice(35,51).some((w,i)=>w!==0&&i%4!==0))throw Error('DSP-Eingangsmessung benötigt bestätigten Brückenmodus, kontinuierliche Messung und Druckabgleich ohne Temperaturkopplung.');
+  const uid=st.uid.hex,addresses=[0x6C,0x6E,0x94,0x96,0x98,0x9A],indices=[31,32,51,52,53,54];
+  const saved=await readRegisterList(addresses);
+  if(saved.some((v,i)=>v!==original[indices[i]]))throw Error('Temperatur-DSP vor Referenzmessung nicht identisch mit Original-NVM.');
+  if(await readReg(0x66)!==original[11]||await readReg(0x68)!==original[12])throw Error('Werkstrimm der Shunt-Kompensation nicht bestätigt.');
+  const oldScope=st.ramWriteScope,oldWriting=st.writing,stages=[];let dirty=false;
+  const check=async()=>{await guard();if(await readCalibrationUid()!==uid||!same())throw Error('Sensor bei DSP-Eingangsmessung gewechselt.');};
+  st.ramWriteScope='calibration';st.writing=true;
+  try{
+   await check();await ramGrant();
+   for(const factor of [1,0.5]){
+    const target=[0,Math.round(factor*4096),0,0x4000,0,0];
+    for(let i=0;i<addresses.length;i++){await check();if(await readReg(addresses[i])!==target[i]){dirty=true;await maintWrite(addresses[i],target[i]);}if(await readReg(addresses[i])!==target[i])throw Error('DSP-Referenzregister Rücklesen fehlgeschlagen.');}
+    await sleep(600);
+    const samples=[];
+    for(let i=0;i<7;i++){await check();const raw=await readFreshDevTemperature(0x28,4),tc=P.sign16(await readReg(0x26)),dsp=await readFreshDevTemperature(0x2E,16);samples.push({adcT:raw.value,adcTC:tc,dspT:dsp.value,statusDSP:dsp.status});if(i<6)await sleep(100);}
+    stages.push({factor,samples});
+   }
+   await check();
+   const proof=window.ELMOS_TEMPERATURE_ONLY.bridgeInputEvidence(stages);
+   if(!proof.ok)throw Error(proof.reason);
+   return proof;
+  }finally{
+   try{
+    if(dirty){if(!same()||await readCalibrationUid()!==uid||!same())throw Error('Sensoridentität für RAM-Rücksetzung nicht bestätigt.');await ramGrant();for(let i=0;i<addresses.length;i++){if(!same()||await readCalibrationUid()!==uid)throw Error('Sensor bei RAM-Rücksetzung gewechselt.');if(await readReg(addresses[i])!==saved[i])await maintWrite(addresses[i],saved[i]);if(await readReg(addresses[i])!==saved[i])throw Error('DSP-Originalregister Rücklesen fehlgeschlagen.');}}
+   }catch(e){markSensorUnavailable('DSP-Referenzmessung: RAM-Rücksetzung nicht bestätigt: '+e.message);throw e;}
+   finally{try{if(same())await ramLock();}finally{st.ramWriteScope=oldScope;st.writing=oldWriting;}}
+  }
+ }
+ async function temperatureOnlyCapture(expected,count=9,source='auto',compensatedInput=false){
   if(!['auto','internal','bridge','external'].includes(source))throw Error('Ungültige Temperaturquelle.');
   if(!Number.isInteger(count)||(count!==0&&count<3)||count>21)throw Error('Ungültige Samplezahl.');
   if(demoEnabled||!st.port||!st.chip||!st.uid?.hex||st.closing||st.calTask||st.writing||st.nvmWorking||st.afeWriteActive||st.powerCycleRunning||st.reinitRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.testLogging||st.calpoints.length||st.calStaged||window.ELMOS_ARCHIVE?.active)throw Error('Freier, erkannter Sensor erforderlich; laufenden Abgleich zuerst abschliessen.');
@@ -9872,6 +9904,7 @@ function createR5RecordVerifier(){
    const spread=k=>Math.max(...samples.map(p=>p[k]))-Math.min(...samples.map(p=>p[k]));
    const point={uid,profile,source:actualSource,channel:'ADC_T',internalChannel:chipTemperatureChannel(profile[30],profile[4]),adcS:median('s'),adcT:median('t'),adcTC:median('tc'),spreadS:spread('s'),spreadT:spread('t'),samples,at:new Date().toISOString()};
    if(hasCurrentNvmBackup())point.pressureProof=window.ELMOS_TEMPERATURE_ONLY.pressurePointEvidence(st.nvmBackup,point,CAL);
+   if(actualSource==='bridge'&&compensatedInput){if(!hasCurrentNvmBackup())throw Error('Original-NVM fehlt.');point.bridgeInput=await probeBridgeTemperatureInput(profile,st.nvmBackup.slice(),guard,same);if(Math.abs(point.bridgeInput.rawAdcT-point.adcT)>35)throw Error('Temperatur während Eingangsmessung verändert. Messpunkt erneut aufnehmen.');}
    return point;
   }finally{st.calTask=false;renderStatus();if(resume&&same())startLive();}
  }
@@ -10031,11 +10064,12 @@ function createR5RecordVerifier(){
     const beforeRaw=await readFreshDevTemperature(0x2A,2);
     const baselinePressure=window.ELMOS_TEMPERATURE_ONLY.pressureSampleEvidence(before,{adcS:beforeRaw.value,dspS:beforeDsp.value,statusDSP:beforeDsp.status},CAL);
     if(!baselinePressure.ok)throw Error('Druck-DSP vor Temperaturkorrektur nicht bestätigt: '+baselinePressure.reason);
+    const bridgeProbe=identity.source==='bridge'?await probeBridgeTemperatureInput(profile,before,guard,same):null;
     await ramGrant();
     for(let i=0;i<CAL_REGS.length;i++){await guard();if(saved[i]!==plan.after[31+i]){dirty=true;await maintWrite(CAL_REGS[i],plan.after[31+i]);}if(await readReg(CAL_REGS[i])!==plan.after[31+i])throw Error('DSP-RAM-Rücklesen fehlgeschlagen.');}
     await sleep(300);
     const readings=[];
-    temperatureDiagnostic={uid,referenceC,profile,original:before.slice(),target:plan.after.slice(),readings,startedAt:new Date().toISOString(),reason:null};
+    temperatureDiagnostic={uid,referenceC,profile,bridgeProbe,original:before.slice(),target:plan.after.slice(),readings,startedAt:new Date().toISOString(),reason:null};
     const settlingStart=Date.now(),settlingTimeout=20000;
     let stable=false;
     for(let i=0;i<100&&Date.now()-settlingStart<settlingTimeout;i++){
@@ -10043,7 +10077,8 @@ function createR5RecordVerifier(){
      const t=await readFreshDevTemperature(0x2E,0x10),d=await readFreshDevTemperature(0x30,8);
      if((t.status|d.status)&0x0400||[t.value,d.value].some(v=>v<=-32768||v>=32767))throw Error('DSP-Sättigung bei Nachmessung.');
      const rawT=await readFreshDevTemperature(0x28,4),rawS=await readFreshDevTemperature(0x2A,2);
-     const normT=CAL.fromQ(plan.after[32],12)*rawT.value/32768+CAL.fromQ(plan.after[31],12);
+     const effectiveAdcT=bridgeProbe?bridgeProbe.effectiveAdcT:rawT.value;
+     const normT=CAL.fromQ(plan.after[32],12)*effectiveAdcT/32768+CAL.fromQ(plan.after[31],12);
      const normS=CAL.fromQ(plan.after[34],12)*rawS.value/32768+CAL.fromQ(plan.after[33],12);
      if([rawT.value,rawS.value].some(v=>v<=-32768||v>=32767)||!Number.isFinite(normT)||normT< -1||normT>32767/32768)throw Error('ADC/Temperatur-Normalisierung am Prüfpunkt ausserhalb des gültigen Bereichs. NVM bleibt gesperrt.');
      const pressureProof=window.ELMOS_TEMPERATURE_ONLY.pressureSampleEvidence(plan.after,{adcS:rawS.value,dspS:d.value,statusDSP:d.status},CAL,normT,true);
@@ -10053,7 +10088,7 @@ function createR5RecordVerifier(){
      const expectedS=settings.mode==='temp'?beforeDsp.value:plan.reference.dspDigits;
      const modelDigits=32768*plan.after.slice(51,55).reduce((sum,w,k)=>sum+CAL.fromQ(w,15)*normT**k,0);
      const modelC=CAL.dspTemperatureCelsius(Math.round(modelDigits));
-     const reading={elapsedMs:Date.now()-settlingStart,actualC,modelC,dspT:t.value,dspS:d.value,expectedS,statusT:t.status,statusS:d.status,adcT:rawT.value,adcS:rawS.value,normT,normS,pressureProof};
+     const reading={elapsedMs:Date.now()-settlingStart,actualC,modelC:bridgeProbe&&Math.abs(rawT.value-bridgeProbe.rawAdcT)>35?null:modelC,effectiveAdcT,dspT:t.value,dspS:d.value,expectedS,statusT:t.status,statusS:d.status,adcT:rawT.value,adcS:rawS.value,normT,normS,pressureProof};
      readings.push(reading);
      const windowResult=window.ELMOS_TEMPERATURE_ONLY.temperatureVerificationWindow(readings,referenceC);
      temperatureDiagnostic.window=windowResult;
@@ -10066,7 +10101,7 @@ function createR5RecordVerifier(){
      throw Error('DSP-Prüfung nach Stabilisierung nicht bestanden: Temperatur '+(last?.actualC?.toFixed(2)??'—')+' °C, ADC-Modell '+(last?.modelC?.toFixed(2)??'—')+' °C, Referenz '+referenceC.toFixed(2)+' °C, DSP_S '+(last?.dspS??'—')+' / '+(last?Math.round(last.expectedS):'—')+'. Referenz und Temperaturgleichgewicht prüfen; Diagnose-JSON exportieren.');
     }
     await guard();if(JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Messprofil verändert.');
-    const proof={port,session,uid,profile,plan,readings:readings.slice(-5),referenceC,extrapolation,at:Date.now(),saved,settings:structuredClone(settings),points:structuredClone(points)};
+    const proof={port,session,uid,profile,plan,bridgeProbe,readings:readings.slice(-5),referenceC,extrapolation,at:Date.now(),saved,settings:structuredClone(settings),points:structuredClone(points)};
     temperatureNvmProof=proof;return {uid,readings:proof.readings,settling:temperatureDiagnostic,referenceC,extrapolation,changes:plan.changes,stats:plan.stats,original:before.slice(),nvmBlock:temperatureNvmStartupBlock()};
    }catch(e){
     if(temperatureDiagnostic){temperatureDiagnostic.reason=e.message;e.temperatureDiagnostic=temperatureDiagnostic;}
