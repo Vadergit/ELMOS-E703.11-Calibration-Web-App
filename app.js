@@ -9872,9 +9872,69 @@ function createR5RecordVerifier(){
   if(st.psscRamRecovery||st.coldStartAfeRestored)return 'Temporäre Recovery aktiv. Vor dauerhaftem Speichern ist ein bestätigter normaler Sensorstart erforderlich.';
   if(st.adapterKind==='bridge'&&!bridgeColdStartVerified())return 'Vor dauerhaftem Speichern ist ein bestätigter Sensor-Kaltstart erforderlich.';
   if(!hasCurrentNvmBackup()||!CAL.oneWireStartupStatus(st.nvmBackup).ok)return 'Original-NVM oder One-Wire-Startprofil nicht bestätigt.';
+  if(st.bridgeColdStart?.first===true&&bridgeColdStartVerified())return 'Erstabgleich benötigt einen vollständigen Druck-/Temperaturabgleich.';
+  if(CAL.oneWireStartupStatus(st.nvmBackup).requiresCookie&&!psscRecoveryProven()&&!bridgeColdStartVerified())return 'Bestätigter Kaltstartnachweis fehlt.';
   return '';
  }
+ // Temperature measurements must not be collected on a session that is
+ // already known to be ineligible for permanent storage.
+ async function prepareTemperatureNvmStart(uid,onProgress,expectedOriginal=null){
+  if(!window.ELMOS_TEMPERATURE_ONLY?.active?.()||!uid||st.uid?.hex!==uid||!st.chip||st.mode!=='usb'||st.iface!=='plc'||!st.programmerConfirmed||!st.plcAddressVerified||!(st.adapterKind==='ssp3'||st.bridgeUserNvm&&st.bridgeGenericRam&&st.bridgeCalibrationNvm)||!nvmTransportSupported())throw Error('Bestätigte NVM-fähige USB-/One-Wire-Verbindung erforderlich.');
+  if(st.calTask||st.writing||st.nvmWorking||st.closing||hasUnresolvedNvmJournal()||nvmPendingWrite(uid)||st.nvmArmUnsafePort===st.port||st.calpoints.length||st.calStaged||window.ELMOS_ARCHIVE?.active)throw Error('Anderer Chipvorgang oder ungeklärter NVM-Schreibzustand. Kein Neustart.');
+  const port=st.port,session=st.sessionIndex;
+  const guard=async()=>{if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip||st.closing||st.sensorLost||await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Sensor/Verbindung geändert.');};
+  onProgress?.('Original-NVM und Startfreigabe prüfen …');
+  if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
+  await guard();
+  if(!hasCurrentNvmBackup())throw Error('Original-NVM nicht bestätigt.');
+  const original=st.nvmBackup.slice();
+  if(expectedOriginal&&!CAL.sameNvmImage(original,expectedOriginal))throw Error('Original-NVM seit Messreihe verändert. Messpunkte bleiben erhalten; kein Schreiben.');
+  if(!CAL.oneWireStartupStatus(original).ok)throw Error('One-Wire-Startprofil nicht sicher. Kein Neustart und kein NVM-Schreiben.');
+  if(!temperatureNvmStartupBlock())return {uid,original};
+  if(st.temperatureBaseline||temperatureNvmProof||temperatureOnlyOriginal)throw Error('Temporäres Temperaturprofil zuerst kontrolliert zurücksetzen.');
+  if(st.adapterKind==='bridge'&&!st.sensorPowerEnabled)throw Error('Für den bestätigten Kaltstart die schaltbare Sensorversorgung am Programmer aktivieren. Messreihe bleibt erhalten.');
+  if(st.adapterKind==='ssp3'&&!$('plcPowerConfirm').checked){
+   if(!window.confirm('Wird dieser Sensor ausschliesslich über die schaltbare SSP3-VSUPPLY versorgt? Für den Temperaturabgleich ist ein echter Kaltstart erforderlich.'))throw Error('Sensorversorgung nicht bestätigt. Kein Neustart.');
+   $('plcPowerConfirm').checked=true;
+  }
+  const path=st.adapterKind==='bridge'?'bridge-power':'ssp3-power';
+  const priorPause=st.manualLivePause;st.manualLivePause=true;stopLive();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   await guard();
+   onProgress?.('Sensor kontrolliert neu starten …');
+   await reinitializeSensor({newCalibrationStart:path});
+   await guard();
+   if(!newCalibrationRestartProven(path,{port,session,uid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart}))throw Error('Normaler Sensorstart nicht bestätigt. NVM bleibt gesperrt.');
+   onProgress?.('Original-NVM nach Neustart erneut lesen …');
+   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup()||!CAL.sameNvmImage(original,st.nvmBackup))throw Error('Original-NVM nach Neustart nicht unverändert bestätigt.');
+   await guard();
+   const block=temperatureNvmStartupBlock();if(block)throw Error(block);
+   return {uid,original};
+  }finally{st.manualLivePause=priorPause;renderStatus();if(!priorPause&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.closing)startLive();}
+ }
  window.ELMOS_TEMPERATURE_ONLY_SOURCE=Object.freeze({
+  prepareStart:prepareTemperatureNvmStart,
+  retryStart:async(identity,points,settings,referenceC,original,autoAfe,onProgress)=>{
+   if(!identity?.uid||!Array.isArray(original)||original.length!==64||!Array.isArray(points)||points.length<2)throw Error('Messreihe oder Original-NVM fehlt.');
+   if(st.uid?.hex!==identity.uid||nvmPendingWrite(identity.uid)||hasUnresolvedNvmJournal()||st.nvmArmUnsafePort===st.port)throw Error('Sensoridentität oder NVM-Schreibzustand nicht bestätigt. Kein Neustart.');
+   const api=window.ELMOS_TEMPERATURE_ONLY_SOURCE;
+   onProgress?.('Geprüftes RAM-Profil kontrolliert zurücksetzen …');
+   await api.restore();
+   await prepareTemperatureNvmStart(identity.uid,onProgress,original);
+   let current=await api.inspect();
+   if(JSON.stringify(current.profile)!==JSON.stringify(identity.profile)&&identity.source==='bridge'){
+    const code=autoAfe?.measurement?.code;
+    if(autoAfe?.uid!==identity.uid||!Number.isInteger(code)||code<0||code>15||JSON.stringify(autoAfe.profile)!==JSON.stringify(identity.profile))throw Error('Ursprüngliche RPGA-Stufe nicht eindeutig. Messreihe bleibt erhalten.');
+    onProgress?.('Ursprüngliche RPGA-Stufe wiederherstellen (keine neue Auto-AFE-Suche) …');
+    temperatureOnlyOriginal=current;
+    await configureHardwareTemperature({source:'bridge',svddCode:bridgeSupplyCode(current.profile[26]),minTemp:settings.min,maxTemp:settings.max},code,referenceC,onProgress,true);
+    current=await api.inspect();
+   }
+   if(current.uid!==identity.uid||JSON.stringify(current.profile)!==JSON.stringify(identity.profile))throw Error('Messprofil nach Neustart nicht identisch. Keine Übernahme alter Messpunkte in ein anderes Profil.');
+   onProgress?.('DSP am unveränderten Prüfpunkt erneut prüfen …');
+   return api.verifyNvm(identity,points,settings,referenceC);
+  },
   inspect:()=>temperatureOnlyCapture(null,0),
   nvmReview:async(identity)=>{
    if(!identity?.uid||!identity.profile||demoEnabled)throw Error('Reale Messreihe mit bestätigter UID erforderlich.');
@@ -9943,7 +10003,7 @@ function createR5RecordVerifier(){
     }
     await guard();if(JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Messprofil verändert.');
     const proof={port,session,uid,profile,plan,readings,referenceC,extrapolation,at:Date.now(),saved,settings:structuredClone(settings),points:structuredClone(points)};
-    temperatureNvmProof=proof;return {uid,readings,referenceC,extrapolation,changes:plan.changes,stats:plan.stats,nvmBlock:temperatureNvmStartupBlock()};
+    temperatureNvmProof=proof;return {uid,readings,referenceC,extrapolation,changes:plan.changes,stats:plan.stats,original:before.slice(),nvmBlock:temperatureNvmStartupBlock()};
    }catch(e){
     if(dirty&&saved&&same()){
      try{await guard();await ramGrant();for(let i=0;i<CAL_REGS.length;i++){if(await readReg(CAL_REGS[i])!==saved[i])await maintWrite(CAL_REGS[i],saved[i]);if(await readReg(CAL_REGS[i])!==saved[i])throw Error('DSP-Rücksetzung nicht bestätigt.');}}
