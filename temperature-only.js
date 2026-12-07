@@ -33,6 +33,32 @@ function makeTargets(min,max,count,cycle,order){
  return (cycle==='cool'?up.slice().reverse():cycle==='both'?up.concat(up.slice(0,-1).reverse()):up).map((target,i)=>({id:i,target,direction:cycle==='cool'||cycle==='both'&&i>=count?'Abkühlen':'Aufheizen'}));
 }
 // Use the planned setpoint as a real editable reference value, not a placeholder.
+// The chip may evaluate an extended pressure intermediate, despite the
+// nominal Q0.15 description. Permit this only for a confirmed linear
+// pressure path (optionally with TK0), verified against real DSP samples.
+// Never alter S_O/S_F/S4 or accept actual saturation.
+function pressureSampleEvidence(words,sample,CAL,normT=0,allowTk0=false){
+ const normS=CAL.fromQ(words[34],12)*sample.adcS/32768+CAL.fromQ(words[33],12);
+ const extended=normS< -1||normS>32767/32768;
+ const healthy=Number.isInteger(sample.adcS)&&sample.adcS> -32768&&sample.adcS<32767&&Number.isInteger(sample.dspS)&&sample.dspS> -32768&&sample.dspS<32767&&Number.isInteger(sample.statusDSP)&&(sample.statusDSP&8)!==0&&(sample.statusDSP&0x0400)===0&&Number.isFinite(normS);
+ if(!healthy)return {ok:false,extended,normS,reason:'ADC/DSP-Sättigung oder frischer DSP-Wert fehlt.'};
+ if(!extended)return {ok:true,extended,normS};
+ const linear=(words[16]&3)===2&&!(words[16]&0x4000)&&words[34]!==0&&words[39]!==0&&words.slice(35,51).every((w,i)=>w===0||i===0||i===4||(allowTk0&&i>=1&&i<=3));
+ if(!linear||!Number.isFinite(normT))return {ok:false,extended,normS,reason:'Erweiterter Zwischenwert nur bei linearem Druckabgleich ohne DSP-Nachskalierung nachweisbar.'};
+ const offset=CAL.fromQ(words[35],15)*32768+(allowTk0?words.slice(36,39).reduce((sum,w,i)=>sum+CAL.fromQ(w,15)*32768*normT**(i+1),0):0);
+ const gain=CAL.fromQ(words[39],15)*32768;
+ const predicted=offset+gain*normS,clipped=offset+gain*Math.min(32767/32768,Math.max(-1,normS));
+ const error=Math.abs(sample.dspS-predicted),clippedError=Math.abs(sample.dspS-clipped);
+ const ok=Number.isFinite(predicted)&&predicted> -32768&&predicted<32767&&error<=100&&clippedError>100&&Math.abs(predicted-clipped)>200;
+ return {ok,extended,normS,predicted,clipped,error,clippedError,reason:ok?'Erweiterter Druckzwischenwert durch DSP bestätigt.':'Erweiterter Druckzwischenwert nicht eindeutig am DSP bestätigt.'};
+}
+function pressurePointEvidence(words,point,CAL){
+ const normS=CAL.fromQ(words[34],12)*point.adcS/32768+CAL.fromQ(words[33],12);
+ if(normS>=-1&&normS<=32767/32768)return {ok:true,extended:false,normS};
+ const samples=Array.isArray(point.samples)?point.samples:[];
+ const evidence=samples.map(s=>pressureSampleEvidence(words,{adcS:s.s,dspS:s.dspS,statusDSP:s.statusDSP},CAL));
+ return {ok:samples.length>=3&&evidence.every(e=>e.ok&&e.extended),extended:true,normS,evidence};
+}
 // Build a review-only, quantized EEPROM candidate. Never grant a write.
 function nvmCandidate(original,profile,points,settings,CAL){
  const validWord=w=>Number.isInteger(w)&&w>=0&&w<=65535;
@@ -69,7 +95,8 @@ function nvmCandidate(original,profile,points,settings,CAL){
  const ts=points.map(normalizedT),ss=points.map(normalizedS);
  if(after[32]===0||Math.max(...ts)-Math.min(...ts)<1e-9)throw Error('Temperatur-Normalisierung: T_F oder ADC_T-Hub fehlt.');
  if(ts.some(v=>v< -1||v>32767/32768))throw Error('Temperatur-Normalisierung übersteuert: T_O='+f(after[31],12).toFixed(5)+', T_F='+f(after[32],12).toFixed(5)+', norm_T='+Math.min(...ts).toFixed(5)+' bis '+Math.max(...ts).toFixed(5)+'. Bestehende temperaturabhängige Druckkoeffizienten schützen; vollständigen Abgleich prüfen.');
- if(ss.some(v=>v< -1||v>32767/32768))throw Error('Druck-Normalisierung übersteuert: S_O='+f(original[33],12).toFixed(5)+', S_F='+f(original[34],12).toFixed(5)+', norm_S='+Math.min(...ss).toFixed(5)+' bis '+Math.max(...ss).toFixed(5)+'. Druck-AFE und ursprüngliches NVM prüfen.');
+ const pressureProof=points.map(p=>pressurePointEvidence(original,p,CAL));
+ if(pressureProof.some(p=>!p.ok))throw Error('Druck-Normalisierung ausserhalb Q0.15 ohne eindeutigen, sättigungsfreien DSP-Nachweis. Bestehenden Druckabgleich nicht verändern. Messpunkte mit frischem DSP_S erneut aufnehmen.');
  const rows=ts.map(v=>Array.from({length:settings.order+1},(_,i)=>v**i));
  const evalPoly=(words,s,t)=>words.reduce((sum,w,i)=>sum+f(w,15)*s**Math.floor(i/4)*t**(i%4),0)*32768;
  const base=original.slice(35,51);
@@ -91,10 +118,10 @@ function nvmCandidate(original,profile,points,settings,CAL){
  const permitted=new Set([63,...(hasT?[16,27,29,31,32,51,52,53,54]:[]),...(hasZero?[35,36,37,38]:[])]);
  const changes=after.flatMap((w,i)=>w===original[i]?[]:[{index:i,address:i*2,from:original[i],to:w}]);
  if(changes.some(c=>!permitted.has(c.index))||CAL.crc8(after)!==(after[15]>>>8))throw Error('Unzulässige Änderung im NVM-Zielplan.');
- return {schema:'temperature-nvm-review-v1',reviewOnly:true,writeAuthorized:false,source,changedSource,pressureCoupled,mode:settings.mode,before:original.slice(),after,changes,reference:{temperature:points[anchor].temperature,dspDigits:beforeS[anchor]},stats:{maxTemperatureErrorC:tempErrors.length?Math.max(...tempErrors.map(Math.abs)):null,maxPressureDriftDigits:pressureErrors.length?Math.max(...pressureErrors.map(Math.abs)):null},notice:'Nur rechnerischer Zielplan. Druck-DSP-Anker bei konstantem Referenzdruck; kein Nachweis des absoluten Nullpunkts oder TKE. Unabhängiger DSP-RAM-Test und Druckprüfung vor NVM-Schreibfreigabe zwingend.'};
+ return {schema:'temperature-nvm-review-v1',reviewOnly:true,writeAuthorized:false,source,changedSource,pressureCoupled,pressureProof,mode:settings.mode,before:original.slice(),after,changes,reference:{temperature:points[anchor].temperature,dspDigits:beforeS[anchor]},stats:{maxTemperatureErrorC:tempErrors.length?Math.max(...tempErrors.map(Math.abs)):null,maxPressureDriftDigits:pressureErrors.length?Math.max(...pressureErrors.map(Math.abs)):null},notice:'Nur rechnerischer Zielplan. Druck-DSP-Anker bei konstantem Referenzdruck; kein Nachweis des absoluten Nullpunkts oder TKE. Unabhängiger DSP-RAM-Test und Druckprüfung vor NVM-Schreibfreigabe zwingend.'};
 }
 function referenceValue(target,record,draft){return draft??record?.temperature??target.target;}
-if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,nvmCandidate};
+if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,nvmCandidate,pressureSampleEvidence,pressurePointEvidence};
 if(!root?.document)return;
 const doc=root.document,$=id=>doc.getElementById(id);
 const sourceNames={auto:'Aktive Quelle des Sensors',internal:'Interne Chipdiode',bridge:'Brückenwiderstand / PTC',external:'Externer Sensor am EOC-Pin'};
@@ -344,7 +371,7 @@ async function capture(){
  busy=true;sync();status('UID, Messprofil und '+settings.samples+' frische ADC-Messungen werden geprüft …');
  try{const p=await root.ELMOS_TEMPERATURE_ONLY_CAPTURE(identity||sourceProof,settings.samples,settings.source);
  if(p.uid!==s.uid)throw Error('Sensor gewechselt.');
- if(settings.mode!=='zero'&&pressureEvidence.after?.uid===p.uid){const d=pressureEvidence.after,normS=d.sF*p.adcS/32768+d.sO;if(normS< -1||normS>32767/32768){pressureEvidence.failedPoint={...p,temperature:t,normS};throw Error('Druck-Normalisierung am Messpunkt ausserhalb Q0.15 ('+normS.toFixed(5)+'). Referenzdruck und Druckabgleich prüfen.');}}
+ if(settings.mode!=='zero'&&pressureEvidence.after?.uid===p.uid){const proof=p.pressureProof;if(!proof?.ok){pressureEvidence.failedPoint={...p,temperature:t};throw Error('Druck-Normalisierung am Messpunkt nicht durch sättigungsfreie DSP-Messung bestätigt. Referenzdruck und Druckabgleich prüfen.');}}
  if(p.spreadS>settings.spreadS||p.spreadT>settings.spreadT)throw Error('ADC-Streuung S/T '+p.spreadS+'/'+p.spreadT+' Digits über Grenzwert. Stabilisierung abwarten und wiederholen.');
  nvmReview=null;verifyRefDraft=null;identity=identity||{uid:p.uid,profile:p.profile,source:p.source,channel:p.channel};points[index]={...p,temperature:t,target:target.target,direction:target.direction};exported=false;
  status('Messpunkt '+(index+1)+' gespeichert.');stable=false;reference=t;
@@ -354,5 +381,5 @@ async function capture(){
  }catch(e){lastFailure={stage:'Messpunkt',message:String(e.message||e),referenceC:t,at:new Date().toISOString()};status('Messpunkt nicht übernommen: '+String(e.message||e))}
  finally{busy=false;render()}
 }
-root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean),buildNvmCandidate:nvmCandidate};
+root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean),buildNvmCandidate:nvmCandidate,pressureSampleEvidence,pressurePointEvidence};
 })(typeof window==='undefined'?null:window);
