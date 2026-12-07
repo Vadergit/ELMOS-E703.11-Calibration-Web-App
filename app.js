@@ -1895,7 +1895,7 @@ if(typeof document!=='undefined') (function UI(){
  function dspRecoverySettings(){
   const count=verificationRequiredCount();
   return {count,tolerance:Number($('calVerifyTolerance').value),pmin:Number($('pmin').value),pmax:Number($('pmax').value),
-   limit:st.calfit?.outputLimit??Number($('calDspLimit').value),temperatureCheck:!!devPtcFit(),tempTolerance:Number($('devTemperatureTolerance')?.value??2),
+   limit:st.calfit?.outputLimit??Number($('calDspLimit').value),...($('calFitMode').value==='fixed-tke'?{tkePercentPerK:currentProductTke()}:{}),temperatureCheck:!!devPtcFit(),tempTolerance:Number($('devTemperatureTolerance')?.value??2),
    refs:verificationRows().slice(0,count).map(row=>Array.from(row.querySelectorAll('input')).map(el=>el.valueAsNumber))};
  }
  function dspEvidenceCurrent(){
@@ -2189,6 +2189,10 @@ if(typeof document!=='undefined') (function UI(){
    if(st.calpoints.length)throw Error('Aktive Messpunkte zuerst ausdrücklich verwerfen.');
    const uid=st.uid?.hex,draft=storedCalibrationCheckpoint(uid);
    if(!draft)throw Error('Kein Entwurf für den verbundenen Chip.');
+   if(draft.reference?.calFitMode==='fixed-tke'){
+    if(!draft.uiSettings?.productTke||$('calFitMode').value!=='fixed-tke')throw Error('Gesicherten TK E und Temperaturmodell zuerst auswählen.');
+    setProductTke(draft.uiSettings.productTke.tkePercentPerK,draft.uiSettings.productTke.tkeUnit);
+   }
    if(nvmSessionBetaSupported()){
     if(nvmPendingWrite(uid))throw Error('NVM-Schreibzustand zuerst lesend klären. Entwurf bleibt erhalten.');
     if(!CAL.checkpointMatches(draft,{uid,words:draft.words,ram:draft.ram,gains:draft.gains,reference:calibrationReferenceSnapshot()})||!draft.points.every(p=>capturedReferenceMatches(p)&&p.temperatureSource===pointTemperatureSource()))throw Error('Gesicherter Messplan oder Temperaturquelle stimmen nicht mit den aktuellen Einstellungen überein. Entwurf bleibt erhalten.');
@@ -2371,10 +2375,22 @@ if(typeof document!=='undefined') (function UI(){
   const n=Number($('calVerifyCount').value);
   return Number.isInteger(n)&&n>=1&&n<=10?n:Infinity;
  }
+ function currentProductTke(){
+  try{return CAL.tkeToPercent($('calTkeValue').value,$('calTkeUnit').value)}catch(_){return NaN;}
+ }
+ function productTkeSettings(){
+  return $('calFitMode').value==='fixed-tke'?{tkePercentPerK:CAL.tkeToPercent($('calTkeValue').value,$('calTkeUnit').value),tkeUnit:$('calTkeUnit').value}:{};
+ }
+ function setProductTke(value,unit='%/K'){
+  const converted=CAL.tkeFromPercent(value,unit);
+  $('calTkeUnit').value=unit;$('calTkeUnit').dataset.previous=unit;
+  $('calTkeValue').value=String(converted);$('calTkeValue').dataset.accepted=String(converted);
+ }
  function coefficientSettingsCurrent(){
   return !!st.calfit&&Number($('calDspLimit').value)===st.calfit.outputLimit&&
    Number($('calSOrder').value)===st.calfit.orderS&&Number($('calTOrder').value)===st.calfit.orderT&&
-    $('calFitMode').value===(st.calfit.fitMode||'full')
+    $('calFitMode').value===(st.calfit.fitMode||'full')&&
+    (st.calfit.fitMode!=='fixed-tke'||currentProductTke()===st.calfit.tkePercentPerK)
  }
  function verificationComplete(){
   const count=verificationRequiredCount();
@@ -2915,6 +2931,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function renderFlowState(){
   if(!expert||!uiReady)return; // initial UI rendering must not use incomplete module APIs
+  for(const id of ['calTkeValue','calTkeUnit'])$(id).disabled=!!(st.calTask||st.writing||st.nvmWorking||st.nvmDone);
   syncNvmUserIdFromBackup();
   const writeFeedback=$('nvmWriteStatus');
   if(!st.nvmDone&&['success','warn'].includes(writeFeedback?.dataset.state))clearNvmWriteFeedback();
@@ -6389,11 +6406,11 @@ function createR5RecordVerifier(){
    const orderS=Number($('calSOrder').value),orderT=Number($('calTOrder').value),outputLimit=Number($('calDspLimit').value);
    if(!Number.isInteger(outputLimit)||outputLimit<1000||outputLimit>32000)throw Error('DSP-Endwert muss zwischen 1’000 und 32’000 Digits liegen');
    const fitMode=$('calFitMode').value;
-   fitRequest={pmin,pmax,orderS,orderT,fitMode,outputLimit};
-    if(fitMode==='tk0'&&(orderS!==1||orderT!==1))throw Error('3-Punkte-TK0 benötigt linearen Druck UND Temperaturordnung 1. Temperaturordnung 0 würde die TK0-Messung ignorieren.');
-    const required=fitMode==='tk0'?3:(orderS+1)*(orderT+1);
+   fitRequest={pmin,pmax,orderS,orderT,fitMode,outputLimit,...productTkeSettings()};
+    if(['tk0','fixed-tke'].includes(fitMode)&&(orderS!==1||orderT!==1))throw Error('3-Punkte-TK0 benötigt linearen Druck UND Temperaturordnung 1. Temperaturordnung 0 würde die TK0-Messung ignorieren.');
+    const required=['tk0','fixed-tke'].includes(fitMode)?3:(orderS+1)*(orderT+1);
     if(st.calpoints.length<required)throw Error('Für diese Polynom- und Temperaturordnung sind mindestens '+required+' unabhängige Messpunkte nötig. Anzahl in Schritt 3 erhöhen.');
-   const options={pmin,pmax,orderS,orderT,fitMode,outputLimit};
+   const options={...fitRequest};
    const proof=!demoEnabled&&(ptcFit||extFit)?assertPreflightForFit():null;
    const words=ptcFit?devTemperatureWords():null;
    const factory=ptcFit?{afe2:words.afe2,cfgEn:demoEnabled?8:words.cfgEn,g01:demoEnabled?0:proof.words[11],g2off:demoEnabled?0:proof.words[12]}:null;
@@ -6409,7 +6426,7 @@ function createR5RecordVerifier(){
    if(extFit){solution.temperatureSource='external';if(!demoEnabled)solution.experimentalHardware=true;}
    solution.displayReference=Object.freeze({min:pmin,max:pmax,unit:pressureUnit(),
     selected:$('calUnit').value,customUnit:$('calUnitOther').value.trim()});
-   if(fitMode==='tk0'&&(solution.pressureOnly||solution.ignoredTemperaturePoints!==0||
+   if(['tk0','fixed-tke'].includes(fitMode)&&(solution.pressureOnly||solution.ignoredTemperaturePoints!==0||
        solution.points!==st.calpoints.length||!Array.isArray(solution.registers.tcoeffs)))
     throw Error('TK0-Berechnung unvollständig: alle gemessenen Druck-/Temperaturpunkte müssen berücksichtigt werden.');
     // Any new DSP fit invalidates a previous analogue output proposal:
@@ -6419,7 +6436,7 @@ function createR5RecordVerifier(){
     if(window.ELMOS_ARCHIVE?.active)guidedFitArchivePromise=window.ELMOS_ARCHIVE.event('coefficient_fit',{solution,AFE:{...st.staged}}).then(()=>true).catch(e=>{show('calFitMsg','Archivfehler: '+e.message,'error');return false});
    const r=solution.registers;
    $('calCoeffList').textContent='S_O 0x'+h(r.so,2)+' (Q3.12)  S_F 0x'+h(r.sf,2)+' (Q3.12)\n'+r.coeffs.map((x,i)=>'S'+String(i).padEnd(2)+' 0x'+h(x,2)+'    '+CAL.fromQ(x,15).toFixed(7)).join('\n')+(r.tcoeffs?'\nT_O '+h(r.to,2)+' T_F '+h(r.tf,2)+'\n'+r.tcoeffs.map((x,i)=>'T'+i+': 0x'+h(x,2)).join('\n'):'\nTemperaturpfad bleibt unverändert.');
-   const note='DSP-Ziel ±'+fmt(solution.outputLimit)+' Digits (Reserve bis +32’767: '+fmt(32767-solution.outputLimit)+' Digits). Max. Fitfehler '+solution.stats.maxDigits.toFixed(2)+' Digits · RMS '+solution.stats.rmsDigits.toFixed(2)+' Digits.';
+   const note=(solution.tke?'Vorgegebener TK E: '+solution.tkePercentPerK+' %/K (nicht gemessen). ':'')+'DSP-Ziel ±'+fmt(solution.outputLimit)+' Digits (Reserve bis +32’767: '+fmt(32767-solution.outputLimit)+' Digits). Max. Fitfehler '+solution.stats.maxDigits.toFixed(2)+' Digits · RMS '+solution.stats.rmsDigits.toFixed(2)+' Digits.';
    const noTk=solution.pressureOnly&&solution.ignoredTemperaturePoints>0;
    const scope=noTk?' OHNE TK-Kompensation: Nur '+solution.points+' von '+solution.recordedPoints+' Messpunkten bei '+solution.referenceTemperature+' °C wurden für den Druckfit verwendet. Der Temperatureinfluss ist NICHT kompensiert oder als null nachgewiesen; bisherige T-Register bleiben unverändert.':'';
    const tightHeadroom=solution.outputLimit>=31000;
@@ -8555,7 +8572,8 @@ function createR5RecordVerifier(){
   finally{select.disabled=false;temperatureSwitchBusy=false;}
  },true);
  function alignTk0Ui(){
-  const active=$('calFitMode').value==='tk0';
+  const active=['tk0','fixed-tke'].includes($('calFitMode').value);
+  $('calTkeFields').hidden=$('calFitMode').value!=='fixed-tke';
   for(const id of ['calSOrder','calTOrder']){
    for(const option of $(id).options)option.disabled=active&&option.value!=='1';
   }
@@ -8568,6 +8586,28 @@ function createR5RecordVerifier(){
  });
 
  alignTk0Ui();
+ $('calTkeUnit').dataset.previous=$('calTkeUnit').value;
+ $('calTkeValue').dataset.accepted=$('calTkeValue').value;
+ $('calTkeValue').addEventListener('change',()=>{
+  const input=$('calTkeValue');
+  if(st.calTask||st.writing||st.nvmWorking||st.nvmDone){input.value=input.dataset.accepted||'';return;}
+  input.dataset.accepted=input.value;
+  if($('calFitMode').value!=='fixed-tke')return;
+  invalidateCalculation('TK E geändert. Messpunkte bleiben erhalten. DSP neu berechnen, RAM rücklesen und erneut nachprüfen.');
+  window.ELMOS_GUIDED?.onProductTkeChanged?.();
+  if(!demoEnabled&&st.calpoints.length&&activePreflight()&&Number.isFinite(currentProductTke())){
+   try{saveCalibrationCheckpoint({...window.ELMOS_GUIDED?.recoveryState?.(),stage:5});}catch(error){show('calFitMsg','TK E nicht gesichert: '+error.message,'error');}
+  }
+ });
+ $('calTkeUnit').addEventListener('change',()=>{
+  const unit=$('calTkeUnit'),input=$('calTkeValue'),previous=unit.dataset.previous||'%/K';
+  if(st.calTask||st.writing||st.nvmWorking||st.nvmDone){unit.value=previous;return;}
+  try{
+   if(input.value.trim()!=='')setProductTke(CAL.tkeToPercent(input.value,previous),unit.value);
+   else unit.dataset.previous=unit.value;
+   window.ELMOS_GUIDED?.onProductTkeChanged?.();
+  }catch(error){unit.value=previous;show('calFitMsg',error.message,'error');}
+ });
  function updateDSPOutputLimit(){
   const limit=Number($('calDspLimit').value);
   $('calDspLimitHint').textContent=Number.isInteger(limit)&&limit>=1000&&limit<=32000?
@@ -8624,8 +8664,9 @@ function createR5RecordVerifier(){
       {bridgeSupply:bridgeSupplyCode(st.afe0)}:{})},
    calibration:{
     sOrder:matrix?.orderS??Number($('calSOrder').value),tOrder:matrix?.orderT??Number($('calTOrder').value),fitMode:matrix?.fitMode??$('calFitMode').value,
+    ...(matrix?.fitMode==='fixed-tke'?{tkePercentPerK:matrix.tkePercentPerK,tkeUnit:matrix.tkeUnit}:matrix?{}:productTkeSettings()),
     dspLimit:Number($('calDspLimit').value),pointCount:matrix?.total??Number($('calPointCount').value),
-    ...(matrix?{matrix:{p:matrix.pCount,temp:matrix.tCount,temperatures:matrix.temperatures,fitMode:matrix.fitMode||'full'}}:{}),
+    ...(matrix?{matrix:{p:matrix.pCount,temp:matrix.tCount,temperatures:matrix.temperatures,fitMode:matrix.fitMode||'full',...(matrix.fitMode==='fixed-tke'?{tkePercentPerK:matrix.tkePercentPerK,tkeUnit:matrix.tkeUnit}:{})}}:{}),
     samples:Number($('calSampleCount').value),
     reference:{min:Number($('pmin').value),max:Number($('pmax').value),
      unit:$('calUnit').value,customUnit:$('calUnitOther').value.trim()}
@@ -8846,6 +8887,7 @@ function createR5RecordVerifier(){
    }
    if(has('dsp')){
     $('calSOrder').value=String(values.dsp.sOrder);$('calTOrder').value=String(values.dsp.tOrder);$('calFitMode').value=values.dsp.fitMode||'full';alignTk0Ui();
+    if(values.dsp.fitMode==='fixed-tke')setProductTke(values.dsp.tkePercentPerK,values.dsp.tkeUnit);
     if(Number($('calDspLimit').value)!==values.dsp.dspLimit){shownDspRiskWarnings.clear();dspRiskProposalContext=null;}
     $('calDspLimit').value=String(values.dsp.dspLimit);$('calDspLimit').dataset.userEdited='1';
    }
@@ -10576,7 +10618,7 @@ function createR5RecordVerifier(){
   const sameSensor=()=>stillOnPage()&&!!st.chip&&!!port&&st.port===port&&st.sessionIndex===session&&(st.uid?.hex||null)===uid&&!st.closing;
   const busy=()=>!!(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.calCapturePending);
   const current=()=>sameSensor()&&!busy();
-  const settings=()=>Number($('calSOrder').value)===expected.orderS&&Number($('calTOrder').value)===expected.orderT&&$('calFitMode').value===expected.fitMode&&Number($('calDspLimit').value)===expected.outputLimit&&st.calpoints.length===expected.total&&calEndpointsReady();
+  const settings=()=>Number($('calSOrder').value)===expected.orderS&&Number($('calTOrder').value)===expected.orderT&&$('calFitMode').value===expected.fitMode&&(expected.fitMode!=='fixed-tke'||currentProductTke()===expected.tkePercentPerK)&&Number($('calDspLimit').value)===expected.outputLimit&&st.calpoints.length===expected.total&&calEndpointsReady();
   const result=(state,reason)=>({state,reason});
   const stopped=reason=>result('stopped',reason);
   if(!explicitRetry&&!guidedAuto&&!ELMOS_GUIDED_PLAN.fixedFitModel(expected))return stopped('Gewähltes Abgleichmodell benötigt die manuelle Koeffizientenprüfung.');
@@ -10590,7 +10632,7 @@ function createR5RecordVerifier(){
    await sleep(100);
    if(!sameSensor())return stopped('Sensorverbindung oder Abgleichseite hat sich während der Wartezeit geändert.');
   }
-  if(Number($('calSOrder').value)!==expected.orderS||Number($('calTOrder').value)!==expected.orderT||$('calFitMode').value!==expected.fitMode)
+  if(Number($('calSOrder').value)!==expected.orderS||Number($('calTOrder').value)!==expected.orderT||$('calFitMode').value!==expected.fitMode||(expected.fitMode==='fixed-tke'&&currentProductTke()!==expected.tkePercentPerK))
    return stopped('Polynom- oder Temperaturmodell stimmt nicht mit dem angewendeten Abgleichplan überein.');
   if(Number($('calDspLimit').value)!==expected.outputLimit)return stopped('DSP-Zielbereich stimmt nicht mit dem angewendeten Abgleichplan überein.');
   if(st.calpoints.length!==expected.total)return stopped('Messpunktzahl stimmt nicht: '+st.calpoints.length+' von '+expected.total+'.');
@@ -10748,10 +10790,14 @@ function createR5RecordVerifier(){
   try{output=configFromUi(['output']).output}catch(_){}
   try{alarm=ELMOS_ALARM_EDITOR.profileFromUi()}catch(_){}
   try{userId={format:$('nvmUserId').dataset.format||'decimal',value:requestedNvmUserId()??null}}catch(_){}
-  return {output,alarm,userId,timedOneWire:!!$('outputTimedOneWire')?.checked};
+  return {output,alarm,userId,...($('calFitMode').value==='fixed-tke'&&Number.isFinite(currentProductTke())?{productTke:productTkeSettings()}:{}),timedOneWire:!!$('outputTimedOneWire')?.checked};
  }
  function restoreRecoveryUiSettings(saved){
   if(!saved)return;
+  if($('calFitMode').value==='fixed-tke'){
+   if(!saved.productTke||saved.productTke.tkePercentPerK!==currentProductTke())throw Error('Gesicherter TK E stimmt nicht mit dem Messplan überein.');
+   setProductTke(saved.productTke.tkePercentPerK,saved.productTke.tkeUnit);
+  }
   // Browser-side proposals only. Existing output/alarm verification and NVM confirmation remain mandatory.
   if(saved.output){const p=ELMOS_CONFIG.validate({format:'ELMOS-E70311-CONFIG',version:2,label:'Recovery',createdAt:new Date().toISOString(),include:['output'],output:saved.output},CAL);expert.applyOutputProfile(p.output,{deferAnalogScaling:true});}
   if(saved.alarm){const p=ELMOS_CONFIG.validate({format:'ELMOS-E70311-CONFIG',version:2,label:'Recovery',createdAt:new Date().toISOString(),include:['alarm'],alarm:saved.alarm},CAL);ELMOS_ALARM_EDITOR.applyProfile(p.alarm);}
