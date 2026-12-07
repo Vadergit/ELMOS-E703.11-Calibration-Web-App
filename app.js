@@ -9853,7 +9853,8 @@ function createR5RecordVerifier(){
     if(!fresh)throw Error('Keine frischen ADC_S/ADC_T-Konversionen bestätigt.');
     if([s,t].some(v=>v<=-32768||v>=32767))throw Error('ADC-Sättigung; Messpunkt verworfen.');
     if(actualSource==='bridge'){const A=ELMOS_TEMPERATURE_AFE,svdd=A.SUPPLIES[bridgeSupplyCode(profile[26])];if(!A.estimate({adc:t,svdd,afe0:profile[26],afe2:profile[30]}).valid)throw Error('ADC_T ausserhalb des gültigen RPGA-/MUX-Bereichs. Keine automatische Gain-Änderung innerhalb der Messreihe.');}
-    samples.push({at:new Date().toISOString(),s,t,tc});
+    const dsp=await readFreshDevTemperature(0x30,8);
+    samples.push({at:new Date().toISOString(),s,t,tc,dspS:dsp.value,statusDSP:dsp.status});
     if(i<count-1)await sleep(80);
    }
    guard();
@@ -9861,7 +9862,9 @@ function createR5RecordVerifier(){
    guard();
    const median=k=>samples.map(p=>p[k]).sort((a,b)=>a-b)[Math.floor(count/2)];
    const spread=k=>Math.max(...samples.map(p=>p[k]))-Math.min(...samples.map(p=>p[k]));
-   return {uid,profile,source:actualSource,channel:'ADC_T',internalChannel:chipTemperatureChannel(profile[30],profile[4]),adcS:median('s'),adcT:median('t'),adcTC:median('tc'),spreadS:spread('s'),spreadT:spread('t'),samples,at:new Date().toISOString()};
+   const point={uid,profile,source:actualSource,channel:'ADC_T',internalChannel:chipTemperatureChannel(profile[30],profile[4]),adcS:median('s'),adcT:median('t'),adcTC:median('tc'),spreadS:spread('s'),spreadT:spread('t'),samples,at:new Date().toISOString()};
+   if(hasCurrentNvmBackup())point.pressureProof=window.ELMOS_TEMPERATURE_ONLY.pressurePointEvidence(st.nvmBackup,point,CAL);
+   return point;
   }finally{st.calTask=false;renderStatus();if(resume&&same())startLive();}
  }
  window.ELMOS_TEMPERATURE_ONLY_CAPTURE=temperatureOnlyCapture;
@@ -9937,7 +9940,8 @@ function createR5RecordVerifier(){
      diagnostic.samples.push({adcS:a.value,dspS:d.value,statusADC:a.status,statusDSP:d.status,normS:diagnostic.sF*a.value/32768+diagnostic.sO});
     }
     if(diagnostic.samples.some(p=>p.adcS<=-32768||p.adcS>=32767))diagnostic.reasons.push('ADC_S gesättigt.');
-    if(diagnostic.samples.some(p=>p.normS< -1||p.normS>32767/32768))diagnostic.reasons.push('Druck-Normalisierung ausserhalb Q0.15: '+Math.min(...diagnostic.samples.map(p=>p.normS)).toFixed(5)+' bis '+Math.max(...diagnostic.samples.map(p=>p.normS)).toFixed(5)+'.');
+    diagnostic.pressureProof=diagnostic.samples.map(p=>window.ELMOS_TEMPERATURE_ONLY.pressureSampleEvidence(original,p,CAL));
+    if(diagnostic.pressureProof.some(p=>!p.ok))diagnostic.reasons.push('Druckmodell nicht bestätigt: '+diagnostic.pressureProof.find(p=>!p.ok).reason);
     if(diagnostic.samples.some(p=>p.dspS<=-32768||p.dspS>=32767||(p.statusDSP&0x0400)!==0))diagnostic.reasons.push('DSP-Sättigung gemeldet (STATUS/DSP_S).');
    }
    await guard();if(JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Messprofil während Druckprüfung verändert.');
@@ -10016,6 +10020,9 @@ function createR5RecordVerifier(){
     const normal=plan.after.slice();for(const i of [16,27,29])normal[i]=before[i];normal[63]=CAL.crc16(normal);CAL.protectStartupCommunication(before,normal,{interfaceMode:st.iface});
     if(profile[14]!==1)throw Error('DSP-Prüfung benötigt kontinuierliche Messung.');
     const beforeDsp=await readFreshDevTemperature(0x30,8);
+    const beforeRaw=await readFreshDevTemperature(0x2A,2);
+    const baselinePressure=window.ELMOS_TEMPERATURE_ONLY.pressureSampleEvidence(before,{adcS:beforeRaw.value,dspS:beforeDsp.value,statusDSP:beforeDsp.status},CAL);
+    if(!baselinePressure.ok)throw Error('Druck-DSP vor Temperaturkorrektur nicht bestätigt: '+baselinePressure.reason);
     await ramGrant();
     for(let i=0;i<CAL_REGS.length;i++){await guard();if(saved[i]!==plan.after[31+i]){dirty=true;await maintWrite(CAL_REGS[i],plan.after[31+i]);}if(await readReg(CAL_REGS[i])!==plan.after[31+i])throw Error('DSP-RAM-Rücklesen fehlgeschlagen.');}
     await sleep(300);
@@ -10027,12 +10034,14 @@ function createR5RecordVerifier(){
      const rawT=await readFreshDevTemperature(0x28,4),rawS=await readFreshDevTemperature(0x2A,2);
      const normT=CAL.fromQ(plan.after[32],12)*rawT.value/32768+CAL.fromQ(plan.after[31],12);
      const normS=CAL.fromQ(plan.after[34],12)*rawS.value/32768+CAL.fromQ(plan.after[33],12);
-     if([rawT.value,rawS.value].some(v=>v<=-32768||v>=32767)||[normT,normS].some(v=>!Number.isFinite(v)||v< -1||v>32767/32768))throw Error('ADC/DSP-Normalisierung am Prüfpunkt ausserhalb des gültigen Bereichs. NVM bleibt gesperrt.');
+     if([rawT.value,rawS.value].some(v=>v<=-32768||v>=32767)||!Number.isFinite(normT)||normT< -1||normT>32767/32768)throw Error('ADC/Temperatur-Normalisierung am Prüfpunkt ausserhalb des gültigen Bereichs. NVM bleibt gesperrt.');
+     const pressureProof=window.ELMOS_TEMPERATURE_ONLY.pressureSampleEvidence(plan.after,{adcS:rawS.value,dspS:d.value,statusDSP:d.status},CAL,normT,true);
+     if(!pressureProof.ok)throw Error('Druck-DSP am Prüfpunkt nicht bestätigt: '+pressureProof.reason);
      if(identity.source==='bridge'){const A=ELMOS_TEMPERATURE_AFE,svdd=A.SUPPLIES[bridgeSupplyCode(profile[26])];if(!A.estimate({adc:rawT.value,svdd,afe0:profile[26],afe2:profile[30]}).valid)throw Error('PTC-Prüfpunkt ausserhalb des gültigen RPGA-/MUX-Bereichs. NVM bleibt gesperrt.');}
      const actualC=CAL.dspTemperatureCelsius(t.value);
      const expectedS=settings.mode==='temp'?beforeDsp.value:plan.reference.dspDigits;
      if(!Number.isFinite(actualC)||Math.abs(actualC-referenceC)>1||Math.abs(d.value-expectedS)>100)throw Error('DSP-Prüfung ausserhalb Toleranz: Temperatur '+actualC?.toFixed(2)+' °C, DSP_S '+d.value+' / '+Math.round(expectedS)+'.');
-     readings.push({actualC,dspT:t.value,dspS:d.value,expectedS,statusT:t.status,statusS:d.status,adcT:rawT.value,adcS:rawS.value,normT,normS});
+     readings.push({actualC,dspT:t.value,dspS:d.value,expectedS,statusT:t.status,statusS:d.status,adcT:rawT.value,adcS:rawS.value,normT,normS,pressureProof});
     }
     await guard();if(JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Messprofil verändert.');
     const proof={port,session,uid,profile,plan,readings,referenceC,extrapolation,at:Date.now(),saved,settings:structuredClone(settings),points:structuredClone(points)};
