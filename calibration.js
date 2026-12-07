@@ -108,6 +108,17 @@ const ELMOS_CAL = (() => {
    throw Error('AN0203: Temperaturreferenz ausserhalb -40..125 °C');
   return 387.88*degreesC-16485;
  };
+ const tkeUnits=Object.freeze({'%/K':1,'ppm/K':0.0001,'%/10 K':0.1,'%/100 K':0.01,'1/K':100});
+ function tkeToPercent(value,unit){
+  if(value===null||value===undefined||String(value).trim()===''||!Object.hasOwn(tkeUnits,unit))throw Error('TK E: Gültigen Wert und Einheit eingeben.');
+  const result=Number(String(value).replace(',','.'))*tkeUnits[unit];
+  if(!Number.isFinite(result))throw Error('TK E: Ungültiger Korrekturfaktor.');
+  return Number(result.toPrecision(12));
+ }
+ function tkeFromPercent(value,unit){
+  if(!Number.isFinite(value)||!Object.hasOwn(tkeUnits,unit))throw Error('Ungültige TK E Umrechnung.');
+  return Number((value/tkeUnits[unit]).toPrecision(12));
+ }
  function fit(points, opts={}){
   const orderS=Number(opts.orderS??1),orderT=Number(opts.orderT??0);
    // Three-point TK0 uses no pressure-temperature interaction (S*T).
@@ -747,6 +758,6 @@ const ELMOS_CAL = (() => {
   Number.isInteger(required)&&required>=1&&required<=10&&Array.isArray(records)&&
   Array.from({length:required},(_,slot)=>records.some(point=>
    point?.slot===slot&&Number.isFinite(point.errorBar))).every(Boolean);
- return {measurementActivationPlan,internalTemperatureConversion,conversionMatches,validatePressureOnlyTemperatureProfile,assertPressureOnlyTemperatureUnchanged,planOneWireReconnectTest,PROFILE_REGS,PROFILE_WORDS,uncalibratedPressureBlank,uncalibratedAfeBlank,planCalibrationProfile,sameMeasurementProfile,sameNvmImage,checkpointMatches,hasPressureTemperatureCompensation,SVDD_INDEX,SVDD_MASK,fit,suggestDspLimit,solveFit,crc16,crc8,configFrom,clippingThresholds,prepareOutputConfig,validateRecoveryCalibrationDiff,protectStartupCommunication,aodoPinBlocked,AODO_PLC_CONFLICT,i2cBootRegisterMatches,timedPlcRamMatches,oneWireBootRegisterMatches,oneWireStartupStatus,oneWireOnlyStatus,analogScaling,analogOutputStatus,elmosDspTarget,elmosTemperatureTarget,fromQ,q,signed,independentVerificationPoint,verificationPointsSufficient,temperatureSourceFromAfe2,dspTemperatureCelsius,isFactoryTemperatureProfile,factoryInternalTemperatureCelsius,factoryTemperatureAddresses,programmedTemperatureAddresses,programmedTemperatureProfileMatches};
+ return {tkeToPercent,tkeFromPercent,tkeUnits,measurementActivationPlan,internalTemperatureConversion,conversionMatches,validatePressureOnlyTemperatureProfile,assertPressureOnlyTemperatureUnchanged,planOneWireReconnectTest,PROFILE_REGS,PROFILE_WORDS,uncalibratedPressureBlank,uncalibratedAfeBlank,planCalibrationProfile,sameMeasurementProfile,sameNvmImage,checkpointMatches,hasPressureTemperatureCompensation,SVDD_INDEX,SVDD_MASK,fit,suggestDspLimit,solveFit,crc16,crc8,configFrom,clippingThresholds,prepareOutputConfig,validateRecoveryCalibrationDiff,protectStartupCommunication,aodoPinBlocked,AODO_PLC_CONFLICT,i2cBootRegisterMatches,timedPlcRamMatches,oneWireBootRegisterMatches,oneWireStartupStatus,oneWireOnlyStatus,analogScaling,analogOutputStatus,elmosDspTarget,elmosTemperatureTarget,fromQ,q,signed,independentVerificationPoint,verificationPointsSufficient,temperatureSourceFromAfe2,dspTemperatureCelsius,isFactoryTemperatureProfile,factoryInternalTemperatureCelsius,factoryTemperatureAddresses,programmedTemperatureAddresses,programmedTemperatureProfileMatches};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_CAL;
