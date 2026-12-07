@@ -9835,6 +9835,7 @@ function createR5RecordVerifier(){
  window.ELMOS_TEMPERATURE_ONLY_CAPTURE=temperatureOnlyCapture;
  // Optional explicit AFE setup via the existing, guarded experimental path.
  // Never switch source just by selecting an option in the plan.
+ let temperatureOnlyOriginal=null;
  window.ELMOS_TEMPERATURE_ONLY_SOURCE=Object.freeze({
   inspect:()=>temperatureOnlyCapture(null,0),
   configure:async(profile,temperature)=>{
@@ -9847,15 +9848,19 @@ function createR5RecordVerifier(){
    const model={...profile,svddCode};
    const code=model.source==='bridge'?null:ELMOS_EXTERNAL_AFE.plan(model).best;
    if(model.source==='external'&&!code)throw Error('EOC-Modell liegt ausserhalb des spezifizierten Messbereichs.');
+   temperatureOnlyOriginal=before;
    await configureHardwareTemperature(model,code,temperature,undefined,true);
    return temperatureOnlyCapture(null,0);
   },
   restore:async()=>{
-   if(!st.temperatureBaseline)return;
+   if(!temperatureOnlyOriginal)return;
    if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor für RAM-Rücksetzung verbinden.');
+   if(temperatureOnlyOriginal.uid!==st.uid?.hex)throw Error('Ursprünglichen Sensor für RAM-Rücksetzung verbinden.');
    const b=st.temperatureBaseline;
-   if(b.uid!==st.uid?.hex||b.session!==st.sessionIndex||b.port!==st.port)throw Error('Ursprüngliche RAM-Sitzung nicht mehr bestätigt. Sensor kontrolliert stromlos machen und neu verbinden.');
-   await restoreTemperatureRam();
+   if(b&&b.uid===st.uid?.hex&&b.session===st.sessionIndex&&b.port===st.port)await restoreTemperatureRam();
+   const after=await temperatureOnlyCapture(null,0);
+   if(after.uid!==temperatureOnlyOriginal.uid||JSON.stringify(after.profile)!==JSON.stringify(temperatureOnlyOriginal.profile))throw Error('Ursprüngliches Messprofil nicht bestätigt. Sensor kontrolliert stromlos machen, neu verbinden und Rücksetzung erneut prüfen.');
+   temperatureOnlyOriginal=null;
   }
  });
  window.ELMOS_ARCHIVE_BRIDGE=Object.freeze({
