@@ -236,7 +236,7 @@ function open(container,callbacks={}){
  if(!demoMode()&&!root.ELMOS_TEMPERATURE_ONLY_CAPTURE)throw Error('Temperaturmessung ist in diesem App-Modus nicht verfügbar.');
  if(active())return;
  if(!container)throw Error('Geführter Arbeitsbereich fehlt.');
- const s=state();if((identity?.uid||sourceProof?.uid)&&s.uid&&s.uid!==(identity?.uid||sourceProof?.uid)){if(temporaryProfile||nvmVerification&&!nvmSaved)throw Error('Ursprünglichen Sensor für RAM-Rücksetzung verbinden.'); /* keep other UID snapshot */ settings=defaults();targets=[];points=[];identity=null;step=0;index=0;reference=null;resumeIndex=null;resumeReference=null;verifyRefDraft=null;sourceProof=null;autoAfeEvidence=null;nvmReview=null;nvmVerification=null;proofSession=null;nvmSaved=false;nvmSafe=true;pressureEvidence={before:null,after:null,failedPoint:null};lastFailure=null;completion=null;}if(!targets.length)loadSnapshot(s.uid);else if(identity&&points.some(Boolean)&&!nvmSaved&&!nvmVerification&&step!==4){resumeIndex=resumeIndex??index;resumeReference=resumeReference??reference;step=1;notice='Messprofil für Wiedereinstieg erneut bestätigen.';}
+ const s=state();if((identity?.uid||sourceProof?.uid)&&s.uid&&s.uid!==(identity?.uid||sourceProof?.uid)){if(temporaryProfile||nvmVerification&&!nvmSaved)throw Error('Ursprünglichen Sensor für RAM-Rücksetzung verbinden.'); /* keep other UID snapshot */ settings=defaults();targets=[];points=[];identity=null;step=0;index=0;reference=null;resumeIndex=null;resumeReference=null;verifyRefDraft=null;sourceProof=null;autoAfeEvidence=null;nvmReview=null;nvmVerification=null;proofSession=null;nvmSaved=false;nvmSafe=true;pressureEvidence={before:null,after:null,failedPoint:null};lastFailure=null;completion=null;}if(!targets.length)loadSnapshot(s.uid);else if(identity&&!nvmSaved&&!nvmVerification&&step!==4){resumeIndex=resumeIndex??index;resumeReference=resumeReference??reference;step=1;notice='Messprofil für Wiedereinstieg erneut bestätigen.';}
  oldShell=container.querySelector('.gw-shell');if(!oldShell)throw Error('Geführter Arbeitsbereich fehlt.');
  handlers=callbacks;host=doc.createElement('div');host.className='gw-shell';host.id='temperatureGuidedWorkspace';oldShell.hidden=true;container.append(host);
  render();host.scrollIntoView({block:'start'});
@@ -283,7 +283,7 @@ async function inspectSource(configure=false){
     if(model.autoMeasured){
      if(!sourceProof.setup?.measurement||!sourceProof.setup?.finalProbe?.valid)throw Error('Auto-AFE-Ergebnis nicht bestätigt.');
      autoAfeEvidence={uid:sourceProof.uid,profile:sourceProof.profile,...sourceProof.setup};
-    }
+    }else if(model.source==='external'){autoAfeEvidence={uid:sourceProof.uid,profile:sourceProof.profile,model,anchor,...sourceProof.setup};}
    }else sourceProof=before;
   }else sourceProof=await api.inspect({loadStored:settings.source==='bridge'});
   if(!sourceMatches(sourceProof))throw Error('Aktive Quelle: '+(sourceNames[sourceProof.source]||sourceProof.source)+'. Gewählte Quelle oder ADC-Messmodus nicht bestätigt. Temperatur-AFE einstellen bzw. bestehendes Sensorprofil prüfen.');
@@ -432,7 +432,7 @@ function sync(){
  for(const id of ['toBack','toHome','toConnect','toDemoFail','toDemoLink'])if($(id))$(id).disabled=busy;
  if(step>=3){if($('toPostBoot'))$('toPostBoot').disabled=busy||!match||s.connectionBusy;if($('toRecoverNvm'))$('toRecoverNvm').disabled=busy||!match||s.connectionBusy;if(nvmVerification&&!nvmSaved&&!currentProof()&&!busy)status('Verbindung geändert. Alte DSP-Freigabe gesperrt. Erneut prüfen.');if($('toRecheck'))$('toRecheck').disabled=busy||!match||s.connectionBusy;if($('toSaveNvm'))$('toSaveNvm').title=currentProof()?'':'DSP-Prüfung nach Verbindungswechsel erneut erforderlich';$('toNext').classList.toggle('to-secondary',step===3);$('toBack').hidden=!!nvmVerification||nvmSaved;$('toBack').disabled=busy||nvmSaved||!!nvmVerification;$('toNext').disabled=busy||!nvmSafe||(step===4&&completion&&completion.phase!=='bootVerified');for(const id of ['toVerifyNvm','toVerifyRef','toSaveNvm','toRetryStart','toNvmReview','toNvmExport','toJson','toCsv','toNew'])if($(id))$(id).disabled=busy||(id==='toNew'&&(!nvmSafe||completion&&completion.phase!=='bootVerified'))||(['toSaveNvm','toRetryStart'].includes(id)&&!currentProof())||(['toVerifyNvm','toRetryStart','toNvmReview'].includes(id)&&(!match||s.connectionBusy));}
  if(step===1){
-  const resuming=!!(identity&&points.some(Boolean));
+  const resuming=!!identity;
   const ready=readySource(sourceProof)&&sourceProof.uid===s.uid;
    const d=pressureEvidence.after||pressureEvidence.before;if($('toPressureStatus'))$('toPressureStatus').textContent=d?(d.ok?'Druck-Normalisierung bestätigt.':pressureFailure(d)):'Noch nicht geprüft.';
    if($('toPrepJson'))$('toPrepJson').disabled=busy||!d;if(d&&!d.ok&&$('toPressureDetails'))$('toPressureDetails').open=true;
@@ -463,19 +463,19 @@ async function back(){if(busy||nvmVerification||nvmSaved)return;if(step===1&&tem
 async function next(afeAction='auto'){
  if(busy)return;
  try{
- if(step===0){const s=readSettings(),t=validate(s);if(points.some(Boolean)&&JSON.stringify([settings,t])!==JSON.stringify([s,targets])){if(!confirm('Messplan geändert. Bisherige Punkte löschen?'))return;points=[];identity=null;exported=false;autoAfeEvidence=null;nvmReview=null;verifyRefDraft=null;}settings=s;targets=t;index=Math.max(0,targets.findIndex((_,i)=>!points[i]));verifiedUid=null;sourceProof=null;step=1}
+ if(step===0){const s=readSettings(),t=validate(s);if(points.some(Boolean)&&JSON.stringify([settings,t])!==JSON.stringify([s,targets])){if(!confirm('Messplan geändert. Bisherige Punkte löschen?'))return;points=[];identity=null;exported=false;autoAfeEvidence=null;nvmReview=null;verifyRefDraft=null;}if(identity&&!points.some(Boolean)&&JSON.stringify([settings,targets])!==JSON.stringify([s,t])){identity=null;autoAfeEvidence=null;pressureEvidence={before:null,after:null,failedPoint:null};}settings=s;targets=t;index=Math.max(0,targets.findIndex((_,i)=>!points[i]));verifiedUid=null;sourceProof=null;step=1}
  else if(step===1){
   let s=state();
   // Re-entry never starts a new automatic AFE sweep for an existing series.
-  if(identity&&points.some(Boolean)){
+  if(identity){
    if(!s.chip||s.connectionBusy||s.uid!==identity.uid)throw Error('Ursprünglichen Sensor verbinden.');
    busy=true;sync();
    try{
     const api=sourceApi();
     let current=await api.inspect({loadStored:true});
     const original=pressureEvidence.after?.original||pressureEvidence.before?.original;
-    if(JSON.stringify(current.profile)!==JSON.stringify(identity.profile)&&identity.source==='bridge'&&original&&autoAfeEvidence){
-     const recovered=await api.resumeProfile(identity,original,autoAfeEvidence,settings,points.filter(Boolean).at(-1).temperature,status);current=recovered.current;temporaryProfile=temporaryProfile||recovered.temporary;
+    if(JSON.stringify(current.profile)!==JSON.stringify(identity.profile)&&['bridge','external'].includes(identity.source)&&original&&autoAfeEvidence){
+     const recovered=await api.resumeProfile(identity,original,autoAfeEvidence,settings,points.filter(Boolean).at(-1)?.temperature??targets[index]?.target??25,status);current=recovered.current;temporaryProfile=temporaryProfile||recovered.temporary;
     }
     if(current.uid!==identity.uid||!sourceMatches(current)||JSON.stringify(current.profile)!==JSON.stringify(identity.profile))throw Error('Messprofil nach Wiedereinstieg nicht identisch. Ursprüngliches AFE-Profil wiederherstellen; Messpunkte bleiben gespeichert.');
     sourceProof=current;
@@ -522,7 +522,7 @@ async function next(afeAction='auto'){
    try{pressureEvidence.after=await sourceApi().pressureDiagnostic(s.uid);if(!pressureEvidence.after.ok)throw Error(pressureFailure(pressureEvidence.after));}
    finally{busy=false;sync();}
   }
-  measurementSession=state().connectionSession;step=2;
+  identity={uid:sourceProof.uid,profile:sourceProof.profile,source:sourceProof.source,channel:sourceProof.channel};measurementSession=state().connectionSession;step=2;
  }
  else if(step===2){if(targets.some((_,i)=>!points[i]))throw Error('Alle Messpunkte aufnehmen.');const a=result();if(!a.pressure||!a.temperature)throw Error('Zu wenige unterschiedliche Ist-Temperaturen oder ungültiger Fit. Messpunkte prüfen.');step=3}
  else if(step===3){if(!await restoreProfile())return;step=4;}
