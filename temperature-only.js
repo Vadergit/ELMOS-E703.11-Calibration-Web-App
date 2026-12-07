@@ -99,16 +99,16 @@ const sourceNames={auto:'Aktive Quelle des Sensors',internal:'Interne Chipdiode'
 const defaults=()=>({source:'internal',mode:'both',min:0,max:60,count:3,cycle:'heat',order:1,samples:9,spreadS:35,spreadT:35,span:null,tolerance:0.5});
 const steps=['Messplanung','Sensor vorbereiten','Messpunkte','Auswertung','Abschluss'];
 const headings=['Temperaturabgleich planen','Sensor und Referenz vorbereiten','Temperaturmesspunkte aufnehmen','Temperaturkennlinie auswerten','Messreihe abgeschlossen'];
-let settings=defaults(),targets=[],points=[],identity=null,step=0,index=0,busy=false,host=null,oldShell=null,handlers=null,notice='',verifiedUid=null,reference=null,stable=false,exported=false,sourceProof=null,temporaryProfile=false,autoAfeEvidence=null,nvmReview=null;
+let settings=defaults(),targets=[],points=[],identity=null,step=0,index=0,busy=false,host=null,oldShell=null,handlers=null,notice='',verifiedUid=null,reference=null,stable=false,exported=false,sourceProof=null,temporaryProfile=false,autoAfeEvidence=null,nvmReview=null,nvmVerification=null,nvmSaved=false;
 const fmt=(v,d=3)=>finite(v)?Number(v.toFixed(d)).toString():'—';
 const state=()=>root.ELMOS_GUIDED_API?.state?.()||{};
 const active=()=>!!host?.isConnected;
 const status=(s)=>{notice=s;if($('toStatus'))$('toStatus').textContent=s};
 function download(ext,data,type){const url=URL.createObjectURL(new Blob([data],{type})),a=doc.createElement('a');a.href=url;a.download='ELMOS_Temperatur_'+(identity?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);exported=true;}
 function result(){return analyze(points.filter(Boolean),settings.span,settings.order)}
-function json(){download('json',JSON.stringify({schema:'elmos-temperature-characterization-v2',version:doc.body.dataset.appVersion,settings,targets,identity,autoAfe:autoAfeEvidence,nvmReview,points:points.filter(Boolean),analysis:result(),notice:'Charakterisierung; Temperatur-AFE optional temporär im RAM eingestellt; keine NVM-Wörter geschrieben. ADC_TC ist ein begleitender Registerwert ohne separate Freshness-Prüfung.'},null,2),'application/json')}
+function json(){download('json',JSON.stringify({schema:'elmos-temperature-characterization-v2',version:doc.body.dataset.appVersion,settings,targets,identity,autoAfe:autoAfeEvidence,nvmReview,nvmVerification,nvmSaved,points:points.filter(Boolean),analysis:result(),notice:'Temperaturabgleich; NVM-Status siehe nvmSaved. ADC_TC ist ein begleitender Registerwert ohne separate Freshness-Prüfung.'},null,2),'application/json')}
 function csv(){download('csv','uid;timestamp;source;target_C;reference_C;direction;ADC_S;ADC_T;ADC_TC;spread_S;spread_T\n'+points.filter(Boolean).map(p=>[p.uid,p.at,p.source,p.target,p.temperature,p.direction,p.adcS,p.adcT,p.adcTC,p.spreadS,p.spreadT].join(';')).join('\n'),'text/csv;charset=utf-8')}
-function clear(){nvmReview=null;settings=defaults();targets=[];points=[];identity=null;step=0;index=0;notice='';verifiedUid=null;reference=null;stable=false;exported=false;autoAfeEvidence=null;sourceProof=null;}
+function clear(){nvmReview=null;nvmVerification=null;nvmSaved=false;settings=defaults();targets=[];points=[];identity=null;step=0;index=0;notice='';verifiedUid=null;reference=null;stable=false;exported=false;autoAfeEvidence=null;sourceProof=null;}
 function detach(){if(busy||temporaryProfile)return false;if(host)host.remove();if(oldShell)oldShell.hidden=false;host=null;oldShell=null;handlers=null;return true;}
 function open(container,callbacks={}){
  if(!root.ELMOS_TEMPERATURE_ONLY_CAPTURE)throw Error('Temperaturmessung ist in diesem App-Modus nicht verfügbar.');
@@ -175,9 +175,9 @@ async function inspectSource(configure=false){
  finally{busy=false;sync();}
 }
 async function restoreProfile(){
- if(!temporaryProfile)return true;
+ if(!temporaryProfile&&!nvmVerification||nvmSaved)return true;
  busy=true;sync();status('Ursprüngliches Temperatur-AFE wird wiederhergestellt …');
- try{await root.ELMOS_TEMPERATURE_ONLY_SOURCE.restore();temporaryProfile=false;sourceProof=null;verifiedUid=null;status('RAM-Profil wiederhergestellt.');return true}
+ try{await root.ELMOS_TEMPERATURE_ONLY_SOURCE.restore();temporaryProfile=false;nvmVerification=null;sourceProof=null;verifiedUid=null;status('RAM-Profil wiederhergestellt.');return true}
  catch(e){status('RAM-Rücksetzung nicht bestätigt: '+e.message);return false}
  finally{busy=false;sync()}
 }
@@ -186,7 +186,26 @@ function table(){return '<div style="overflow:auto"><table style="width:100%;tex
 function measurement(){const t=targets[index];return '<div class="gw-summary"><div class="between"><strong>Messpunkt '+(index+1)+' / '+targets.length+' · '+t.direction+'</strong><span class="pill">'+points.filter(Boolean).length+' aufgenommen</span></div><div class="gw-fields gw-3"><label>Temperatur Soll [°C]<strong class="reference-value">'+t.target+'</strong></label><label>Referenz Ist [°C]<input id="toRef" type="number" min="-40" max="125" step=".01" value="'+referenceValue(t,points[index],reference)+'"></label><label>Sensor-UID<strong id="toConnection" class="reference-value"></strong></label></div><div class="gw-fields gw-3"><div>ADC_S live <strong id="toLiveS">—</strong></div><div>ADC_T live <strong id="toLiveT">—</strong></div><div>SSC-Temperatur <strong id="toLiveC">—</strong></div></div><p class="small muted">Die geplante Temperatur ist bereits eingetragen. Bei Bedarf den tatsächlichen Referenzwert korrigieren. Sobald Temperatur und Druck stabil sind, Messpunkt aufnehmen. UID, ADC-Sättigung und Streuung werden automatisch geprüft.</p><div class="flex"><button id="toCapture" type="button" class="primary">'+(points[index]?'Messpunkt erneut aufnehmen':'Messpunkt aufnehmen')+'</button></div><details><summary>Messpunkt korrigieren</summary><div class="flex"><button id="toPrevPoint" type="button">Vorheriger Punkt</button><button id="toNextPoint" type="button">Nächster Punkt</button></div></details></div>'+table()+'<div class="flex"><button id="toPartialJson" type="button">Zwischenstand exportieren</button></div>'}
 function reviewMarkup(){
  const hex=w=>'0x'+w.toString(16).toUpperCase().padStart(4,'0');
- return '<div class="gw-summary"><strong>NVM-Zielplan · Vorbereitung</strong><p>Berechnet quantisierte ELMOS-Koeffizienten auf Basis des bestätigten Original-NVM. Keine Schreibfreigabe; unabhängiger DSP-RAM-Test fehlt.</p>'+(step===3?'<button type="button" id="toNvmReview">NVM-Zielplan berechnen</button>':'')+(nvmReview?'<p>'+nvmReview.changes.length+' geänderte Wörter · Temperatur-Fitfehler '+fmt(nvmReview.stats.maxTemperatureErrorC)+' K · verbleibende Druckdrift '+fmt(nvmReview.stats.maxPressureDriftDigits)+' Digits</p><table style="width:100%"><thead><tr><th>Wort</th><th>Original</th><th>Ziel</th></tr></thead><tbody>'+nvmReview.changes.map(c=>'<tr><td>'+c.index+'</td><td>'+hex(c.from)+'</td><td>'+hex(c.to)+'</td></tr>').join('')+'</tbody></table><button type="button" id="toNvmExport">Zielplan zur Prüfung exportieren</button><p class="small muted">Nicht als freigegebenes Restore-Backup verwenden.</p>':'')+'</div>';
+ const temps=[...new Set(points.filter(Boolean).map(p=>p.temperature))].sort((a,b)=>a-b);
+ let a=temps[0],b=temps[1];for(let i=1;i<temps.length;i++)if(temps[i]-temps[i-1]>b-a){a=temps[i-1];b=temps[i]}
+ const ref=Math.round((a+b)*50)/100;
+ return '<div class="gw-summary"><strong>NVM · Temperaturabgleich speichern</strong>'+(nvmSaved?'<p>64/64 NVM-Wörter rückgelesen und verifiziert. Neustart und Funktionsprüfung noch erforderlich.</p>':step===3?(settings.mode==='zero'?'<p>Nur TK0: permanente Speicherung noch nicht freigegeben. Temperatur + TK0 verwenden.</p>':nvmVerification?'<p>DSP-Prüfung bestanden bei '+fmt(nvmVerification.referenceC)+' °C. Jetzt dauerhaft speichern.</p><button class="primary" id="toSaveNvm" type="button">NVM speichern</button>':'<p>Sensor auf unabhängige Prüftemperatur bringen, Druck konstant halten. Dann Koeffizienten ins RAM übertragen und DSP prüfen.</p><label>Prüftemperatur [°C]<input type="number" min="-40" max="125" step="0.1" id="toVerifyRef" value="'+ref+'"></label><button class="primary" id="toVerifyNvm" type="button">DSP prüfen</button>'):'<p>Messreihe ohne NVM-Schreiben abgeschlossen.</p>')+(step===3&&!nvmVerification?'<details><summary>NVM-Zielplan ansehen</summary><button id="toNvmReview" type="button">Zielplan berechnen</button></details>':'')+(nvmReview?'<details><summary>'+nvmReview.changes.length+' geänderte NVM-Wörter</summary><table style="width:100%"><thead><tr><th>Wort</th><th>Original</th><th>Ziel</th></tr></thead><tbody>'+nvmReview.changes.map(c=>'<tr><td>'+c.index+'</td><td>'+hex(c.from)+'</td><td>'+hex(c.to)+'</td></tr>').join('')+'</tbody></table><button type="button" id="toNvmExport">Zielplan exportieren</button></details>':'')+'</div>';
+}
+async function verifyNvm(){
+ if(busy)return;
+ const ref=$('toVerifyRef').valueAsNumber;
+ if(!finite(ref)){status('Prüftemperatur eingeben.');return;}
+ busy=true;sync();status('Koeffizienten werden berechnet und am DSP geprüft …');
+ try{nvmVerification=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.verifyNvm(identity,points.filter(Boolean),settings,ref);temporaryProfile=true;status('DSP-Prüfung bestanden. NVM speichern ist freigegeben.');}
+ catch(e){status('DSP-Prüfung fehlgeschlagen: '+e.message)}
+ finally{busy=false;render();}
+}
+async function saveNvm(){
+ if(busy||!nvmVerification||nvmSaved)return;
+ busy=true;sync();status('Original-NVM sichern, schreiben und rücklesen …');
+ try{const r=await root.ELMOS_TEMPERATURE_ONLY_SOURCE.saveNvm();if(r?.cancelled){status('Speichern abgebrochen.');return;}if(!r?.verified)throw Error('NVM nicht bestätigt.');nvmSaved=true;temporaryProfile=false;step=4;status('NVM vollständig rückgelesen und verifiziert. Sensor kontrolliert neu starten und Ausgang prüfen.');}
+ catch(e){status(e.message)}
+ finally{busy=false;render();}
 }
 async function buildReview(){
  if(busy)return;
@@ -218,13 +237,13 @@ function plot(parent,key,f,title){
 }
 function render(){
  if(!active())return;
- host.innerHTML='<aside class="gw-sidebar"><div class="gw-backlogo">◆ E703.11 · Temperaturabgleich</div><nav class="gw-sideitems">'+steps.map((v,i)=>'<button type="button" class="gw-sideitem '+(step===i?'is-active':i<step?'is-done':'')+'" disabled><span class="gw-no">'+(i+1)+'</span><span>'+v+'</span></button>').join('')+'</nav><div class="gw-sidebar-footer">Charakterisierung · kein NVM-Schreiben</div></aside><main class="gw-main"><div class="gw-topline"><span class="gw-kicker">Schritt '+(step+1)+' von '+steps.length+'</span><button id="toConnect" class="gw-connection-link" type="button">Verbindung &amp; Diagnose</button></div><div class="gw-progressbar"><span style="width:'+((step+1)*20)+'%"></span></div><div class="gw-heading-row"><h2 class="gw-title">'+headings[step]+'</h2><button type="button" id="toHome">Home</button></div><div class="gw-page">'+(step===0?planning():step===1?prepare():step===2?measurement():step===3?analysisMarkup():'<div class="callout success">Messreihe abgeschlossen. '+points.filter(Boolean).length+' Messpunkte aufgenommen. Sensor-NVM unverändert.</div>'+analysisMarkup()+'<button id="toNew" type="button">Neue Temperaturmessreihe</button>')+'</div><p id="toStatus" role="status" aria-live="polite"></p><div class="gw-footer"><div class="flex"><button id="toBack" type="button">Zurück</button><button id="toNext" class="primary" type="button">'+(step===4?'Fertig':step===3?'Abschliessen':'Weiter')+'</button></div></div></main>';
+ host.innerHTML='<aside class="gw-sidebar"><div class="gw-backlogo">◆ E703.11 · Temperaturabgleich</div><nav class="gw-sideitems">'+steps.map((v,i)=>'<button type="button" class="gw-sideitem '+(step===i?'is-active':i<step?'is-done':'')+'" disabled><span class="gw-no">'+(i+1)+'</span><span>'+v+'</span></button>').join('')+'</nav><div class="gw-sidebar-footer">Temperaturabgleich · NVM nach DSP-Prüfung</div></aside><main class="gw-main"><div class="gw-topline"><span class="gw-kicker">Schritt '+(step+1)+' von '+steps.length+'</span><button id="toConnect" class="gw-connection-link" type="button">Verbindung &amp; Diagnose</button></div><div class="gw-progressbar"><span style="width:'+((step+1)*20)+'%"></span></div><div class="gw-heading-row"><h2 class="gw-title">'+headings[step]+'</h2><button type="button" id="toHome">Home</button></div><div class="gw-page">'+(step===0?planning():step===1?prepare():step===2?measurement():step===3?analysisMarkup():'<div class="callout success">Messreihe abgeschlossen. '+points.filter(Boolean).length+' Messpunkte aufgenommen. '+(nvmSaved?'Sensor-NVM gespeichert und rückgelesen.':'Sensor-NVM unverändert.')+'</div>'+analysisMarkup()+'<button id="toNew" type="button">Neue Temperaturmessreihe</button>')+'</div><p id="toStatus" role="status" aria-live="polite"></p><div class="gw-footer"><div class="flex"><button id="toBack" type="button">Zurück</button><button id="toNext" class="primary" type="button">'+(step===4?'Fertig':step===3?'Ohne Speichern abschliessen':'Weiter')+'</button></div></div></main>';
  $('toStatus').textContent=notice;
  $('toBack').onclick=back;$('toNext').onclick=next;$('toHome').onclick=()=>leave('home');$('toConnect').onclick=()=>leave('connection');
  if(step===0){if(points.some(Boolean)){const b=doc.createElement('button');b.type='button';b.textContent='Neue Messreihe';b.onclick=()=>{if(exported||confirm('Bisherige Messpunkte verwerfen?')){clear();render()}};$('toPreview').after(b);}host.querySelectorAll('[data-to-mode]').forEach(b=>b.onclick=()=>{$('toMode').value=b.dataset.toMode;host.querySelectorAll('[data-to-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));preview()});host.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',preview));preview()}
  if(step===1){$('toRestore').onclick=()=>restoreProfile();}
  if(step===2){$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;sync()};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
- if(step>=3){if($('toNvmReview'))$('toNvmReview').onclick=buildReview;if($('toNvmExport'))$('toNvmExport').onclick=()=>download('json',JSON.stringify(nvmReview,null,2),'application/json');$('toJson').onclick=json;$('toCsv').onclick=csv;const a=result();if(settings.mode!=='temp')plot($('toPlots'),'adcS',a.pressure,'Drucksignal ADC_S [Digits]');if(settings.mode!=='zero'){plot($('toPlots'),'adcT',a.temperature,(sourceNames[identity?.source]||'ADC_T')+' · ADC_T [Digits]')}}
+ if(step>=3){if($('toVerifyNvm'))$('toVerifyNvm').onclick=verifyNvm;if($('toSaveNvm'))$('toSaveNvm').onclick=saveNvm;if($('toNvmReview'))$('toNvmReview').onclick=buildReview;if($('toNvmExport'))$('toNvmExport').onclick=()=>download('json',JSON.stringify(nvmReview,null,2),'application/json');$('toJson').onclick=json;$('toCsv').onclick=csv;const a=result();if(settings.mode!=='temp')plot($('toPlots'),'adcS',a.pressure,'Drucksignal ADC_S [Digits]');if(settings.mode!=='zero'){plot($('toPlots'),'adcT',a.temperature,(sourceNames[identity?.source]||'ADC_T')+' · ADC_T [Digits]')}}
  if(step===4)$('toNew').onclick=()=>{if(exported||confirm('Messreihe ohne Export verwerfen?')){clear();render()}};
  sync();
 }
@@ -234,7 +253,7 @@ function sync(){
  if($('toConnection'))$('toConnection').textContent=connected?s.uid+(match?'':' · andere Sensor-UID'):'Nicht verbunden';
  if($('toLiveS')){$('toLiveS').textContent=connected?($('liveAdcS')?.textContent||'—'):'—';$('toLiveT').textContent=connected?($('liveAdcT')?.textContent||'—'):'—';$('toLiveC').textContent=connected?($('liveTempC')?.textContent||'—'):'—'}
  for(const id of ['toBack','toHome','toConnect'])$(id).disabled=busy;
- if(step>=3){$('toNext').disabled=busy;for(const id of ['toNvmReview','toNvmExport','toJson','toCsv','toNew'])if($(id))$(id).disabled=busy;}
+ if(step>=3){$('toBack').disabled=busy||nvmSaved||!!nvmVerification;$('toNext').disabled=busy;for(const id of ['toVerifyNvm','toVerifyRef','toSaveNvm','toNvmReview','toNvmExport','toJson','toCsv','toNew'])if($(id))$(id).disabled=busy;}
  if(step===1){
   const ready=readySource(sourceProof)&&sourceProof.uid===s.uid;
   const configurable=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
@@ -259,7 +278,7 @@ async function leave(kind){
  if(step===0&&!points.some(Boolean))try{const draft=readSettings();validate(draft);settings=draft}catch(_){}
  const cb=handlers;detach();if(kind==='home')cb?.home?.();else if(kind==='connection')cb?.connection?.();else cb?.back?.();
 }
-async function back(){if(busy)return;if(step===1&&temporaryProfile&&!await restoreProfile())return;if(step===0){leave('back');return}if(step===2){reference=null;stable=false}step--;notice='';render()}
+async function back(){if(busy||nvmVerification||nvmSaved)return;if(step===1&&temporaryProfile&&!await restoreProfile())return;if(step===0){leave('back');return}if(step===2){reference=null;stable=false}step--;notice='';render()}
 async function next(){
  if(busy)return;
  try{
@@ -300,5 +319,5 @@ async function capture(){
  }catch(e){status('Messpunkt nicht übernommen: '+String(e.message||e))}
  finally{busy=false;render()}
 }
-root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean)};
+root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean),buildNvmCandidate:nvmCandidate};
 })(typeof window==='undefined'?null:window);
