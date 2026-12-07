@@ -59,6 +59,30 @@ function pressurePointEvidence(words,point,CAL){
  const evidence=samples.map(s=>pressureSampleEvidence(words,{adcS:s.s,dspS:s.dspS,statusDSP:s.statusDSP},CAL));
  return {ok:samples.length>=3&&evidence.every(e=>e.ok&&e.extended),extended:true,normS,evidence};
 }
+// Bridge mode applies an internal shunt compensation before the temperature
+// polynomial. Determine its effective input on the chip using two known
+// RAM-only linear transfer functions; do not guess the factory algorithm.
+function bridgeInputEvidence(stages,rawTolerance=35){
+ if(!Array.isArray(stages)||stages.length!==2)return {ok:false,reason:'Zwei DSP-Referenzmessungen erforderlich.'};
+ const med=xs=>xs.slice().sort((a,b)=>a-b)[Math.floor(xs.length/2)];
+ const results=[];
+ for(let i=0;i<2;i++){
+  const stage=stages[i],factor=i===0?1:0.5;
+  if(stage?.factor!==factor||!Array.isArray(stage.samples)||stage.samples.length<5)return {ok:false,reason:'Unvollständige DSP-Referenzmessung.'};
+  if(stage.samples.some(s=>!Number.isInteger(s.adcT)||Math.abs(s.adcT)>=32767||!Number.isInteger(s.adcTC)||Math.abs(s.adcTC)>=32767||!Number.isInteger(s.dspT)||Math.abs(s.dspT)>=32767||!Number.isInteger(s.statusDSP)||(s.statusDSP&16)===0||(s.statusDSP&0x0400)!==0))return {ok:false,reason:'Sättigung oder ungültiger DSP-Referenzwert.'};
+  const raw=stage.samples.map(s=>s.adcT),tc=stage.samples.map(s=>s.adcTC),effective=stage.samples.map(s=>s.dspT*2/factor);
+  if(Math.max(...raw)-Math.min(...raw)>rawTolerance||Math.max(...effective)-Math.min(...effective)>rawTolerance*2||Math.max(...tc)-Math.min(...tc)>100)return {ok:false,reason:'Temperatur während DSP-Referenzmessung nicht stabil.'};
+  results.push({factor,raw:med(raw),tc:med(tc),effective:med(effective)});
+ }
+ if(Math.abs(results[0].raw-results[1].raw)>rawTolerance||Math.abs(results[0].tc-results[1].tc)>100||Math.abs(results[0].effective-results[1].effective)>rawTolerance||Math.abs(results[0].effective)>=32767)return {ok:false,reason:'DSP-Eingang bei beiden Normierungen nicht identisch.'};
+ return {ok:true,effectiveAdcT:Math.round((results[0].effective+results[1].effective)/2),rawAdcT:Math.round((results[0].raw+results[1].raw)/2),adcTC:Math.round((results[0].tc+results[1].tc)/2),results,stages};
+}
+function calibrationTemperatureInput(point,source){
+ if(source!=='bridge')return point.adcT;
+ const proof=bridgeInputEvidence(point.bridgeInput?.stages);
+ if(!proof.ok||point.bridgeInput?.effectiveAdcT!==proof.effectiveAdcT||Math.abs(proof.rawAdcT-point.adcT)>35)return NaN;
+ return proof.effectiveAdcT;
+}
 // Build a review-only, quantized EEPROM candidate. Never grant a write.
 function nvmCandidate(original,profile,points,settings,CAL){
  const validWord=w=>Number.isInteger(w)&&w>=0&&w<=65535;
@@ -77,11 +101,13 @@ function nvmCandidate(original,profile,points,settings,CAL){
  const changedSource=source!==oldSource||((original[27]^profile[26])&0xf0)!==0||((original[29]^profile[30])&0x0fff)!==0||((original[16]^profile[4])&0x100c)!==0;
  if(changedSource&&pressureCoupled)throw Error('Temperaturquelle/RPGA geändert und bestehende Druck-Temperaturkompensation vorhanden. Vollständiger Druck-/Temperaturabgleich erforderlich.');
  const hasT=settings.mode!=='zero',hasZero=settings.mode!=='temp';
+ const inputs=points.map(p=>calibrationTemperatureInput(p,source));
+ if(inputs.some(v=>!Number.isFinite(v)))throw Error('Brückenabgleich benötigt den gemessenen, shuntkompensierten DSP-Eingang. Messpunkte mit neuer Version aufnehmen.');
  if(changedSource&&!hasT)throw Error('Quellenwechsel benötigt auch eine neue Temperaturkennlinie.');
  if((profile[4]&0x100c)!==(source==='bridge'?0x1008:0x1004))throw Error('Temperatur-DSP-Modus für neuen Zielplan nicht bestätigt.');
  if(hasT){
   if(!pressureCoupled){
-   const lo=Math.min(...points.map(p=>p.adcT)),hi=Math.max(...points.map(p=>p.adcT));
+   const lo=Math.min(...inputs),hi=Math.max(...inputs);
    if(hi===lo)throw Error('Temperaturhub fehlt.');
    after[32]=q(Math.min(1.70*32768/(hi-lo),32767/4096),12,'T_F');
    after[31]=q(-f(after[32],12)*(hi+lo)/(2*32768),12,'T_O');
@@ -90,7 +116,7 @@ function nvmCandidate(original,profile,points,settings,CAL){
   after[29]=(original[29]&~0x0fff)|(profile[30]&0x0fff);
   after[16]=(original[16]&~0x100c)|(profile[4]&0x100c);
  }
- const normalizedT=p=>f(after[32],12)*p.adcT/32768+f(after[31],12);
+ const normalizedT=p=>f(after[32],12)*calibrationTemperatureInput(p,source)/32768+f(after[31],12);
  const normalizedS=p=>f(original[34],12)*p.adcS/32768+f(original[33],12);
  const ts=points.map(normalizedT),ss=points.map(normalizedS);
  if(after[32]===0||Math.max(...ts)-Math.min(...ts)<1e-9)throw Error('Temperatur-Normalisierung: T_F oder ADC_T-Hub fehlt.');
@@ -118,7 +144,7 @@ function nvmCandidate(original,profile,points,settings,CAL){
  const permitted=new Set([63,...(hasT?[16,27,29,31,32,51,52,53,54]:[]),...(hasZero?[35,36,37,38]:[])]);
  const changes=after.flatMap((w,i)=>w===original[i]?[]:[{index:i,address:i*2,from:original[i],to:w}]);
  if(changes.some(c=>!permitted.has(c.index))||CAL.crc8(after)!==(after[15]>>>8))throw Error('Unzulässige Änderung im NVM-Zielplan.');
- return {schema:'temperature-nvm-review-v1',reviewOnly:true,writeAuthorized:false,source,changedSource,pressureCoupled,pressureProof,mode:settings.mode,before:original.slice(),after,changes,reference:{temperature:points[anchor].temperature,dspDigits:beforeS[anchor]},stats:{maxTemperatureErrorC:tempErrors.length?Math.max(...tempErrors.map(Math.abs)):null,maxPressureDriftDigits:pressureErrors.length?Math.max(...pressureErrors.map(Math.abs)):null},notice:'Nur rechnerischer Zielplan. Druck-DSP-Anker bei konstantem Referenzdruck; kein Nachweis des absoluten Nullpunkts oder TKE. Unabhängiger DSP-RAM-Test und Druckprüfung vor NVM-Schreibfreigabe zwingend.'};
+ return {schema:'temperature-nvm-review-v1',reviewOnly:true,writeAuthorized:false,source,changedSource,pressureCoupled,pressureProof,temperatureInputs:inputs,mode:settings.mode,before:original.slice(),after,changes,reference:{temperature:points[anchor].temperature,dspDigits:beforeS[anchor]},stats:{maxTemperatureErrorC:tempErrors.length?Math.max(...tempErrors.map(Math.abs)):null,maxPressureDriftDigits:pressureErrors.length?Math.max(...pressureErrors.map(Math.abs)):null},notice:'Nur rechnerischer Zielplan. Druck-DSP-Anker bei konstantem Referenzdruck; kein Nachweis des absoluten Nullpunkts oder TKE. Unabhängiger DSP-RAM-Test und Druckprüfung vor NVM-Schreibfreigabe zwingend.'};
 }
 // Bounded settling check: only a consecutive window of fresh, in-tolerance
 // measurements may authorize storage. Do not change calibration tolerances.
@@ -130,7 +156,7 @@ function temperatureVerificationWindow(readings,referenceC,settings={}){
  return {ok:consecutive&&spread<=0.5,count:window.length,spread,consecutive};
 }
 function referenceValue(target,record,draft){return draft??record?.temperature??target.target;}
-if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow};
+if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput};
 if(!root?.document)return;
 const doc=root.document,$=id=>doc.getElementById(id);
 const sourceNames={auto:'Aktive Quelle des Sensors',internal:'Interne Chipdiode',bridge:'Brückenwiderstand / PTC',external:'Externer Sensor am EOC-Pin'};
@@ -378,7 +404,7 @@ async function capture(){
  if(!finite(t)||t< -40||t>125||Math.abs(t-target.target)>settings.tolerance){status('Ist-Temperatur muss innerhalb '+settings.tolerance+' K der geplanten Temperatur liegen.');return}
  if(points[index]&&!confirm('Diesen Messpunkt ersetzen?'))return;
  busy=true;sync();status('UID, Messprofil und '+settings.samples+' frische ADC-Messungen werden geprüft …');
- try{const p=await root.ELMOS_TEMPERATURE_ONLY_CAPTURE(identity||sourceProof,settings.samples,settings.source);
+ try{const p=await root.ELMOS_TEMPERATURE_ONLY_CAPTURE(identity||sourceProof,settings.samples,settings.source,settings.mode!=='zero');
  if(p.uid!==s.uid)throw Error('Sensor gewechselt.');
  if(settings.mode!=='zero'&&pressureEvidence.after?.uid===p.uid){const proof=p.pressureProof;if(!proof?.ok){pressureEvidence.failedPoint={...p,temperature:t};throw Error('Druck-Normalisierung am Messpunkt nicht durch sättigungsfreie DSP-Messung bestätigt. Referenzdruck und Druckabgleich prüfen.');}}
  if(p.spreadS>settings.spreadS||p.spreadT>settings.spreadT)throw Error('ADC-Streuung S/T '+p.spreadS+'/'+p.spreadT+' Digits über Grenzwert. Stabilisierung abwarten und wiederholen.');
@@ -390,5 +416,5 @@ async function capture(){
  }catch(e){lastFailure={stage:'Messpunkt',message:String(e.message||e),referenceC:t,at:new Date().toISOString()};status('Messpunkt nicht übernommen: '+String(e.message||e))}
  finally{busy=false;render()}
 }
-root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean),buildNvmCandidate:nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow};
+root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean),buildNvmCandidate:nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput};
 })(typeof window==='undefined'?null:window);
