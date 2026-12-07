@@ -9777,6 +9777,54 @@ function createR5RecordVerifier(){
    return true;
   }finally{st.calTask=false;if(resume&&same())startLive();renderStatus();}
  }
+ // Standalone temperature characterization: no configuration or NVM writes.
+ async function temperatureOnlyCapture(expected,count=9){
+  if(!Number.isInteger(count)||count<3||count>21)throw Error('Ungültige Samplezahl.');
+  if(demoEnabled||!st.port||!st.chip||!st.uid?.hex||st.closing||st.calTask||st.writing||st.nvmWorking||st.afeWriteActive||st.powerCycleRunning||st.reinitRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.testLogging||st.calpoints.length||st.calStaged||window.ELMOS_ARCHIVE?.active)throw Error('Freier, erkannter Sensor erforderlich; laufenden Abgleich zuerst abschliessen.');
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,resume=st.live&&!st.manualLivePause;
+  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
+  const guard=()=>{if(!same()||homeNavigationAbortRequested)throw Error('Messung abgebrochen oder Sensor gewechselt.');};
+  if(expected&&expected.uid!==uid)throw Error('Andere Sensor-UID. Neue Messreihe erforderlich.');
+  st.calTask=true;stopLive();renderStatus();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   guard();
+   if(await readCalibrationUid()!==uid)throw Error('UID nicht bestätigt.');
+   const profile=await readCalibrationProfile();
+   if((profile[4]&3)!==2||(profile[4]&12)===0)throw Error('Druck- und Temperatur-ADC müssen bereits aktiv sein. Keine automatische RAM-Änderung in diesem Modus.');
+   if(profile[14]!==1&&profile[14]!==2)throw Error('Nur laufende oder einzeln ausgelöste Konversionen unterstützt.');
+   if(expected&&JSON.stringify(expected.profile)!==JSON.stringify(profile))throw Error('AFE- oder Messprofil geändert. Neue Messreihe erforderlich.');
+   const samples=[];
+   for(let i=0;i<count;i++){
+    guard();
+    // For single-conversion operation the existing measurement-start command
+    // is permitted; it changes no calibration or configuration word.
+    if(profile[14]===2)await triggerSingleMeasurement({capture:true});
+    let fresh=false,s,t,tc;
+    for(let k=0;k<24;k++){
+     guard();
+     const status=await readReg(0x36);
+     if((status&6)===6){
+      s=P.sign16(await readReg(0x2A));t=P.sign16(await readReg(0x28));tc=P.sign16(await readReg(0x26));
+      const sync=await readReg(0x32);
+      if((sync&6)===6){fresh=true;break;}
+     }
+     await sleep(50);
+    }
+    if(!fresh)throw Error('Keine frischen ADC_S/ADC_T-Konversionen bestätigt.');
+    if([s,t].some(v=>v<=-32768||v>=32767))throw Error('ADC-Sättigung; Messpunkt verworfen.');
+    samples.push({at:new Date().toISOString(),s,t,tc});
+    if(i<count-1)await sleep(80);
+   }
+   guard();
+   if(await readCalibrationUid()!==uid||JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Sensor oder Messprofil während Aufnahme geändert.');
+   guard();
+   const median=k=>samples.map(p=>p[k]).sort((a,b)=>a-b)[Math.floor(count/2)];
+   const spread=k=>Math.max(...samples.map(p=>p[k]))-Math.min(...samples.map(p=>p[k]));
+   return {uid,profile,channel:chipTemperatureChannel(profile[30],profile[4]),adcS:median('s'),adcT:median('t'),adcTC:median('tc'),spreadS:spread('s'),spreadT:spread('t'),samples,at:new Date().toISOString()};
+  }finally{st.calTask=false;renderStatus();if(resume&&same())startLive();}
+ }
+ window.ELMOS_TEMPERATURE_ONLY_CAPTURE=temperatureOnlyCapture;
  window.ELMOS_ARCHIVE_BRIDGE=Object.freeze({
   verifyResume:verifyArchiveResume,meta:archiveMeta,digitalRange:getActiveDSPRange,measurementReference:effectiveMeasurementReference,initial:archiveCaptureConfig,final:archiveCaptureConfig,measure:archiveMeasure,
   startTelemetry:archiveStartTelemetry,stopTelemetry:archiveStopTelemetry
