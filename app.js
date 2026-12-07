@@ -2230,7 +2230,8 @@ if(typeof document!=='undefined') (function UI(){
   await ensureInternalTemperatureProfile();
   await ensureCalibrationMeasurementReady({temperature:!pressureOnlyCalibration()&&selectedTemperatureSource()==='internal'});
   await calibrationPreflight();
-  const required=chosenCalibrationSamples();
+  const bridgeTemperatureCheck=!demoEnabled&&!pressureOnlyCalibration()&&selectedTemperatureSource()==='bridge';
+  const required=Math.max(bridgeTemperatureCheck?3:1,chosenCalibrationSamples());
   if(st.calTask||st.writing||st.nvmWorking)throw Error('Ein Mess- oder Wartungsvorgang läuft');
   const resumeLive=st.live;
   st.calTask=true;stopLive();
@@ -2288,7 +2289,13 @@ if(typeof document!=='undefined') (function UI(){
     const e=Error('ADC_S streut zu stark ('+spread+' Digits). Druck stabilisieren und erneut messen');
     e.rawSamples=values.slice();e.spread=spread;throw e;
    }
-   return {adc_s:median(pressure),adc_t:median(temperature),adc_tc:median(compensated),temperatureSource:sourceInfo.temperatureSource,temperatureAfe2:sourceInfo.afe2,spread,sampleCount:required,rawSamples:values}
+   let bridgeStability=null;
+   if(bridgeTemperatureCheck){
+    if(!proof||!hasCurrentNvmBackup()||!CAL.sameNvmImage(proof.words,st.nvmBackup)||await readReg(0x66)!==proof.words[11]||await readReg(0x68)!==proof.words[12])throw Error('Werkstrimm der Brückentemperatur nicht bestätigt.');
+    bridgeStability=ELMOS_TEMPERATURE_AFE.bridgeSampleStability(values,proof.words[11],proof.words[12]);
+    if(!bridgeStability.ok){const e=Error('Brückentemperatur nicht stabil: ADC_T '+bridgeStability.rawSpread+' / ADC_TC '+bridgeStability.chipSpread+' / kompensiert '+bridgeStability.correctedSpread.toFixed(1)+' Digits. Temperatur stabilisieren und diesen Punkt wiederholen.');e.rawSamples=values.slice();e.bridgeStability=bridgeStability;throw e;}
+   }
+   return {adc_s:median(pressure),adc_t:median(temperature),adc_tc:median(compensated),temperatureSource:sourceInfo.temperatureSource,temperatureAfe2:sourceInfo.afe2,spread,sampleCount:required,rawSamples:values,bridgeStability}
   }finally{
    operation.finish();progress.hidden=true;st.calTask=false;
    if(resumeLive&&st.chip)startLive();
@@ -9840,7 +9847,8 @@ function createR5RecordVerifier(){
    await check();
    const proof=window.ELMOS_TEMPERATURE_ONLY.bridgeInputEvidence(stages);
    if(!proof.ok)throw Error(proof.reason);
-   return proof;
+   const model=ELMOS_TEMPERATURE_AFE.correctedBridgeTemperature(proof.rawAdcT,proof.adcTC,original[11],original[12]);
+   return {...proof,modelAdcT:model,modelDeltaDigits:proof.effectiveAdcT-model,factoryWords:{g01:original[11],g2off:original[12]}};
   }catch(e){e.temperatureDiagnostic={stage:'bridge-input-probe',uid,profile,original:original.slice(),stages,reason:e.message};throw e;}
   finally{
    try{
