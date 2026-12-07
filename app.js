@@ -9897,7 +9897,9 @@ function createR5RecordVerifier(){
    if(st.psscRamRecovery||st.coldStartAfeRestored)throw Error('Temperatur-NVM nach temporärer Recovery noch nicht freigegeben. Normalen Kaltstart durchführen.');
    if(!Array.isArray(points)||points.length<2||points.some(p=>p.uid!==identity.uid||JSON.stringify(p.profile)!==JSON.stringify(identity.profile)))throw Error('Messreihe nicht eindeutig.');
    const temps=points.map(p=>p.temperature),min=Math.min(...temps),max=Math.max(...temps);
-   if(referenceC<min||referenceC>max||temps.some(t=>Math.abs(t-referenceC)<Math.min(5,(max-min)/4)))throw Error('Unabhängigen Temperaturprüfpunkt zwischen den Messpunkten wählen.');
+   if(referenceC<min||referenceC>max)throw Error('Prüftemperatur muss innerhalb des gemessenen Bereichs '+min+' bis '+max+' °C liegen.');
+   const separation=Math.min(Math.max(0.5,Number(settings.tolerance)||0.5),(max-min)/4);
+   if(temps.some(t=>Math.abs(t-referenceC)<separation))throw Error('Prüftemperatur muss mindestens '+separation.toFixed(2)+' K von den Kalibrierpunkten entfernt sein. Der vorgeschlagene Mittelpunkt ist nicht vorgeschrieben.');
    if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
    if(!hasCurrentNvmBackup()||st.uid?.hex!==identity.uid||!CAL.oneWireStartupStatus(st.nvmBackup).ok)throw Error('Original-NVM oder One-Wire-Startprofil nicht bestätigt.');
    const port=st.port,session=st.sessionIndex,uid=identity.uid,before=st.nvmBackup.slice();
