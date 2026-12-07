@@ -7533,6 +7533,7 @@ function createR5RecordVerifier(){
  }
  async function nvmProgram(){
   if(st.nvmAttempting||st.nvmWorking||st.writing)return;
+  const standaloneTemperature=st.calImage?.temperatureOnly===true;
   st.nvmAttempting=true;
   const button=$('nvmProgram');
   button.disabled=true;
@@ -7548,7 +7549,7 @@ function createR5RecordVerifier(){
    renderFlowState();
   }
   // Navigate only after a verified write and completion of all maintenance/UI cleanup.
-  if(result?.verified&&st.nvmDone&&!st.nvmArmUnsafePort&&!nvmPendingWrite(st.uid?.hex)){
+  if(!standaloneTemperature&&result?.verified&&st.nvmDone&&!st.nvmArmUnsafePort&&!nvmPendingWrite(st.uid?.hex)){
    try{
     // Reuse the guarded cold-start operation only for the active guided NVM step.
     if(window.ELMOS_GUIDED?.wantsAutomaticPostBoot?.()&&!ELMOS_GUIDED_PLAN.skipsPostBoot({adapter:st.adapterKind,demo:demoEnabled})&&(st.sensorPowerEnabled||demoEnabled)){
@@ -7979,7 +7980,7 @@ function createR5RecordVerifier(){
    const initial=st.calImage.before,modified=st.calImage.after;
    const tempGuard=()=>{if(!tempProof||temperatureNvmProof!==tempProof||tempProof.port!==writePort||tempProof.session!==writeSession||tempProof.uid!==id||!writeCurrent()||!hasCurrentNvmBackup()||!CAL.sameNvmImage(initial,st.nvmBackup)||initial!==tempProof.plan.before||modified!==tempProof.plan.after||!window.ELMOS_TEMPERATURE_ONLY?.active?.())throw Error('Temperatur-DSP-Prüfung oder NVM-Zielplan nicht mehr gültig.');};
    const tempCheck=()=>{tempGuard();const rebuilt=window.ELMOS_TEMPERATURE_ONLY.buildNvmCandidate(initial,tempProof.profile,tempProof.points,tempProof.settings,CAL);if(!CAL.sameNvmImage(rebuilt.after,modified)||JSON.stringify(rebuilt.changes)!==JSON.stringify(st.calImage.changes))throw Error('Temperatur-NVM-Zielplan verändert.');const normalized=modified.slice();for(const i of [16,27,29])normalized[i]=initial[i];normalized[63]=CAL.crc16(normalized);CAL.protectStartupCommunication(initial,normalized,{interfaceMode:st.iface});return normalized;};
-   if(tempOnly){tempCheck();if(st.psscRamRecovery||st.coldStartAfeRestored||st.adapterKind==='bridge'&&!bridgeColdStartVerified()||st.adapterKind!=='ssp3'&&!st.bridgeUserNvm||st.iface!=='plc'||st.nvmArmUnsafePort===st.port)throw Error('Temperatur-NVM benötigt bestätigten normalen Start und User-NVM-Zugriff.');}
+   if(tempOnly){tempCheck();if(st.psscRamRecovery||st.coldStartAfeRestored||st.adapterKind==='bridge'&&!bridgeColdStartVerified()||st.adapterKind!=='ssp3'&&!(st.bridgeUserNvm&&st.bridgeGenericRam&&st.bridgeCalibrationNvm)||!st.programmerConfirmed||!st.plcAddressVerified||st.iface!=='plc'||st.nvmArmUnsafePort===st.port)throw Error('Temperatur-NVM benötigt bestätigten normalen Start und User-NVM-Zugriff.');}
    if(nvmSessionBetaSupported()){
     if(!hasCurrentNvmBackup()||!nvmSessionOriginalCurrent()||!window.ELMOS_NVM_SESSION.same(initial,st.nvmSessionOriginal.original.words))throw Error('NVM-first: Zielplan basiert nicht auf dem verifizierten Original-NVM.');
     window.ELMOS_NVM_SESSION.verifyTarget(CAL,st.nvmSessionOriginal.original,modified,{allowTimedOneWire:!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true,declaredChanges:st.calImage.changes});
@@ -9891,7 +9892,7 @@ function createR5RecordVerifier(){
   },
   verifyNvm:async(identity,points,settings,referenceC)=>{
    if(!window.ELMOS_TEMPERATURE_ONLY?.active?.()||!identity?.uid||!Number.isFinite(referenceC)||referenceC< -40||referenceC>125||settings.mode==='zero')throw Error('Temperaturkennlinie mit unabhängigem Referenzpunkt erforderlich.');
-   if(st.mode!=='usb'||st.iface!=='plc'||!(st.adapterKind==='ssp3'||st.bridgeUserNvm&&st.bridgeGenericRam)||!nvmTransportSupported()||st.calTask||st.writing||st.nvmWorking||st.closing||nvmPendingWrite(identity.uid)||st.nvmArmUnsafePort===st.port)throw Error('Freie und bestätigte NVM-fähige USB-/One-Wire-Verbindung erforderlich.');
+   if(st.mode!=='usb'||st.iface!=='plc'||!(st.adapterKind==='ssp3'||st.bridgeUserNvm&&st.bridgeGenericRam&&st.bridgeCalibrationNvm)||!st.programmerConfirmed||!st.plcAddressVerified||!nvmTransportSupported()||st.calTask||st.writing||st.nvmWorking||st.closing||nvmPendingWrite(identity.uid)||st.nvmArmUnsafePort===st.port)throw Error('Freie und bestätigte NVM-fähige USB-/One-Wire-Verbindung erforderlich.');
    if(st.adapterKind==='bridge'&&!bridgeColdStartVerified())throw Error('Vor NVM ist ein bestätigter Sensor-Kaltstart erforderlich.');
    if(st.psscRamRecovery||st.coldStartAfeRestored)throw Error('Temperatur-NVM nach temporärer Recovery noch nicht freigegeben. Normalen Kaltstart durchführen.');
    if(!Array.isArray(points)||points.length<2||points.some(p=>p.uid!==identity.uid||JSON.stringify(p.profile)!==JSON.stringify(identity.profile)))throw Error('Messreihe nicht eindeutig.');
@@ -9908,7 +9909,7 @@ function createR5RecordVerifier(){
    try{
     if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await guard();
     const profile=await readCalibrationProfile();if(JSON.stringify(profile)!==JSON.stringify(identity.profile))throw Error('Messprofil verändert.');
-    saved=await Promise.all(CAL_REGS.map(a=>readReg(a)));
+    saved=await readRegisterList(CAL_REGS);
     if(saved.some((v,i)=>v!==before[31+i]))throw Error('DSP-RAM/NVM vor Verifikation unterschiedlich.');
     const plan=window.ELMOS_TEMPERATURE_ONLY.buildNvmCandidate(before,profile,points,settings,CAL);
     if(plan.stats.maxTemperatureErrorC>0.5||plan.stats.maxPressureDriftDigits>100)throw Error('Quantisierter Fit ausserhalb Freigabetoleranz.');
@@ -9946,7 +9947,7 @@ function createR5RecordVerifier(){
    $('nvmAutoBackup').checked=true;
    st.calImage={before:p.plan.before,after:p.plan.after,changes:p.plan.changes,temperatureOnly:true};
    const result=await nvmProgram();
-   if(result?.verified){temperatureOnlyOriginal=null;temperatureNvmProof=null;return result;}
+   if(result?.verified){temperatureOnlyOriginal=null;temperatureNvmProof=null;const safe=!st.nvmArmUnsafePort&&!nvmPendingWrite(p.uid);if(safe){try{await finishSensorArchive(p.uid)}catch(e){result.archiveWarning=true;logging('Temperatur-NVM: Archivabschluss fehlgeschlagen: '+e.message);}}return {...result,safeToRestart:safe};}
    throw Error($('nvmMsg').textContent||'NVM nicht verifiziert.');
   },
   configure:async(profile,temperature,onProgress)=>{
