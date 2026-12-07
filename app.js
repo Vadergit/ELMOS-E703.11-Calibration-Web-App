@@ -7963,24 +7963,29 @@ function createR5RecordVerifier(){
  async function nvmProgramOperation(progress){
   if(st.nvmWorking||st.writing)return;
   let chipProgrammingStarted=false;
+  const tempOnly=st.calImage?.temperatureOnly===true;
+  const tempProof=tempOnly?temperatureNvmProof:null;
   const writePort=st.port,writeSession=st.sessionIndex,writeUid=st.uid?.hex;
   const writeCurrent=()=>st.port===writePort&&st.sessionIndex===writeSession&&st.uid?.hex===writeUid&&st.chip&&!st.closing&&!st.sensorLost;
   try{
    const restoring=!!(expert.restoreReady()&&st.calImage===st.restorePlan),outputOnly=!!(expert.outputReady()&&st.calImage===st.outputOnlyPlan),alarmOnly=!!(ELMOS_ALARM_EDITOR.ready()&&st.calImage===st.alarmOnlyPlan);
    if(!nvmTransportSupported())throw Error('NVM-Schreiben benötigt eine unterstützte 1-Wire- oder I²C-Verbindung.');
-   if(st.mode!=='usb'||!st.chip||!st.port||!st.nvmBackupVerified||!st.calImage||(!restoring&&!outputOnly&&!alarmOnly&&!verificationComplete()))throw Error('Hardware, Sicherungen oder Kalibrierverifikation fehlen');
+   if(st.mode!=='usb'||!st.chip||!st.port||!st.nvmBackupVerified||!st.calImage||(!restoring&&!outputOnly&&!alarmOnly&&!tempOnly&&!verificationComplete()))throw Error('Hardware, Sicherungen oder Kalibrierverifikation fehlen');
    if(outputOnly&&st.outputOnlyPlan.limit!==expert.currentOutputLimit())
     throw Error('DSP-Endwert für den Ausgang erneut bestätigen und Ausgangsänderung vormerken.');
    const id=st.uid?.hex;
    if(nvmPendingWrite(id))throw Error('Ungeklärter NVM-Schreibversuch: zuerst NVM-Schreibzustand lesend prüfen.');
    if(!id||st.uid.ser0!==st.nvmBackup[0]||st.uid.ser1!==st.nvmBackup[1])throw Error('48-Bit-Chip-UID muss vor dem Schreiben verifiziert werden');
    const initial=st.calImage.before,modified=st.calImage.after;
+   const tempGuard=()=>{if(!tempProof||temperatureNvmProof!==tempProof||tempProof.port!==writePort||tempProof.session!==writeSession||tempProof.uid!==id||!writeCurrent()||!hasCurrentNvmBackup()||!CAL.sameNvmImage(initial,st.nvmBackup)||initial!==tempProof.plan.before||modified!==tempProof.plan.after||!window.ELMOS_TEMPERATURE_ONLY?.active?.())throw Error('Temperatur-DSP-Prüfung oder NVM-Zielplan nicht mehr gültig.');};
+   const tempCheck=()=>{tempGuard();const rebuilt=window.ELMOS_TEMPERATURE_ONLY.buildNvmCandidate(initial,tempProof.profile,tempProof.points,tempProof.settings,CAL);if(!CAL.sameNvmImage(rebuilt.after,modified)||JSON.stringify(rebuilt.changes)!==JSON.stringify(st.calImage.changes))throw Error('Temperatur-NVM-Zielplan verändert.');const normalized=modified.slice();for(const i of [16,27,29])normalized[i]=initial[i];normalized[63]=CAL.crc16(normalized);CAL.protectStartupCommunication(initial,normalized,{interfaceMode:st.iface});return normalized;};
+   if(tempOnly){tempCheck();if(st.psscRamRecovery||st.coldStartAfeRestored||st.adapterKind==='bridge'&&!bridgeColdStartVerified()||st.adapterKind!=='ssp3'&&!st.bridgeUserNvm||st.iface!=='plc'||st.nvmArmUnsafePort===st.port)throw Error('Temperatur-NVM benötigt bestätigten normalen Start und User-NVM-Zugriff.');}
    if(nvmSessionBetaSupported()){
     if(!hasCurrentNvmBackup()||!nvmSessionOriginalCurrent()||!window.ELMOS_NVM_SESSION.same(initial,st.nvmSessionOriginal.original.words))throw Error('NVM-first: Zielplan basiert nicht auf dem verifizierten Original-NVM.');
     window.ELMOS_NVM_SESSION.verifyTarget(CAL,st.nvmSessionOriginal.original,modified,{allowTimedOneWire:!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true,declaredChanges:st.calImage.changes});
    }
    const finalAnalogMode=(modified[16]>>9)&7;
-   if(!restoring&&!alarmOnly&&st.iface==='plc'&&st.expertOutputPlan?.mode!=='onewire'&&finalAnalogMode>=1&&finalAnalogMode<=3&&((modified[17]&4)||(modified[18]&0x3000)))
+   if(!tempOnly&&!restoring&&!alarmOnly&&st.iface==='plc'&&st.expertOutputPlan?.mode!=='onewire'&&finalAnalogMode>=1&&finalAnalogMode<=3&&((modified[17]&4)||(modified[18]&0x3000)))
     throw Error('Analog-NVM: 4-ms-One-Wire-Startfenster fehlt. Ausgang erneut prüfen.');
    // Freeze the measured reference before other archive/UI callbacks can
    // change the active fit or clear the current calibration points.
@@ -7997,14 +8002,14 @@ function createR5RecordVerifier(){
     if(modified.some((word,i)=>expected.after[i]!==word))
      throw Error('Alarm-NVM-Plan wurde verändert: Bitte erneut prüfen und RAM testen.');
    }
-   const recoveryBlock=psscNvmBlock(initial,modified,restoring,outputOnly,alarmOnly,!!st.calImage?.recoveryCombined);
+   const recoveryBlock=psscNvmBlock(initial,tempOnly?tempCheck():modified,restoring,outputOnly,alarmOnly,!!st.calImage?.recoveryCombined);
    if(recoveryBlock)throw Error(recoveryBlock);
-   const alarmIntegrated=!restoring&&!alarmOnly&&!outputOnly&&st.calImage?.alarmIntegrated===true;
-   const timedOneWire=!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true;
+   const alarmIntegrated=!tempOnly&&!restoring&&!alarmOnly&&!outputOnly&&st.calImage?.alarmIntegrated===true;
+   const timedOneWire=!tempOnly&&!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true;
    if(timedOneWire&&(alarmIntegrated||!timedOneWireReady(st.nvmBackup)||
       !$('outputTimedOneWire')?.checked||$('outputTimedOneWire').disabled))
     throw Error('4-ms-NVM-Umstellung nicht freigegeben: Ausgangsauswahl, Original-NVM und aktive One-Wire-Verbindung prüfen. Bei DIY-Programmern gilt weiterhin der Kaltstartschutz.');
-   const allowSvdd=!restoring&&!outputOnly&&!alarmOnly;
+   const allowSvdd=!tempOnly&&!restoring&&!outputOnly&&!alarmOnly;
     const operatingProfile=allowSvdd&&!demoEnabled?confirmedOperatingProfile():null;
     if(allowSvdd&&!demoEnabled){assertPreflightForFit();if(JSON.stringify(st.calImage.operatingProfile)!==JSON.stringify(operatingProfile))throw Error('Messprofil-Freigabe veraltet. Änderungsliste erneut erstellen.');}
     if(!$('nvmAutoBackup').checked)throw Error('Original-NVM-Backup vor Programmierung ist Pflicht.');
@@ -8014,16 +8019,16 @@ function createR5RecordVerifier(){
      throw Error('DSP-Druckkorrektur: unzulässiger NVM-Übergang');
    if(st.adapterKind==='bridge'&&!st.bridgeUserNvm&&modified[CAL.SVDD_INDEX]!==initial[CAL.SVDD_INDEX])
     throw Error('Brückenspannung dauerhaft speichern wird derzeit nur mit SSP3 unterstützt.');
-   protectDevPtc(initial,modified,{allowSvdd,allowAlarmMask:alarmOnly||alarmIntegrated,allowPressureCorrection,operatingProfile,interfaceMode:st.iface,allowTimedOneWire:timedOneWire});
+   if(tempOnly)tempCheck();else protectDevPtc(initial,modified,{allowSvdd,allowAlarmMask:alarmOnly||alarmIntegrated,allowPressureCorrection,operatingProfile,interfaceMode:st.iface,allowTimedOneWire:timedOneWire});
    const startup=CAL.oneWireStartupStatus(initial);
-   const liveSsp3Calibration=!restoring&&!outputOnly&&!alarmOnly&&(st.coldStartAfeRestored||!psscRecoveryProven())&&
+   const liveSsp3Calibration=!tempOnly&&!restoring&&!outputOnly&&!alarmOnly&&(st.coldStartAfeRestored||!psscRecoveryProven())&&
     ssp3CalibrationWithoutRestart(initial,modified,!!st.calImage.recoveryCombined);
    if(st.iface==='plc'&&startup.requiresCookie&&!psscRecoveryProven()&&!bridgeColdStartVerified()&&!liveSsp3Calibration)
     throw Error('1-Wire-Startschutz: Für diesen NVM-Plan fehlt der Kaltstartnachweis.');
    if(CAL.crc16(initial)!==initial[63]||CAL.crc16(modified)!==modified[63])throw Error('CRC16-Prüfung fehlgeschlagen');
    // Repeat the target-voltage check immediately before any NVM write command.
    // A valid DSP fit alone is not proof of a correctly scaled AODO pin.
-   if(!restoring&&!outputOnly&&!alarmOnly&&((modified[16]>>9)&7)>=1&&((modified[16]>>9)&7)<=3&&
+   if(!tempOnly&&!restoring&&!outputOnly&&!alarmOnly&&((modified[16]>>9)&7)>=1&&((modified[16]>>9)&7)<=3&&
       st.expertOutputPlan?.mode!=='onewire'){
     const out=CAL.analogOutputStatus(modified,
      Number($('psscS0').value),Number($('psscS1').value),
@@ -8031,17 +8036,17 @@ function createR5RecordVerifier(){
     if(!out.checked||!out.ok)throw Error('NVM-Schreibsperre: '+out.reason+
       '. Neue Ausgangsskalierung prüfen, kein Sensorprogrammieren.');
    }
-   if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit.stats.maxDigits>100){
+   if(!tempOnly&&!restoring&&!outputOnly&&!alarmOnly&&st.calfit.stats.maxDigits>100){
     if(!devPtcFit())throw Error('Fitfehler zu gross (>100 Digits)');
     logging('DEV: Fitfehler >100 Digits als Hinweis; unabhängige DSP-Druck- und Temperaturprüfung bleibt verbindlich.');
    }
-   if(!restoring&&!outputOnly&&!alarmOnly&&modified[30]!==(requestedNvmUserId()??initial[30]))
+   if(!tempOnly&&!restoring&&!outputOnly&&!alarmOnly&&modified[30]!==(requestedNvmUserId()??initial[30]))
     throw Error('USER-ID wurde geändert. Änderungsliste erneut vorbereiten.');
    const allowDevTemperature=allowSvdd&&devPtcFit();
    const allowInternalConversion=allowSvdd&&CAL.conversionMatches(initial,modified,operatingProfile);
-   if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT===0)CAL.assertPressureOnlyTemperatureUnchanged(initial,modified);
+   if(!tempOnly&&!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT===0)CAL.assertPressureOnlyTemperatureUnchanged(initial,modified);
    const allowedNormal=new Set([16,22,CAL.SVDD_INDEX,...(allowDevTemperature||allowInternalConversion?[29]:[]),...(operatingProfile?CAL.PROFILE_WORDS:[]),28,30,31,32,33,34,...Array.from({length:16},(_,i)=>35+i),51,52,53,54,57,58,59,60,63,...(timedOneWire?[17,18]:[]),...(alarmIntegrated?[18,55,56,61,62]:[])]);
-   const forbidden=st.calImage.changes.find(c=>restoring?(c.index<28||c.index>63):alarmOnly?![16,18,55,56,61,62,63].includes(c.index):outputOnly?![16,22,57,58,59,60,63,...(timedOneWire?[17,18]:[])].includes(c.index):!allowedNormal.has(c.index));
+   const forbidden=st.calImage.changes.find(c=>tempOnly?![16,27,29,31,32,35,36,37,38,51,52,53,54,63].includes(c.index):restoring?(c.index<28||c.index>63):alarmOnly?![16,18,55,56,61,62,63].includes(c.index):outputOnly?![16,22,57,58,59,60,63,...(timedOneWire?[17,18]:[])].includes(c.index):!allowedNormal.has(c.index));
    if(forbidden)throw Error('Unzulässige NVM-Änderung: Wort '+forbidden.index+' (Adresse 0x'+h(forbidden.index*2)+')');
    if(alarmIntegrated){
     if(!(st.adapterKind==='ssp3'||st.bridgeUserNvm)||!ELMOS_ALARM_EDITOR.pendingForCalibration()||!$('nvmAutoBackup').checked)
@@ -8089,7 +8094,7 @@ function createR5RecordVerifier(){
     throw Error('Das aktive Archivprotokoll gehört nicht zu diesem Sensor oder Vorgang. Bitte das falsche Protokoll zuerst abschliessen.');
    if(st.calImage?.before!==initial||st.calImage?.after!==modified)
     throw Error('Der vorbereitete NVM-Plan wurde beim Start des Archivs verändert. Kein NVM-Schreiben. Änderungsliste erneut prüfen.');
-   if(!await archive.event('nvm_before',{uid:id,words:initial,plannedWords:modified,changes:st.calImage.changes,operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',supply:archiveVoltages(),calibrationReport:!outputOnly&&!alarmOnly?report():null}))
+   if(!await archive.event('nvm_before',{uid:id,words:initial,plannedWords:modified,changes:st.calImage.changes,operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',supply:archiveVoltages(),calibrationReport:tempOnly?{temperatureOnly:true,points:tempProof.points,settings:tempProof.settings,verification:tempProof.readings}:!outputOnly&&!alarmOnly?report():null}))
     throw Error('Archivprotokoll konnte nicht geschrieben werden. NVM bleibt unverändert.');
    nvmWriteFeedback('Archivprotokoll bereit. Chip und NVM werden vor dem Schreiben erneut geprüft …');
    const saveOldNvm=$('nvmAutoBackup').checked;
@@ -8133,10 +8138,10 @@ function createR5RecordVerifier(){
     if(actualRamInterface!==plannedRamInterface||!timedOneWireReady(st.nvmBackup))
      throw Error('One-Wire-Schreibfreigabe oder aktives Schnittstellenregister hat sich seit der Vorschau geändert.');
    }
-   const finalRecoveryBlock=psscNvmBlock(initial,modified,restoring,outputOnly,alarmOnly,!!st.calImage?.recoveryCombined);
+   const finalRecoveryBlock=psscNvmBlock(initial,tempOnly?tempCheck():modified,restoring,outputOnly,alarmOnly,!!st.calImage?.recoveryCombined);
    if(finalRecoveryBlock)throw Error(finalRecoveryBlock);
-   protectDevPtc(initial,modified,{allowSvdd,allowAlarmMask:alarmOnly||alarmIntegrated,allowPressureCorrection,operatingProfile,interfaceMode:st.iface,allowTimedOneWire:timedOneWire});
-   for(let i=0;i<28;i++)if(modified[i]!==initial[i]&&(restoring||![16,...(timedOneWire?[17,18]:[]),...((alarmOnly||alarmIntegrated)?[18,22]:[22]),...(allowSvdd?[CAL.SVDD_INDEX]:[]),...(operatingProfile?CAL.PROFILE_WORDS:[])].includes(i)))throw Error('Boot-/Werksbereich verändert');
+   if(tempOnly)tempCheck();else protectDevPtc(initial,modified,{allowSvdd,allowAlarmMask:alarmOnly||alarmIntegrated,allowPressureCorrection,operatingProfile,interfaceMode:st.iface,allowTimedOneWire:timedOneWire});
+   for(let i=0;i<28;i++)if(modified[i]!==initial[i]&&(!tempOnly||![16,27].includes(i))&&(restoring||![16,...(timedOneWire?[17,18]:[]),...((alarmOnly||alarmIntegrated)?[18,22]:[22]),...(allowSvdd?[CAL.SVDD_INDEX]:[]),...(operatingProfile?CAL.PROFILE_WORDS:[])].includes(i)))throw Error('Boot-/Werksbereich verändert');
    if(liveSsp3Calibration){
     if(st.coldStartAfeRestored)await verifyRecoveredCalibrationProfile(modified);
     for(const [address,value] of activeCalibrationRamWords()){
@@ -8171,8 +8176,14 @@ function createR5RecordVerifier(){
     validateDevTemperatureConfiguration({source:selectedTemperatureSource(),afe0:actualAfe0,afe2:actualAfe2,cfgEn:actualEn},await bootSnapshot(),st.ptcHardware?.biasMode);
     if(selectedTemperatureSource()==='bridge'&&(await readReg(0x66)!==initial[11]||await readReg(0x68)!==initial[12]))throw Error('DEV: Werkstrimm im RAM wurde verändert. NVM-Schreiben gesperrt.');
    }
+   if(tempOnly){
+    tempCheck();if(JSON.stringify(await readCalibrationProfile())!==JSON.stringify(tempProof.profile))throw Error('Temperaturmessprofil verändert.');
+    for(let i=0;i<CAL_REGS.length;i++)if(await readReg(CAL_REGS[i])!==modified[31+i])throw Error('Verifizierte DSP-RAM-Koeffizienten verändert.');
+    if(await readCalibrationUid()!==id)throw Error('Temperatur-UID geändert.');
+    if((await readReg(0x32))&0x0400)throw Error('DSP-Sättigung vor NVM-Schreiben.');
+   }
    // Journal must be durable before ARM or the first persistent command.
-   if(nvmSessionBetaSupported()&&st.calImage.changes.length){
+   if((nvmSessionBetaSupported()||tempOnly)&&st.calImage.changes.length){
     persistNvmPending(id,{schema:1,uid:id,original:initial.slice(),target:modified.slice(),operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',at:new Date().toISOString(),beforeBoot:{...beforeBoot},archiveId:window.ELMOS_ARCHIVE?.current?.id||null,allowTimedOneWire:!!(!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true)});
     st.nvmPendingActive={port:writePort,session:writeSession,uid:id};
    }
@@ -8230,15 +8241,16 @@ function createR5RecordVerifier(){
    if(await readCalibrationUid()!==id)throw Error('Chip-UID nach NVM-Programmierung geändert.');
    const cm=await readReg(0x46);if(cm&(1<<6))throw Error('Chip meldet CM CRC Fehler');
    if(!sameBoot(beforeBoot,await bootSnapshot()))throw Error('Bootregister nach Programmierung abweichend');
-   if(nvmSessionBetaSupported()&&nvmPendingWrite(id)){try{persistNvmPending(id,null);}catch(e){logging('NVM vollständig verifiziert, Journalabschluss fehlgeschlagen: '+e.message);}}
+   if((nvmSessionBetaSupported()||tempOnly)&&nvmPendingWrite(id)){try{persistNvmPending(id,null);}catch(e){logging('NVM vollständig verifiziert, Journalabschluss fehlgeschlagen: '+e.message);}}
    const verifiedOutputLimit=outputOnly?st.outputOnlyPlan?.limit:st.calfit?.outputLimit;
    st.nvmDone=true;st.calibrationRamWorkspace=null;st.temperatureBaseline=null;st.nvmBackup=after;st.nvmBackupVerified=true;
    // Display only: do not grant NVM write permission or change the backup proof.
    st.liveUserIdProof={port:st.port,session:st.sessionIndex,uid:id,value:after[30]};
    renderLiveUserId();
     if(!restoring&&!outputOnly&&!alarmOnly){lsSet(checkpointKey(id),'');st.calibrationPreflight=null;retireCalibrationRecovery(id,'nvm-verified');}
-   if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit&&saveCalibrationDisplayProfile(after,id))
+   if(!tempOnly&&!restoring&&!outputOnly&&!alarmOnly&&st.calfit&&saveCalibrationDisplayProfile(after,id))
     logging('Druckeinheit und Messbereich lokal mit Chip-UID/NVM-CRC gespeichert (nicht im Sensor).');
+   if(tempOnly){const savedProfile=storedDisplayProfile(id);if(savedProfile?.crc===initial[63])lsSet(displayProfileKey(id),JSON.stringify({...savedProfile,crc:after[63],nvmWords:after.slice()}));}
    if(outputOnly||alarmOnly)carryCalibrationDisplayProfile(initial,after,id);
    if(restoring)sensorDisplayRange=null;
    st.programmedSnapshot={session:st.sessionIndex, data:{
@@ -8262,7 +8274,7 @@ function createR5RecordVerifier(){
    const carryTemperatureBasis=!restoring&&CAL.programmedTemperatureProfileMatches(
     previousProgram,id,Object.fromEntries([[31,0x6C],[32,0x6E],[51,0x94],[52,0x96],[53,0x98],[54,0x9A]]
      .map(([word,address])=>[address,after[word]])));
-   const temperatureBasis=!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT>0?
+   const temperatureBasis=tempOnly||!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT>0?
     'an0203-celsius-v1':carryTemperatureBasis?'an0203-celsius-v1':null;
    const outputTarget=!restoring&&!alarmOnly&&!CAL.aodoPinBlocked(after)&&Number.isInteger(verifiedOutputLimit)&&((after[16]>>9)&7)>=1&&((after[16]>>9)&7)<=3?
     {s0:Number($('psscS0').value),s1:Number($('psscS1').value),
@@ -8276,7 +8288,7 @@ function createR5RecordVerifier(){
    if(restoring)writeTemperatureRecord('reference',id,null);
    else if(!outputOnly&&!alarmOnly){
     const reference=validInternalReference(pendingTemperatureReference,id,after[29],after[16])?pendingTemperatureReference:null;
-    if(reference||temperatureFitOrder>0)writeTemperatureRecord('reference',id,reference);
+    if(tempOnly||reference||temperatureFitOrder>0)writeTemperatureRecord('reference',id,tempOnly?null:reference);
     if(reference)logging('SSC-Temperaturreferenz gespeichert: '+reference.temperature.toFixed(1)+' °C bei '+reference.channel+' '+reference.adc+' · UID '+id);
     else if(temperatureFitOrder===0)logging('SSC-Temperatur: keine gültige interne Einpunktreferenz vorhanden. Quelle/ADC_T prüfen.');
    }
@@ -8304,7 +8316,7 @@ function createR5RecordVerifier(){
     if(st.calTask&&writeCurrent()){
      try{await maintWrite(0x4E,0x0000)}catch(e){logging('NVM-Zugriffssperre: '+e.message)}
      if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
-      try{const reply=await exchange('NVM DISARM');if(!/^# NVM DISARMED\r?$/m.test(reply))throw Error('DISARM nicht bestätigt');}catch(e){logging('USB-Bridge-Schreibsperre: '+e.message);if(nvmSessionBetaSupported()){st.nvmArmUnsafePort=st.port;st.manualLivePause=true;st.bridgeColdStart=null;st.programmerConfirmed=false;stabilityReconnectHold=true;cancelAutoReconnect();show('connMsg','NVM-Sperre nicht bestätigt. Keine weiteren Befehle; NVM-Zustand vor einem Sensorneustart klären.','error');}}
+      try{const reply=await exchange('NVM DISARM');if(!/^# NVM DISARMED\r?$/m.test(reply))throw Error('DISARM nicht bestätigt');}catch(e){logging('USB-Bridge-Schreibsperre: '+e.message);if(nvmSessionBetaSupported()||tempOnly){st.nvmArmUnsafePort=st.port;st.manualLivePause=true;st.bridgeColdStart=null;st.programmerConfirmed=false;stabilityReconnectHold=true;cancelAutoReconnect();show('connMsg','NVM-Sperre nicht bestätigt. Keine weiteren Befehle; NVM-Zustand vor einem Sensorneustart klären.','error');}}
      }
      await ramLock()
     }
