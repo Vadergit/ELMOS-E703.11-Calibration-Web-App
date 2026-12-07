@@ -1532,14 +1532,14 @@ if(typeof document!=='undefined') (function UI(){
   if(result.errors.length)throw Error(result.errors.join(' · '));
   return result.warnings;
  }
- async function configureHardwareTemperature(profile,code,temperature,onProgress){
+ async function configureHardwareTemperature(profile,code,temperature,onProgress,standalone=false){
   if(!ptcDev||demoEnabled||st.mode!=='usb'||st.iface!=='plc'||!(st.adapterKind==='ssp3'||(st.adapterKind==='bridge'&&st.bridgeGenericRam&&st.bridgeUserNvm)))throw Error('Beta Temperatur-AFE: SSP3 oder generische RAM-/User-NVM-Bridge über One-Wire erforderlich.');
   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
   if(!hasCurrentNvmBackup())throw Error('Original-NVM mit UID und CRC zuerst lesen.');
   await ensureCalibrationMeasurementReady();
   const uid=st.uid.hex,port=st.port,session=st.sessionIndex,original=st.nvmBackup.slice();
   const source=profile.source,bridge=source==='bridge';
-  if(!['bridge','external'].includes(source)||source!==selectedTemperatureSource())throw Error('Temperaturquelle nicht eindeutig.');
+  if(!['bridge','external'].includes(source)||(!standalone&&source!==selectedTemperatureSource()))throw Error('Temperaturquelle nicht eindeutig.');
 
   if(st.calpoints.length||storedCalibrationCheckpoint(uid)){
    if(!window.confirm('Temperatur-AFE ändern? Vorhandene Kalibriermesspunkte und gespeicherter Entwurf werden verworfen.'))throw Error('Abgebrochen; bisherige Messpunkte bleiben erhalten.');
@@ -1563,7 +1563,7 @@ if(typeof document!=='undefined') (function UI(){
    const writeTarget=async next=>{
     warnings=[...new Set([...warnings,...validateDevTemperatureConfiguration({source,...next},boot,bridge?0:profile.eocBias),...validateDevTemperatureConfiguration({source,...next,cfgEn:(original[16]&~0x100c)|(next.cfgEn&0x100c)},{6:original[17],8:original[18],10:original[19],12:original[20]},bridge?0:profile.eocBias)])];
     if(((saved[26]^next.afe0)&~0xf0)!==0||((saved[30]^next.afe2)&~0x0fff)!==0||((saved[4]^next.cfgEn)&~0x100c)!==0||((original[29]^next.afe2)&~0x0fff)!==0||(!bridge&&((original[27]^next.afe0)&0xf0)!==0))throw Error('DEV: nicht zulässige AFE-Bits oder ursprüngliches NVM-Profil.');
-    if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session||selectedTemperatureSource()!==source)throw Error('Sensor oder Temperaturquelle gewechselt.');
+    if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session||(!standalone&&selectedTemperatureSource()!==source))throw Error('Sensor oder Temperaturquelle gewechselt.');
     st.devTemperatureWrite={4:next.cfgEn,26:next.afe0,30:next.afe2};
     for(const addr of [0x1A,0x1E,4]){const v=st.devTemperatureWrite[addr];if(await readReg(addr)!==v){started=true;await maintWrite(addr,v);}if(await readReg(addr)!==v)throw Error('Temperatur-AFE Rücklesen fehlgeschlagen 0x'+h(addr));}
    };
@@ -9778,8 +9778,9 @@ function createR5RecordVerifier(){
   }finally{st.calTask=false;if(resume&&same())startLive();renderStatus();}
  }
  // Standalone temperature characterization: no configuration or NVM writes.
- async function temperatureOnlyCapture(expected,count=9){
-  if(!Number.isInteger(count)||count<3||count>21)throw Error('Ungültige Samplezahl.');
+ async function temperatureOnlyCapture(expected,count=9,source='auto'){
+  if(!['auto','internal','bridge','external'].includes(source))throw Error('Ungültige Temperaturquelle.');
+  if(!Number.isInteger(count)||(count!==0&&count<3)||count>21)throw Error('Ungültige Samplezahl.');
   if(demoEnabled||!st.port||!st.chip||!st.uid?.hex||st.closing||st.calTask||st.writing||st.nvmWorking||st.afeWriteActive||st.powerCycleRunning||st.reinitRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.testLogging||st.calpoints.length||st.calStaged||window.ELMOS_ARCHIVE?.active)throw Error('Freier, erkannter Sensor erforderlich; laufenden Abgleich zuerst abschliessen.');
   const port=st.port,session=st.sessionIndex,uid=st.uid.hex,resume=st.live&&!st.manualLivePause;
   const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
@@ -9791,6 +9792,10 @@ function createR5RecordVerifier(){
    guard();
    if(await readCalibrationUid()!==uid)throw Error('UID nicht bestätigt.');
    const profile=await readCalibrationProfile();
+   const actualSource=CAL.temperatureSourceFromAfe2(profile[30]);
+   const mode=profile[4]&12,sourceReady=(actualSource==='internal'&&mode===4)||(actualSource==='bridge'&&mode===8)||(actualSource==='external'&&mode===4);
+   if(count===0){guard();if(await readCalibrationUid()!==uid||JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Sensor oder Messprofil geändert.');guard();return {uid,profile,source:actualSource,channel:'ADC_T',sourceReady,pressureReady:(profile[4]&3)===2,period:profile[14]};}
+   if(!sourceReady||source!=='auto'&&source!==actualSource)throw Error('Temperaturquelle im Chip: '+temperatureSourceLabels[actualSource]+'. Ausgewähltes Profil zuerst im RAM einstellen und prüfen.');
    if((profile[4]&3)!==2||(profile[4]&12)===0)throw Error('Druck- und Temperatur-ADC müssen bereits aktiv sein. Keine automatische RAM-Änderung in diesem Modus.');
    if(profile[14]!==1&&profile[14]!==2)throw Error('Nur laufende oder einzeln ausgelöste Konversionen unterstützt.');
    if(expected&&JSON.stringify(expected.profile)!==JSON.stringify(profile))throw Error('AFE- oder Messprofil geändert. Neue Messreihe erforderlich.');
@@ -9824,10 +9829,35 @@ function createR5RecordVerifier(){
    guard();
    const median=k=>samples.map(p=>p[k]).sort((a,b)=>a-b)[Math.floor(count/2)];
    const spread=k=>Math.max(...samples.map(p=>p[k]))-Math.min(...samples.map(p=>p[k]));
-   return {uid,profile,channel:chipTemperatureChannel(profile[30],profile[4]),adcS:median('s'),adcT:median('t'),adcTC:median('tc'),spreadS:spread('s'),spreadT:spread('t'),samples,at:new Date().toISOString()};
+   return {uid,profile,source:actualSource,channel:'ADC_T',internalChannel:chipTemperatureChannel(profile[30],profile[4]),adcS:median('s'),adcT:median('t'),adcTC:median('tc'),spreadS:spread('s'),spreadT:spread('t'),samples,at:new Date().toISOString()};
   }finally{st.calTask=false;renderStatus();if(resume&&same())startLive();}
  }
  window.ELMOS_TEMPERATURE_ONLY_CAPTURE=temperatureOnlyCapture;
+ // Optional explicit AFE setup via the existing, guarded experimental path.
+ // Never switch source just by selecting an option in the plan.
+ window.ELMOS_TEMPERATURE_ONLY_SOURCE=Object.freeze({
+  inspect:()=>temperatureOnlyCapture(null,0),
+  configure:async(profile,temperature)=>{
+   if(!['bridge','external'].includes(profile?.source))throw Error('Nur Brücke und EOC können hier temporär eingestellt werden.');
+   if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing||st.calpoints.length||st.calStaged||st.temperatureBaseline||storedCalibrationCheckpoint(st.uid?.hex)||window.ELMOS_ARCHIVE?.active)throw Error('Freier Sensor ohne Abgleichentwurf oder temporäres Temperaturprofil erforderlich.');
+   const before=await temperatureOnlyCapture(null,0);
+   if(!before.pressureReady||before.period!==1)throw Error('Für die Temperatur-AFE-Einstellung muss der Druck-ADC kontinuierlich messen.');
+   if(before.source===profile.source&&before.sourceReady)return before;
+   const svddCode=bridgeSupplyCode(before.profile[26]);
+   const model={...profile,svddCode};
+   const code=model.source==='bridge'?null:ELMOS_EXTERNAL_AFE.plan(model).best;
+   if(model.source==='external'&&!code)throw Error('EOC-Modell liegt ausserhalb des spezifizierten Messbereichs.');
+   await configureHardwareTemperature(model,code,temperature,undefined,true);
+   return temperatureOnlyCapture(null,0);
+  },
+  restore:async()=>{
+   if(!st.temperatureBaseline)return;
+   if(!st.chip||!st.port||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor für RAM-Rücksetzung verbinden.');
+   const b=st.temperatureBaseline;
+   if(b.uid!==st.uid?.hex||b.session!==st.sessionIndex||b.port!==st.port)throw Error('Ursprüngliche RAM-Sitzung nicht mehr bestätigt. Sensor kontrolliert stromlos machen und neu verbinden.');
+   await restoreTemperatureRam();
+  }
+ });
  window.ELMOS_ARCHIVE_BRIDGE=Object.freeze({
   verifyResume:verifyArchiveResume,meta:archiveMeta,digitalRange:getActiveDSPRange,measurementReference:effectiveMeasurementReference,initial:archiveCaptureConfig,final:archiveCaptureConfig,measure:archiveMeasure,
   startTelemetry:archiveStartTelemetry,stopTelemetry:archiveStopTelemetry
