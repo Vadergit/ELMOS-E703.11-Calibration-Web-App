@@ -307,7 +307,11 @@ const ELMOS_GUIDED=(()=>{
    if(stage!==1||task!=='calibration'||!s.chip){msg('Zuerst Sensor verbinden und Sensorabgleich auswählen.','warn');return;}
    if(taskOpening||s.connectionBusy||window.ELMOS_TEST_LOGGER?.isBusy?.()){msg('Bitte laufende Vorgänge zuerst abschliessen.','warn');return;}
    if(!temperaturePlanning||s.activeArchive||s.points.length||s.calStaged){msg('Ein Druckabgleich wurde bereits vorbereitet. Über Home abschliessen oder sichern und neu starten, bevor die Temperaturmessung beginnt.','warn');return;}
-   window.ELMOS_TEMPERATURE_ONLY.open();
+   try{window.ELMOS_TEMPERATURE_ONLY.open(root,{
+    back:()=>{render();},
+    home:()=>{resetForHome();},
+    connection:()=>{render();openConnectionPanel();}
+   });}catch(e){msg(e.message,'error');}
   });
   document.querySelectorAll('[data-sensor-compare]').forEach(button=>button.addEventListener('click',()=>{if(window.ELMOS_TEST_LOGGER?.isBusy?.()||!window.ELMOS_SENSOR_COMPARE?.open?.('home'))msg('Bitte laufende Vorgänge zuerst abschliessen oder die App neu laden.','warn')}));
   $('gwStartRetry').addEventListener('click',()=>openTask('calibration',true));
@@ -1219,6 +1223,7 @@ const ELMOS_GUIDED=(()=>{
  }
  function updateUI(){
   if(!mode)return;
+  if(window.ELMOS_TEMPERATURE_ONLY?.active?.()){window.ELMOS_TEMPERATURE_ONLY.sync();return;}
   const s=state();
   persistGuidedProgress(s);
   renderHomeRecovery(s);
@@ -1261,6 +1266,7 @@ const ELMOS_GUIDED=(()=>{
  }
  function render(){
   if(!mode)return;
+  if(window.ELMOS_TEMPERATURE_ONLY?.active?.()){window.ELMOS_TEMPERATURE_ONLY.sync();return;}
   const swapping=!!nextSensorPending;
   // The guided task chooser is the only home screen. Classic panels use
   // their permanent sidebar instead of showing a second home button.
@@ -1848,10 +1854,11 @@ const ELMOS_GUIDED=(()=>{
    if(toolMode&&!preservePreference){toolMode=false;saveView('classic');syncTopMode();}
    return;
   }
-  if(nextSensorPending||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
+  if(nextSensorPending||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.())return;
   if(window.ELMOS_TEST_LOGGER?.isBusy()){
    msg('Bitte die Testaufzeichnung zuerst beenden, bevor du die Ansicht wechselst.','warn');return;
   }
+  window.ELMOS_TEMPERATURE_ONLY?.detach?.();
   closeNvmCalculator({restoreScroll:false});
   window.ELMOS_TEST_LOGGER?.unmount();
   mode=false;connectionOpen=false;
@@ -1873,7 +1880,8 @@ const ELMOS_GUIDED=(()=>{
  // Only called after the central home navigation has safely stopped and archived
  // an unfinished task. Pure navigation: no sensor writes or USB changes.
  function resetForHome(){
-  if(!mode||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return false;
+  if(!mode||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.())return false;
+  window.ELMOS_TEMPERATURE_ONLY?.detach?.();temperaturePlanning=false;
   window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
   closeNvmCalculator({restoreScroll:false});
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
@@ -1890,10 +1898,11 @@ const ELMOS_GUIDED=(()=>{
   const s=state();
   return !s.nvmBusy&&!s.connectionBusy&&ELMOS_GUIDED_PLAN.finishPresentation(s).verified;
  }
- function hasUnfinishedTask(){return !!(mode&&((stage>0&&(stage!==10||!hasVerifiedCompletion()))||nextSensorPending))}
- function hasPendingOperation(){return !!(mode&&(taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
+ function hasUnfinishedTask(){if(window.ELMOS_TEMPERATURE_ONLY?.active?.())return false;return !!(mode&&((stage>0&&(stage!==10||!hasVerifiedCompletion()))||nextSensorPending))}
+ function hasPendingOperation(){return !!(mode&&(window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
  function onSensorReset({portDisconnected=false,preserveView=false}={}){
   if(!mode||nextSensorPending)return;
+  if(window.ELMOS_TEMPERATURE_ONLY?.active?.()){window.ELMOS_TEMPERATURE_ONLY.sync();return;}
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
   if(preserveView){
    // Automatic BLE recovery invalidates hardware state but is not a navigation action.
@@ -1924,6 +1933,7 @@ const ELMOS_GUIDED=(()=>{
   // EEPROM/NVM tool was opened from guided, leave that tool visible.
   // The separate "Geführte Startseite" action returns to the task chooser.
   if(!mode)return;
+  if(window.ELMOS_TEMPERATURE_ONLY?.active?.()){window.ELMOS_TEMPERATURE_ONLY.sync();return;}
   if(!chipResetPending){updateUI();return;}
   const preserveView=chipResetPending==='ble-reconnect';
   chipResetPending=false;
