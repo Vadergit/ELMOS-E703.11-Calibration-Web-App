@@ -9799,15 +9799,18 @@ function createR5RecordVerifier(){
     guard();
     // For single-conversion operation the existing measurement-start command
     // is permitted; it changes no calibration or configuration word.
-    if(profile[14]===2)await triggerSingleMeasurement({capture:true});
+    if(profile[14]===2){if(st.measurementPeriod!==2)throw Error('Messmodus nicht bestätigt. Sensor neu initialisieren.');await triggerSingleMeasurement({capture:true});}
     let fresh=false,s,t,tc;
     for(let k=0;k<24;k++){
      guard();
      const status=await readReg(0x36);
      if((status&6)===6){
-      s=P.sign16(await readReg(0x2A));t=P.sign16(await readReg(0x28));tc=P.sign16(await readReg(0x26));
-      const sync=await readReg(0x32);
-      if((sync&6)===6){fresh=true;break;}
+      s=P.sign16(await readReg(0x2A));
+      const syncS=await readReg(0x32);
+      t=P.sign16(await readReg(0x28));
+      const syncT=await readReg(0x32);
+      tc=P.sign16(await readReg(0x26));
+      if((syncS&2)&&(syncT&4)){fresh=true;break;}
      }
      await sleep(50);
     }
