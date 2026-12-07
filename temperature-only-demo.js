@@ -169,15 +169,26 @@ function demoTemperatureSample(t,source,profile,uid='DEMO-TEMPERATURE'){return {
 function demoVerification(referenceC,fail=false){const readings=Array.from({length:10},(_,i)=>{const error=fail?1.6+i*.02:1.5*Math.exp(-i/2.1)+.08;return {elapsedMs:i*400,actualC:referenceC+error,modelC:referenceC+error-.12,dspS:12000+Math.round(error*28),expectedS:12000,pressureProof:{ok:true}}});return {referenceC,readings,window:temperatureVerificationWindow(readings,referenceC)};}
 function referenceValue(target,record,draft){return draft??record?.temperature??target.target;}
 // Presentation uses exactly the existing hardware acceptance limits; it cannot authorize NVM.
+// Presentation only: no change to temperatureVerificationWindow or hardware write authorization.
+function verificationDisplayMetrics(mode){
+ const temp={key:'temperature',title:'Temperaturfehler',label:'Temperaturabweichung zur Referenz',unit:'K',limit:1};
+ const pressure={key:'pressure',title:'Druckfehler',label:'Druckabweichung zum DSP-Druckmodell',unit:'Digits',limit:100};
+ return mode==='both'?[temp,pressure]:mode==='zero'?[pressure]:[temp];
+}
 function verificationSeries(proof){
  const reference=proof?.referenceC, readings=proof?.settling?.readings||proof?.diagnostic?.readings||proof?.readings||[];
- return readings.map((r,i)=>({x:finite(r.elapsedMs)?r.elapsedMs/1000:i,temperature:finite(r.actualC)&&finite(reference)?r.actualC-reference:null,model:finite(r.actualC)&&finite(r.modelC)?r.actualC-r.modelC:null,pressure:finite(r.dspS)&&finite(r.expectedS)?r.dspS-r.expectedS:null}));
+ return readings.map((r,i)=>({x:finite(r.elapsedMs)?r.elapsedMs/1000:i,temperature:finite(r.actualC)&&finite(reference)?r.actualC-reference:null,model:finite(r.actualC)&&finite(r.modelC)?r.actualC-r.modelC:null,pressure:finite(r.dspS)&&finite(r.expectedS)?r.dspS-r.expectedS:null,pressureOK:r.pressureProof?.ok===true}));
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,verificationSeries,demoTemperatureSample,demoVerification,nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput,pressureTemperatureCoupled};
+function verificationDisplayChecks(proof){
+ const rows=verificationSeries(proof),w=rows.slice(-5);
+ const check=(key,limit,extra=()=>true)=>w.length===5&&w.every(r=>finite(r[key])&&Math.abs(r[key])<=limit&&extra(r));
+ return {model:check('model',1),pressure:check('pressure',100,r=>r.pressureOK),window:w.length===5&&w.every(r=>finite(r.temperature))&&Math.max(...w.map(r=>r.temperature))-Math.min(...w.map(r=>r.temperature))<=.5,complete:w.length===5};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,verificationDisplayMetrics,verificationDisplayChecks,verificationSeries,demoTemperatureSample,demoVerification,nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput,pressureTemperatureCoupled};
 if(!root?.document)return;
 const doc=root.document,$=id=>doc.getElementById(id);
 const sourceNames={auto:'Aktive Quelle des Sensors',internal:'Interne Chipdiode',bridge:'Brückenwiderstand / PTC',external:'Externer Sensor am EOC-Pin'};
-const defaults=()=>({source:'internal',mode:'both',min:0,max:60,count:3,cycle:'heat',order:1,samples:9,spreadS:35,spreadT:35,span:null,tolerance:0.5});
+const defaults=()=>({source:'internal',mode:'temp',min:0,max:60,count:3,cycle:'heat',order:1,samples:9,spreadS:35,spreadT:35,span:null,tolerance:0.5});
 const steps=['Messplanung','Sensor vorbereiten','Messpunkte','Auswertung','Abschluss'];
 const headings=['Temperaturabgleich planen','Sensor und Referenz vorbereiten','Temperaturmesspunkte aufnehmen','Temperaturkennlinie auswerten','Messreihe abgeschlossen'];
 let settings=defaults(),targets=[],points=[],identity=null,step=0,index=0,busy=false,host=null,oldShell=null,handlers=null,notice='',verifiedUid=null,reference=null,stable=false,exported=false,sourceProof=null,temporaryProfile=false,autoAfeEvidence=null,nvmReview=null,nvmVerification=null,nvmSaved=false,nvmSafe=true,verifyRefDraft=null,pressureEvidence={before:null,after:null,failedPoint:null},lastFailure=null;
@@ -352,7 +363,7 @@ async function verifyNvm(){
  verifyRefDraft=$('toVerifyRef').value;
  if(!finite(ref)||ref< -40||ref>125){status('Prüftemperatur zwischen −40 und 125 °C eingeben.');return;}
  busy=true;sync();status('Koeffizienten werden berechnet und am DSP geprüft …');
- try{nvmVerification=await sourceApi().verifyNvm(identity,points.filter(Boolean),settings,ref,status);proofSession=state().connectionSession;temporaryProfile=true;status('DSP-Prüfung bestanden'+(nvmVerification.extrapolation?' (Extrapolation)':'')+(nvmVerification.nvmBlock?'. NVM noch gesperrt: '+nvmVerification.nvmBlock:'. NVM speichern ist freigegeben.'));}
+ try{nvmVerification=await sourceApi().verifyNvm(identity,points.filter(Boolean),settings,ref,status);lastFailure=null;proofSession=state().connectionSession;temporaryProfile=true;status('DSP-Prüfung bestanden'+(nvmVerification.extrapolation?' (Extrapolation)':'')+(nvmVerification.nvmBlock?'. NVM noch gesperrt: '+nvmVerification.nvmBlock:'. NVM speichern ist freigegeben.'));}
  catch(e){lastFailure={stage:'DSP-Prüfung',message:e.message,referenceC:ref,at:new Date().toISOString(),diagnostic:e.temperatureDiagnostic||null};status('DSP-Prüfung fehlgeschlagen: '+e.message)}
  finally{busy=false;render();}
 }
@@ -361,7 +372,7 @@ async function retryStart(){
  const proof=nvmVerification;
  busy=true;sync();status('Startfreigabe wird hergestellt. Messpunkte bleiben erhalten …');
  try{
-  nvmVerification=await sourceApi().retryStart(identity,points.filter(Boolean),settings,proof.referenceC,proof.original,autoAfeEvidence,status);proofSession=state().connectionSession;
+  nvmVerification=await sourceApi().retryStart(identity,points.filter(Boolean),settings,proof.referenceC,proof.original,autoAfeEvidence,status);lastFailure=null;proofSession=state().connectionSession;
   temporaryProfile=true;
   status(nvmVerification.nvmBlock?'NVM noch gesperrt: '+nvmVerification.nvmBlock:'DSP erneut geprüft. NVM speichern ist freigegeben.');
  }catch(e){nvmVerification=proof;lastFailure={stage:'Startfreigabe/DSP',message:e.message,referenceC:proof.referenceC,at:new Date().toISOString(),diagnostic:e.temperatureDiagnostic||null};status('Startfreigabe nicht hergestellt: '+e.message+' · Messpunkte bleiben erhalten.');}
@@ -386,20 +397,24 @@ async function buildReview(){
  }catch(e){status('Kein NVM-Zielplan: '+e.message)}
  finally{busy=false;render();}
 }
+function displayedVerification(){
+ const failed=(lastFailure?.stage==='DSP-Prüfung'||lastFailure?.stage==='Startfreigabe/DSP')?lastFailure:null;
+ return nvmSaved?(nvmVerification||completion?.evidence):(failed&&(!nvmVerification||nvmVerification.nvmBlock)?failed:nvmVerification);
+}
 function verificationMarkup(){
- const proof=nvmVerification||completion?.evidence||((lastFailure?.stage==='DSP-Prüfung'||lastFailure?.stage==='Startfreigabe/DSP')?lastFailure:null);
- const rows=verificationSeries(proof);
+ const proof=displayedVerification(),rows=verificationSeries(proof);
  if(!rows.length)return '<section class="gw-tile gw-verify-chart"><div class="gw-section-head"><div><h3>Prüfergebnis und Toleranz</h3><p>Noch keine DSP-Messwerte.</p></div></div><div class="gw-alert">Prüftemperatur wählen und DSP prüfen.</div></section>';
- const last=rows[rows.length-1], limits=[['temperature','Temperaturabweichung zur Referenz','K',1],['model','DSP-Abweichung zum ADC-Modell','K',1],['pressure','Druckabweichung','Digits',100]];
- const statusLabel=(nvmSaved||completion?.evidence)?'Historisches Prüfergebnis':nvmVerification?(currentProof()?'Bestanden':'Erneute Sitzungsprüfung erforderlich'):'Nicht bestanden';
- return '<section class="gw-tile gw-verify-chart"><div class="gw-section-head"><div><h3>Prüfergebnis und Toleranz</h3><p>'+statusLabel+' · '+rows.length+' Messungen</p></div></div><div class="gw-afe-kpis">'+limits.map(([key,label,unit,limit])=>'<div class="stat"><small>'+label+'</small><strong>'+fmt(last[key],2)+' '+unit+'</strong><small>Grenze ±'+limit+' '+unit+' · '+(finite(last[key])?(Math.abs(last[key])<=limit?'innerhalb':'ausserhalb'):'nicht bewertbar')+'</small></div>').join('')+'</div><div id="toVerificationPlots" class="gw-verify-side"></div><p class="small muted">Freigabe: 5 aufeinanderfolgende gültige Messungen, Temperaturstreuung ≤ 0.5 K, Druckmodell bestätigt. Die Grafik zeigt die bestehende DSP-Freigabetoleranz, nicht eine Produktspezifikation.</p></section>';
+ const last=rows.at(-1),metrics=verificationDisplayMetrics(settings.mode),checks=verificationDisplayChecks(proof),passed=proof===nvmVerification&&!!nvmVerification&&(nvmSaved||currentProof()),historical=nvmSaved||proof===completion?.evidence;
+ const statusLabel=historical?'Historisches Prüfergebnis':passed?'Bestanden':proof===nvmVerification?'Erneute Sitzungsprüfung erforderlich':'Nicht bestanden';
+ const checkLabel=(ok)=>checks.complete?(ok?'OK':'Nicht bestätigt'):'Nicht vollständig geprüft';
+ return '<section class="gw-tile gw-verify-chart"><div class="gw-section-head"><div><h3>Prüfergebnis und Toleranz</h3><p>'+statusLabel+' · '+rows.length+' Messungen</p></div></div><div class="gw-afe-kpis to-verification-kpis" data-count="'+metrics.length+'">'+metrics.map(({key,label,unit,limit})=>'<div data-verification-kpi="'+key+'"><span>'+label+'</span><strong>'+fmt(last[key],2)+' '+unit+'</strong><span>Toleranz ±'+limit+' '+unit+' · '+(finite(last[key])?(Math.abs(last[key])<=limit?'innerhalb':'ausserhalb'):'nicht bewertbar')+'</span></div>').join('')+'</div><div id="toVerificationPlots" class="gw-verify-side"></div><p class="small muted">ADC-Modell: '+checkLabel(checks.model)+' · Drucküberwachung: '+checkLabel(checks.pressure)+' · Stabilität: '+checkLabel(checks.window)+'</p><details class="gw-inline-help"><summary>Prüfdetails</summary><p>Modellabweichung: '+fmt(last.model,2)+' K (±1 K). Druckmodellabweichung: '+fmt(last.pressure,2)+' Digits (±100 Digits).</p><p>Freigabe: 5 aufeinanderfolgende gültige Messungen, Temperaturstreuung ≤ 0.5 K und bestätigtes Druckmodell. Die DSP-Freigabetoleranzen sind keine Produktspezifikation.</p></details></section>';
 }
 function verificationPlots(){
  const parent=$('toVerificationPlots');if(!parent)return;
- const proof=nvmVerification||completion?.evidence||lastFailure,rows=verificationSeries(proof);
- for(const [key,title,limit,unit] of [['temperature','Temperaturfehler',1,'K'],['model','Modellfehler',1,'K'],['pressure','Druckfehler',100,'Digits']]){
-  const wrap=doc.createElement('div');wrap.className='gw-summary';const h=doc.createElement('strong');h.textContent=title+' ['+unit+']';wrap.append(h);
-  const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 340 150');svg.setAttribute('style','width:100%;max-height:150px');svg.setAttribute('role','img');svg.setAttribute('aria-label',title+', Soll 0, Toleranz ±'+limit+' '+unit);
+ const rows=verificationSeries(displayedVerification());
+ for(const {key,title,limit,unit} of verificationDisplayMetrics(settings.mode)){
+  const wrap=doc.createElement('div');wrap.className='gw-summary';wrap.dataset.verificationMetric=key;const h=doc.createElement('strong');h.textContent=title+' ['+unit+']';wrap.append(h);
+  const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 340 150');svg.setAttribute('style','width:100%;max-height:140px;display:block');svg.setAttribute('role','img');svg.setAttribute('aria-label',title+', Soll 0, Toleranz ±'+limit+' '+unit);
   const add=(tag,attrs,txt)=>{const e=doc.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(txt!==undefined)e.textContent=txt;svg.append(e);};
   const max=Math.max(limit*1.2,...rows.map(r=>finite(r[key])?Math.abs(r[key])*1.1:0)),minX=rows[0].x,maxX=rows[rows.length-1].x;
   const x=v=>54+272*(v-minX)/(maxX-minX||1),y=v=>65-49*v/max;
@@ -416,7 +431,7 @@ async function recoverPendingNvm(){if(busy||!completion||completion.phase==='boo
 async function checkPostBoot(){if(busy||completion?.phase!=='written'||!completion.safe)return;if(!demoMode()&&!confirm('Sensor war tatsächlich stromlos und wurde erneut verbunden?'))return;busy=true;sync();try{const r=demoMode()?{verified:true}:await sourceApi().postBoot(completion.uid,completion.target,true);if(!r?.verified)throw Error('Neustartprüfung nicht bestätigt.');completion={...completion,phase:'bootVerified',verifiedAt:new Date().toISOString()};status(demoMode()?'DEMO · Neustartprüfung bestanden (simuliert).':'Neustartprüfung bestanden. Elektrische Ausgangsfunktion separat prüfen.');}catch(e){status(e.message)}finally{busy=false;render()}}
 function analysisMarkup(){const a=result(),p=a.pressure,t=a.temperature;
  const box=(label,v,unit)=>'<div class="stat"><small>'+label+'</small><strong>'+fmt(v)+'</strong><em>'+unit+'</em></div>';
- return '<div class="gw-columns">'+(step===4&&completion?completionMarkup():reviewMarkup())+'<div class="gw-verify-side">'+verificationMarkup()+'</div></div>'+'<details class="gw-inline-help" id="toResults"><summary>Messdaten &amp; Kennlinien · '+points.filter(Boolean).length+' Punkte</summary><div class="gw-afe-kpis">'+(settings.mode!=='temp'?box('Mittlere ADC_S-Drift',p?.slope,'Digits/K')+box('TK0 (nur bei Nulldruck)',a.tk0PercentPerK,'%FS/K')+box('Max. Fit-Restfehler ADC_S',p?.maxResidual,'Digits'):'')+(settings.mode!=='zero'?box('Temperaturquelle ADC_T',t?.slope,'Digits/K')+box('Max. Temperatur-Fit-Restfehler',t?.maxResidual,'Digits'):'')+(settings.cycle==='both'?box('Max. Differenz Wiederholpunkte',a.repeatDifferenceS,'Digits · ADC_S'):'')+'</div><p class="small muted">'+('Temperaturquelle: '+(sourceNames[identity?.source]||'nicht bestätigt')+' · ADC_T.')+' · Polynom '+settings.order+'. Ordnung. Keine TKE-Ermittlung.</p><div id="toPlots" class="gw-verify-side"></div>'+table()+'</details><details class="gw-inline-help" id="toExport"><summary>Export &amp; Diagnose</summary><div class="flex"><button id="toJson">JSON exportieren</button><button id="toCsv">CSV exportieren</button></div></details>'}
+ return '<div class="gw-columns to-verification-layout">'+(step===4&&completion?completionMarkup():reviewMarkup())+'<div class="gw-verify-side">'+verificationMarkup()+'</div></div>'+'<details class="gw-inline-help" id="toResults"><summary>Messdaten &amp; Kennlinien · '+points.filter(Boolean).length+' Punkte</summary><div class="gw-afe-kpis">'+(settings.mode!=='temp'?box('Mittlere ADC_S-Drift',p?.slope,'Digits/K')+box('TK0 (nur bei Nulldruck)',a.tk0PercentPerK,'%FS/K')+box('Max. Fit-Restfehler ADC_S',p?.maxResidual,'Digits'):'')+(settings.mode!=='zero'?box('Temperaturquelle ADC_T',t?.slope,'Digits/K')+box('Max. Temperatur-Fit-Restfehler',t?.maxResidual,'Digits'):'')+(settings.cycle==='both'?box('Max. Differenz Wiederholpunkte',a.repeatDifferenceS,'Digits · ADC_S'):'')+'</div><p class="small muted">'+('Temperaturquelle: '+(sourceNames[identity?.source]||'nicht bestätigt')+' · ADC_T.')+' · Polynom '+settings.order+'. Ordnung. Keine TKE-Ermittlung.</p><div id="toPlots" class="gw-verify-side"></div>'+table()+'</details><details class="gw-inline-help" id="toExport"><summary>Export &amp; Diagnose</summary><div class="flex"><button id="toJson">JSON exportieren</button><button id="toCsv">CSV exportieren</button></div></details>'}
 function plot(parent,key,f,title){
  if(!f)return;
  const data=points.filter(Boolean),xs=data.map(p=>p.temperature),lo=Math.min(...xs),hi=Math.max(...xs),curve=Array.from({length:61},(_,i)=>[lo+(hi-lo)*i/60,predict(f,lo+(hi-lo)*i/60)]),ys=data.map(p=>p[key]).concat(curve.map(p=>p[1])),min=Math.min(...ys),max=Math.max(...ys);
