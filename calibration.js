@@ -113,8 +113,8 @@ const ELMOS_CAL = (() => {
    // Three-point TK0 uses no pressure-temperature interaction (S*T).
    // The complete linear 2x2 model also compensates TKE.
    const fitMode=opts.fitMode??'full';
-   if(!['full','tk0'].includes(fitMode))throw Error('Unbekanntes Temperaturmodell');
-   if(fitMode==='tk0'&&(orderS!==1||orderT!==1))
+   if(!['full','tk0','fixed-tke'].includes(fitMode))throw Error('Unbekanntes Temperaturmodell');
+   if(['tk0','fixed-tke'].includes(fitMode)&&(orderS!==1||orderT!==1))
     throw Error('TK0 benötigt Druckordnung 1 und Temperaturordnung 1 (linear). Ohne Temperaturkorrektur darf kein TK0-Abgleich berechnet werden.');
   const pmin=Number(opts.pmin),pmax=Number(opts.pmax),outputLimit=Number(opts.outputLimit??32000);
   if(!Number.isFinite(pmin)||!Number.isFinite(pmax)||pmax<=pmin)throw Error('Druckbereich ungültig');
@@ -133,11 +133,31 @@ const ELMOS_CAL = (() => {
    if(!candidate)throw Error('Ohne Temperaturkompensation wird eine vollständige Druckmessreihe bei einer Referenztemperatur benötigt (unterer und oberer Druckpunkt).');
    ps=candidate;
   }
-  const keys=fitMode==='tk0'?[0,1,4]:
+  const fixedTke=fitMode==='fixed-tke';
+  const keys=(fitMode==='tk0'||fixedTke)?[0,1,4]:
     Array.from({length:(orderS+1)*(orderT+1)},(_,index)=>
      Math.floor(index/(orderT+1))*4+index%(orderT+1));
    if(ps.length<keys.length)throw Error(`Mindestens ${keys.length} unabhängige Messpunkte nötig.`);
-  const smin=Math.min(...ps.map(p=>p.s)),smax=Math.max(...ps.map(p=>p.s));
+  // Known physical bridge sensitivity coefficient: relative span change per kelvin,
+  // referenced to the measured full pressure span. This is not DSP S5 itself.
+  let tke=null,normalizationPoints=ps;
+  if(fixedTke){
+   const k=opts.tkePercentPerK;
+   if(typeof k!=='number'||!Number.isFinite(k))throw Error('Produktspezifischen TK E in %/K eingeben.');
+   if(ps.length!==3)throw Error('Vorgegebener TK E benötigt genau 3 reale Messpunkte.');
+   const low=ps.filter(p=>Math.abs(p.p-pmin)<1e-7*Math.max(1,pmax-pmin));
+   const high=ps.filter(p=>Math.abs(p.p-pmax)<1e-7*Math.max(1,pmax-pmin));
+   if(low.length!==2||high.length!==1)throw Error('TK E: Unteren und oberen Druck bei einer Temperatur, unteren Druck bei zweiter Temperatur messen.');
+   const a=low.find(p=>Math.abs(p.temp-high[0].temp)<=0.5),b=low.find(p=>p!==a);
+   if(!a||!b||Math.abs(b.temp-a.temp)<1)throw Error('TK E: Zwei verschiedene reale Temperaturstufen erforderlich.');
+   const span=high[0].s-a.s,factor=1+k/100*(b.temp-a.temp);
+   if(!Number.isFinite(factor)||factor<=0||!Number.isFinite(span)||Math.abs(span)<4000)throw Error('TK E: Unzulässiger Empfindlichkeitsfaktor oder zu kleiner Referenzhub.');
+   const predicted=b.s+span*factor;
+   if(!Number.isFinite(predicted)||predicted< -32768||predicted>32767)throw Error('TK E: Erwarteter ADC-Hub bei zweiter Temperatur ausserhalb Messbereich.');
+   tke={percentPerK:k,referenceTemperature:a.temp,secondTemperature:b.temp,referenceAdcT:a.t,secondAdcT:b.t,sensitivityFactor:factor,predictedAdcS:predicted,measured:false,model:'linear-inverse-span-at-two-temperatures'};
+   normalizationPoints=[...ps,{s:predicted,t:b.t}]; // bound check only; not a captured measurement
+  }
+  const smin=Math.min(...normalizationPoints.map(p=>p.s)),smax=Math.max(...normalizationPoints.map(p=>p.s));
   if(smax-smin<4000)throw Error('ADC-Signalhub zu klein für eine numerisch stabile Kalibrierung. AFE anpassen.');
   // AN0203 and 25DS0170E.04 §6.3: ADC_S and DSP_S are Q0.15; S_F / S_O are Q3.12.
   // Use ±0.99 where representable. For smaller spans let the coefficient
@@ -146,7 +166,7 @@ const ELMOS_CAL = (() => {
   const sf=q(Math.min(1.98*32768/(smax-smin),maxQ3Gain),12,'S_F');
   const so=q(-fromQ(sf,12)*((smax+smin)/2)/32768,12,'S_O');
   const normS=raw=>fromQ(sf,12)*raw/32768+fromQ(so,12);
-  if(ps.some(p=>Math.abs(normS(p.s))>0.999))throw Error('S-Normalisierung nach Quantisierung übersteuert.');
+  if(normalizationPoints.some(p=>Math.abs(normS(p.s))>0.999))throw Error('S-Normalisierung nach Quantisierung übersteuert.');
   let tf=null,to=null;
   if(orderT>0){
    const lo=Math.min(...ps.map(p=>p.t)),hi=Math.max(...ps.map(p=>p.t));
@@ -159,13 +179,24 @@ const ELMOS_CAL = (() => {
   // When no temperature order is requested the existing chip T_O/T_F, T0..T3 are preserved.
   const normT=raw=>orderT>0?fromQ(tf,12)*raw/32768+fromQ(to,12):0;
   
-  const rows=ps.map(p=>keys.map(k=>normS(p.s)**Math.floor(k/4)*normT(p.t)**(k%4)));
+  let slopeShape=null;
+  if(tke){
+   const a=normT(tke.referenceAdcT),b=normT(tke.secondAdcT);
+   if(Math.abs(b-a)<1e-6)throw Error('TK E: ADC_T der Temperaturstufen nicht unterscheidbar.');
+   const m=(1/tke.sensitivityFactor-1)/(b-a);
+   slopeShape={constant:1-m*a,linear:m};
+  }
+  const rows=ps.map(p=>tke?[1,normT(p.t),normS(p.s)*(slopeShape.constant+slopeShape.linear*normT(p.t))]:keys.map(k=>normS(p.s)**Math.floor(k/4)*normT(p.t)**(k%4)));
   const y=ps.map(p=>elmosDspTarget(p.p,pmin,pmax,outputLimit)/32768);
-  const fitted=solveFit(rows,y);const regs=Array(16).fill(0);fitted.forEach((v,i)=>regs[keys[i]]=q(v,15,'S'+keys[i]));
+  const fitted=solveFit(rows,y);const regs=Array(16).fill(0);
+  if(tke){
+   regs[0]=q(fitted[0],15,'S0');regs[1]=q(fitted[1],15,'S1');
+   regs[4]=q(fitted[2]*slopeShape.constant,15,'S4');regs[5]=q(fitted[2]*slopeShape.linear,15,'S5');
+  }else fitted.forEach((v,i)=>regs[keys[i]]=q(v,15,'S'+keys[i]));
   const decoded=regs.map(v=>fromQ(v,15));
   const errors=ps.map((p,i)=>(poly(decoded,normS(p.s),normT(p.t))*32768-y[i]*32768));
   const rms=Math.hypot(...errors)/Math.sqrt(errors.length),max=Math.max(...errors.map(Math.abs));
-  const maxOutput=Math.max(...ps.map(p=>Math.abs(poly(decoded,normS(p.s),normT(p.t)))));
+  const maxOutput=Math.max(...normalizationPoints.map(p=>Math.abs(poly(decoded,normS(p.s),normT(p.t)))));
   if(maxOutput>=1)throw Error('DSP-Ausgang würde übersteuern. Andere Koeffizienten/Skalierung nötig.');
   let tRegs=null,tErrors=[];
   if(orderT>0){
@@ -174,7 +205,7 @@ const ELMOS_CAL = (() => {
    const fittedT=solveFit(trows,ty);tRegs=Array(4).fill(0);fittedT.forEach((v,i)=>tRegs[i]=q(v,15,'T'+i));
    tErrors=ps.map((p,i)=>32768*(tRegs.reduce((s,v,k)=>s+fromQ(v,15)*normT(p.t)**k,0)-ty[i]));
   }
-  return {method:'browser-independent-polynomial-fit',points:ps.length,recordedPoints:allPoints.length,ignoredTemperaturePoints:allPoints.length-ps.length,pressureOnly:orderT===0,referenceTemperature:orderT===0?ps[0]?.temp:null,orderS,orderT,fitMode,outputLimit,registers:{so,sf,coeffs:regs,to,tf,tcoeffs:tRegs},stats:{maxDigits:max,rmsDigits:rms,maxTemperatureDigits:tErrors.length?Math.max(...tErrors.map(Math.abs)):null,rangeDigits:smax-smin,maxNormalized:Math.max(...ps.map(p=>Math.abs(normS(p.s)))),maxOutput},errors,coefficients:decoded,note:'Q3.12/Q0.15 nach Datenblatt; numerischer JavaScript-Fit, nicht identisch mit der Elmos-Kalibrier-DLL. '+(orderT===0?'Ohne TK-Kompensation: nur Druckmessungen einer Referenztemperatur werden verwendet; bestehende Temperaturregister bleiben unverändert. ':'')+'Vor Programmierung RAM/DSP-Verifikation notwendig.'};
+  return {method:'browser-independent-polynomial-fit',points:ps.length,recordedPoints:allPoints.length,ignoredTemperaturePoints:allPoints.length-ps.length,pressureOnly:orderT===0,referenceTemperature:orderT===0?ps[0]?.temp:null,orderS,orderT,fitMode,...(tke?{tke,tkePercentPerK:tke.percentPerK}:{}),outputLimit,registers:{so,sf,coeffs:regs,to,tf,tcoeffs:tRegs},stats:{maxDigits:max,rmsDigits:rms,maxTemperatureDigits:tErrors.length?Math.max(...tErrors.map(Math.abs)):null,rangeDigits:smax-smin,maxNormalized:Math.max(...ps.map(p=>Math.abs(normS(p.s)))),maxOutput},errors,coefficients:decoded,note:'Q3.12/Q0.15 nach Datenblatt; numerischer JavaScript-Fit, nicht identisch mit der Elmos-Kalibrier-DLL. '+(orderT===0?'Ohne TK-Kompensation: nur Druckmessungen einer Referenztemperatur werden verwendet; bestehende Temperaturregister bleiben unverändert. ':'')+'Vor Programmierung RAM/DSP-Verifikation notwendig.'};
  }
  /** Propose a conservative, verified DSP target without changing the caller's settings or writing the chip.
   * A lower DSP target can fix a saturated DSP S-coefficient, but not an AFE or temperature-path fault.
