@@ -10176,6 +10176,18 @@ function createR5RecordVerifier(){
     throw e;
    }finally{try{await ramLock()}finally{st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();if(resume&&same())startLive();}}
   },
+  // Reuse the normal verified post-boot path; never infer a hardware restart from a page reload.
+  postBoot:async(uid,target,manualConfirmed)=>{
+   if(demoEnabled||!window.ELMOS_TEMPERATURE_ONLY?.active?.()||st.uid?.hex!==uid||!st.chip||st.closing||st.calTask||st.writing||st.nvmWorking||nvmPendingWrite(uid)||hasUnresolvedNvmJournal()||st.nvmArmUnsafePort)throw Error('Sensor oder NVM-Schreibzustand nicht bestätigt. Kein Neustart.');
+   if(!Array.isArray(target)||target.length!==64)throw Error('Gesichertes Ziel-NVM fehlt.');
+   const expected=JSON.parse(lsGet('elmos8-last-program')||'null');
+   if(!expected||expected.id!==uid||expected.calibration!==true||!CAL.sameNvmImage(expected.words,target))throw Error('Programmierprotokoll und Temperatur-Zielbild stimmen nicht überein.');
+   if(manualConfirmed!==true)throw Error('Den tatsächlichen stromlosen Neustart zuerst bestätigen.');
+   $('nvmRebootConfirm').checked=true;
+   const ok=await postBootCheck(false);
+   if(ok!==true||st.postBootProof?.uid!==uid||!CAL.sameNvmImage(st.nvmBackup,target))throw Error($('nvmRestartStatus')?.textContent||'Neustartprüfung nicht bestätigt.');
+   return {verified:true,uid,physicalOutputVerified:false};
+  },
   saveNvm:async()=>{
    const p=temperatureNvmProof;
    if(!p||!window.ELMOS_TEMPERATURE_ONLY?.active?.()||st.port!==p.port||st.sessionIndex!==p.session||st.uid?.hex!==p.uid||!hasCurrentNvmBackup()||!CAL.sameNvmImage(st.nvmBackup,p.plan.before)||st.calTask||st.writing||st.nvmWorking||st.closing||nvmPendingWrite(p.uid))throw Error('DSP-Prüfung oder NVM-Basis nicht mehr bestätigt.');
