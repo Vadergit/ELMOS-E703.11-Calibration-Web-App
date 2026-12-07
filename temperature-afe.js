@@ -72,6 +72,15 @@ function buildTemperatureAFE(){
  const tc=adcTC/32768,k=g0+g1*tc+g2*tc*tc;
  return adcT+(adcT+goff*32768)*k;
 }
+// Validate the entire raw sampling window, not just the median pair.
+function bridgeSampleStability(samples,g01,g2off,limits={raw:35,chip:100,corrected:70}){
+ if(!Array.isArray(samples)||samples.length<3)throw Error("Mindestens drei Temperatur-Samples für Brückenabgleich erforderlich.");
+ const vals=samples.map(p=>{if(!Number.isInteger(p.t)||!Number.isInteger(p.tc)||Math.abs(p.t)>=32767||Math.abs(p.tc)>=32767)throw Error("Ungültiger ADC_T/ADC_TC-Wert.");return correctedBridgeTemperature(p.t,p.tc,g01,g2off);});
+ const spread=a=>Math.max(...a)-Math.min(...a);
+ const rawSpread=spread(samples.map(p=>p.t)),chipSpread=spread(samples.map(p=>p.tc)),correctedSpread=spread(vals);
+ const ok=rawSpread<=limits.raw&&chipSpread<=limits.chip&&correctedSpread<=limits.corrected;
+ return {ok,rawSpread,chipSpread,correctedSpread,limits,correctedSamples:vals};
+}
 function fitBridgeOffline(points,opts={},factory,fit){
  if(!factory||!Number.isInteger(factory.afe2)||(factory.afe2&255)!==0x4a||
     !Number.isInteger(factory.cfgEn)||(factory.cfgEn&12)!==8)
@@ -86,7 +95,7 @@ function fitBridgeOffline(points,opts={},factory,fit){
  const result=fit(adjusted,opts);
  return {...result,temperatureSource:"bridge",temperatureCorrection:"dll-reference-float-model",correctedTemperatureDigits:adjusted.map(x=>x.adc_t),rawTemperatureDigits:adjusted.map(x=>x.rawAdcT),factoryWords:{g01:factory.g01,g2off:factory.g2off},offlineOnly:true};
 }
- return Object.freeze({SUPPLIES,SUPPLY_LIMITS,rpga,equivalent,linearRange,signal,estimate,plan,merge,correctedBridgeTemperature,fitBridgeOffline});
+ return Object.freeze({SUPPLIES,SUPPLY_LIMITS,rpga,equivalent,linearRange,signal,estimate,plan,merge,correctedBridgeTemperature,bridgeSampleStability,fitBridgeOffline});
 }
 const ELMOS_TEMPERATURE_AFE=buildTemperatureAFE();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_TEMPERATURE_AFE;
