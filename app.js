@@ -10054,14 +10054,17 @@ function createR5RecordVerifier(){
    let current=await api.inspect({loadStored:true});
    if(!hasCurrentNvmBackup()||!CAL.sameNvmImage(original,st.nvmBackup))throw Error('Original-NVM wurde geändert.');
    if(JSON.stringify(current.profile)===JSON.stringify(identity.profile))return {current,temporary:false};
-   if(identity.source!=='bridge'||afe?.uid!==identity.uid||JSON.stringify(afe.profile)!==JSON.stringify(identity.profile)||!Number.isInteger(afe?.measurement?.code)||afe.measurement.code<0||afe.measurement.code>15)throw Error('Messprofil nicht wiederherstellbar. Keine neue Auto-AFE-Suche.');
+   const bridge=identity.source==='bridge'&&Number.isInteger(afe?.measurement?.code)&&afe.measurement.code>=0&&afe.measurement.code<=15;
+   const external=identity.source==='external'&&afe?.model?.source==='external'&&[afe.model.eocMv,afe.model.eocSlope,afe.model.eocTolerance,afe.anchor].every(Number.isFinite);
+   if(afe?.uid!==identity.uid||JSON.stringify(afe.profile)!==JSON.stringify(identity.profile)||(!bridge&&!external))throw Error('Messprofil nicht wiederherstellbar. Keine neue Auto-AFE-Suche.');
    await prepareTemperatureNvmStart(identity.uid,onProgress,original);
    current=await api.inspect({loadStored:true});
    if(JSON.stringify(current.profile)===JSON.stringify(identity.profile))return {current,temporary:false};
    temperatureOnlyOriginal=current;
    try{
-    onProgress?.('Gespeicherte RPGA-Stufe wiederherstellen; keine neue Auto-AFE-Suche.');
+    if(bridge){onProgress?.('Gespeicherte RPGA-Stufe wiederherstellen; keine neue Auto-AFE-Suche.');
     await configureHardwareTemperature({source:'bridge',svddCode:bridgeSupplyCode(current.profile[26]),minTemp:settings.min,maxTemp:settings.max},afe.measurement.code,referenceC,onProgress,true);
+    }else{onProgress?.('Gespeichertes EOC-Modell wiederherstellen und Messprofil vergleichen.');await api.configure(afe.model,afe.anchor,onProgress);}
     const confirmed=await api.inspect();
     if(confirmed.uid!==identity.uid||JSON.stringify(confirmed.profile)!==JSON.stringify(identity.profile))throw Error('Gespeichertes Messprofil nach RAM-Wiederherstellung nicht identisch.');
     return {current:confirmed,temporary:true};
