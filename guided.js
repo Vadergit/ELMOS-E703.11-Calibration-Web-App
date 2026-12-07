@@ -138,8 +138,8 @@ const ELMOS_GUIDED=(()=>{
      '<label>Druckpunkte<select id="gwPressureCount"><option>2</option><option>3</option><option>4</option><option>5</option></select></label>'+
      '<label>Temperaturbedingungen<select id="gwTemperatureCount"><option value="1">1 · keine Temperaturkorrektur</option><option value="2">2 · lineare Temperaturkorrektur</option><option value="3">3 · quadratische Temperaturkorrektur</option></select></label>'+
      '<label>Abgleichart<select id="gwComplexity"><option value="simple">Automatisch · empfohlen</option><option value="advanced">Experte · Polynomordnung selber wählen</option></select></label>'+
-    '</div><div class="gw-fields gw-3" id="gwThermalFitRow" hidden><label>Temperaturmodell<select id="gwThermalFit"><option value="full">TK0 + TKE · 4 Messpunkte</option><option value="tk0">Nur TK0 · 3 Messpunkte</option></select></label></div><div class="gw-fields gw-3 gw-advanced" id="gwOrderFields" hidden><label>Druckpolynomordnung<select id="gwSOrder"><option value="1">1 · Linear</option><option value="2">2 · Quadratisch</option><option value="3">3 · Kubisch</option></select></label><label>Temperaturordnung<select id="gwTOrder"><option value="0">0 · Keine</option><option value="1">1 · Linear</option><option value="2">2 · Quadratisch</option></select></label></div>'+
-    '<details class="gw-inline-help"><summary>Messmatrix und TK0/TKE</summary><p>Standard: vollständige Druck-Temperatur-Matrix. Bei 2 Druckpunkten und 2 Temperaturstufen ist TK0 allein mit 3 Messungen möglich (ohne TKE).</p></details></div>'+
+    '</div><div class="gw-fields gw-3" id="gwThermalFitRow" hidden><label>Temperaturmodell<select id="gwThermalFit"><option value="full">TK0 + TKE · 4 Messpunkte</option><option value="tk0">Nur TK0 · 3 Messpunkte</option><option value="fixed-tke">TK0 messen · TK E vorgeben (3 Punkte)</option></select></label><label id="gwTkeValueLabel" hidden>Produktspezifischer TK E<input id="gwTkeValue" type="text" inputmode="decimal" placeholder="z. B. −0.025" autocomplete="off"></label><label id="gwTkeUnitLabel" hidden>Einheit<select id="gwTkeUnit"><option>%/K</option><option>ppm/K</option><option>%/10 K</option><option>%/100 K</option><option>1/K</option></select></label></div><p id="gwTkeHint" class="muted small" hidden>Bekannter TK E der Brücke. Der obere Druckpunkt bei der zweiten Temperatur entfällt. TK0 und Temperaturreferenz werden weiterhin gemessen. Keine separate TK-E-Nachprüfung nötig.</p><div class="gw-fields gw-3 gw-advanced" id="gwOrderFields" hidden><label>Druckpolynomordnung<select id="gwSOrder"><option value="1">1 · Linear</option><option value="2">2 · Quadratisch</option><option value="3">3 · Kubisch</option></select></label><label>Temperaturordnung<select id="gwTOrder"><option value="0">0 · Keine</option><option value="1">1 · Linear</option><option value="2">2 · Quadratisch</option></select></label></div>'+
+    '<details class="gw-inline-help"><summary>Messmatrix und TK0/TKE</summary><p>Standard: vollständige Druck-Temperatur-Matrix. Bei 2 Druckpunkten und 2 Temperaturstufen sind TK0 allein oder TK0 mit vorgegebenem TK E mit 3 Messungen möglich.</p></details></div>'+
     '<div id="gwPlanPreview" class="gw-summary"></div></div>'+
    `<div id="gwPage2" class="gw-page gw-setup-page" hidden>
     <div class="gw-columns gw-setup-grid">
@@ -162,7 +162,7 @@ const ELMOS_GUIDED=(()=>{
     '<div class="gw-monitor-actions"><div id="gwAfeLiveActions"></div><button type="button" id="gwAfeReset" class="gw-secondary-btn">Min/Max zurücksetzen</button></div><div id="gwAfeQuality" class="gw-afe-quality" role="status">Min/Max werden ab dem Start dieses AFE-Schritts erfasst.</div><div id="gwAfeMessage"></div><div id="gwPtcPlot"></div></section></div></div>'+
    '<div id="gwPage4" class="gw-page" hidden><div class="gw-points-layout"><div class="gw-point-nav" id="gwPointNav"></div><div class="gw-tile gw-control"><div id="gwPointConfirmation" class="gw-point-confirmation" hidden role="status" aria-live="polite"></div><div id="gwCurrentSetpoint" class="gw-summary gw-next-point"></div><div id="gwPointHost"></div><div id="gwSampleStatus"></div><div id="gwPointMessages"></div></div></div><details class="gw-inline-help"><summary>Hinweise zur Referenzmessung</summary><p>Druck und Temperatur sind Referenz-Sollwerte und werden nicht automatisch erzeugt. Am Prüfstand einstellen und erst bei stabilen Bedingungen aufnehmen.</p></details></div>'+
    '<div id="gwPage5" class="gw-page" hidden><div class="gw-columns"><div class="gw-tile gw-control"><h3>Polynom und DSP-Ziel</h3><div class="gw-fields gw-3" id="gwFitFields"></div><div class="gw-panel-actions" id="gwFitActions"></div><div id="gwFitStatuses"></div><div id="gwFitDetails"></div></div><details class="gw-fit-help"><summary>Ablauf und Sicherheit</summary><p>Koeffizienten berechnen, Zahlenbereich und Fehler prüfen, dann separat ins RAM übertragen und rücklesen. Anschliessend unabhängige DSP-Prüfung. Keine NVM-Programmierung.</p></details></div></div>'+
-   '<div id="gwPage6" class="gw-page" hidden><div class="gw-columns"><div class="gw-tile gw-control"><h3>Unabhängige Prüfpunkte</h3><div class="gw-fields gw-3" id="gwVerifyFields"></div><div class="gw-panel-actions" id="gwVerifyActions"></div><div id="gwVerifyStatuses" aria-live="polite"></div><details class="gw-verify-details"><summary>Prüfprotokoll und Hinweise</summary><div id="gwVerifyDetails"></div></details></div><div class="gw-verify-side"><section class="gw-tile gw-verify-chart"><div class="gw-section-head"><div><h3>Prüfergebnis und Toleranz</h3><p>Abweichung vom Referenzdruck</p></div></div><div id="gwVerifyPlot" aria-live="polite"></div></section><details class="gw-fit-help"><summary>Was prüfe ich hier?</summary><p>Prüfe die gewünschte Anzahl Punkte neu, auch an den Druckendpunkten. Bereits ein bestandener Prüfpunkt genügt für diesen Nachprüfschritt – auch bei TK0/TKE. Weitere Druck- und Temperaturpunkte sind freiwillig und erhöhen die Aussagekraft.</p><div class="gw-alert warn">Die Live-Anzeige allein zählt nicht als Prüfung. Verwende «Prüfwert aus DSP_S lesen» und kontrolliere die tatsächliche Abweichung.</div></details></div></div></div>'+
+   '<div id="gwPage6" class="gw-page" hidden><div class="gw-columns"><div class="gw-tile gw-control"><h3>Unabhängige Prüfpunkte</h3><div class="gw-fields gw-3" id="gwVerifyFields"></div><div class="gw-panel-actions" id="gwVerifyActions"></div><div id="gwVerifyStatuses" aria-live="polite"></div><div id="gwTkeReview" class="gw-summary" hidden><span id="gwTkeReviewText"></span> <button type="button" id="gwTkeEdit" class="gw-secondary-btn">TK E anpassen</button></div><details class="gw-verify-details"><summary>Prüfprotokoll und Hinweise</summary><div id="gwVerifyDetails"></div></details></div><div class="gw-verify-side"><section class="gw-tile gw-verify-chart"><div class="gw-section-head"><div><h3>Prüfergebnis und Toleranz</h3><p>Abweichung vom Referenzdruck</p></div></div><div id="gwVerifyPlot" aria-live="polite"></div></section><details class="gw-fit-help"><summary>Was prüfe ich hier?</summary><p>Prüfe die gewünschte Anzahl Punkte neu, auch an den Druckendpunkten. Bereits ein bestandener Prüfpunkt genügt für diesen Nachprüfschritt – auch bei TK0/TKE. Weitere Druck- und Temperaturpunkte sind freiwillig und erhöhen die Aussagekraft.</p><div class="gw-alert warn">Die Live-Anzeige allein zählt nicht als Prüfung. Verwende «Prüfwert aus DSP_S lesen» und kontrolliere die tatsächliche Abweichung.</div></details></div></div></div>'+
    `<div id="gwPage7" class="gw-page" hidden>
     <div class="gw-columns gw-output-layout">
      <section class="gw-tile gw-control">
@@ -268,7 +268,7 @@ const ELMOS_GUIDED=(()=>{
   moveId('calPreflightPanel','gwSampleStatus');
   moveId('calSampleProgress','gwSampleStatus');
   moveId('calMsg','gwPointMessages');
-  moveLabel('calSOrder','gwFitFields');moveLabel('calTOrder','gwFitFields');moveLabel('calFitMode','gwFitFields');
+  moveLabel('calSOrder','gwFitFields');moveLabel('calTOrder','gwFitFields');moveLabel('calFitMode','gwFitFields');moveId('calTkeFields','gwFitFields');
   for(const id of ['calCalculate','calApplyRam'])moveId(id,'gwFitActions');
   for(const id of ['calFitMsg','calTempFallback','calDspProposal','calRamPrereq','calRamStageMsg'])moveId(id,'gwFitStatuses');
   move($('calCoeffList').closest('details'),'gwFitDetails');
@@ -327,7 +327,20 @@ const ELMOS_GUIDED=(()=>{
   });
   $('gwPresetClose').addEventListener('click',()=>$('gwPresetDialog').close());
   document.querySelectorAll('[data-gw-preset]').forEach(button=>button.addEventListener('click',()=>preset(button.dataset.gwPreset)));
-  for(const id of ['gwPressureCount','gwTemperatureCount','gwSOrder','gwTOrder','gwThermalFit'])$(id).addEventListener('change',renderPlan);
+  for(const id of ['gwPressureCount','gwTemperatureCount','gwSOrder','gwTOrder','gwThermalFit','gwTkeValue'])$(id).addEventListener('change',renderPlan);
+  $('gwTkeUnit').dataset.previous=$('gwTkeUnit').value;
+  $('gwTkeUnit').addEventListener('change',()=>{
+   const u=$('gwTkeUnit'),old=u.dataset.previous||'%/K';
+   try{
+    if($('gwTkeValue').value.trim()!=='')$('gwTkeValue').value=String(ELMOS_CAL.tkeFromPercent(ELMOS_CAL.tkeToPercent($('gwTkeValue').value,old),u.value));
+    u.dataset.previous=u.value;renderPlan();
+   }catch(error){u.value=old;msg(error.message,'error');}
+  });
+  $('gwTkeEdit').addEventListener('click',()=>{
+   const s=state();if(fixedFitBusy||s.connectionBusy||s.nvmBusy||s.nvmDone||plan?.fitMode!=='fixed-tke')return;
+   goto(5);msg('TK E ändern und Koeffizienten neu berechnen. Messpunkte bleiben erhalten; keine separate TK-E-Prüfung.');
+   $('calTkeValue').focus();
+  });
   $('gwComplexity').addEventListener('change',()=>{
    if($('gwComplexity').value==='advanced'){
     $('gwSOrder').value=String(Math.min(3,Number($('gwPressureCount').value)-1));
@@ -477,6 +490,14 @@ const ELMOS_GUIDED=(()=>{
   else if(!window.ELMOS_PTC_DEV_UI?.active?.()&&automaticThermalPlan){if(count.value==='2'&&JSON.stringify(tempValues(2).map(Number))===JSON.stringify(thermalPair(automaticThermalPlan.temps[0]))){count.value=automaticThermalPlan.count;$('gwTOrder').value=automaticThermalPlan.order;setTemperatureInputs(Number(count.value),automaticThermalPlan.temps);}automaticThermalPlan=null;}
   renderPlan();window.ELMOS_PTC_DEV_UI?.refresh?.();
  }
+ function writeTkeControls(prefix,value,unit='%/K'){
+  const u=$(prefix+'TkeUnit'),v=$(prefix+'TkeValue');
+  u.value=unit;u.dataset.previous=unit;v.value=String(ELMOS_CAL.tkeFromPercent(value,unit));v.dataset.accepted=v.value;
+ }
+ function readTkeControls(prefix){
+  const unit=$(prefix+'TkeUnit').value;
+  return {tkePercentPerK:ELMOS_CAL.tkeToPercent($(prefix+'TkeValue').value,unit),tkeUnit:unit};
+ }
  function makePlan(){
   const pCount=Number($('gwPressureCount').value),tCount=Number($('gwTemperatureCount').value);
   const complex=$('gwComplexity').value==='advanced';
@@ -484,7 +505,8 @@ const ELMOS_GUIDED=(()=>{
    pCount,tCount,pmin:$('pmin').value,pmax:$('pmax').value,unit:$('calUnit').value,
    temperatures:tempValues(tCount),samples:$('calSampleCount').value,outputLimit:$('calDspLimit').value,
    orderS:complex?$('gwSOrder').value:undefined,orderT:complex?$('gwTOrder').value:undefined,
-    fitMode:pCount===2&&tCount===2?$('gwThermalFit').value:'full'
+    fitMode:pCount===2&&tCount===2?$('gwThermalFit').value:'full',
+    ...(pCount===2&&tCount===2&&$('gwThermalFit').value==='fixed-tke'?readTkeControls('gw'):{})
   });
  }
  // Read-only UI state: never change temperature source, plan, adapter or registers.
@@ -511,10 +533,12 @@ const ELMOS_GUIDED=(()=>{
    const thermalEligible=pCount===2&&tCount===2&&(!advanced||Number($('gwTOrder').value)===1);
    $('gwThermalFitRow').hidden=!thermalEligible;
    if(!thermalEligible)$('gwThermalFit').value='full';
+   const fixed=thermalEligible&&$('gwThermalFit').value==='fixed-tke';
+   for(const id of ['gwTkeValueLabel','gwTkeUnitLabel','gwTkeHint'])$(id).hidden=!fixed;
   try{
    const candidate=makePlan();plan=candidate;
    const tags=candidate.points.map(p=>'<span><b>'+p.label+'</b>'+p.pressure+' '+candidate.unit+(candidate.tCount>1?' · '+p.temperature+' °C':'')+'</span>').join('');
-   $('gwPlanPreview').innerHTML='<strong>'+candidate.pCount+' Druckpunkte'+(candidate.tCount>1?' / '+candidate.tCount+' Temperaturstufen':'')+' · '+candidate.total+' Messungen</strong><p>'+(candidate.fitMode==='tk0'?'TK0 ohne TKE · 3 Koeffizienten':'Druckpolynom '+candidate.orderS+'. Ordnung'+(candidate.tempComp?' · Temperaturpolynom '+candidate.orderT+'. Ordnung':' · ohne Temperaturkorrektur'))+' · '+candidate.samples+' Samples je Messung</p><div class="gw-matrix">'+tags+'</div>';
+   $('gwPlanPreview').innerHTML='<strong>'+candidate.pCount+' Druckpunkte'+(candidate.tCount>1?' / '+candidate.tCount+' Temperaturstufen':'')+' · '+candidate.total+' Messungen</strong><p>'+(candidate.fitMode==='fixed-tke'?'TK0 messen · TK E '+ELMOS_CAL.tkeFromPercent(candidate.tkePercentPerK,candidate.tkeUnit)+' '+candidate.tkeUnit+' vorgegeben':candidate.fitMode==='tk0'?'TK0 ohne TKE · 3 Koeffizienten':'Druckpolynom '+candidate.orderS+'. Ordnung'+(candidate.tempComp?' · Temperaturpolynom '+candidate.orderT+'. Ordnung':' · ohne Temperaturkorrektur'))+' · '+candidate.samples+' Samples je Messung</p><div class="gw-matrix">'+tags+'</div>';
    $('gwPlanPreview').className='gw-summary';
    const setup=$('gwSetupPreview');
    const zeroNote=candidate.bipolar?' · Referenznullpunkt: 0 '+candidate.unit+' = '+Number(candidate.zeroPercent.toFixed(4))+' % FS · DSP-Prüfung bei 0 '+candidate.unit+' vorgesehen.':'';
@@ -548,17 +572,29 @@ const ELMOS_GUIDED=(()=>{
   return {signature:seriesMatrixSignature(matrix),fields,complexity:$('gwComplexity').value};
  }
  function applyFitPlan(p){
+  const sameFixed=p.fitMode==='fixed-tke'&&$('calFitMode').value==='fixed-tke';
+  let old=NaN;try{old=readTkeControls('cal').tkePercentPerK}catch(_){}
   // Release the old TK0 constraint before applying the new polynomial orders.
-  fieldValue('calFitMode','full');
+  if(!sameFixed)fieldValue('calFitMode','full');
   fieldValue('calSOrder',p.orderS);
   fieldValue('calTOrder',p.orderT);
   fieldValue('calFitMode',p.fitMode);
+  if(p.fitMode==='fixed-tke'){
+   writeTkeControls('cal',p.tkePercentPerK,p.tkeUnit);
+   if(old!==p.tkePercentPerK)$('calTkeValue').dispatchEvent(new Event('change',{bubbles:true}));
+  }
  }
  function applyPlan(){
   let p=makePlan();
   if(window.ELMOS_PTC_DEV_UI?.active?.()){const first=[...p.temperatures].sort((a,b)=>Math.abs(a-25)-Math.abs(b-25))[0];p={...p,points:p.points.slice().sort((a,b)=>(a.temperature===first?0:1)-(b.temperature===first?0:1)||a.temperature-b.temperature||a.pressure-b.pressure).map((x,index)=>({...x,extraSlot:x.slot.startsWith('extra')?(x.extraSlot??x.index):x.extraSlot,index}))};}
   const nextSignature=JSON.stringify(p);
   if(signature===nextSignature)return p;
+  if(signature!==null&&p.fitMode==='fixed-tke'){
+   let old=null;try{old=JSON.parse(signature)}catch(_){}
+   if(old?.fitMode==='fixed-tke'&&seriesMatrixSignature(old)===seriesMatrixSignature(p)&&old.outputLimit===p.outputLimit){
+    plan=p;signature=nextSignature;applyFitPlan(p);return p;
+   }
+  }
   if(signature!==null&&(state().points||[]).length){
    if(!window.confirm('Die Messmatrix wurde geändert. Bereits erfasste Messpunkte werden verworfen. Neue Messung beginnen?'))
     throw Error('Änderung abgebrochen. Bisherige Messpunkte bleiben erhalten.');
@@ -592,6 +628,10 @@ const ELMOS_GUIDED=(()=>{
   }
   seriesPointFields=null;
   fieldValue('calVerifyCount',1);
+  if(p.fitMode==='fixed-tke'){
+   // Default to the last planned temperature, so no additional temperature transition is needed.
+   fieldValue('calVerifyTemperature',p.points.at(-1).temperature,'input');
+  }
   // New matrices verify at reference zero for bipolar ranges, otherwise at midpoint.
   // Re-entering the same matrix returns above, so manual verification edits stay intact.
   const verificationPressure=p.verificationPressure;
@@ -612,7 +652,7 @@ const ELMOS_GUIDED=(()=>{
    const matrix=event.detail.matrix;
    const candidates=[];
    for(let p=2;p<=5;p++)for(let temp=1;temp<=3;temp++){
-    if((p*temp===total||(p===2&&temp===2&&total===3&&$('calFitMode').value==='tk0'))&&p>s&&temp>t)candidates.push({p,temp,fitMode:$('calFitMode').value});
+    if((p*temp===total||(p===2&&temp===2&&total===3&&['tk0','fixed-tke'].includes($('calFitMode').value)))&&p>s&&temp>t)candidates.push({p,temp,fitMode:$('calFitMode').value});
    }
    if(!candidates.length&&!matrix){
     msg('Die importierten DSP- und Messparameter können nicht automatisch als Wizard-Matrix dargestellt werden. Bitte Druck-/Temperaturpunkte im Plan kontrollieren.','warn');
@@ -629,6 +669,10 @@ const ELMOS_GUIDED=(()=>{
    $('gwComplexity').value='advanced';
    $('gwSOrder').value=String(s);$('gwTOrder').value=String(t);
     $('gwThermalFit').value=selected.fitMode||$('calFitMode').value||'full';
+   if($('gwThermalFit').value==='fixed-tke'){
+    const tke=selected.tkePercentPerK!==undefined?selected:readTkeControls('cal');
+    writeTkeControls('gw',tke.tkePercentPerK,tke.tkeUnit);
+   }
    setTemperatureInputs(selected.temp, matrix?.temperatures);
   }
   signature=null;renderPlan();
@@ -1165,6 +1209,7 @@ const ELMOS_GUIDED=(()=>{
   if(!label)return;
   const enabled=Number($('calTOrder').value)>0;
   label.hidden=!enabled;
+  $('calTkeFields').hidden=!enabled||field.value!=='fixed-tke';
   host.classList.toggle('gw-fit-without-temperature',!enabled);
  }
  // Keep original messages and controls: move only their presentation, never their write gates.
@@ -1214,9 +1259,10 @@ const ELMOS_GUIDED=(()=>{
  }
  let recoveryProgressKey=null;
  function persistGuidedProgress(s){
+  if(plan?.fitMode==='fixed-tke'){try{if(readTkeControls('cal').tkePercentPerK!==plan.tkePercentPerK)return;}catch(_){return;}}
   if($('guidedRecoveryOffer')?.open||task!=='calibration'||stage<5||stage>9||!plan||!s.chip||!s.points.length||s.nvmDone||s.connectionBusy)return;
   const target=Math.max(stage,s.calVerified?7:s.calStaged?6:5);
-  const key=JSON.stringify([s.uid,target,s.calStaged,s.calVerified,s.calibrationOutputConfirmed,plan.outputLimit,s.points.map(p=>p.at),stage>=7?window.ELMOS_GUIDED_API?.recoverySettings?.():null,!!$('gwUseAlarms')?.checked]);
+  const key=JSON.stringify([s.uid,target,s.calStaged,s.calVerified,s.calibrationOutputConfirmed,plan.outputLimit,plan.tkePercentPerK,plan.tkeUnit,s.points.map(p=>p.at),stage>=7?window.ELMOS_GUIDED_API?.recoverySettings?.():null,!!$('gwUseAlarms')?.checked]);
   if(key===recoveryProgressKey)return;
   try{if(window.ELMOS_GUIDED_API?.saveGuidedProgress?.({...recoveryState(),stage:target}))recoveryProgressKey=key;}
   catch(error){recoveryProgressKey=key;msg('Zwischenstand konnte nicht gespeichert werden: '+error.message,'error');}
@@ -1240,7 +1286,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwOutputSkipAlarm').hidden=true;
   if(stage===7)updateOutputPresentation(s);
   if(stage===9)syncNvmPresentation(s);
-  if(stage===6){syncVerificationMessages();renderVerificationPlot();}
+  if(stage===6){syncVerificationMessages();renderVerificationPlot();const known=plan?.fitMode==='fixed-tke';$('gwTkeReview').hidden=!known;if(known){$('gwTkeReviewText').textContent='Vorgegebener TK E: '+ELMOS_CAL.tkeFromPercent(plan.tkePercentPerK,plan.tkeUnit)+' '+plan.tkeUnit+' · Produktvorgabe, keine separate TK-E-Nachprüfung nötig.';$('gwTkeEdit').disabled=!!(s.connectionBusy||s.nvmBusy||s.nvmDone||fixedFitBusy);}}
   if(connectionOpen){renderConnectionStatus();return}
   if(nextSensorPending){void refreshSwapPort();return}
   $('gwChipStatus').textContent=statusText();
@@ -1414,6 +1460,16 @@ const ELMOS_GUIDED=(()=>{
   }catch(e){if(fixedFitPage())msg(e.message,'error')}
   finally{fixedFitBusy=false;if(mode){window.ELMOS_GUIDED_API?.refresh?.();updateUI();}}
  }
+ function onProductTkeChanged(){
+  if(!mode||!plan||stage<3||plan.fitMode!=='fixed-tke'||$('calFitMode').value!=='fixed-tke')return;
+  try{
+   const values=readTkeControls('cal'),previous=plan;
+   const next=ELMOS_GUIDED_PLAN.create({...previous,...values});
+   plan=Object.freeze({...previous,...values});
+   if(signature===JSON.stringify(previous))signature=JSON.stringify(plan);
+   writeTkeControls('gw',next.tkePercentPerK,next.tkeUnit);recoveryProgressKey=null;
+  }catch(error){msg(error.message,'error');}
+ }
  function recoveryState(){
   if(task!=='calibration')return null;
   let savedPlan=plan;try{if(!savedPlan||stage<=2)savedPlan=makePlan()}catch(_){}
@@ -1480,6 +1536,7 @@ const ELMOS_GUIDED=(()=>{
   for(const [id,value] of Object.entries({gwPressureCount:p.pCount,gwTemperatureCount:p.tCount,gwComplexity:'advanced',gwSOrder:p.orderS,gwTOrder:p.orderT,gwThermalFit:p.fitMode,pmin:p.pmin,pmax:p.pmax,calUnit:p.unit,calUnitOther:draft.reference.calUnitOther,calSampleCount:p.samples,calDspLimit:p.outputLimit})){
    if($(id))$(id).value=String(value??'');
   }
+  if(p.fitMode==='fixed-tke')writeTkeControls('gw',p.tkePercentPerK,p.tkeUnit);
   setTemperatureInputs(p.tCount,p.temperatures);signature=null;seriesPointFields=null;plan=applyPlan();
   const savedFields=snapshot.guided?.pointFields;
   if(Array.isArray(savedFields))for(const entry of savedFields){
@@ -1684,7 +1741,7 @@ const ELMOS_GUIDED=(()=>{
    if(!plan||!plan.points.every(p=>pointRecord(p))){msg('Bitte zuerst alle '+(plan?.total||0)+' Messpunkte erfolgreich aufnehmen.','warn');return}
    if(s.capturePending){msg('Letzter Messpunkt wird noch gespeichert.','warn');return;}
    if(s.calibrationReady===false){msg(s.calibrationReadinessMessage||'Messpunkte prüfen.','warn');return;}
-   goto(5);if(automaticFitReady())await runFixedFit();else msg('Abgleichplan stimmt nicht mit den aktuellen Einstellungen überein. Bitte prüfen.','warn');return;
+   goto(5);if(plan?.fitMode==='fixed-tke'){msg('Vorgegebenen TK E kontrollieren. Koeffizienten berechnen und ins RAM übertragen.');return;}if(automaticFitReady())await runFixedFit();else msg('Abgleichplan stimmt nicht mit den aktuellen Einstellungen überein. Bitte prüfen.','warn');return;
   }
   if(stage===5){if(!s.calStaged){msg('Bitte die Koeffizienten zuerst berechnen und ins RAM übertragen.','warn');return}goto(6);return}
   if(stage===6){if(!s.calVerified){msg('Die unabhängige DSP-Prüfung muss erfolgreich abgeschlossen sein.','warn');return}goto(7);return}
@@ -1988,13 +2045,14 @@ const ELMOS_GUIDED=(()=>{
      Number($('calSOrder').value)!==plan.orderS||
      Number($('calTOrder').value)!==plan.orderT||
       $('calFitMode').value!==plan.fitMode||
+     (plan.fitMode==='fixed-tke'&&(()=>{try{return readTkeControls('cal').tkePercentPerK!==plan.tkePercentPerK}catch(_){return true}})())||
      Number($('calSampleCount').value)!==plan.samples||
      Number($('pmin').value)!==plan.pmin||
      Number($('pmax').value)!==plan.pmax||
      $('calUnit').value!==plan.unit)return null;
-  return {pCount:plan.pCount,tCount:plan.tCount,fitMode:plan.fitMode};
+  return {pCount:plan.pCount,tCount:plan.tCount,fitMode:plan.fitMode,...(plan.fitMode==='fixed-tke'?{tkePercentPerK:plan.tkePercentPerK,tkeUnit:plan.tkeUnit}:{})};
  }
- return {init,open,close,goToRecoveryStep,recoveryState,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
+ return {init,open,close,goToRecoveryStep,recoveryState,onProductTkeChanged,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
 })();
 if(typeof window!=='undefined')window.ELMOS_GUIDED=ELMOS_GUIDED;
 if(typeof document!=='undefined'){
