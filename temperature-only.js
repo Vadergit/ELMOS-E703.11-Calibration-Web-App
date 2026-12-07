@@ -205,13 +205,13 @@ function planning(){
 }
 function preview(){try{const s=readSettings(),t=validate(s);$('toPreview').textContent=t.length+' Messungen: '+t.map(p=>p.target+' °C').join(' → ')+(s.cycle==='both'?' · Vergleich wiederholter Temperaturpunkte':'');$('toNext').disabled=false;}catch(e){$('toPreview').textContent=e.message;$('toNext').disabled=true}}
 function sourceSetup(){
- if(settings.source==='bridge')return '<div class="gw-summary"><strong>Temperatur-AFE · Brücke / PTC</strong><p>Passende gespeicherte AFE direkt übernehmen oder Verstärkung automatisch ermitteln.</p><div id="toAutoResult" role="status" aria-live="polite"></div><label id="toRepeatAfeRow" hidden><input id="toRepeatAfe" type="checkbox"> Auto-AFE erneut ausführen</label><p class="small muted">Nur am Prüfplatz und bei stabiler Temperatur. Temporäre RAM-Einstellung; kein NVM-Schreiben. Die Verstärkung bleibt für alle Temperaturpunkte konstant.</p></div>';
+ if(settings.source==='bridge')return '<div class="gw-summary"><strong>Temperatur-AFE · Brücke / PTC</strong><p>Passende gespeicherte AFE direkt übernehmen oder Verstärkung automatisch ermitteln.</p><div id="toAutoResult" role="status" aria-live="polite"></div><label id="toRepeatAfeRow"><input id="toRepeatAfe" type="checkbox"> Auto-AFE ausführen (optional)</label><p class="small muted" id="toAfeChoiceHint">Ohne Auswahl wird die vorhandene AFE geprüft und übernommen.</p><p class="small muted">Nur am Prüfplatz und bei stabiler Temperatur. Temporäre RAM-Einstellung; kein NVM-Schreiben. Die Verstärkung bleibt für alle Temperaturpunkte konstant.</p></div>';
  if(settings.source!=='external')return '';
  const input=(id,label,v)=>'<label>'+label+'<input type="number" id="'+id+'" step="any" value="'+v+'"></label>';
  return '<details id="toSetup" open><summary>EOC-Temperatur-AFE · Einstellungen (nur bei Quellenwechsel)</summary><p>Nur am Prüfplatz. Werte des realen Sensors eingeben.</p><div class="gw-fields gw-3">'+input('toEocMv','EOC-Spannung bei 25 °C [mV]',650)+input('toEocSlope','EOC-Steigung [mV/K]',-1.8)+input('toEocTol','EOC-Toleranz [mV]',10)+'</div><p class="small muted">EOC nur mit extern versorgtem, passendem Sensor; interne Stromquelle bleibt aus. Ursprüngliches RAM-Profil vor Verlassen wiederherstellen.</p></details>';
 }
 function autoAfeMatches(p){return !!(p&&autoAfeEvidence&&p.uid===autoAfeEvidence.uid&&JSON.stringify(p.profile)===JSON.stringify(autoAfeEvidence.profile));}
-function readySource(p){return sourceMatches(p)&&(settings.source!=='bridge'||autoAfeMatches(p)||p.storedAfe===true&&!$('toRepeatAfe')?.checked);}
+function readySource(p){return sourceMatches(p)&&(settings.source!=='bridge'||autoAfeMatches(p)||p.reuseAfe===true&&!$('toRepeatAfe')?.checked);}
 function sourceMatches(p){return p&&p.sourceReady&&p.pressureReady&&[1,2].includes(p.period)&&(settings.source==='auto'||p.source===settings.source)}
 async function inspectSource(configure=false){
  if(busy)return;
@@ -228,7 +228,7 @@ async function inspectSource(configure=false){
    if(settings.source==='bridge'){model.autoMeasured=true;}
    else{anchor=25;Object.assign(model,{eocMv:num('toEocMv'),eocSlope:num('toEocSlope'),eocTolerance:num('toEocTol'),eocBias:0});if(![model.eocMv,model.eocSlope,model.eocTolerance].every(finite))throw Error('EOC-Modell prüfen.');}
    const before=await api.inspect();
-   if(before.storedAfe&&sourceMatches(before)&&!$('toRepeatAfe')?.checked){sourceProof=before;status('Gespeicherte AFE übernommen.');return true;}
+   if(before.reuseAfe&&sourceMatches(before)&&!$('toRepeatAfe')?.checked){sourceProof=before;status('Vorhandene AFE übernommen.');return true;}
    if(model.autoMeasured||!sourceMatches(before)){
     temporaryProfile=true;attemptedSetup=true;
     sourceProof=await api.configure(model,anchor,status);
@@ -240,7 +240,7 @@ async function inspectSource(configure=false){
   }else sourceProof=await api.inspect();
   if(!sourceMatches(sourceProof))throw Error('Aktive Quelle: '+(sourceNames[sourceProof.source]||sourceProof.source)+'. Gewählte Quelle oder ADC-Messmodus nicht bestätigt. Temperatur-AFE einstellen bzw. bestehendes Sensorprofil prüfen.');
   if(identity&&(identity.uid!==sourceProof.uid||JSON.stringify(identity.profile)!==JSON.stringify(sourceProof.profile)))throw Error('Messprofil passt nicht zu bisherigen Punkten.');
-  status(settings.source==='bridge'&&sourceProof.storedAfe&&!$('toRepeatAfe')?.checked?'Gespeicherte Temperatur-AFE bestätigt.':settings.source==='bridge'&&!autoAfeMatches(sourceProof)?'Quelle bestätigt. Auto-AFE starten, bevor die Messreihe beginnt.':'Bestätigt: '+sourceNames[sourceProof.source]+' · ADC_T.');
+  status(settings.source==='bridge'&&sourceProof.reuseAfe&&!$('toRepeatAfe')?.checked?'Vorhandene Temperatur-AFE bestätigt.':settings.source==='bridge'&&!autoAfeMatches(sourceProof)?(sourceProof.afeReason||'Vorhandene AFE prüfen oder optional Auto-AFE wählen.'):'Bestätigt: '+sourceNames[sourceProof.source]+' · ADC_T.');
   return readySource(sourceProof);
  }catch(e){
   sourceProof=null;let message=e.message||String(e);
@@ -356,10 +356,10 @@ function sync(){
   const configurable=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
   $('toSourceStatus').textContent=ready?'Bestätigt: '+sourceNames[sourceProof.source]+' · ADC_T':busy?'Temperaturquelle wird geprüft …':'Quelle oder AFE noch nicht bestätigt.';
   $('toRestore').hidden=!temporaryProfile||ready;$('toRestore').disabled=busy||!match||s.connectionBusy;
-  if($('toRepeatAfeRow')){$('toRepeatAfeRow').hidden=!sourceProof?.storedAfe||!!sourceProof?.pressureCoupled||temporaryProfile||points.some(Boolean);$('toRepeatAfe').disabled=busy||!!sourceProof?.pressureCoupled;}
-  if($('toAutoResult')){const m=autoAfeEvidence?.measurement;$('toAutoResult').textContent=m?'RPGA '+m.code+' · ADC_T '+fmt(m.adc,0)+' Digits · Gesamtwiderstand ≈ '+fmt(m.ohm,0)+' Ω · aktuelle Temperatur geprüft; Temperaturgrenzen noch offen.':sourceProof?.storedAfe?'Gespeicherte AFE · RPGA '+((sourceProof.profile[26]>>4)&15)+' · keine neue Verstärkungssuche erforderlich.':'';}
+  if($('toRepeatAfeRow')){const locked=!!sourceProof?.pressureCoupled||temporaryProfile||points.some(Boolean);$('toRepeatAfeRow').hidden=false;if(sourceProof?.pressureCoupled)$('toRepeatAfe').checked=false;$('toRepeatAfe').disabled=busy||locked;$('toAfeChoiceHint').textContent=sourceProof?.pressureCoupled?'Bestehende TK-Kompensation: AFE bleibt unverändert.':locked?'AFE bleibt für die laufende Messreihe unverändert.':$('toRepeatAfe').checked?'Auto-AFE wird beim Weitergehen ausgeführt.':'Vorhandene AFE prüfen und übernehmen, ohne RPGA-Suche.';}
+  if($('toAutoResult')){const m=autoAfeEvidence?.measurement;$('toAutoResult').textContent=m?'RPGA '+m.code+' · ADC_T '+fmt(m.adc,0)+' Digits · Gesamtwiderstand ≈ '+fmt(m.ohm,0)+' Ω · aktuelle Temperatur geprüft; Temperaturgrenzen noch offen.':sourceProof?.reuseAfe?'Vorhandene AFE · RPGA '+((sourceProof.profile[26]>>4)&15)+' · geprüft.':sourceProof?.afeReason||'';}
   if($('toSetup'))$('toSetup').hidden=ready;
-  $('toNext').textContent=busy?'Prüfung läuft …':ready?(sourceProof?.storedAfe&&!autoAfeMatches(sourceProof)?'AFE übernehmen & weiter':'Messung starten'):configurable?(settings.source==='bridge'?'Auto-AFE starten & weiter':'Temperatur-AFE einstellen & weiter'):'Erneut prüfen';
+  $('toNext').textContent=busy?'Prüfung läuft …':settings.source==='bridge'?(autoAfeMatches(sourceProof)?'Messung starten':$('toRepeatAfe')?.checked?'Auto-AFE starten & weiter':'AFE übernehmen & weiter'):ready?'Messung starten':configurable?'Temperatur-AFE einstellen & weiter':'Erneut prüfen';
   $('toNext').disabled=busy||!match||s.connectionBusy;
  }
  if(step===2){
@@ -383,6 +383,7 @@ async function next(){
  if(step===0){const s=readSettings(),t=validate(s);if(points.some(Boolean)&&JSON.stringify([settings,t])!==JSON.stringify([s,targets])){if(!confirm('Messplan geändert. Bisherige Punkte löschen?'))return;points=[];identity=null;exported=false;autoAfeEvidence=null;nvmReview=null;verifyRefDraft=null;}settings=s;targets=t;index=Math.max(0,targets.findIndex((_,i)=>!points[i]));verifiedUid=null;sourceProof=null;step=1}
  else if(step===1){
   let s=state();
+  const explicitAuto=settings.source==='bridge'&&!!$('toRepeatAfe')?.checked;
   if(!s.chip||s.connectionBusy||identity&&s.uid!==identity.uid)throw Error('Sensor zuerst verbinden.');
   if(settings.mode!=='zero'&&!points.some(Boolean)&&!temporaryProfile){
    busy=true;sync();
@@ -390,9 +391,21 @@ async function next(){
    finally{busy=false;sync();}
    s=state();
   }
-  if(!readySource(sourceProof)||sourceProof.uid!==s.uid){
-   if(!sourceProof){await inspectSource(false);}
-   const configure=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
+  if(settings.source==='bridge'){
+   // The user's choice is captured before asynchronous NVM/startup checks.
+   // Never fall back to automatic AFE writes when reuse was selected.
+   if(!sourceProof||sourceProof.uid!==s.uid)await inspectSource(false);
+   if(explicitAuto&&sourceProof?.pressureCoupled)throw Error('Bestehende TK-Kompensation: Auto-AFE gesperrt. Vorhandene AFE übernehmen.');
+   if(explicitAuto&&!autoAfeMatches(sourceProof)){
+    if(temporaryProfile||points.some(Boolean))throw Error('Laufende Messreihe: AFE darf nicht verändert werden.');
+    if(!await inspectSource(true))return;
+   }else if(!autoAfeMatches(sourceProof)&&(!sourceMatches(sourceProof)||sourceProof.reuseAfe!==true)){
+    throw Error('Vorhandene AFE nicht bestätigt: '+(sourceProof?.afeReason||'Temperaturquelle, Messprofil oder Original-NVM prüfen.')+' Keine Auto-AFE ausgeführt.');
+   }
+   s=state();
+  }else if(!readySource(sourceProof)||sourceProof.uid!==s.uid){
+   if(!sourceProof)await inspectSource(false);
+   const configure=settings.source==='external'&&!temporaryProfile&&!points.some(Boolean);
    if(!readySource(sourceProof)&&!await inspectSource(configure))return;
    s=state();
   }
