@@ -16,3 +16,5 @@ jobs:
       - run: node --test tests/temperature-afe.test.cjs
       - run: node --check bridge-rechner-v2.js
       - run: node --test tests/bridge-rechner-v2.test.cjs
+      - run: node --check temperature-only.js
+      - run: node --test tests/temperature-guided-resume-verification.test.cjs
