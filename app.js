@@ -9915,8 +9915,39 @@ function createR5RecordVerifier(){
    return {uid,original};
   }finally{st.manualLivePause=priorPause;renderStatus();if(!priorPause&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.closing)startLive();}
  }
+ // Read-only pressure baseline: diagnose normalization before temperature
+ // measurements. Do not adjust pressure AFE or existing pressure coefficients.
+ async function temperaturePressureDiagnostic(expectedUid){
+  if(!window.ELMOS_TEMPERATURE_ONLY?.active?.()||!expectedUid||st.uid?.hex!==expectedUid||!st.chip||st.closing||st.calTask||st.writing||st.nvmWorking||st.sensorLost||!hasCurrentNvmBackup())throw Error('Sensor und Original-NVM für Druckprüfung nicht bestätigt.');
+  const port=st.port,session=st.sessionIndex,original=st.nvmBackup.slice(),resume=st.live&&!st.manualLivePause;
+  const guard=async()=>{if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==expectedUid||!st.chip||st.closing||st.sensorLost||!hasCurrentNvmBackup()||!CAL.sameNvmImage(original,st.nvmBackup)||await readCalibrationUid()!==expectedUid||st.port!==port||st.sessionIndex!==session)throw Error('Sensor oder Original-NVM während Druckprüfung geändert.');};
+  st.calTask=true;stopLive();renderStatus();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await guard();
+   const profile=await readCalibrationProfile(),ram=await readRegisterList(CAL_REGS);
+   const diagnostic={uid:expectedUid,at:new Date().toISOString(),original,profile,ram,sO:CAL.fromQ(original[33],12),sF:CAL.fromQ(original[34],12),samples:[],reasons:[]};
+   if((profile[4]&3)!==2||profile[14]!==1)diagnostic.reasons.push('Druck-DSP oder kontinuierliche Messung nicht aktiv.');
+   if(ram.some((v,i)=>v!==original[31+i]))diagnostic.reasons.push('DSP-Koeffizienten im RAM weichen vom Original-NVM ab.');
+   for(const [addr,i] of CAL.PROFILE_REGS){const mask=addr===4?0x100c:addr===26?0x00f0:addr===30?0x0fff:0;if(((profile[addr]^original[i])&~mask)!==0)diagnostic.reasons.push('Druckmessprofil weicht von NVM-Wort '+i+' ab.');}
+   if(!diagnostic.sF||CAL.uncalibratedPressureBlank(original))diagnostic.reasons.push('Kein bestätigter bestehender Druckabgleich.');
+   if((profile[4]&3)===2&&profile[14]===1){
+    for(let i=0;i<5;i++){
+     await guard();
+     const a=await readFreshDevTemperature(0x2A,2),d=await readFreshDevTemperature(0x30,8);
+     diagnostic.samples.push({adcS:a.value,dspS:d.value,statusADC:a.status,statusDSP:d.status,normS:diagnostic.sF*a.value/32768+diagnostic.sO});
+    }
+    if(diagnostic.samples.some(p=>p.adcS<=-32768||p.adcS>=32767))diagnostic.reasons.push('ADC_S gesättigt.');
+    if(diagnostic.samples.some(p=>p.normS< -1||p.normS>32767/32768))diagnostic.reasons.push('Druck-Normalisierung ausserhalb Q0.15: '+Math.min(...diagnostic.samples.map(p=>p.normS)).toFixed(5)+' bis '+Math.max(...diagnostic.samples.map(p=>p.normS)).toFixed(5)+'.');
+    if(diagnostic.samples.some(p=>p.dspS<=-32768||p.dspS>=32767||(p.statusDSP&0x0400)!==0))diagnostic.reasons.push('DSP-Sättigung gemeldet (STATUS/DSP_S).');
+   }
+   await guard();if(JSON.stringify(await readCalibrationProfile())!==JSON.stringify(profile))throw Error('Messprofil während Druckprüfung verändert.');
+   diagnostic.ok=diagnostic.reasons.length===0;
+   return diagnostic;
+  }finally{st.calTask=false;renderStatus();if(resume&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.closing)startLive();}
+ }
  window.ELMOS_TEMPERATURE_ONLY_SOURCE=Object.freeze({
   prepareStart:prepareTemperatureNvmStart,
+  pressureDiagnostic:temperaturePressureDiagnostic,
   retryStart:async(identity,points,settings,referenceC,original,autoAfe,onProgress)=>{
    if(!identity?.uid||!Array.isArray(original)||original.length!==64||!Array.isArray(points)||points.length<2)throw Error('Messreihe oder Original-NVM fehlt.');
    if(st.uid?.hex!==identity.uid||nvmPendingWrite(identity.uid)||hasUnresolvedNvmJournal()||st.nvmArmUnsafePort===st.port)throw Error('Sensoridentität oder NVM-Schreibzustand nicht bestätigt. Kein Neustart.');
