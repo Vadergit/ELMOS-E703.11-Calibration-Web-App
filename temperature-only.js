@@ -52,34 +52,43 @@ function pressureSampleEvidence(words,sample,CAL,normT=0,allowTk0=false){
  const ok=Number.isFinite(predicted)&&predicted> -32768&&predicted<32767&&error<=100&&clippedError>100&&Math.abs(predicted-clipped)>200;
  return {ok,extended,normS,predicted,clipped,error,clippedError,reason:ok?'Erweiterter Druckzwischenwert durch DSP bestätigt.':'Erweiterter Druckzwischenwert nicht eindeutig am DSP bestätigt.'};
 }
+function pressureTemperatureCoupled(words){return words.slice(35,51).some((w,i)=>w!==0&&i%4!==0);}
 function pressurePointEvidence(words,point,CAL){
  const normS=CAL.fromQ(words[34],12)*point.adcS/32768+CAL.fromQ(words[33],12);
  if(normS>=-1&&normS<=32767/32768)return {ok:true,extended:false,normS};
  const samples=Array.isArray(point.samples)?point.samples:[];
- const evidence=samples.map(s=>pressureSampleEvidence(words,{adcS:s.s,dspS:s.dspS,statusDSP:s.statusDSP},CAL));
+ const coupled=pressureTemperatureCoupled(words);
+ const input=coupled?calibrationTemperatureInput(point,point.source,words):0;
+ const normT=coupled?CAL.fromQ(words[32],12)*input/32768+CAL.fromQ(words[31],12):0;
+ const evidence=samples.map(s=>pressureSampleEvidence(words,{adcS:s.s,dspS:s.dspS,statusDSP:s.statusDSP},CAL,normT,coupled));
  return {ok:samples.length>=3&&evidence.every(e=>e.ok&&e.extended),extended:true,normS,evidence};
 }
 // Bridge mode applies an internal shunt compensation before the temperature
 // polynomial. Determine its effective input on the chip using two known
 // RAM-only linear transfer functions; do not guess the factory algorithm.
-function bridgeInputEvidence(stages,rawTolerance=35){
+function bridgeInputEvidence(stages,rawTolerance=35,expectedNormalization=null){
  if(!Array.isArray(stages)||stages.length!==2)return {ok:false,reason:'Zwei DSP-Referenzmessungen erforderlich.'};
  const med=xs=>xs.slice().sort((a,b)=>a-b)[Math.floor(xs.length/2)];
  const results=[];
+ const normalization=stages[0]?.normalization??null;
+ if(JSON.stringify(normalization)!==JSON.stringify(stages[1]?.normalization??null)||JSON.stringify(normalization)!==JSON.stringify(expectedNormalization)||normalization&&(!Number.isInteger(normalization.to)||!Number.isInteger(normalization.tf)||normalization.to<0||normalization.to>65535||normalization.tf<=0||normalization.tf>32767))return {ok:false,reason:'DSP-Normierung nicht bestätigt.'};
+ const signed=w=>w>=32768?w-65536:w;
+ const effectiveInput=(d,f)=>normalization?(d*2/f-signed(normalization.to)*8)/(normalization.tf/4096):d*2/f;
  for(let i=0;i<2;i++){
   const stage=stages[i],factor=i===0?1:0.5;
   if(stage?.factor!==factor||!Array.isArray(stage.samples)||stage.samples.length<5)return {ok:false,reason:'Unvollständige DSP-Referenzmessung.'};
   if(stage.samples.some(s=>!Number.isInteger(s.adcT)||Math.abs(s.adcT)>=32767||!Number.isInteger(s.adcTC)||Math.abs(s.adcTC)>=32767||!Number.isInteger(s.dspT)||Math.abs(s.dspT)>=32767||!Number.isInteger(s.statusDSP)||(s.statusDSP&16)===0||(s.statusDSP&0x0400)!==0))return {ok:false,reason:'Sättigung oder ungültiger DSP-Referenzwert.'};
-  const raw=stage.samples.map(s=>s.adcT),tc=stage.samples.map(s=>s.adcTC),effective=stage.samples.map(s=>s.dspT*2/factor);
+  const raw=stage.samples.map(s=>s.adcT),tc=stage.samples.map(s=>s.adcTC),effective=stage.samples.map(s=>effectiveInput(s.dspT,factor));
   if(Math.max(...raw)-Math.min(...raw)>rawTolerance||Math.max(...effective)-Math.min(...effective)>rawTolerance*2||Math.max(...tc)-Math.min(...tc)>100)return {ok:false,reason:'Temperatur während DSP-Referenzmessung nicht stabil.'};
   results.push({factor,raw:med(raw),tc:med(tc),effective:med(effective)});
  }
  if(Math.abs(results[0].raw-results[1].raw)>rawTolerance||Math.abs(results[0].tc-results[1].tc)>100||Math.abs(results[0].effective-results[1].effective)>rawTolerance||Math.abs(results[0].effective)>=32767)return {ok:false,reason:'DSP-Eingang bei beiden Normierungen nicht identisch.'};
  return {ok:true,effectiveAdcT:Math.round((results[0].effective+results[1].effective)/2),rawAdcT:Math.round((results[0].raw+results[1].raw)/2),adcTC:Math.round((results[0].tc+results[1].tc)/2),results,stages};
 }
-function calibrationTemperatureInput(point,source){
+function calibrationTemperatureInput(point,source,words=null){
  if(source!=='bridge')return point.adcT;
- const proof=bridgeInputEvidence(point.bridgeInput?.stages);
+ const normalization=words&&pressureTemperatureCoupled(words)?{to:words[31],tf:words[32]}:null;
+ const proof=bridgeInputEvidence(point.bridgeInput?.stages,35,normalization);
  if(!proof.ok||point.bridgeInput?.effectiveAdcT!==proof.effectiveAdcT||Math.abs(proof.rawAdcT-point.adcT)>35)return NaN;
  return proof.effectiveAdcT;
 }
@@ -101,7 +110,7 @@ function nvmCandidate(original,profile,points,settings,CAL){
  const changedSource=source!==oldSource||((original[27]^profile[26])&0xf0)!==0||((original[29]^profile[30])&0x0fff)!==0||((original[16]^profile[4])&0x100c)!==0;
  if(changedSource&&pressureCoupled)throw Error('Temperaturquelle/RPGA geändert und bestehende Druck-Temperaturkompensation vorhanden. Vollständiger Druck-/Temperaturabgleich erforderlich.');
  const hasT=settings.mode!=='zero',hasZero=settings.mode!=='temp';
- const inputs=points.map(p=>calibrationTemperatureInput(p,source));
+ const inputs=points.map(p=>calibrationTemperatureInput(p,source,original));
  if(inputs.some(v=>!Number.isFinite(v)))throw Error('Brückenabgleich benötigt den gemessenen, shuntkompensierten DSP-Eingang. Messpunkte mit neuer Version aufnehmen.');
  if(changedSource&&!hasT)throw Error('Quellenwechsel benötigt auch eine neue Temperaturkennlinie.');
  if((profile[4]&0x100c)!==(source==='bridge'?0x1008:0x1004))throw Error('Temperatur-DSP-Modus für neuen Zielplan nicht bestätigt.');
@@ -116,7 +125,7 @@ function nvmCandidate(original,profile,points,settings,CAL){
   after[29]=(original[29]&~0x0fff)|(profile[30]&0x0fff);
   after[16]=(original[16]&~0x100c)|(profile[4]&0x100c);
  }
- const normalizedT=p=>f(after[32],12)*calibrationTemperatureInput(p,source)/32768+f(after[31],12);
+ const normalizedT=p=>f(after[32],12)*calibrationTemperatureInput(p,source,original)/32768+f(after[31],12);
  const normalizedS=p=>f(original[34],12)*p.adcS/32768+f(original[33],12);
  const ts=points.map(normalizedT),ss=points.map(normalizedS);
  if(after[32]===0||Math.max(...ts)-Math.min(...ts)<1e-9)throw Error('Temperatur-Normalisierung: T_F oder ADC_T-Hub fehlt.');
@@ -156,7 +165,7 @@ function temperatureVerificationWindow(readings,referenceC,settings={}){
  return {ok:consecutive&&spread<=0.5,count:window.length,spread,consecutive};
 }
 function referenceValue(target,record,draft){return draft??record?.temperature??target.target;}
-if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput};
+if(typeof module!=='undefined'&&module.exports)module.exports={fit,analyze,makeTargets,predict,referenceValue,nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput,pressureTemperatureCoupled};
 if(!root?.document)return;
 const doc=root.document,$=id=>doc.getElementById(id);
 const sourceNames={auto:'Aktive Quelle des Sensors',internal:'Interne Chipdiode',bridge:'Brückenwiderstand / PTC',external:'Externer Sensor am EOC-Pin'};
@@ -195,13 +204,13 @@ function planning(){
 }
 function preview(){try{const s=readSettings(),t=validate(s);$('toPreview').textContent=t.length+' Messungen: '+t.map(p=>p.target+' °C').join(' → ')+(s.cycle==='both'?' · Vergleich wiederholter Temperaturpunkte':'');$('toNext').disabled=false;}catch(e){$('toPreview').textContent=e.message;$('toNext').disabled=true}}
 function sourceSetup(){
- if(settings.source==='bridge')return '<div class="gw-summary"><strong>Auto-AFE · Brücke / PTC</strong><p>Die Software misst die RPGA-Stufen und wählt die passende Verstärkung automatisch. Kein Brückenwiderstand, PTC-Widerstand oder TKR erforderlich.</p><div id="toAutoResult" role="status" aria-live="polite"></div><p class="small muted">Nur am Prüfplatz und bei stabiler Temperatur. Temporäre RAM-Einstellung; kein NVM-Schreiben. Die Verstärkung bleibt für alle Temperaturpunkte konstant.</p></div>';
+ if(settings.source==='bridge')return '<div class="gw-summary"><strong>Auto-AFE · Brücke / PTC</strong><p>Die Software misst die RPGA-Stufen und wählt die passende Verstärkung automatisch. Kein Brückenwiderstand, PTC-Widerstand oder TKR erforderlich.</p><div id="toAutoResult" role="status" aria-live="polite"></div><label id="toRepeatAfeRow" hidden><input id="toRepeatAfe" type="checkbox"> Auto-AFE erneut ausführen</label><p class="small muted">Nur am Prüfplatz und bei stabiler Temperatur. Temporäre RAM-Einstellung; kein NVM-Schreiben. Die Verstärkung bleibt für alle Temperaturpunkte konstant.</p></div>';
  if(settings.source!=='external')return '';
  const input=(id,label,v)=>'<label>'+label+'<input type="number" id="'+id+'" step="any" value="'+v+'"></label>';
  return '<details id="toSetup" open><summary>EOC-Temperatur-AFE · Einstellungen (nur bei Quellenwechsel)</summary><p>Nur am Prüfplatz. Werte des realen Sensors eingeben.</p><div class="gw-fields gw-3">'+input('toEocMv','EOC-Spannung bei 25 °C [mV]',650)+input('toEocSlope','EOC-Steigung [mV/K]',-1.8)+input('toEocTol','EOC-Toleranz [mV]',10)+'</div><p class="small muted">EOC nur mit extern versorgtem, passendem Sensor; interne Stromquelle bleibt aus. Ursprüngliches RAM-Profil vor Verlassen wiederherstellen.</p></details>';
 }
 function autoAfeMatches(p){return !!(p&&autoAfeEvidence&&p.uid===autoAfeEvidence.uid&&JSON.stringify(p.profile)===JSON.stringify(autoAfeEvidence.profile));}
-function readySource(p){return sourceMatches(p)&&(settings.source!=='bridge'||autoAfeMatches(p));}
+function readySource(p){return sourceMatches(p)&&(settings.source!=='bridge'||autoAfeMatches(p)||p.storedAfe===true&&!$('toRepeatAfe')?.checked);}
 function sourceMatches(p){return p&&p.sourceReady&&p.pressureReady&&[1,2].includes(p.period)&&(settings.source==='auto'||p.source===settings.source)}
 async function inspectSource(configure=false){
  if(busy)return;
@@ -218,6 +227,7 @@ async function inspectSource(configure=false){
    if(settings.source==='bridge'){model.autoMeasured=true;}
    else{anchor=25;Object.assign(model,{eocMv:num('toEocMv'),eocSlope:num('toEocSlope'),eocTolerance:num('toEocTol'),eocBias:0});if(![model.eocMv,model.eocSlope,model.eocTolerance].every(finite))throw Error('EOC-Modell prüfen.');}
    const before=await api.inspect();
+   if(before.storedAfe&&sourceMatches(before)&&!$('toRepeatAfe')?.checked){sourceProof=before;status('Gespeicherte AFE übernommen.');return true;}
    if(model.autoMeasured||!sourceMatches(before)){
     temporaryProfile=true;attemptedSetup=true;
     sourceProof=await api.configure(model,anchor,status);
@@ -325,7 +335,7 @@ function render(){
  $('toStatus').textContent=notice;
  $('toBack').onclick=back;$('toNext').onclick=next;$('toHome').onclick=()=>leave('home');$('toConnect').onclick=()=>leave('connection');
  if(step===0){if(points.some(Boolean)){const b=doc.createElement('button');b.type='button';b.textContent='Neue Messreihe';b.onclick=()=>{if(exported||confirm('Bisherige Messpunkte verwerfen?')){clear();render()}};$('toPreview').after(b);}host.querySelectorAll('[data-to-mode]').forEach(b=>b.onclick=()=>{$('toMode').value=b.dataset.toMode;host.querySelectorAll('[data-to-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));preview()});host.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',preview));preview()}
- if(step===1){$('toRestore').onclick=()=>restoreProfile();$('toPrepJson').onclick=json;}
+ if(step===1){$('toRestore').onclick=()=>restoreProfile();$('toPrepJson').onclick=json;if($('toRepeatAfe'))$('toRepeatAfe').onchange=sync;}
  if(step===2){$('toCapture').onclick=capture;$('toRef').oninput=()=>{reference=$('toRef').value;sync()};$('toPrevPoint').onclick=()=>move(-1);$('toNextPoint').onclick=()=>move(1);$('toPartialJson').onclick=json}
  if(step>=3){if($('toVerifyRef')){$('toVerifyRef').oninput=()=>{verifyRefDraft=$('toVerifyRef').value;updateVerifyRange();};updateVerifyRange();}if($('toVerifyNvm'))$('toVerifyNvm').onclick=verifyNvm;if($('toSaveNvm'))$('toSaveNvm').onclick=saveNvm;if($('toRetryStart'))$('toRetryStart').onclick=retryStart;if($('toNvmReview'))$('toNvmReview').onclick=buildReview;if($('toNvmExport'))$('toNvmExport').onclick=()=>download('json',JSON.stringify(nvmReview,null,2),'application/json');$('toJson').onclick=json;$('toCsv').onclick=csv;const a=result();if(lastFailure&&!nvmVerification&&!nvmSaved)$('toExport').open=true;if(settings.mode!=='temp')plot($('toPlots'),'adcS',a.pressure,'Drucksignal ADC_S [Digits]');if(settings.mode!=='zero'){plot($('toPlots'),'adcT',a.temperature,(sourceNames[identity?.source]||'ADC_T')+' · ADC_T [Digits]')}}
  if(step===4)$('toNew').onclick=()=>{if(nvmSafe&&(exported||confirm('Messreihe ohne Export verwerfen?'))){clear();render()}};
@@ -345,9 +355,10 @@ function sync(){
   const configurable=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
   $('toSourceStatus').textContent=ready?'Bestätigt: '+sourceNames[sourceProof.source]+' · ADC_T':busy?'Temperaturquelle wird geprüft …':'Quelle oder AFE noch nicht bestätigt.';
   $('toRestore').hidden=!temporaryProfile||ready;$('toRestore').disabled=busy||!match||s.connectionBusy;
-  if($('toAutoResult')){const m=autoAfeEvidence?.measurement;$('toAutoResult').textContent=m?'RPGA '+m.code+' · ADC_T '+fmt(m.adc,0)+' Digits · Gesamtwiderstand ≈ '+fmt(m.ohm,0)+' Ω · aktuelle Temperatur geprüft; Temperaturgrenzen noch offen.':'';}
+  if($('toRepeatAfeRow')){$('toRepeatAfeRow').hidden=!sourceProof?.storedAfe||!!sourceProof?.pressureCoupled||temporaryProfile||points.some(Boolean);$('toRepeatAfe').disabled=busy||!!sourceProof?.pressureCoupled;}
+  if($('toAutoResult')){const m=autoAfeEvidence?.measurement;$('toAutoResult').textContent=m?'RPGA '+m.code+' · ADC_T '+fmt(m.adc,0)+' Digits · Gesamtwiderstand ≈ '+fmt(m.ohm,0)+' Ω · aktuelle Temperatur geprüft; Temperaturgrenzen noch offen.':sourceProof?.storedAfe?'Gespeicherte AFE · RPGA '+((sourceProof.profile[26]>>4)&15)+' · keine neue Verstärkungssuche erforderlich.':'';}
   if($('toSetup'))$('toSetup').hidden=ready;
-  $('toNext').textContent=busy?'Prüfung läuft …':ready?'Messung starten':configurable?(settings.source==='bridge'?'Auto-AFE starten & weiter':'Temperatur-AFE einstellen & weiter'):'Erneut prüfen';
+  $('toNext').textContent=busy?'Prüfung läuft …':ready?(sourceProof?.storedAfe&&!autoAfeMatches(sourceProof)?'AFE übernehmen & weiter':'Messung starten'):configurable?(settings.source==='bridge'?'Auto-AFE starten & weiter':'Temperatur-AFE einstellen & weiter'):'Erneut prüfen';
   $('toNext').disabled=busy||!match||s.connectionBusy;
  }
  if(step===2){
@@ -379,8 +390,9 @@ async function next(){
    s=state();
   }
   if(!readySource(sourceProof)||sourceProof.uid!==s.uid){
+   if(!sourceProof){await inspectSource(false);}
    const configure=['bridge','external'].includes(settings.source)&&!temporaryProfile&&!points.some(Boolean);
-   if(!await inspectSource(configure))return;
+   if(!readySource(sourceProof)&&!await inspectSource(configure))return;
    s=state();
   }
   if(!readySource(sourceProof)||!s.chip||s.connectionBusy||sourceProof.uid!==s.uid||identity&&s.uid!==identity.uid)throw Error('Sensor oder Messprofil nicht bestätigt.');
@@ -417,5 +429,5 @@ async function capture(){
  }catch(e){lastFailure={stage:'Messpunkt',message:String(e.message||e),referenceC:t,at:new Date().toISOString(),diagnostic:e.temperatureDiagnostic||null};status('Messpunkt nicht übernommen: '+String(e.message||e))}
  finally{busy=false;render()}
 }
-root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean),buildNvmCandidate:nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput};
+root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean),buildNvmCandidate:nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput,pressureTemperatureCoupled};
 })(typeof window==='undefined'?null:window);
