@@ -413,7 +413,7 @@ async function capture(){
  const pending=targets.findIndex((_,i)=>!points[i]);
  if(pending>=0){index=pending;reference=null;}
  else {const a=result();if(a.pressure&&a.temperature){step=3;notice='Alle Messpunkte aufgenommen.';}else{status('Fit nicht möglich. Ist-Temperaturen der Messpunkte prüfen.');}}
- }catch(e){lastFailure={stage:'Messpunkt',message:String(e.message||e),referenceC:t,at:new Date().toISOString()};status('Messpunkt nicht übernommen: '+String(e.message||e))}
+ }catch(e){lastFailure={stage:'Messpunkt',message:String(e.message||e),referenceC:t,at:new Date().toISOString(),diagnostic:e.temperatureDiagnostic||null};status('Messpunkt nicht übernommen: '+String(e.message||e))}
  finally{busy=false;render()}
 }
 root.ELMOS_TEMPERATURE_ONLY={open,detach,active,sync,isBusy:()=>busy,hasTemporaryProfile:()=>temporaryProfile,hasPoints:()=>points.some(Boolean),buildNvmCandidate:nvmCandidate,pressureSampleEvidence,pressurePointEvidence,temperatureVerificationWindow,bridgeInputEvidence,calibrationTemperatureInput};
