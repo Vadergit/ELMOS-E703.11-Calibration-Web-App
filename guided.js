@@ -19,7 +19,7 @@ const ELMOS_GUIDED=(()=>{
   ['Fertig','Abschlussprüfung','NVM-Verifikation kontrollieren. Den elektrischen Ausgang vor der Freigabe messen.']
  ];
  let stage=0,task='calibration',root=null,original=[],mode=false,plan=null,signature=null,taskOpening=false;
- let startWaitCancelled=false,startRecoveryMode=null,startPreparation=null;
+ let startWaitCancelled=false,startRecoveryMode=null,startPreparation=null,temperaturePlanning=false;
  let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
  let connectionOpen=false,connectionBusy=false,chipResetPending=false;
@@ -110,8 +110,7 @@ const ELMOS_GUIDED=(()=>{
   return '<div class="gw-shell"><aside class="gw-sidebar"><div class="gw-backlogo"><span>◆</span> E703.11 · Geführter Abgleich</div><nav class="gw-sideitems">'+sides+'</nav><div class="gw-sidebar-footer">Die klassische Ansicht ist über die Einstellungen erreichbar.<div style="margin-top:9px">Laborversion · keine Hardwarefreigabe für NVM</div></div></aside><main class="gw-main"><div class="gw-topline"><span id="gwKicker" class="gw-kicker">Schritt 1</span><div class="gw-connection-top-actions"><span id="gwChipStatus" class="gw-chipstatus"></span><button type="button" id="gwConnectionToggle" class="gw-connection-link">Verbindung &amp; Diagnose</button></div></div><div class="gw-progressbar"><span id="gwProgress"></span></div><div class="gw-heading-row"><div><h2 class="gw-title" id="gwTitle"></h2><p class="gw-desc" id="gwDesc"></p></div><div class="gw-heading-actions"><button class="gw-preset gw-preset-launch" id="gwPresetLaunch" type="button" aria-haspopup="dialog" aria-controls="gwPresetDialog" hidden><strong>Preset laden</strong></button><button type="button" class="guided-home-top workspace-home" id="gwWorkspaceHome" data-workspace-home hidden title="Zur Aufgabenauswahl" aria-label="Home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button></div></div>'+
    '<section id="gwStartPreparation" class="gw-page gw-start-preparation" hidden aria-live="polite"><div class="gw-preparation-card"><span class="gw-preparation-spinner" aria-hidden="true"></span><div><h3 id="gwPreparationPhase">Abgleich vorbereiten</h3><p>Die Sensorprüfungen laufen. Bitte Sensor und Programmer verbunden lassen.</p><progress id="gwPreparationProgress" aria-label="Fortschritt der aktuellen Prüfung"></progress><span id="gwPreparationCount"></span></div></div></section>'+ '<div id="gwPage0" class="gw-page"><div id="gwQuickConnect" class="sensor-reconnect gw-quick-connect" hidden><div class="gw-quick-copy"><strong>Programmieradapter verbinden</strong><span id="gwQuickHint">Verbindungsart und Schnittstelle wählen.</span></div><div class="gw-quick-actions"><label>Verbindung<select id="gwQuickTransport"><option value="usb">USB</option><option value="ble">Bluetooth</option></select></label><label id="gwQuickBoardWrap">Board<select id="gwQuickBoard"><option value="auto">Automatisch erkennen</option><option value="ssp3">ELMOS SSP3</option><option value="esp32">ESP32-C3 SuperMini</option><option value="promicro">Arduino Pro Micro</option></select></label><label>Schnittstelle<select id="gwQuickInterface"><option value="plc">1-Wire</option><option value="i2c">I²C</option></select></label><button type="button" id="gwQuickConnectButton">USB-Port auswählen &amp; verbinden</button></div></div><div class="gw-task-groups">'+
     '<section class="gw-task-group gw-task-configuration" aria-labelledby="gwTaskHeading-configuration"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">☷</span><div><h3 id="gwTaskHeading-configuration">Sensorabgleich &amp; Konfiguration</h3><p>Sensoren kalibrieren und Einstellungen verändern.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
-     '<button type="button" class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor neu abgleichen</strong><small>Geführte Kalibrierung von AFE bis NVM.</small></button>'+
-     '<button type="button" class="gw-choice" data-temperature-only><span class="gw-choice-icon">♨</span><strong>Temperaturabgleich</strong><small>Temperaturkennlinie und TK0 bei konstantem Druck.</small></button>'+ 
+     '<button type="button" class="gw-choice" data-gw-task="calibration"><span class="gw-choice-icon">◉</span><strong>Sensor abgleichen</strong><small>Geführte Kalibrierung von AFE bis NVM.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="output"><span class="gw-choice-icon">↗</span><strong>Nur Ausgang ändern</strong><small>Ausgangssignal neu konfigurieren.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="alarms"><span class="gw-choice-icon">⚑</span><strong>Alarme und Fehler ändern</strong><small>Fehlerreaktionen und Alarme einstellen.</small></button>'+
     '</div></section>'+
@@ -133,7 +132,8 @@ const ELMOS_GUIDED=(()=>{
     '<button class="gw-preset" data-gw-preset="tk0"><strong>TK0 · 3 Punkte</strong><small>Nullpunkt-Temperaturgang und Druckspanne · ohne TKE.</small></button>'+
      '<button class="gw-preset" data-gw-preset="tke"><strong>TK0 + TKE · 4 Punkte</strong><small>Nullpunkt und Empfindlichkeit temperaturabhängig kalibrieren.</small></button>'+
      '<button class="gw-preset" data-gw-preset="temperature"><strong>Mit Temperatur</strong><small>0–100 % · 2 Druckpunkte × 3 Temperaturstufen.</small></button>'+
-    '<button class="gw-preset" data-gw-preset="custom"><strong>Individuell</strong><small>0–100 % · 3 Druckpunkte × 2 Temperaturstufen; anpassbar.</small></button></div>'+
+    '<button class="gw-preset" data-gw-preset="custom"><strong>Individuell</strong><small>0–100 % · 3 Druckpunkte × 2 Temperaturstufen; anpassbar.</small></button>'+ 
+    '<button type="button" class="gw-preset" data-temperature-only><strong>Nur Temperatur</strong><small>Konstanter Druck · Temperaturkennlinie und TK0 ermitteln.</small></button></div>'+
     '<div class="gw-tile is-soft"><h3>Deinen Messablauf festlegen</h3><div class="gw-fields gw-3">'+
      '<label>Druckpunkte<select id="gwPressureCount"><option>2</option><option>3</option><option>4</option><option>5</option></select></label>'+
      '<label>Temperaturbedingungen<select id="gwTemperatureCount"><option value="1">1 · keine Temperaturkorrektur</option><option value="2">2 · lineare Temperaturkorrektur</option><option value="3">3 · quadratische Temperaturkorrektur</option></select></label>'+
@@ -301,9 +301,16 @@ const ELMOS_GUIDED=(()=>{
   moveId('nvmDiffDetails','gwNvmDetails');
   moveId('nvmRestartControls','gwPostBoot');
   document.querySelectorAll('[data-gw-task]').forEach(button=>button.addEventListener('click',()=>openTask(button.dataset.gwTask)));
-  root.querySelector('[data-temperature-only]').addEventListener('click',()=>{if(!window.ELMOS_TEMPERATURE_ONLY){msg('Temperaturmodul nicht geladen. Bitte Seite neu laden.','error');return;}if(!state().chip){msg('Zuerst Sensor verbinden.','warn');return;}if(state().connectionBusy||window.ELMOS_TEST_LOGGER?.isBusy?.()){msg('Bitte laufende Vorgänge zuerst abschliessen.','warn');return;}window.ELMOS_TEMPERATURE_ONLY.open();});
+  root.querySelector('[data-temperature-only]').addEventListener('click',()=>{
+   if(!window.ELMOS_TEMPERATURE_ONLY){msg('Temperaturmodul nicht geladen. Bitte Seite neu laden.','error');return;}
+   const s=state();
+   if(stage!==1||task!=='calibration'||!s.chip){msg('Zuerst Sensor verbinden und Sensorabgleich auswählen.','warn');return;}
+   if(taskOpening||s.connectionBusy||window.ELMOS_TEST_LOGGER?.isBusy?.()){msg('Bitte laufende Vorgänge zuerst abschliessen.','warn');return;}
+   if(!temperaturePlanning||s.activeArchive||s.points.length||s.calStaged){msg('Ein Druckabgleich wurde bereits vorbereitet. Über Home abschliessen oder sichern und neu starten, bevor die Temperaturmessung beginnt.','warn');return;}
+   window.ELMOS_TEMPERATURE_ONLY.open();
+  });
   document.querySelectorAll('[data-sensor-compare]').forEach(button=>button.addEventListener('click',()=>{if(window.ELMOS_TEST_LOGGER?.isBusy?.()||!window.ELMOS_SENSOR_COMPARE?.open?.('home'))msg('Bitte laufende Vorgänge zuerst abschliessen oder die App neu laden.','warn')}));
-  $('gwStartRetry').addEventListener('click',()=>openTask('calibration'));
+  $('gwStartRetry').addEventListener('click',()=>openTask('calibration',true));
   $('gwStartCancel').addEventListener('click',()=>{
    if(startRecoveryMode==='wait'){startWaitCancelled=true;$('gwStartCancel').disabled=true;return;}
    showStartRecovery(null);msg('');
@@ -1189,7 +1196,7 @@ const ELMOS_GUIDED=(()=>{
   const tile=root?.querySelector('[data-gw-task="calibration"]');
   if(!tile)return;
   const info=s.chip&&!s.points.length?window.ELMOS_GUIDED_API?.recoveryCheckpointInfo?.():null;
-  const title=info?'Abgleich wieder aufnehmen':'Sensor neu abgleichen';
+  const title=info?'Abgleich wieder aufnehmen':'Sensor abgleichen';
   const detail=info?((info.count?info.count+(info.total?' / '+info.total:'')+' Messpunkte gesichert':'AFE-Zwischenstand gesichert')+' · '+(steps[info.stage]?.[0]||'Messpunkte')+' · Sensor '+info.uid+' · prüfen und fortsetzen.'):'Geführte Kalibrierung von AFE bis NVM.';
   if(tile.querySelector('strong').textContent!==title)tile.querySelector('strong').textContent=title;
   if(tile.querySelector('small').textContent!==detail)tile.querySelector('small').textContent=detail;
@@ -1240,7 +1247,7 @@ const ELMOS_GUIDED=(()=>{
   if(stage===3)autoAfe?.sync?.();
   if(autoAfe?.isBusy?.()){$('gwPrevious').disabled=true;$('gwConnectionToggle').disabled=true;for(const side of root.querySelectorAll('[data-gw-side]'))side.disabled=true;}
   const ready=stage===3?(autoAfe?.ready?.()??true):stage===4?!!plan&&!s.capturePending&&s.calibrationReady!==false&&plan.points.every(p=>pointRecord(p)):stage===5?!!s.calStaged:stage===6?!!s.calVerified:stage===7&&(task==='calibration'||task==='output')?outputNavigationReady(s):stage===9?!!s.nvmDone:true;
-  $('gwNext').disabled=fixedFitBusy||!!autoAfe?.isBusy?.()||!s.chip||(stage===10?nextSensorBusy||!s.nvmDone:!ready);
+  $('gwNext').disabled=taskOpening||fixedFitBusy||!!autoAfe?.isBusy?.()||!s.chip||(stage===10?nextSensorBusy||!s.nvmDone:!ready);
   if(stage===3)updateAfeTelemetry();
   if(stage===10)updateFinishTelemetry();
   if(stage===3||stage===10)apiRedraw();
@@ -1260,7 +1267,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionToggle').setAttribute('aria-expanded',String(connectionOpen));
   $('gwConnectionToggle').textContent=connectionOpen?'← Zurück zum Assistenten':'Verbindung & Diagnose';
   $('gwWorkspaceHome').hidden=stage===0&&!connectionOpen&&!swapping;
-  $('gwPresetLaunch').hidden=connectionOpen||swapping||stage!==1;
+  $('gwPresetLaunch').hidden=connectionOpen||swapping||stage!==1||temperaturePlanning;
   if($('gwPresetLaunch').hidden&&$('gwPresetDialog').open)$('gwPresetDialog').close();
   root.querySelector('.gw-footer').hidden=swapping||connectionOpen;
   root.classList.toggle('gw-logger-mode',loggerPage&&!connectionOpen);
@@ -1553,8 +1560,13 @@ const ELMOS_GUIDED=(()=>{
   if(task==='calibration'){try{if(!window.ELMOS_GUIDED_API.saveGuidedProgress({...recoveryState(),stage:8}))throw Error('Zwischenstand nicht gespeichert.');}catch(error){msg(error.message,'error');return false;}}
   goto(8);return true;
  }
- async function openTask(selected){
-  if(taskOpening)return;
+ async function openTask(selected,prepare=false){
+  if(taskOpening)return false;
+  temperaturePlanning=false;
+  const current=state();
+  if(!prepare&&selected==='calibration'&&stage===0&&current.chip&&!current.connectionBusy&&!current.activeArchive&&!current.points.length&&!current.calStaged&&!window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()){
+   task=selected;temperaturePlanning=true;visited=new Set([0]);goto(1);return true;
+  }
   taskOpening=true;startWaitCancelled=false;showStartRecovery(null);
   task=selected;
   if(selected==='calibration'&&stage===0&&state().chip){startPreparation={label:window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()?'Gesicherte Messpunkte prüfen – Wiederaufnahme':'Archivordner und Recovery prüfen'};}
@@ -1637,7 +1649,19 @@ const ELMOS_GUIDED=(()=>{
    if(task==='output'){goto(7);return}
    goto(1);return;
   }
-  if(stage===1){try{makePlan();goto(2)}catch(e){msg(e.message,'error')}return}
+  if(stage===1){
+   if(taskOpening)return;
+   try{
+    const requested=JSON.stringify(makePlan());
+    if(temperaturePlanning){
+     temperaturePlanning=false;stage=0;
+     await openTask('calibration',true);
+     if(stage!==1)return;
+     if(JSON.stringify(makePlan())!==requested){msg('Abgleichvorlage hat den Messplan angepasst. Bitte prüfen und erneut Weiter wählen.','warn');return;}
+    }
+    makePlan();goto(2);
+   }catch(e){msg(e.message,'error')}return;
+  }
   if(stage===2){
    try{window.ELMOS_PTC_DEV_UI?.validate?.(makePlan());plan=applyPlan();goto(3)}catch(e){msg(e.message,'error')}
    return;
@@ -1794,7 +1818,7 @@ const ELMOS_GUIDED=(()=>{
   if($('compactMode'))$('compactMode').checked=false;
   mode=true;connectionOpen=false;connectionBusy=false;chipResetPending=false;
   const loggingActive=!!window.ELMOS_TEST_LOGGER?.isBusy();
-  stage=loggingActive?11:0;
+  temperaturePlanning=false;stage=loggingActive?11:0;
   task=loggingActive?'testlog':'calibration';
   visited=loggingActive?new Set([0,11]):new Set([0]);
   plan=null;signature=null;captureHighFirst=false;seriesPointFields=null;selectedPoint=0;latestCapture=null;lastCaptureRenderKey=null;
