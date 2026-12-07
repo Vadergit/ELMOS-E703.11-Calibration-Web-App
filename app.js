@@ -6436,7 +6436,7 @@ function createR5RecordVerifier(){
     if(window.ELMOS_ARCHIVE?.active)guidedFitArchivePromise=window.ELMOS_ARCHIVE.event('coefficient_fit',{solution,AFE:{...st.staged}}).then(()=>true).catch(e=>{show('calFitMsg','Archivfehler: '+e.message,'error');return false});
    const r=solution.registers;
    $('calCoeffList').textContent='S_O 0x'+h(r.so,2)+' (Q3.12)  S_F 0x'+h(r.sf,2)+' (Q3.12)\n'+r.coeffs.map((x,i)=>'S'+String(i).padEnd(2)+' 0x'+h(x,2)+'    '+CAL.fromQ(x,15).toFixed(7)).join('\n')+(r.tcoeffs?'\nT_O '+h(r.to,2)+' T_F '+h(r.tf,2)+'\n'+r.tcoeffs.map((x,i)=>'T'+i+': 0x'+h(x,2)).join('\n'):'\nTemperaturpfad bleibt unverändert.');
-   const note=(solution.tke?'Vorgegebener TK E: '+solution.tkePercentPerK+' %/K (nicht gemessen). ':'')+'DSP-Ziel ±'+fmt(solution.outputLimit)+' Digits (Reserve bis +32’767: '+fmt(32767-solution.outputLimit)+' Digits). Max. Fitfehler '+solution.stats.maxDigits.toFixed(2)+' Digits · RMS '+solution.stats.rmsDigits.toFixed(2)+' Digits.';
+   const note=(solution.tke?'Vorgegebener TK E: '+CAL.tkeFromPercent(solution.tkePercentPerK,solution.tkeUnit)+' '+solution.tkeUnit+' (nicht gemessen). ':'')+'DSP-Ziel ±'+fmt(solution.outputLimit)+' Digits (Reserve bis +32’767: '+fmt(32767-solution.outputLimit)+' Digits). Max. Fitfehler '+solution.stats.maxDigits.toFixed(2)+' Digits · RMS '+solution.stats.rmsDigits.toFixed(2)+' Digits.';
    const noTk=solution.pressureOnly&&solution.ignoredTemperaturePoints>0;
    const scope=noTk?' OHNE TK-Kompensation: Nur '+solution.points+' von '+solution.recordedPoints+' Messpunkten bei '+solution.referenceTemperature+' °C wurden für den Druckfit verwendet. Der Temperatureinfluss ist NICHT kompensiert oder als null nachgewiesen; bisherige T-Register bleiben unverändert.':'';
    const tightHeadroom=solution.outputLimit>=31000;
@@ -8596,7 +8596,7 @@ function createR5RecordVerifier(){
   invalidateCalculation('TK E geändert. Messpunkte bleiben erhalten. DSP neu berechnen, RAM rücklesen und erneut nachprüfen.');
   window.ELMOS_GUIDED?.onProductTkeChanged?.();
   if(!demoEnabled&&st.calpoints.length&&activePreflight()&&Number.isFinite(currentProductTke())){
-   try{saveCalibrationCheckpoint({...window.ELMOS_GUIDED?.recoveryState?.(),stage:5});}catch(error){show('calFitMsg','TK E nicht gesichert: '+error.message,'error');}
+   try{const guided=window.ELMOS_GUIDED?.isOpen?.()?window.ELMOS_GUIDED.recoveryState():null;saveCalibrationCheckpoint(guided?{...guided,stage:5}:null);}catch(error){show('calFitMsg','TK E nicht gesichert: '+error.message,'error');}
   }
  });
  $('calTkeUnit').addEventListener('change',()=>{
