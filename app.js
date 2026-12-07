@@ -10176,6 +10176,39 @@ function createR5RecordVerifier(){
     throw e;
    }finally{try{await ramLock()}finally{st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();if(resume&&same())startLive();}}
   },
+  // Classify a pending temperature save without authorizing another write.
+  recoverNvm:async(record,onProgress)=>{
+   const uid=record?.uid,original=record?.original,target=record?.target;
+   if(demoEnabled||!window.ELMOS_TEMPERATURE_ONLY?.active?.()||!uid||st.uid?.hex!==uid||!st.chip||st.closing||st.calTask||st.writing||st.nvmWorking||!Array.isArray(original)||original.length!==64||!Array.isArray(target)||target.length!==64)throw Error('Sensor und vollständiges Original-/Ziel-NVM erforderlich.');
+   const port=st.port,session=st.sessionIndex;
+   const guard=()=>{if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip||st.closing||st.sensorLost)throw Error('Sensor-/USB-Sitzung geändert.');};
+   const pending=nvmPendingWrite(uid);
+   if(pending&&(!CAL.sameNvmImage(pending.original,original)||!CAL.sameNvmImage(pending.target,target)))throw Error('NVM-Journal gehört nicht zu diesem Temperaturabgleich.');
+   if(st.nvmArmUnsafePort||pending){
+    if(!nvmSessionBetaSupported())throw Error('Für diesen Programmer ist die lesende NVM-Journal-Recovery nicht freigegeben. Keine erneute Programmierung und kein Neustart.');
+    if(st.nvmArmUnsafePort){onProgress?.('Programmer-Schreibsperre bestätigen …');await retryPendingDisarm();}
+    guard();
+    if(nvmPendingWrite(uid)){onProgress?.('Offenes NVM-Journal lesend klassifizieren …');await checkPendingNvmWrite();}
+   }
+   guard();if(st.nvmArmUnsafePort||hasUnresolvedNvmJournal()||nvmPendingWrite(uid))throw Error($('nvmRecheckMsg')?.textContent||'Schreibzustand weiterhin ungeklärt. Keine weitere Programmierung.');
+   onProgress?.('NVM zweimal vollständig lesen und vergleichen …');
+   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Erste NVM-Kontrolllesung nicht bestätigt.');
+   guard();const first=st.nvmBackup.slice();
+   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Zweite NVM-Kontrolllesung nicht bestätigt.');
+   guard();const second=st.nvmBackup.slice();
+   if(!CAL.sameNvmImage(first,second)||CAL.crc8(second)!==(second[15]>>>8)||CAL.crc16(second)!==second[63])throw Error('Kontrolllesungen oder CRC unterscheiden sich.');
+   if(CAL.sameNvmImage(second,target)){
+    const saved=JSON.parse(lsGet('elmos8-last-program')||'null');
+    if(saved?.id!==uid||saved.calibration!==true||!CAL.sameNvmImage(saved.words,target))throw Error('Ziel-NVM stimmt, aber der verifizierte Programmierbeleg fehlt. Kein Neustart.');
+    temperatureNvmProof=null;temperatureOnlyOriginal=null;
+    return {classification:'target',safe:true};
+   }
+   if(CAL.sameNvmImage(second,original)){
+    await window.ELMOS_TEMPERATURE_ONLY_SOURCE.restore();guard();
+    return {classification:'original',safe:true};
+   }
+   throw Error('NVM ist weder das bestätigte Original noch das Ziel. Keine automatische Reparatur oder Neustart.');
+  },
   // Reuse the normal verified post-boot path; never infer a hardware restart from a page reload.
   postBoot:async(uid,target,manualConfirmed)=>{
    if(demoEnabled||!window.ELMOS_TEMPERATURE_ONLY?.active?.()||st.uid?.hex!==uid||!st.chip||st.closing||st.calTask||st.writing||st.nvmWorking||nvmPendingWrite(uid)||hasUnresolvedNvmJournal()||st.nvmArmUnsafePort)throw Error('Sensor oder NVM-Schreibzustand nicht bestätigt. Kein Neustart.');
