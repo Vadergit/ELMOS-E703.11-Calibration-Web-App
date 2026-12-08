@@ -7448,7 +7448,7 @@ if(typeof document!=='undefined') (function UI(){
    const pre=await bridgeV2Run(false,status,{expectedOhm,tolerance});
    const x=pre?.diagnostic,gate=bridgeV2StartGate();
    if(!same())throw Error('Sensor oder Sitzung während der Vorprüfung gewechselt.');
-   if(!x||x.ramDifferences?.some(d=>!d.allowed&&!d.knownStartup)||!x.factoryTrimMatches||(x.diag&0x80aa)||(!matrix&&x.plannedCode===undefined)){
+   if(!x||x.ramDifferences?.some(d=>!d.allowed&&!d.knownStartup)||!x.factoryTrimMatches||!ELMOS_BRIDGE_V2.impedanceDiagPolicy(x,matrix&&fastComparison&&!afeDiagnostic&&!pressureIsolation&&!exhaustive&&expectedOhm===null).allowed||(!matrix&&x.plannedCode===undefined)){
     if(pre)pre.notice='Prüfplatztest gesperrt: Originalprofil, Diagnose oder Messbereich nicht bestätigt. '+pre.notice;
     return pre;
    }
@@ -7506,6 +7506,7 @@ if(typeof document!=='undefined') (function UI(){
      if(current0!==original[26]||current2!==original[30]||cfg!==original[4]||(afeDiagnostic&&current1!==original[28]))throw Error('V2: Ausgangsprofil geändert.');
      const range=ELMOS_BRIDGE_V2.rangeSelection(ELMOS_TEMPERATURE_AFE,current0&3,expectedOhm,!!(matrix&&expectedOhm!==null),tolerance);
      const allowed=matrix?ELMOS_BRIDGE_V2.matrixProfiles(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range,!!range,exhaustive).map(p=>p.profile):[ELMOS_BRIDGE_V2.benchTarget(ELMOS_TEMPERATURE_AFE,current0,current2,cfg,range)];
+     if(matrix&&fastComparison&&!afeDiagnostic&&!pressureIsolation&&!exhaustive&&expectedOhm===null&&(await localRead(0x34)&0x00aa)&&target[26]!==current0)throw Error('V2: Bei SIP/SIN-Warnungen muss RPGA/SVDD unverändert bleiben.');
      if(afeDiagnostic){
       if(!matrix||expectedOhm!==null)throw Error('V2: AFE-Diagnose nur im automatischen Messlauf.');
       const baseAllowed=allowed.map(p=>({...p,28:current1}));
