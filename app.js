@@ -9342,7 +9342,7 @@ function createR5RecordVerifier(){
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
   return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false,impedanceOnly=false}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
@@ -9467,7 +9467,7 @@ function createR5RecordVerifier(){
     unconfirmed:async m=>{failed=true;logging(m);}
    };
    const startGate=bridgeV2StartGate();
-   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,pressureIsolation,exhaustive,fastComparison,progress});
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,pressureIsolation,exhaustive,fastComparison,impedanceOnly,progress});
   }finally{
    try{if(current()&&grantAttempted)await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;
