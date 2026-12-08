@@ -9342,7 +9342,7 @@ function createR5RecordVerifier(){
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
   return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false,impedanceOnly=false,optimized=false,onOriginal=null}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false,impedanceOnly=false,optimized=false,electricalProbe=false,onOriginal=null}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
@@ -9451,8 +9451,9 @@ function createR5RecordVerifier(){
       const baseAllowed=allowed.map(p=>({...p,28:current1}));
       const unity=baseAllowed.find(p=>((p[26]>>4)&15)===((current0>>4)&15)&&(p[30]&0x3c)===0);
       if(diagnosticProof?.filterWords){const actualFilter=[await readReg(20),await readReg(22),await readReg(24)];if(!actualFilter.every((w,i)=>w===diagnosticProof.filterWords[i]))throw Error("V2: Druckfilter nicht bestätigt.");}
-      const extra=diagnosticProof?(pressureIsolation&&diagnosticProof.polarity===true?ELMOS_BRIDGE_V2.polarityProfiles(original,unity,diagnosticProof.pressureAdc):!pressureIsolation?(current1===0x0800?ELMOS_BRIDGE_V2.afeDiagnosticProfiles(original,unity,diagnosticProof.pressureAdc,exhaustive):exhaustive?ELMOS_BRIDGE_V2.calibratedZeroProfiles(original,unity,diagnosticProof.pressureAdc,diagnosticProof.filterWords):[]):[]).filter(p=>!p.sweep||diagnosticProof.sweepId===p.id&&ELMOS_BRIDGE_V2.pressureSweepGuard(p,diagnosticProof.sweepBaseline,diagnosticProof.filterWords,ELMOS_TEMPERATURE_AFE.SUPPLY_LIMITS[current0&3]).allowed).map(p=>p.profile):[];
-      if(![...baseAllowed,...extra].some(p=>[4,26,28,30].every(a=>p[a]===target[a])))throw Error('V2: AFE-Zielprofil nicht freigegeben.');
+      const electrical=electricalProbe&&diagnosticProof?.electrical===true?ELMOS_BRIDGE_V2.electricalProfiles(original,unity,diagnosticProof.pressureAdc,ELMOS_BRIDGE_V2.weakProbeAllowed(ELMOS_TEMPERATURE_AFE,original,diagnosticProof.unityRow)).map(p=>p.profile):[];
+      const extra=diagnosticProof&&!electricalProbe?(pressureIsolation&&diagnosticProof.polarity===true?ELMOS_BRIDGE_V2.polarityProfiles(original,unity,diagnosticProof.pressureAdc):!pressureIsolation?(current1===0x0800?ELMOS_BRIDGE_V2.afeDiagnosticProfiles(original,unity,diagnosticProof.pressureAdc,exhaustive):exhaustive?ELMOS_BRIDGE_V2.calibratedZeroProfiles(original,unity,diagnosticProof.pressureAdc,diagnosticProof.filterWords):[]):[]).filter(p=>!p.sweep||diagnosticProof.sweepId===p.id&&ELMOS_BRIDGE_V2.pressureSweepGuard(p,diagnosticProof.sweepBaseline,diagnosticProof.filterWords,ELMOS_TEMPERATURE_AFE.SUPPLY_LIMITS[current0&3]).allowed).map(p=>p.profile):[];
+      if(![...baseAllowed,...extra,...electrical].some(p=>[4,26,28,30].every(a=>p[a]===target[a])))throw Error('V2: AFE-Zielprofil nicht freigegeben.');
      }else if(!allowed.some(p=>[4,26,30].every(a=>p[a]===target[a])))throw Error('V2: Zielprofil nicht freigegeben.');
      authorization={original:{...original},target:{...target}};
     },
@@ -9475,7 +9476,7 @@ function createR5RecordVerifier(){
     unconfirmed:async m=>{failed=true;logging(m);}
    };
    const startGate=bridgeV2StartGate();
-   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,pressureIsolation,exhaustive,fastComparison,impedanceOnly,optimized,onOriginal,progress});
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,pressureIsolation,exhaustive,fastComparison,impedanceOnly,optimized,electricalProbe,onOriginal,progress});
   }finally{
    try{if(current()&&grantAttempted)await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;
