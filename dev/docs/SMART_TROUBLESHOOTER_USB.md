@@ -6,26 +6,3 @@ Hardware-Abnahme: Referenzsensor und beide Problemsensoren; 25/100 kBd mit effek
 
 ### Optionale GPIO4-Aufzeichnung (Beta)
 V0.41 bleibt Standard. V0.41.3 ist in Main und Dev im DIY-Programmer als optionale Diagnose-Firmware verfügbar. Bei fehlgeschlagenem Problemsensor-Zugriff und aktivierter Option wird einmal `PLC LAB HS RUN 2` über dieselbe exklusive USB-Sitzung ausgeführt (geschaltete Sensorversorgung erforderlich). Der Referenzsensor darf diesen Befehl nie ausführen. Rohdaten und Auswertung im Gesamtbericht, separater kompatibler Handshake-Trace-Export für Kommunikationslogger. GPIO-Polling misst digitale Pegel, nicht die analoge Spannung; kurze Flanken können fehlen. Unbestätigtes Logger-Ende sperrt USB bis ESP32-Neustart. V0.42.x nicht freigegeben. Keine NVM-Schreibzugriffe. Hardwarevalidierung ausstehend.
-
-
-### Dev: Magic-Cookie- und AODO-Diagnose (Beta 5)
-Lesende Beobachtung vor Recovery, verifizierte 125/187.5-kBd-Handoffs ohne Baudreset, differenzierte RX-Klassifikation, sieben begrenzte Lab-Profile (inkl. Cookie ohne zusätzliche RAM-Freigabe, frühem Start und kürzerem Abstand; keine automatische NVM-Reparatur). RAM-Register vor/nach normalem Kaltstart werden mit verifiziertem NVM verglichen; ein wiederholtes NVM-Backup bestätigt unveränderte Daten. Kein PLC ACCESS ohne geschaltete Versorgung, da Firmware intern Recovery-Frames senden kann. Ein stabiler Cookie-Kaltstart beweist nicht den physischen Analogausgang. Referenzsensor unverändert strikt read-only. Profilvergleich ist orientierend, kein Nachweis eines universellen Optimums.
-
-
-## NVM-first Beta 6 / Issue #98
-- Gemeinsames Modul `dev/nvm-session.js`: unveränderliches, UID-/CRC-gebundenes Original; RAM-Vergleich aller dokumentiert zugeordneten Konfigurations-/DSP-Register; Zielabbildprüfung gegen Factory-/Kommunikationsbits; zehn lesende Zyklen. Keine Schreibfreigabe durch das Modul.
-- Normaler Kalibrator: beim bestehenden NVM-Backup Original sichern; Vorabprüfung und NVM-Zielplan zusätzlich an Original binden. Unter Verbindung/Diagnose «NVM-basierte Sitzungsprüfung (Beta)» (liest NVM bei Bedarf, dann RAM und zehn Zyklen, exportiert JSON; keine Konfigurationsschreibbefehle durch den Audit selbst). Bestehende Messprofilaktivierung und Schreibschutz bleiben aktiv.
-- Troubleshooter nutzt dieselbe Prüfung und akzeptiert erneuten Kaltstart mit Recovery; vergleicht NVM vorher/nachher; Stresstest ohne zusätzliche Power-Cycles. Referenzsensor bleibt strikt lesend.
-- Nicht freigegeben: pauschale RAM-Normalisierung, neue Firmware-NVM-Gates, 4-ms-Umstellung aus beliebiger Recovery, R5-Automatisierung, Hardwarefreigabe. Vor weiteren Änderungen Hardware-Berichte auswerten.
-
-
-## Dev Beta 7 / Issue #98
-NVM-first RAM-Normalisierung (manuell oder bei manueller USB-Neuverbindung opt-in), nur auf dokumentierte Mess-/DSP-/AODO-/Alarmregister, bei bestätigtem switched start, unverändertem UID/Original und ohne Entwurf. Idle, exakte Planwerte, Rücklesung je Register, erneuter Messstart und frischer ADC_S; keine Boot-/Kommunikations-/CM-Schreibbefehle. Unbekannte geschützte Abweichungen und nicht validierte Erstabgleich-/Einzelmessungsprofile bleiben im bestehenden Spezialpfad. 4-ms-Umstellung akzeptiert die explizite Recovery-Herkunft bei exakt dokumentiertem RAM-Zustand und bestehender UID-gebundener Firmware-Kaltstartfreigabe; keine Firmware-Gate-Umgehung. Arm-Test ist opt-in, sofortiges Disarm, kein NVM-Wort geschrieben. Troubleshooter: 1/5/20 Wiederverbindungen, wahlweise 7×3 Magic-Cookie-Profile am Problemsensor, bestes beobachtetes Profil im Export, keine Speicherung der Profile. Firmware v0.41 und v0.41.3 setzen denselben coldStartVerified-Latch auch nach PLC RECOVER START; daher kein neues Firmware-Binary erforderlich. Hardwarefreigabe ausstehend.
-
-Beta 7a: exakte NVM-Änderungsliste gegen Zielabbild, Schutz der Kommunikations-/Pad-Wörter, UID-Leseausfall stoppt Stress, Firmware-Arm-Test bei unbestätigtem Disarm sperrt weiteren USB-Zugriff bis Reconnect, Normalisierungswahl lokal gemerkt und auch bei manueller Sensor-Neuinitialisierung angewendet. 60-s-Timeout für bounded Firmware-Start. Keine neue Firmware.
-
-## Dev Beta 7b – Audit der Sitzungs- und Abschlusslogik
-- USB/BLE-Warteschlange: Port und Sitzungsnummer müssen beim tatsächlichen Senden noch übereinstimmen.
-- NVM-Audit, RAM-Normalisierung und Arm-Probe lesen das Original erneut ohne Displayprofil-Aktivierung. Normalisierung bindet den Plan an die UID. Lesestress mit Identitätsverlust entzieht den Kaltstartnachweis.
-- Wiederverbindungsprüfung verlangt UID im Zugriffsnachweis, tatsächliche Baudrate und Startmethode. Recovery-Zyklen separat zählen. Abweichende bekannte UID stoppt weitere Starts. Unvollständige Registerdaten oder ungültiges Startprofil verhindern positiven Abschluss. Nicht bestätigtes DISARM sperrt die Diagnoseverbindung.
-- Keine Firmwareänderung. Nur Dateien unter dev/ und Dev-Regressionstests. ADC-Status/Lesung, physische Spannung und allgemeine Magic-Cookie-Zuverlässigkeit bleiben getrennte Aussagen. Hardwarefreigabe ausstehend.

@@ -1,8 +1,10 @@
 # ELMOS E703.11 – Test / Logging
 
-**Aktueller Softwarestand v0.7.77 · Benutzeranleitung (Laborprototyp)**
+**Historische Basis v0.7.77 · ergänzt 06.12.2026 für Main v0.7.426 · Laborprototyp**
 
-Das **Test / Logging** findest du auf zwei Wegen: in der **klassischen Ansicht als eigenen Reiter direkt unter «EEPROM Viewer»** und im geführten Assistenten auf der ersten Seite als **vierte Kachel**. Beide Wege öffnen denselben Logger, dessen Eingaben beim Wechsel erhalten bleiben. Damit können beliebige sensorbezogene Versuche protokolliert werden, ohne einen neuen Abgleich oder einen NVM-Schreibvorgang auszulösen.
+Das **Test / Logging** findest du auf zwei Wegen: in der **klassischen Ansicht als eigenen Reiter direkt unter «EEPROM Viewer»** und im geführten Assistenten auf der ersten Seite als **Kachel Test / Logging**. Beide Wege öffnen denselben Logger, dessen Eingaben beim Wechsel erhalten bleiben. Damit können beliebige sensorbezogene Versuche protokolliert werden, ohne einen neuen Abgleich oder einen NVM-Schreibvorgang auszulösen.
+
+**Abgrenzung zur Kommunikationsdiagnose:** Test/Logging zeichnet Messreihen auf. Startlogs und Debug-/Recovery-Pakete dokumentieren Verbindungsfehler separat. Seit v0.7.425 enthält der Startlog den bestätigten Programmer im Dateinamen und JSON; ohne Bestätigung steht UNKNOWN. Siehe [Wiki: Debug und Fehler melden](wiki.html#debug/debug-logname).
 
 ## 1. Einen Test starten
 

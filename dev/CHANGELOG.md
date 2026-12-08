@@ -1,3 +1,122 @@
+## v0.7.466 – 2026-12-08
+
+- Neue Abgleichaufgabe: aktive Temperaturquelle aus dem verbundenen Sensor übernehmen, ohne RAM/NVM zu verändern.
+- Kombinierter Abgleich: gespeicherte Brücken-/EOC-AFE nach UID-, NVM-, Register- und ADC_T-Prüfung übernehmen; erneute AFE-Einstellung bleibt möglich.
+- Temperaturabgleich: vorhandene Quelle als Startauswahl. Produktmodellwerte werden nicht aus AFE-Registern erfunden.
+
+## v0.7.439 – 2026-12-06
+
+- RAM-only SSC recovery with warm access first and up to three normal PLC START requests on explicit no-frame responses. Verify RAM PLC enable and repeated UID; monitor during live operation. No automatic NVM repair or cold-start write proof.
+- Recognize CRC R5 records on v0.41.6–v0.41.8; permanent repair remains blocked for these test firmwares.
+
+## v0.7.438 – 2026-12-06
+
+- Add opt-in ESP32-C3 v0.41.8 GPIO4/GPIO10 digital power trace candidate and SSC rescue v0.9, with five bounded power-only profiles and one guarded R5 transmission per requested run. GPIO10 is a command, VDD not measured; software sampling gaps reported. No NVM writes in diagnostic commands.
+- Standard firmware and calibration logic unchanged.
+
+## v0.7.437 – 2026-12-06
+
+- Integrate the separate ESP32-C3 v0.41.7 R5 stage-trace test firmware into the normal Main DIY programmer selector. Availability, manifest and SHA-256 checks are mandatory before flashing; standard v0.41 and existing rollback options remain unchanged.
+- No sensor communication or calibration logic changes.
+
+## v0.7.433 – R5 CRC-Protokoll (06.12.2026)
+
+## v0.7.436 – 2026-12-06
+
+- ESP32-C3 v0.41.6 USB GPIO4: pause automatic repeated cold starts after four failed paths with LOW and no receive edges at both addresses. Manual initialization and guided recovery remain available.
+- Log and display the pause reason. No firmware or NVM changes. Physical VDD/AODO comparison with a working sensor remains necessary.
+
+
+## v0.7.435 – 2026-12-06
+
+- Initial ESP32 USB handshake separates terminated late PLC replies from BRIDGE_INFO/.VERSION; stale frames are logged and discarded.
+- Extended response budget (up to 40 s, no fixed wait) for an ESP32 still executing a previous command. No automatic repeated handshake after timeout.
+- Do not close a live bridge port while a response is pending. No changes to sensor startup or NVM programming.
+- Hardware verification pending; GPIO4 LOW/no edges remains a separate unresolved sensor-side symptom.
+
+
+## v0.7.434 – 2026-12-06
+
+- ESP32 v0.41.6 / USB / GPIO4: CRC-checked warm PLC access at the existing firmware rate before cold start (0x6C), no fabricated NVM write proof. Explicit new calibration keeps its cold-start path.
+- Recovered connections defer optional NVM display-profile reads; PLC bit monitored in spare live slots, UID rechecked at the 60-second observation milestone. Successful R5 profile logged and stored as diagnostic metadata.
+- Smart USB recovery checks RAM communication first, uses exact read-only CM single-word commands and validates UID per word; cold-start repeat is opt-in on v0.41.6. No automatic persistent repair.
+- Main regression tests for warm access and CM reads; unchanged programmer firmware. Physical VDD, block-read timeout root cause and hardware timing still require verification.
+
+
+- V41.6 Diagnose-Firmware hält Profilresultate im RAM, überträgt nummerierte CRC16-CCITT-Datensätze mit Sitzungskennung und wiederholt dieselben Daten bis zur passenden Bestätigung. Keine Wiederholung des Sensorzugriffs; CRC-geschützter Abschlusszähler mit eigenem ACK. Zusatzmeldungen, physische VDD und vollständiger Oszilloskop-Trace nicht durch diese Prüfsumme abgedeckt. Keine persistente Firmware-Speicherung bei Reset.
+- Browser und exklusiver Host-Lease prüfen Datensätze, exportieren Profil-/Abschlussnachweise, erkennen fehlende, widersprüchliche und wiederholte Daten. R5-NVM-Reparatur und Analyzer in V41.6 absichtlich gesperrt; Standardfirmware bleibt V41. Keine Erweiterung der normalen NVM-Session-Freigabe. Hardwaretest ausstehend.
+
+## v0.7.432 – R5-Protokollvollständigkeit (06.12.2026)
+
+- Recovery zeigt den bestätigten Firmware-Endzähler separat von beobachteten Startprofilen und vollständigen Detailmeldungen an; fehlende Detailmeldungen werden ausgewiesen und als strukturierte Evidenz exportiert. Live-Fortschritt berücksichtigt R5_TRIAL_BEGIN. Hardwarelog mit V41.5: 71 Startprofile, 31 vollständige NO_UID-Detailmeldungen, bestätigter Standardmodus, keine NVM-Reparatur. Ursache der fehlenden Detailmeldungen bleibt offen. Firmware und Reparaturpfade unverändert.
+
+## v0.7.431 – R5 USB-Ausgabe (06.12.2026)
+
+- Experimentelle ESP32-Firmware v0.41.5: Nach dem abgeschlossenen Sensorprofil wird die ACK-Anforderung alle 250 ms wiederholt und der HWCDC-Sendepuffer mit dem Treiber-Flush bedient. Keine erneute Sensoransteuerung, keine Änderung der PLC-Timings, weiterhin 8 s ACK-Timeout. Flush kann bei Transportverlust Daten verwerfen; Host-Freigabe weiterhin nur nach bestätigtem END/EXIT. Ursache der verspäteten Ausgabe nicht hardwarebestätigt.
+- Main akzeptiert V41.5 in Smart USB nur mit R5_PACED_USB_V1 und R5_USB_DRAIN_V1. Installer prüft vollständige Veröffentlichung, V41 bleibt Standard. Doppelte ACK-Anforderungen bleiben idempotent. Keine Erweiterung der normalen NVM-Session-Freigabe. Nur Testhardware und vorerst keine NVM-Reparatur.
+
+## v0.7.430 – R5-USB-Schreibwarteschlange (06.12.2026)
+
+- Alle Recovery-USB-Befehle laufen seriell über eine gemeinsame Promise-Warteschlange. Verspätete Schrittbestätigungen und Abbruchzeichen nach erkanntem Suchende werden verworfen, ohne den WritableStream zu beschädigen; bestätigter Moduswechsel bleibt zwingend. ACK-Export unterscheidet gesendet/übersprungen, nicht Empfangsbestätigung.
+- HOST_ACK_TIMEOUT und USB_OUTPUT_FAILED werden als Transportfehler ausgewiesen. Regressionstests für asynchronen WritableStream und END im selben Empfangsblock. NVM-Schutz unverändert; V41.4 bleibt Testfirmware, die USB-Verzögerung selbst ist nicht nachgewiesen behoben.
+
+## v0.7.429 – V41.4 in geführter Problemlösung (06.12.2026)
+
+- Zweite Firmwareprüfung im Smart-USB-Dialog akzeptiert V41.4 nur mit bestätigter R5_PACED_USB_V1-Fähigkeit und den bestehenden PLC-Fähigkeiten. Firmwareanzeige und Cache-Version korrigiert. V41.3 bleibt exklusiv für den GPIO4-Handshake-Trace; NVM-Sperre unverändert. Keine neue Firmware nötig.
+- Regressionstest mit V41.4-Versionsantwort und fehlenden/falschen Fähigkeiten. Hardware-R5-Test weiterhin ausstehend.
+
+## v0.7.428 – R5 USB-Schrittbestätigung (06.12.2026)
+
+- Experimentelle Firmware v0.41.4 auf V41-Basis: R5-Suche meldet Profilbeginn, Ergebnis und Schrittbestätigung, wartet maximal 8 s auf Host-ACK; begrenzte USB-Pufferprüfung und keine blockierende Flush-Anforderung im Suchpfad. Normale Firmwarepfade und elektrische Startprofile unverändert. Die Ursache des Stillstands ist noch nicht hardwarebestätigt.
+- Main-Host erlaubt ACK nur im exklusiven R5-Suchmodus, protokolliert Profilbeginn und letzte ACK, behält Abbruch- und Reparatursperren bei. V41 bleibt Standard; V41.4 nur manuell nach vollständigem Build und Prüfsummen verfügbar. Keine NVM-Reparatur an funktionierenden Sensoren zum Testen.
+
+## v0.7.427 – R5-Abbruchdiagnose und eindeutige Firmwareversion (06.12.2026)
+
+- SSC-Recovery unterscheidet die bestätigte Adapterfirmware und das R5-Protokoll im Export. Ein 30-s-Stillstand ohne vollständige Zeile löst einen Suchabbruch aus; bleibt END weitere 15 s aus, erscheint ein expliziter gesperrter Zustand statt einer endlosen Aktivitätsanzeige. Verspätetes END darf ausschliesslich zum bestätigten Moduswechsel führen.
+- Host sperrt weitere Such- und Reparaturbefehle nach Suchabbruch. Kein automatischer Reset, keine Freigabe ohne bestätigtes Firmware-Ende, keine Änderung der NVM-Reparaturberechtigung oder des One-Wire-Timings. Standardfirmware bleibt v0.41. Hardwareprüfung ausstehend; Ursache des sensorbezogenen Kommunikationsverlusts nicht bewiesen.
+
+## v0.7.426 – Konsistente Navigation im geführten Modus (06.12.2026)
+
+- Gemeinsam genutzte Werkzeuge wie der EEPROM Viewer behalten den geführten Modus und zeigen keine klassische Seitenleiste. Home führt weiterhin zur Aufgabenauswahl.
+- Ein expliziter Wechsel zur klassischen Ansicht stellt deren vollständige Navigation wieder her. Keine Änderung an Sensor-, Kalibrier- oder Schreiblogik.
+
+## v0.7.425 – Eindeutige Startlog-Dateinamen (06.12.2026)
+
+- Startlog-Dateinamen verwenden den bestätigten Programmer (z. B. SSP3 oder ESP32-C3); ohne bestätigte Erkennung UNKNOWN, im Demo-Modus DEMO.
+- Programmer-Metadaten mit Bestätigung, Board und Transport im JSON.
+
+## v0.7.424 – Standardreferenz für neue Abgleiche (06.12.2026)
+
+- Neue Abgleiche beginnen wieder bei 0–100 %. Gespeicherte Sensor-Anzeigeprofile bleiben unverändert.
+
+## v0.7.423 – Negative Referenzbereiche (06.12.2026)
+
+- Signed-/bipolare Druckbereiche in der normalen Kalibrierung. Auto-AFE verwendet die eingestellten Endpunkte; Änderungen an Bereich oder Einheit machen eine erneute AFE-Bestätigung erforderlich.
+- Bipolare Referenzbereiche sehen die unabhängige DSP-Prüfung bei Referenzdruck null vor. Normierte Spannenposition und physischer Nullpunkt werden unterschieden.
+
+## v0.7.422 – EEPROM-Parameter-Editor (06.12.2026)
+
+- Kompakte, freigabepflichtige Klickbearbeitung in der Standardansicht. RAM und NVM separat lesen, Entwürfe verwerfen und schreiben. Werksdaten und bestehende Schutzprüfungen bleiben geschützt.
+- Hardwarevalidierung der neuen Editor-Schreibpfade steht aus.
+
+## v0.7.421 – SSP3-Wiederverbindung und Ausgangs-NVM-Freigabe (06.12.2026)
+
+- Auto-Connect bestätigt die PLC-Adresse über aktuelle Chip-UID und CRC-geprüfte Register 0x06/0x0A erneut.
+- NVM-Neuprüfung ohne Neustart auch bei reinen Ausgangsänderungen: vollständige Original-NVM-Lesung, UID-Abgleich, erneute Berechnung und Vergleich des vorgemerkten Zielbilds.
+- Bestehende Schreib-, CRC-, Kaltstart- und Recovery-Schutzprüfungen bleiben aktiv. Keine automatische NVM-Programmierung.
+- Gezielte simulierte Prüfungen erfolgreich; vollständiger Hardware- und Browser-Test steht aus. ESP32-Firmware unverändert.
+
+## v0.7.420 – Aktivitätsanzeige für Diagnose und R5 (05.12.2026)
+
+- Sichtbarer animierter Spinner und Aktivitätsbalken in der geführten Problemlösung und R5, beim Scrollen sichtbar. Zustände für laufende Prüfung, Antwortwartezeit, erforderliche Benutzeraktion, Abbruch und Stillstand getrennt. Bewegungsreduktion wird berücksichtigt.
+- Keine Änderungen an Kommunikationslogik, Firmware oder NVM-Freigabe.
+
+## v0.7.419 – Geführte Problemlösung und R5-Stillstandserkennung (05.12.2026)
+
+- Kompakte geführte USB-Diagnose mit automatischer R5-Suche nach erfolglosen Standardprüfungen. Permanente NVM-Reparatur weiterhin nur mit separater Freigabe.
+- R5-Versuchszähler unterstützt kompakte Firmware-Meldungen. Nach 30 Sekunden ohne USB-Fortschritt wird ein Suchabbruch angefordert; bei fehlender Bestätigung bleibt USB gesperrt. Manueller Abbruch ergänzt.
+- ESP32-C3 v0.41 bleibt Standard; Firmware unverändert. Hardwaretest und Ursache des Stillstands bei Versuch 45 noch offen.
+
 ## v0.7.411 – USB-NVM-Kompatibilität
 
 - USB-Blocklesung nach Hardwarebefund v0.40 (Stillstand bei 8/64) in der Web-App vorläufig deaktiviert. USB nutzt wieder den bewährten Einzelwortpfad, BLE behält alle Blocklesungen. Keine automatische Wiederholung nach Timeout, keine Änderung an NVM-Schreibschutz oder CRC-Prüfungen.

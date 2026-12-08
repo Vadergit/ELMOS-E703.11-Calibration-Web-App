@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('index.html','utf8');
+function run(master,flags={},failed=false){
+ const writes=[],window={localStorage:{getItem:()=>JSON.stringify({master,flags})}};
+ const document={readyState:'loading',addEventListener:()=>{},write:x=>writes.push(x)};
+ const ctx=vm.createContext({window,document,sessionStorage:{getItem:()=>failed?'1':null}});
+ for(const file of ['feature-flags.js','beta-runtime.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx);
+ for(const m of html.matchAll(/<script>(if\(window\.ELMOS_BETA[^]*?)<\/script>/g))vm.runInContext(m[1],ctx);
+ return {writes,api:window.ELMOS_BETA}
+}
+const all=Object.fromEntries(['autoCalibration','pressureVerify','pressureLog','climateCal','climateVerify','climateLog','dpi','pace','cts'].map(k=>[k,true]));
+test('master off loads only original application scripts',()=>{const r=run(false,all);assert.equal(r.api.active,false);assert.equal(r.writes.length,6);assert.ok(r.writes.every(x=>!x.includes('beta-runtime/')));assert.ok(r.writes.some(x=>x.includes('src="app.js?')));assert.match(html,/<script src="guided\.js\?v=/);assert.match(html,/<script src="guided-auto-afe\.js\?v=/)});
+test('individual feature dependencies and isolation',()=>{for(const [flag,device,filename] of [['autoCalibration','dpi','auto-calibration.js'],['pressureVerify','pace','automatic-pressure-test.js'],['pressureLog','dpi','automatic-pressure-test.js'],['climateCal','cts','climate-automation.js'],['climateVerify','cts','climate-automation.js'],['climateLog','cts','climate-automation.js']]){const flags={[flag]:true,...(device?{[device]:true}:{})};const r=run(true,flags);assert.equal(r.api.on(flag),true);assert.ok(r.writes.some(x=>x.includes(filename)));for(const f of ['auto-calibration.js','automatic-pressure-test.js','climate-automation.js'])if(f!==filename)assert.ok(!r.writes.some(x=>x.includes('src="'+f+'?')));if(device)assert.equal(run(true,{[flag]:true}).api.active,false)}});
+test('all features, unknown flags, fallback',()=>{assert.equal(run(true,{unknown:true,autoAfe:true}).api.active,false);assert.equal(run(true,{autoAfe:true}).api.on('autoAfe'),false);const r=run(true,all);assert.ok(r.api.active);for(const f of ['auto-calibration.js','automatic-pressure-test.js','climate-automation.js'])assert.ok(r.writes.some(x=>x.includes('src="'+f+'?')));assert.equal(run(true,all,true).api.active,false)});

@@ -1,13 +1,13 @@
 # E703.11 DIY-Programmer – ESP32-C3 SuperMini und Arduino Pro Micro
 
-**Stand v0.7.119 · einheitliche Universal-Bridge-Funktionen (Labor-Quellcode)**
+**Stand v0.7.426 · 06.12.2026 · Laborprototyp**
 
 Der originale **ELMOS SSP3** bleibt der Standard-Programmieradapter. Alternativ bietet die Web-App die DIY-Programmer-USB-Bridge. Diese unterstützt in diesem Projekt **ausschliesslich**:
 
 | DIY-Programmer | Aktuelle Firmware | Anschlussanleitung | Firmware aktualisieren |
 | --- | --- | --- | --- |
-| **ESP32-C3 SuperMini** | v0.12 (Labor) | [ESP32-C3 / E703.11](ESP32_C3_PLC_TEST.md) | [ESP32-C3 Web-Installer](../firmware-update.html#esp32) |
-| **Arduino Pro Micro (ATmega32U4)** | v0.28 (Labor) | [Pro Micro / E703.11](PRO_MICRO_PLC_TEST.md) | [Pro Micro Installer / HEX](../firmware-update.html#pro-micro) |
+| **ESP32-C3 SuperMini** | v0.41 (USB + BLE, Standard) | [ESP32-C3 / E703.11](ESP32_C3_PLC_TEST.md) | [ESP32-C3 Web-Installer](../firmware-update.html#esp32) |
+| **Arduino Pro Micro (ATmega32U4)** | v0.29 (Labor) | [Pro Micro / E703.11](PRO_MICRO_PLC_TEST.md) | [Pro Micro Installer / HEX](../firmware-update.html#pro-micro) |
 
 Die frühere allgemeine Liste mit weiteren ESP-, Arduino- und Mikrocontrollerboards wurde aus der unterstützten DIY-Auswahl entfernt. Eine [kompakte Übersicht der zwei Boards](ESP_BOARD_OPTIONS.md) enthält die Pinbelegung.
 
@@ -15,8 +15,8 @@ Die frühere allgemeine Liste mit weiteren ESP-, Arduino- und Mikrocontrollerboa
 
 1. Den E703.11 über eine **elektrisch geeignete Anschluss- und Schutzbeschaltung** an den ESP32-C3 SuperMini oder Pro Micro anschliessen. Sensor-VDD, Masse, AODO und/oder I²C korrekt verdrahten.
 2. Die **aktuelle Firmware** für das tatsächlich verwendete Board installieren. Bei einem Pro Micro die 3,3-V-/8-MHz- beziehungsweise 5-V-/16-MHz-Ausführung unterscheiden.
-3. In der [Web-App](../index.html) unter **USB & Chip → Programmieradapter** die Option **«DIY: ESP32-C3 SuperMini / Pro Micro»** wählen. Danach **One-Wire (AODO)** oder **I²C** als Chip-Schnittstelle auswählen.
-4. Das Board über Web Serial verbinden. Die Bridge meldet sich mit **`BRIDGE_INFO`**, die Web-App kontrolliert die unterstützten Befehle und erwartet eine gültige Chipantwort mit UID.
+3. In der [Web-App](../index.html) die Verbindung öffnen; die automatische Programmer-Erkennung verwenden oder den passenden Adapter manuell wählen. Danach **One-Wire (AODO)** oder **I²C** als Chip-Schnittstelle auswählen.
+4. Das Board über Web Serial verbinden; ESP32-C3 mit v0.41 unterstützt zusätzlich Bluetooth LE. Die Bridge meldet sich mit **`BRIDGE_INFO`**, die Web-App kontrolliert die unterstützten Befehle und erwartet eine gültige Chipantwort mit UID.
 5. Erst nach erfolgreicher lesender Chiperkennung die Kalibrierung im RAM testen. Für Schreibvorgänge die vorhandenen NVM-Schutzprüfungen, Backup und Readback beachten.
 
 **Die USB-Verbindung allein ist noch keine bestätigte Sensorverbindung.** Ein Board, dessen Firmware nur `CAPS=CDC_ONLY` oder keine passende Hardwarekennung meldet, wird nicht als unterstützter E703.11-DIY-Programmer freigegeben.

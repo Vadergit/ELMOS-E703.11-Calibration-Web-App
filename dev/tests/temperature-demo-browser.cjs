@@ -1,0 +1,45 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:1280,height:800}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:8765/?demo=1',{waitUntil:'load'});
+  await page.waitForFunction(()=>window.ELMOS_GUIDED_API?.state?.().demo&&window.ELMOS_GUIDED_API.state().chip&&window.ELMOS_GUIDED?.isOpen?.(),{},{timeout:30000});
+  const click=id=>page.locator('#'+id).click();
+  const wait=id=>page.locator('#'+id).waitFor({state:'visible'});
+  const openTemp=async()=>{await page.locator('[data-gw-task="calibration"]').click();await page.locator('[data-temperature-only]').click();await wait('temperatureGuidedWorkspace');};
+  await page.evaluate(()=>{window.__existingShell=document.querySelector('#guidedWorkspace .gw-shell');window.__guidedFont=getComputedStyle(window.__existingShell.querySelector('.gw-main')).fontFamily;});
+  await openTemp();
+  assert.equal(await page.locator('#guidedWorkspace .gw-shell').count(),1);
+  assert.equal(await page.evaluate(()=>document.querySelector('#guidedWorkspace .gw-shell')===window.__existingShell),true);
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('#temperatureGuidedWorkspace')).fontFamily===window.__guidedFont),true);
+  await click('toNext');await wait('toSourceStatus');await click('toNext');await wait('toCapture');
+  await click('toCapture');
+  assert.equal(await page.locator('[data-to-point].gw-done').count(),1);
+  await page.locator('#toDemoOptions').evaluate(e=>e.open=true);
+  await click('toDemoLink');assert.equal(await page.locator('#toCapture').isDisabled(),true);
+  await click('toDemoLink');
+  await wait('toSourceStatus');await click('toNext');await wait('toCapture');
+  assert.equal(await page.locator('[data-to-point].gw-done').count(),1);
+  await page.reload({waitUntil:'load'});
+  await page.waitForFunction(()=>window.ELMOS_GUIDED_API?.state?.().demo&&window.ELMOS_GUIDED_API.state().chip&&window.ELMOS_GUIDED?.isOpen?.());
+  await openTemp();await wait('toSourceStatus');await click('toNext');await wait('toCapture');
+  assert.equal(await page.locator('[data-to-point].gw-done').count(),1);
+  await click('toCapture');await click('toCapture');await wait('toVerifyNvm');
+  await page.locator('#toDemoOptions').evaluate(e=>e.open=true);await page.locator('#toDemoFail').check();
+  await click('toVerifyNvm');await wait('toVerificationPlots');assert.equal(await page.locator('#toSaveNvm').count(),0);
+  await page.locator('#toDemoFail').uncheck();await click('toVerifyNvm');await wait('toSaveNvm');
+  assert.equal(await page.locator('#toVerificationPlots svg').count(),1);
+  assert.equal(await page.locator('[data-verification-kpi="temperature"]').count(),1);
+  assert.equal(await page.locator('[data-verification-kpi="pressure"]').count(),0);
+  await click('toSaveNvm');await wait('toPostBoot');assert.equal(await page.locator('#toNext').isDisabled(),true);
+  await click('toPostBoot');assert.equal(await page.locator('#toNext').isEnabled(),true);
+  await click('toNext');await page.locator('[data-gw-task="calibration"]').waitFor({state:'visible'});
+  assert.equal(await page.locator('#guidedWorkspace .gw-shell').count(),1);
+  assert.deepEqual(errors,[]);
+  console.log('Integrated demo: shell identity, inherited font, reconnect, reload, fail/retry, NVM, post-boot and Home passed.');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

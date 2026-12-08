@@ -1,6 +1,8 @@
 # ELMOS E703.11 – Lokales Kalibrierarchiv und Nachmessungen
 
-**Softwarestand v0.7.87 · Funktions- und Benutzeranleitung · Laborprototyp**
+**Historische Basis v0.7.87 · ergänzt 06.12.2026 für Main v0.7.426 · Laborprototyp**
+
+**Aktueller Einstieg:** Archiv und Nachmessung über die geführte Aufgabenauswahl oder die klassische Navigation öffnen. Home kehrt unter Beachtung laufender Vorgänge zur Aufgabenauswahl zurück. Aktuelle Angaben zu PDF-Gestaltung, Export und Prüfabläufen: [Wiki Archiv](wiki.html#archiv) und [Wiki Nachmessung](wiki.html#nachmessung).
 
 **Archivexport ab v0.7.72:** Für jeden Archivdatensatz gibt es genau **einen übersichtlichen CSV-Export** sowie einen JSON-Export für die vollständigen technischen Originaldaten. Nachmessung und Test/Logging bieten zusätzlich einen PDF-Bericht; bis zu zwei optionale Fotos werden darin angezeigt. Die frühere separate VDD-Istspannungs-Eingabe der Anschlussansicht ist entfernt.
 

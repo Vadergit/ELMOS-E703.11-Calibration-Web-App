@@ -149,6 +149,32 @@ const SmartTroubleshooter=(function core(){
   const ranked=profiles.map(p=>{const r=rows.filter(x=>x.profile===p),passed=r.filter(x=>x.ok).length;return {profile:p,passed,total:r.length,meanMs:Math.round(r.reduce((s,x)=>s+x.durationMs,0)/r.length)};}).sort((a,b)=>b.passed-a.passed||a.meanMs-b.meanMs);
   return {rows,ranked,bestObserved:ranked.find(x=>x.passed===repetitions)||null,verified:rows.length===profiles.length*repetitions,wrongUid,scope:'Vergleich am aktuellen Sensor; keine universelle Freigabe. Lab-Profil wird nicht dauerhaft gespeichert.'};
  }
+ // Recovery-safe USB path: exact CM read opcodes only, no NVM ARM or programming.
+ const cmReadFrame=(slave,index)=>{if(![0x6C,0x7C].includes(slave)||!Number.isInteger(index)||index<0||index>63)throw Error('Ungültiger NVM-Leseindex');const reg=0x4E,h=header(slave,reg),hi=0x4C,lo=index*2;return 'PLC 02'+hex(slave)+hex(reg)+hex(h)+hex(hi)+hex(lo)+hex(crc([reg,h,hi,lo],32,8,0xF3,7));};
+ async function backupSingles(io,uid,addr){
+  const slave=parseInt(addr,16)&0xFE,reads=[],order=[17,18,19,63,16,...Array.from({length:64},(_,i)=>i).filter(i=>![17,18,19,63,16].includes(i))];
+  const pause=io.pause||((ms)=>new Promise(r=>setTimeout(r,ms)));
+  const read=async reg=>{const word=referenceWord(await io.command(referenceFrame(slave,reg),3500),slave,reg);if(word===null)throw Error('PLC-Leseantwort ungültig: 0x'+hex(reg));return word;};
+  if(!validUid(uid)||![0x6C,0x7C].includes(slave))throw Error('Ziel-UID oder Adresse ungültig');
+  for(let pass=0;pass<2;pass++){
+   const words=Array(64).fill(null);reads.push(words);
+   for(const i of order){
+    await pause(25);
+    if(await readUidCurrent(io,addr)!==uid)throw Error('UID vor NVM-Lesung geändert');
+    if((await read(0x46))&7)throw Error('CM beschäftigt');
+    const reply=await io.command(cmReadFrame(slave,i),3500);
+    if(hasError(reply)||!/^# PLC FRAME SENT\r?$/m.test(reply))throw Error('CM-Lesebefehl nicht bestätigt');
+    await pause(12);let idle=0;
+    for(let n=0;n<20&&idle<2;n++){idle=(await read(0x46))&7?0:idle+1;if(idle<2)await pause(15);}
+    if(idle<2)throw Error('CM-Lesebefehl nicht abgeschlossen');
+    const value=await read(0x48);
+    if(await readUidCurrent(io,addr)!==uid)throw Error('UID nach NVM-Lesung geändert');
+    words[i]=hex(value,4);io.note('NVM-Einzelwort bestätigt',{pass:pass+1,index:i,word:words[i],uid});
+   }
+   io.note('NVM gelesen',{pass:pass+1,words});
+  }
+  return {verified:reads[0].every((x,i)=>x===reads[1][i]),reads,scope:'64 Einzelwörter zweimal gelesen; UID vor/nach jedem Wort, PLC CRC8 je Frame; NVM CRC separat'};
+ }
  async function backup(io,uid){
   const reads=[];
   for(let pass=0;pass<2;pass++){
@@ -162,6 +188,6 @@ const SmartTroubleshooter=(function core(){
   }
   return {verified:reads[0].every((x,i)=>x===reads[1][i]),reads,scope:'64 Wörter zweimal gelesen, UID je Block geprüft; CRC8/CRC16 werden separat im Kalibrator geprüft'};
  }
- return {validUid,parseAccess,parseDiag,diagnose,backup,profiles,checkReference,referenceCommandAllowed,referenceFrame,referenceWord,readUidCurrent,snapshot,observe,signalEvidence,cookieAssessment,studyCookieProfiles};
+ return {validUid,parseAccess,parseDiag,diagnose,backup,backupSingles,cmReadFrame,profiles,checkReference,referenceCommandAllowed,referenceFrame,referenceWord,readUidCurrent,snapshot,observe,signalEvidence,cookieAssessment,studyCookieProfiles};
 })();
 if(typeof module==='object')module.exports=SmartTroubleshooter;else window.SmartTroubleshooter=SmartTroubleshooter;

@@ -1,1 +1,0 @@
-'use strict';document.getElementById('pinForm').addEventListener('submit',e=>{e.preventDefault();window.ELMOS_PAIRING?.submit(document.getElementById('pin').value);});document.getElementById('cancel').addEventListener('click',()=>window.ELMOS_PAIRING?.submit(null));

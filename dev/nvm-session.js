@@ -113,7 +113,10 @@ async function stress(io,{uid,count=10}={}){
    await checkIdentity();
    row.afe=await io.read(0x1C);row.adc=await io.read(0x2A);row.dsp=await io.read(0x30);
    await checkIdentity();
-   if(![row.afe,row.adc,row.dsp].every(word)||!(row.afe&0x0800)||(row.afe&0xE000)!==0)throw Error('AFE oder Messregister nicht plausibel.');
+   if(![row.afe,row.adc,row.dsp].every(word))throw Error('Ungültiges Registerwort.');
+   // CRC/UID and register reads prove communication, not a connected bridge.
+   row.afeConfigured=!!(row.afe&0x0800)&&(row.afe&0xE000)===0;
+   row.measurementVerified=false;
    row.ok=true;
   }catch(e){row.error=String(e.message||e);if(io.transportFailed?.())identityLost=true;}
   row.durationMs=Math.max(0,(io.now?io.now():Date.now())-t);rows.push(row);io.note?.(row);

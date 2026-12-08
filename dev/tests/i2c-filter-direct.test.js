@@ -1,0 +1,33 @@
+'use strict';
+const assert=require('node:assert/strict');
+const CAL=require('../calibration.js');
+const EXP=require('../expert.js');
+const uid='0020018B39FA';
+const base=Array(64).fill(0);
+Object.assign(base,{0:0x39FA,1:0x018B,2:0xFDD0,3:0xE000,4:1,5:0x0903,6:0xF0F8,7:0xFBE8,8:0x0400,9:1,10:1,11:0xD2FD,12:0x2A00,13:0x0FC3,14:0x02AB,16:0x13D6,17:0x6C02,18:0xC000,19:0x081F,20:0x000F,21:1,22:0x0880,23:0x0084,24:0x59A3,25:0x319A,26:0x01F4,27:0x0D30,28:0x1C4B,29:0x1154,30:5,31:0xF674,32:0x7FFF,33:0xFF9B,34:0x20E2,35:3,39:0x765F,51:0xE5E5,52:0x808B,58:0x0DF9,59:0x8CD0,60:0x7330,61:0x7F80});
+base[61]=0x0A80;base[62]=0x7F80;base[15]=CAL.crc8(base)<<8;base[63]=CAL.crc16(base);
+const original=base.slice();
+const off=EXP.directAnalogCommunicationPreview(CAL,base,uid,false,false);
+assert.equal(off.after[20],0x100F);
+assert.deepEqual(off.changes.map(x=>x.index),[20,63]);
+assert.equal(CAL.crc16(off.after),off.after[63]);
+assert.deepEqual(base,original);
+assert.deepEqual(EXP.directAnalogCommunicationPreview(CAL,off.after,uid,false,true).after,base);
+assert.equal(EXP.directAnalogCommunicationPreview(CAL,base,uid,false,true).changes.length,0);
+assert.equal(EXP.directAnalogCommunicationPreview(CAL,off.after,uid,false,false).changes.length,0);
+for(const code of [0,1,2]){
+ const image=base.slice();image[18]=(image[18]&~0x3000)|(code<<12);image[63]=CAL.crc16(image);
+ const result=EXP.directAnalogCommunicationPreview(CAL,image,uid,false,false);
+ assert.equal(result.after[18],image[18]);
+ assert.deepEqual(result.changes.map(x=>x.index),[20,63]);
+ assert.deepEqual(EXP.directAnalogCommunicationPreview(CAL,result.after,uid,false,true).after,image);
+ if(code!==0)assert.throws(()=>EXP.fullRestorePreview(CAL,image,{uid,words:result.after},uid));
+ const forbidden=result.after.slice();forbidden[17]^=2;forbidden[63]=CAL.crc16(forbidden);
+ assert.throws(()=>EXP.fullRestorePreview(CAL,image,{uid,words:forbidden},uid,true));
+}
+const permanent=base.slice();permanent[17]|=4;permanent[18]|=0x3000;permanent[19]|=0x0180;permanent[63]=CAL.crc16(permanent);
+assert.deepEqual(EXP.directAnalogCommunicationPreview(CAL,permanent,uid,false,false).changes.map(x=>x.index),[20,63]);
+const wrong=base.slice();wrong[18]|=0x3000;wrong[63]=CAL.crc16(wrong);
+assert.throws(()=>EXP.directAnalogCommunicationPreview(CAL,wrong,uid,false,false));
+assert.throws(()=>EXP.directAnalogCommunicationPreview(CAL,base,'0020018B39FB',false,false));
+console.log('I2C filter isolated NVM plan: OK');
