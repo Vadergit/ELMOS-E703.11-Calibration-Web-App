@@ -3226,6 +3226,7 @@ if(typeof document!=='undefined') (function UI(){
   });
   renderFlowState();if(next===5)expert.refreshOutputPreview();if(next===7||next===9||next===10)expert.refreshEEPROMViewer();draw();
   if(next===10)void openBridgeCalculatorRam();
+  if(next===7)void openEepromViewerRam();
   if(!st.manualLivePause&&st.chip&&!window.ELMOS_TEST_LOGGER?.isBusy())startLive()
  }
  function invalidateCalculation(reason){
@@ -9344,6 +9345,20 @@ function createR5RecordVerifier(){
   const r5=st.bridgeR5Access,r5Handoff=st.iface==="plc"&&st.psscRamRecovery===true&&st.plcAddressVerified===true&&!!r5&&r5.port===st.port&&r5.session===st.sessionIndex&&r5.address===st.plcAddress;
   return {...gate,r5Handoff,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
+ let eepromViewerRead=null;
+ async function openEepromViewerRam(){
+  if(eepromViewerRead||!st.port||!st.chip||!st.uid?.hex)return;
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,token=st.regs;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.regs===token&&st.chip&&!st.closing&&!st.sensorLost;
+  eepromViewerRead=(async()=>{
+   try{
+    await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:current,cancelled:()=>currentStep!==7,timeout:45000});
+    if(current()&&currentStep===7)await expert.openOverviewRam();
+   }catch(e){if(current()&&currentStep===7)show('eepromOverviewStatus','RAM konnte nicht automatisch gelesen werden: '+e.message,'warn');}
+   finally{eepromViewerRead=null;}
+  })();
+  return eepromViewerRead;
+ }
  function bridgeCalculatorContext(){
   const connected=!!(st.port&&st.chip&&st.uid?.hex&&!st.closing&&!st.sensorLost&&st.mode==='usb');
   return {uid:connected?st.uid.hex:null,token:connected?st.regs:null,iface:st.iface,busy:!!(st.writing||st.calTask||st.nvmWorking||st.closing)};
@@ -9782,7 +9797,7 @@ function createR5RecordVerifier(){
   });
  }
  try{
-  expert=ELMOS_EXPERT.init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,fullRestoreWrite,fullRestoreVerify,directAnalogWrite,parameterRamWrite,parameterNvmWrite,parameterEditorEligible,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
+  expert=ELMOS_EXPERT.init({st,CAL,readReg,readRegisterList,readCalibrationUid,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,fullRestoreWrite,fullRestoreVerify,directAnalogWrite,parameterRamWrite,parameterNvmWrite,parameterEditorEligible,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
   ELMOS_ALARM_EDITOR.init({st,CAL,hasCurrentNvmBackup,applyAlarmRam,renderFlowState,show,nvmTransportSupported,getActiveDSPRange});
  }catch(error){
   show('connMsg','Softwareinitialisierung fehlgeschlagen: '+error.message+' · Bitte Seite vollständig neu laden (Ctrl+F5). USB wurde nicht geöffnet.','error');
