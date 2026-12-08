@@ -715,7 +715,7 @@ if(typeof document!=='undefined') (function UI(){
   ramStart.hidden=!st.readOnlySensor;
   ramStart.disabled=st.ramMeasurementStarting||st.closing;
  }
- renderSensorReconnect();renderNvmSessionBeta();renderAFEStepperState();renderBridgeSupplyState();renderFilterProfile();renderFlowState();renderDSPLive()};
+ renderSensorReconnect();renderNvmSessionBeta();renderAFEStepperState();renderBridgeSupplyState();renderFilterProfile();renderFlowState();renderDSPLive();syncBridgeCalculatorContext()};
 
  // SVDD is the internally regulated sensor bridge supply, NOT the SSP3 DUT VDD
  // and NOT the ratiometric AODO output voltage. DS 25DS0170E.04, CFG_AFE0
@@ -3225,6 +3225,7 @@ if(typeof document!=='undefined') (function UI(){
    else button.removeAttribute('aria-current');
   });
   renderFlowState();if(next===5)expert.refreshOutputPreview();if(next===7||next===9||next===10)expert.refreshEEPROMViewer();draw();
+  if(next===10)void openBridgeCalculatorRam();
   if(!st.manualLivePause&&st.chip&&!window.ELMOS_TEST_LOGGER?.isBusy())startLive()
  }
  function invalidateCalculation(reason){
@@ -9343,6 +9344,34 @@ function createR5RecordVerifier(){
   const r5=st.bridgeR5Access,r5Handoff=st.iface==="plc"&&st.psscRamRecovery===true&&st.plcAddressVerified===true&&!!r5&&r5.port===st.port&&r5.session===st.sessionIndex&&r5.address===st.plcAddress;
   return {...gate,r5Handoff,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
+ function bridgeCalculatorContext(){
+  const connected=!!(st.port&&st.chip&&st.uid?.hex&&!st.closing&&!st.sensorLost&&st.mode==='usb');
+  return {uid:connected?st.uid.hex:null,token:connected?st.regs:null,iface:st.iface,busy:!!(st.writing||st.calTask||st.nvmWorking||st.closing)};
+ }
+ function syncBridgeCalculatorContext(){
+  if(typeof ELMOS_NVM_RECON!=='undefined')ELMOS_NVM_RECON.syncSensorContext($('nvmReconstruction'),bridgeCalculatorContext());
+ }
+ let bridgeCalculatorRead=null;
+ async function openBridgeCalculatorRam(){
+  const root=$('nvmReconstruction');if(!root?._nvmState)return;
+  syncBridgeCalculatorContext();
+  if(!st.port||!st.chip||!st.uid?.hex)return;
+  if(bridgeCalculatorRead)return bridgeCalculatorRead;
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,token=st.regs;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.regs===token&&st.chip&&!st.closing&&!st.sensorLost;
+  if(!ELMOS_NVM_RECON.beginRamRead(root))return;
+  bridgeCalculatorRead=(async()=>{
+   try{
+    await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:current,timeout:45000});
+    if(!current())throw Error('Sensorverbindung geändert.');
+    const snap=await readBridgeCalculationRam();
+    if(!current())throw Error('Sensorverbindung geändert.');
+    syncBridgeCalculatorContext();
+    if(!ELMOS_NVM_RECON.setRamSnapshot(root,{...snap,token,readAt:new Date().toISOString()}))throw Error('RAM-Abbild konnte nicht der aktuellen Verbindung zugeordnet werden.');
+   }catch(e){logging('Sensorbrücken-Rechner RAM: '+e.message);if(current())ELMOS_NVM_RECON.setReadFeedback(root,'RAM-Lesung fehlgeschlagen: '+e.message,{error:true});}
+   finally{bridgeCalculatorRead=null;}
+  })();return bridgeCalculatorRead;
+ }
  async function readBridgeCalculationRam(){
   if(!st.port||!st.chip||!st.uid?.hex||st.mode!=='usb'||st.closing||st.sensorLost)throw Error('Verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending||st.calTask||st.writing||st.nvmWorking)throw Error('Ein anderer Sensorvorgang läuft.');
@@ -9513,6 +9542,7 @@ function createR5RecordVerifier(){
  window.addEventListener('elmos-digital-range-change',()=>renderDSPLive());
 
  document.addEventListener('click',async event=>{
+  if(event.target.closest?.('#nvmReconReadRam')){void openBridgeCalculatorRam();return;}
   const button=event.target.closest?.('#nvmReconReadSensor');
   if(!button)return;
   const root=$('nvmReconstruction');
@@ -11161,7 +11191,7 @@ function createR5RecordVerifier(){
    outputScalingRequired:outputScalingPreflight().required
   }),
   navigate:n=>step(n),
-  refreshNvmCalculator:()=>expert.refreshEEPROMViewer(),
+  refreshNvmCalculator:()=>{expert.refreshEEPROMViewer();void openBridgeCalculatorRam();},
   refreshOutputReadback:()=>expert.refreshOutputPreview(),
   closeSettings:()=>toggleSettings(false),
   navigationSafety:()=>({
