@@ -535,6 +535,26 @@ async function test(V){
  f50b.io.prepareSnapshotRetry=async()=>{retries50b++;};
  const bad50=await V.diagnosticSuite((measure,progress,options)=>V.analyze(f50b.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true}),AReal,{identity:()=>({...ident,uid:"002001004044",bridgeReady:true}),comparisonMode:true,impedanceOnly:true,fastFinalize:true,singlePass:true,optimized:true});
  check(bad50.status==="partial"&&bad50.diagnosticResistance===null&&!f50b.writes.length&&retries50b===2&&bad50.finalCheck.nvmIdentical===null&&bad50.finalCheck.ramIdentical===null,"persistent timeout aborts each read stage, no false mismatch");
- return "Beta 50 regression and snapshot recovery passed";
+ // Beta 51: complete hardware-safe matrix with explicit model-only coverage.
+ const f51=make46(),read51=f51.io.read;
+ f51.io.read=async a=>a===0x34?0x0c00:read51(a);
+ let auth51=null,idle51=false;
+ f51.io.authorize=async(o,p)=>{check([4,26,30].every(a=>f51.mem.get(a)===o[a])&&(p[26]&~16)===3200,"debug cannot switch SVDD/RPGA2");auth51={o,p};};
+ const write51=f51.io.write;
+ f51.io.write=async(a,w)=>{if(a===0x22){idle51=w===0x7bba;return write51(a,w);}check(idle51&&[auth51.o[a],auth51.p[a]].includes(w),"debug exact RAM only");f51.writes.push([a,w]);f51.mem.set(a,w);};
+ f51.io.freshEvidence=async()=>{const w=f51.mem.get(30),rpga=(f51.mem.get(26)>>4)&15,g1=[1,1.5,2,3][(w>>2)&3],g2=[1,2,3,5][(w>>4)&3];return {value:(w&3)===2?Math.round((rpga===8?-9871:-7341)*g1*g2):2000,status:4};};
+ f51.io.fresh=async()=>(await f51.io.freshEvidence()).value;
+ const out51=await V.diagnosticSuite((measure,progress,options)=>V.analyze(f51.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true}),AReal,{identity:()=>({...ident,uid:"002001004044",bridgeReady:true}),comparisonMode:true,impedanceOnly:true,debug:true,fastFinalize:true,singlePass:true});
+ const d51=out51.debugMatrix,stage51=out51.stages.find(x=>x.id==="bridge-comparison");
+ check(out51.status==="completed"&&out51.mode==="current-debug"&&d51.totalCombinations===768&&d51.sameSupplyGroupCandidates===32&&stage51.result.diagnostic.matrixRows.length===32,"full debug inventory "+JSON.stringify(out51.finalCheck));
+ check(d51.attemptedProfiles>2&&d51.validProfiles>=2&&d51.effectiveReferencePairs.length>=1&&d51.combinations.filter(x=>x.hardwareStatus==="SVDD-Wechsel gesperrt").length===512,"full safe sweep, reference pair and model separation");
+ check(d51.combinations.filter(x=>x.hardwareStatus==="RPGA2-Wechsel gesperrt").length===224&&d51.combinations.every(x=>!x.samples||x.svddCode===0&&(x.code>>1)===4),"never test another supply or regulator group");
+ check(out51.finalCheck.nvmIdentical&&out51.finalCheck.ramIdentical&&JSON.stringify([...f51.mem])===JSON.stringify(f51.initial),"debug restores original");
+ check(!stage51.result.diagnostic.fastComparison,"debug never stops after two profiles");
+ const empty51=V.debugMatrixReport(AReal,null,null);
+ check(empty51.totalCombinations===768&&empty51.validProfiles===0&&empty51.modelOhm===null,"failed preflight still reports model inventory without fictitious measurements");
+ const trim51=V.debugMatrixReport(AReal,{diagnostic:{afe0:3200}}, {diagnostic:{afe0:3200,g01:55284,g2off:10752,factoryTrimMatches:true,matrixRows:[{...field49[0],g1:2,median:-19742,profile:{...field49[0].profile,30:0x114a},actualStart:{...field49[0].profile,30:0x114a},actualEnd:{...field49[0].profile,30:0x114a},samples:field49[0].samples.map(z=>({...z,adc:z.adc*2}))}]}});
+ check(trim51.factoryComparisons.length===1&&trim51.factoryComparisons[0].appliedToResult===false,"factory trim only diagnostic");
+ return "Beta 51 full safe debug matrix and regression passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
