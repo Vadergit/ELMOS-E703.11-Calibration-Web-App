@@ -1634,14 +1634,21 @@ const ELMOS_GUIDED=(()=>{
   temperaturePlanning=false;
   const current=state();
   if(!prepare&&selected==='calibration'&&stage===0&&current.chip&&!current.connectionBusy&&!current.activeArchive&&!current.points.length&&!current.calStaged&&!window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()){
-   task=selected;temperaturePlanning=true;visited=new Set([0]);goto(1);return true;
+   taskOpening=true;
+   let source=null,error=null;
+   try{source=await window.ELMOS_GUIDED_API?.readSensorTemperatureSelection?.();}catch(e){error=e.message;}
+   finally{taskOpening=false;}
+   if(!state().chip||state().uid!==current.uid){msg('Sensorverbindung hat sich geändert. Aufgabe erneut starten.','warn');return false;}
+   task=selected;temperaturePlanning=true;visited=new Set([0]);goto(1);
+   if(!source)msg('Temperaturquelle noch nicht bestätigt. '+(error||'Bitte Sensorkonfiguration prüfen.'),'warn');
+   return true;
   }
   taskOpening=true;startWaitCancelled=false;showStartRecovery(null);
   task=selected;
   if(selected==='calibration'&&stage===0&&state().chip){startPreparation={label:window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()?'Gesicherte Messpunkte prüfen – Wiederaufnahme':'Archivordner und Recovery prüfen'};}
   render();
   if(startPreparation){syncPreparation();root.scrollIntoView({behavior:'instant',block:'start'});}
-  try{await next()}catch(error){
+  try{await next(null,null,prepare)}catch(error){
    msg('Abgleich konnte nicht geöffnet werden: '+String(error?.message||error)+'. Gesicherte Messpunkte bleiben erhalten.','error');showStartRecovery('error');
   }finally{
    taskOpening=false;
@@ -1649,7 +1656,7 @@ const ELMOS_GUIDED=(()=>{
    updateUI();
   }
  }
- async function next(seriesSettings=null,seriesRetryArchiveId=null){
+ async function next(seriesSettings=null,seriesRetryArchiveId=null,preserveTemperatureSelection=false){
   if(fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
   if(stage===0&&(task==='archive'||task==='verification')){
    if(window.ELMOS_TEST_LOGGER?.isBusy()){
@@ -1682,7 +1689,7 @@ const ELMOS_GUIDED=(()=>{
     if(!seriesSettings){try{if(await offerCalibrationRecovery())return;}catch(e){msg('Recovery: '+e.message,'error');showStartRecovery('error');return;}}
     window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
     msg('Sensorverbindung wird geprüft. Original-NVM und RAM werden frisch ausgelesen …','warn');
-    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({onPhase:preparationPhase,seriesRetryArchiveId,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){preparationPhase(label+' läuft');msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{preparationPhase('Sensorverbindung prüfen');showStartRecovery(null);msg('Sensorverbindung wird geprüft. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
+    try{await window.ELMOS_GUIDED_API.prepareNewCalibration({onPhase:preparationPhase,seriesRetryArchiveId,preserveTemperatureSelection:preserveTemperatureSelection||!!seriesSettings,preferSeriesFilter:seriesSettings?.selection?.filter===true,isCancelled:()=>!seriesSettings&&startWaitCancelled,onWait:label=>{if(label){preparationPhase(label+' läuft');msg(label+' läuft. Der Abgleich startet danach automatisch.','warn');if(!seriesSettings)showStartRecovery('wait')}else{preparationPhase('Sensorverbindung prüfen');showStartRecovery(null);msg('Sensorverbindung wird geprüft. Original-NVM und RAM werden frisch ausgelesen …','warn')}}});}
     catch(e){showStartRecovery(null);if(startWaitCancelled&&!seriesSettings){msg('Start abgebrochen.','warn');return;}msg('Neuer Abgleich konnte nicht vorbereitet werden: '+e.message,'error');if(!seriesSettings)showStartRecovery('error');return;}
    }
    if(task==='calibration'&&!seriesSettings){

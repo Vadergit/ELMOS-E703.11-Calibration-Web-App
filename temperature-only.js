@@ -226,7 +226,8 @@ function open(container,callbacks={}){
  if(!root.ELMOS_TEMPERATURE_ONLY_CAPTURE)throw Error('Temperaturmessung ist in diesem App-Modus nicht verfügbar.');
  if(active())return;
  if(!container)throw Error('Geführter Arbeitsbereich fehlt.');
- const s=state();if(identity&&s.uid&&s.uid!==identity.uid)notice='Gespeicherte Messreihe gehört zu '+identity.uid+'. Exportieren oder mit dem ursprünglichen Sensor fortsetzen.';
+ const s=state();if(step===0&&!identity&&!points.some(Boolean)){const source=root.ELMOS_GUIDED_API?.sensorTemperatureSource?.();if(['internal','bridge','external'].includes(source))settings.source=source;}
+ if(identity&&s.uid&&s.uid!==identity.uid)notice='Gespeicherte Messreihe gehört zu '+identity.uid+'. Exportieren oder mit dem ursprünglichen Sensor fortsetzen.';
  oldShell=container.querySelector('.gw-shell');if(!oldShell)throw Error('Geführter Arbeitsbereich fehlt.');
  handlers=callbacks;host=doc.createElement('div');host.className='gw-shell';host.id='temperatureGuidedWorkspace';oldShell.hidden=true;container.append(host);
  render();host.scrollIntoView({block:'start'});

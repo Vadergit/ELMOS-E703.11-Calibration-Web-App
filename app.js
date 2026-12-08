@@ -1515,6 +1515,63 @@ if(typeof document!=='undefined') (function UI(){
  function hardwareTemperature(source=selectedTemperatureSource()){
   const d=st.ptcHardware;return ptcDev&&!demoEnabled&&st.chip&&st.port&&d?.port===st.port&&d.session===st.sessionIndex&&d.uid===st.uid?.hex&&d.source===source?d.words:null;
  }
+ // Only update the selection; the manual change handler intentionally resets RAM.
+ function selectSensorTemperatureSource(afe2){
+  const source=CAL.temperatureSourceFromAfe2(afe2),select=$('calTempSource');
+  if(!['internal','bridge','external'].includes(source)||!select||![...select.options].some(o=>o.value===source))return null;
+  select.value=source;acceptedTemperatureSource=source;
+  window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
+  window.ELMOS_GUIDED?.temperatureSourceChanged?.();
+  return source;
+ }
+ async function readSensorTemperatureSelection(){
+  if(demoEnabled)return selectedTemperatureSource();
+  if(!st.chip||!st.port||!st.uid?.hex||newCalibrationBlocker()||st.calpoints.length||st.calStaged||st.temperatureBaseline)return null;
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,resume=st.live&&!st.manualLivePause;
+  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
+  stopLive();st.calTask=true;
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(!same()||await readCalibrationUid()!==uid)throw Error('Sensoridentität nicht bestätigt.');
+   const afe2=await readReg(0x1E);
+   if(!same()||await readCalibrationUid()!==uid||!same())throw Error('Sensor gewechselt.');
+   st.regs[0x1E]=afe2;
+   return selectSensorTemperatureSource(afe2);
+  }finally{st.calTask=false;renderStatus();if(resume&&same())startLive();}
+ }
+ // Read-only reuse: verified EEPROM, current RAM, UID and fresh ADC_T.
+ // This confirms the current operating point, not the entire temperature range.
+ async function adoptStoredTemperatureAfe(){
+  if(!ptcDev||demoEnabled||!hasCurrentNvmBackup()||verifiedBlankRamStart())return false;
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,original=st.nvmBackup;
+  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost&&hasCurrentNvmBackup()&&st.nvmBackup===original;
+  const source=selectedTemperatureSource();
+  if(!['bridge','external'].includes(source)||CAL.temperatureSourceFromAfe2(original[29])!==source)return false;
+  try{
+   if(!same()||await readCalibrationUid()!==uid)throw Error('UID nicht bestätigt.');
+   const [cfgEn,afe0,afe2,period]=await readRegisterList([4,0x1A,0x1E,0x0E]);
+   const words={source,cfgEn,afe0,afe2},biasMode=source==='external'?Number(!!(afe2&0x0800)):0;
+   if(afe2!==original[29]||((afe0^original[27])&0xf3)!==0||((cfgEn^original[16])&0x100c)!==0||period!==1)throw Error('Gespeichertes Temperaturprofil stimmt nicht mit aktivem RAM überein.');
+   const warnings=validateDevTemperatureConfiguration(words,await bootSnapshot(),biasMode);
+   if(source==='bridge'&&(await readReg(0x66)!==original[11]||await readReg(0x68)!==original[12]))throw Error('Werkstrimm nicht bestätigt.');
+   await readReg(0x28);
+   const samples=[];
+   for(let i=0;i<5;i++)samples.push((await readFreshDevTemperature(0x28,4)).value);
+   if(samples.some(v=>v<=-32768||v>=32767))throw Error('ADC_T gesättigt.');
+   if(source==='bridge'){
+    const A=ELMOS_TEMPERATURE_AFE,svdd=A.SUPPLIES[bridgeSupplyCode(afe0)];
+    if(!samples.every(adc=>A.estimate({adc,svdd,afe0,afe2}).valid))throw Error('ADC_T ausserhalb RPGA-/MUX-Bereich.');
+   }
+   if(!same()||await readCalibrationUid()!==uid||!same())throw Error('Sensor gewechselt.');
+   const reread=await readRegisterList([4,0x1A,0x1E,0x0E]);
+   if(!same()||reread.some((v,i)=>v!==[cfgEn,afe0,afe2,period][i])||selectedTemperatureSource()!==source)throw Error('Temperaturprofil während Prüfung geändert.');
+   const adc=samples.slice().sort((a,b)=>a-b)[2];
+   st.ptcHardware={port,session,uid,source,biasMode,words,stored:true,adc,warnings};
+   Object.assign(st.regs,{4:cfgEn,26:afe0,30:afe2});st.afe0=afe0;
+   logging('Gespeicherte Temperatur-AFE übernommen: '+source+' · ADC_T '+adc+' · kein RAM-/NVM-Schreiben.');
+   return true;
+  }catch(error){st.ptcHardware=null;logging('Vorhandene Temperatur-AFE nicht freigegeben: '+error.message);return false;}
+ }
  function devTemperatureReady(source){return ptcDev&&(demoEnabled?!!demoPort?.ptcConfigured(source):!!hardwareTemperature(source));}
  function devTemperatureWords(){return demoEnabled?demoPort.ptcWords():hardwareTemperature();}
  async function readFreshDevTemperature(addr,bit,read=readReg){
@@ -10375,7 +10432,7 @@ function createR5RecordVerifier(){
   $('pmin').value='0';$('pmax').value='100';
   handleReferenceChange();
  }
- async function prepareNewCalibration({onWait,onPhase,isCancelled,seriesRetryArchiveId=null,preferSeriesFilter=false}={}){
+ async function prepareNewCalibration({onWait,onPhase,isCancelled,seriesRetryArchiveId=null,preferSeriesFilter=false,preserveTemperatureSelection=false}={}){
   if(newCalibrationBusy)throw Error('Vorbereitung eines neuen Abgleichs läuft bereits.');
   if(!st.chip||!st.port||st.closing)throw Error('Zuerst Sensor verbinden.');
   newCalibrationBusy=true;
@@ -10451,6 +10508,9 @@ function createR5RecordVerifier(){
    onPhase?.('ADC-Filter prüfen');
    if(!preferSeriesFilter)await applyFirstCalibrationFilter(words);
    resetDspRiskForNewCalibration();
+   if(!preserveTemperatureSelection&&!seriesRetryArchiveId)selectSensorTemperatureSource(profile[0x1E]);
+   onPhase?.('Vorhandene Temperatur-AFE prüfen');
+   await adoptStoredTemperatureAfe();
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
    logging('Neuer Abgleich: '+(reusedRam?'Schnellstart':path)+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
    show('connMsg',blankRamOnly?'Erstabgleich im RAM bereit: Sensor-UID und Original-NVM geprüft; NVM-Schreiben bleibt gesperrt.':(reusedRam?'Neuer Abgleich bereit: Bestehende Verbindung, NVM und RAM geprüft.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.'),blankRamOnly?'warn':'success');
@@ -11108,6 +11168,13 @@ function createR5RecordVerifier(){
   },
   clearPtcDev:()=>{if(selectedTemperatureSource()==='internal')return;if(demoEnabled&&demoPort.ptcConfigured()){demoPort.clearPtcProfile();erasePoints();st.trend=[];}else if(!demoEnabled){st.ptcHardware=null;st.calibrationPreflight=null;invalidateCalculation('Temperaturprofil geändert. AFE erneut ins RAM übernehmen.');}},
   ptcDevHardwareReady:()=>!!hardwareTemperature(),
+  readSensorTemperatureSelection,
+  sensorTemperatureSource:()=>st.chip&&Number.isInteger(st.regs[0x1E])?CAL.temperatureSourceFromAfe2(st.regs[0x1E]):null,
+  ptcDevStoredProfile:()=>{
+   const words=hardwareTemperature(),record=st.ptcHardware;
+   if(!words||!record?.stored||!hasCurrentNvmBackup()||st.regs[0x1E]!==words.afe2||((st.afe0^words.afe0)&0xf3)!==0)return null;
+   return {...words,uid:record.uid,adc:record.adc};
+  },
   ensureInternalTemperatureProfile,
 
   afeStats:since=>guidedAfeStats(since),

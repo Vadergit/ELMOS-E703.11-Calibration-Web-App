@@ -1,3 +1,9 @@
+## v0.7.466 – 2026-12-08
+
+- Neue Abgleichaufgabe: aktive Temperaturquelle aus dem verbundenen Sensor übernehmen, ohne RAM/NVM zu verändern.
+- Kombinierter Abgleich: gespeicherte Brücken-/EOC-AFE nach UID-, NVM-, Register- und ADC_T-Prüfung übernehmen; erneute AFE-Einstellung bleibt möglich.
+- Temperaturabgleich: vorhandene Quelle als Startauswahl. Produktmodellwerte werden nicht aus AFE-Registern erfunden.
+
 ## v0.7.439 – 2026-12-06
 
 - RAM-only SSC recovery with warm access first and up to three normal PLC START requests on explicit no-frame responses. Verify RAM PLC enable and repeated UID; monitor during live operation. No automatic NVM repair or cold-start write proof.
