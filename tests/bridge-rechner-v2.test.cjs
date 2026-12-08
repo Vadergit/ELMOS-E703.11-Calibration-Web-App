@@ -473,6 +473,24 @@ async function test(V){
  const f47b=make46(),calls47b=[];
  const report47b=await V.diagnosticSuite(async(measure,progress,options)=>{calls47b.push(measure);const q=await V.analyze(f47b.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true});if(measure)delete q.diagnostic.finalHw;return q;},AReal,{identity:()=>({...ident,uid:"002001004044"}),comparisonMode:true,impedanceOnly:true,fastFinalize:true});
  check(calls47b.join(",")==="false,true,false"&&report47b.postflightSource==="independent-readback"&&report47b.status==="completed","missing proof falls back to full postflight");
- return "Beta 47 regression and original supply event handling passed";
+ // Beta 48: one exclusive preflight and fresh restoration read, no cached NVM.
+ const f48=make46(),calls48=[];let reads48=0,pressure48=0;
+ const oldNvm48=f48.io.nvm;f48.io.nvm=async a=>{reads48++;return oldNvm48(a);};
+ f48.io.freshPressure=async()=>{pressure48++;return 0;};
+ const run48=async(measure,progress,options)=>{calls48.push(measure);return V.analyze(f48.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true});};
+ const report48=await V.diagnosticSuite(run48,AReal,{identity:()=>({...ident,uid:"002001004044",bridgeReady:true}),comparisonMode:true,impedanceOnly:true,fastFinalize:true,singlePass:true,optimized:true});
+ check(report48.status==="completed"&&report48.diagnosticResistance?.ohm===report47.diagnosticResistance?.ohm&&report48.diagnosticResistance.profileCount===report47.diagnosticResistance.profileCount,"single-pass estimate unchanged: "+JSON.stringify(report48.finalCheck));
+ check(calls48.join(",")==="true"&&reads48===128&&pressure48===0&&report48.preflightSource==="exclusive-measurement-snapshot"&&report48.postflightSource==="fresh-matrix-final-readback","two full NVM reads only");
+ check(report48.finalCheck.nvmIdentical&&report48.finalCheck.ramIdentical&&JSON.stringify([...f48.mem])===JSON.stringify(f48.initial),"complete restoration with no cached snapshot");
+ const f48b=make46();const oldRead48=f48b.io.read;f48b.io.read=async a=>a===0x34?0x8000:oldRead48(a);
+ const bad48=await V.diagnosticSuite((measure,progress,options)=>V.analyze(f48b.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true}),AReal,{identity:()=>({...ident,uid:"002001004044",bridgeReady:true}),comparisonMode:true,impedanceOnly:true,fastFinalize:true,singlePass:true,optimized:true});
+ check(bad48.status==="partial"&&!bad48.diagnosticResistance&&!f48b.writes.length,"live hardware fault before any profile changes");
+ for(const scenario of ["transient","persistent","hardware"]){
+  let acks=0;const record={samples:[]};
+  const io={read:async a=>a===0x34?(scenario==="hardware"&&acks?0x8000:0):((acks===0||scenario==="persistent"||acks===1)?0x84:4),pause:async()=>{},acknowledgeSupplyEvent:async()=>{acks++;}};
+  const ok=await V.qualifyOriginalSupply(io,async()=>{},record,0,true);
+  check(scenario==="transient"?ok&&acks===2:!ok&&acks===(scenario==="hardware"?1:2),"bounded retry: "+scenario);
+ }
+ return "Beta 48 regression and original supply event handling passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
