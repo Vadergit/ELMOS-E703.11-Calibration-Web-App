@@ -441,7 +441,7 @@ const ELMOS_BRIDGE_V2=(()=>{
     x.pressureSweep.factor286=x.pressureSweep.rows.filter(v=>v.pga1===3.5&&v.pga2===2.86&&v.offsetStep===0);
     x.internalZero={rows:x.rows.filter(v=>v.id.startsWith("internal-zero-")).map(v=>({id:v.id,status:v.status,g1:v.g1,g2:v.g2,adcS:v.adcS??null,adcT:v.adcT??null,normalizedAdc:Number.isFinite(v.adcT)?v.adcT/((v.g1??1)*(v.g2??1)):null,nominalResistanceOhm:v.resistanceOhm??null})),baselineAdcS:pressureAdc??null,zeroSignalConfirmed:x.rows.find(v=>v.id==="internal-zero-0-0")?.zeroSignalConfirmed===true,interpretation:"PGA1-Eingang auf internen Gleichtakt; keine physische Trennung der Brücke oder des Strompfads."};
     const good=x.rows.filter(v=>v.status==="OK"&&Number.isFinite(v.adcT)&&(!v.g1||v.g1===1&&v.g2===1));
-    const t=good.map(v=>v.adcT),r=good.map(v=>v.resistanceOhm).filter(Number.isFinite);
+    const t=good.map(v=>v.adcTNormalized??v.adcT),r=good.map(v=>v.resistanceOhm).filter(Number.isFinite);
     x.partialEvidence={successfulRows:good.length,adcTMin:t.length?Math.min(...t):null,adcTMax:t.length?Math.max(...t):null,nominalOhmMin:r.length?Math.min(...r):null,nominalOhmMax:r.length?Math.max(...r):null,absoluteVerified:false,complete:!!x.summary.complete};
  }
  async function diagnosticStatusRead(read,addr,{guard,pause,identityCheck,events}){
@@ -653,7 +653,8 @@ const ELMOS_BRIDGE_V2=(()=>{
       if(row.samples.length===6&&row.status==="offen"){
        const t=row.samples.slice(1).map(z=>z.adc).sort((a,b)=>a-b),s=row.samples.slice(1).map(z=>z.adcS).sort((a,b)=>a-b);
        row.adcT=t[2];row.adcS=s[2];row.spreadT=t[4]-t[0];row.spreadS=s[4]-s[0];
-       row.mux=.65+row.adcT/(32768*(v.g1??1)*(v.g2??1));row.currentUa=row.mux*1000000/row.i2u;
+       row.adcTNormalized=(v.profile[30]&0x0400)?-row.adcT:row.adcT;
+       row.mux=.65+row.adcTNormalized/(32768*(v.g1??1)*(v.g2??1));row.currentUa=row.mux*1000000/row.i2u;
        row.resistanceOhm=A.SUPPLIES[original[26]&3]*1000000/row.currentUa;
        row.status=row.spreadT<=350&&row.spreadS<=350?"OK":"instabil";
       }
@@ -903,7 +904,28 @@ const ELMOS_BRIDGE_V2=(()=>{
   }
   // Debug only: report every nominal configuration, but never authorize
   // an SVDD/RPGA2 change or override the existing live gain safety gates.
-  function debugMatrixReport(A,pre,active,ref=null){
+  // Independent declared load and directly measured SVDD are diagnostic inputs,
+ // not automatic correction factors. Do not assume SIP+SIN is exact SVDD.
+ function referenceDebugPlan(A,pre,ohm){
+  const d=pre?.diagnostic,afe0=d?.afe0;
+  if(!pre?.restored||!d?.factoryTrimMatches||!Number.isInteger(afe0)||(afe0&3)===3||!Number.isFinite(ohm)||ohm<=0)return {allowed:false,reason:"Keine bestätigte vollständige elektrische Last / Originalkonfiguration."};
+  const range=rangeSelection(A,afe0&3,ohm,true,5),original=(afe0>>4)&15;
+  let profiles;try{profiles=matrixProfiles(A,afe0,d.afe2,d.cfg,range,true,false);}catch(e){return {allowed:false,reason:e.message,range};}
+  const codes=[...new Set(profiles.map(p=>p.code))];
+  // Earlier field failure at code 12; do not probe its regulator group
+  // on a different original group. Retain all existing conservative checks.
+  if(codes.some(code=>(code>>1)!==(original>>1)&&(code>>1)===6))return {allowed:false,reason:"RPGA2-Gruppe 6 (RPGA 12/13) nach früherem Versorgungsfehler gesperrt.",range,codes};
+  return {allowed:true,range,codes,profiles,referenceTolerancePercent:5,originalCode:original};
+ }
+ function resistanceScaleEvidence(A,active,referenceOhm,measuredSvdd){
+  const d=active?.diagnostic,rows=d?.matrixRows??[];
+  return rows.filter(r=>r.status==="OK"&&r.samples.length>=6&&r.samples.every(s=>Number.isInteger(s.freshStatus)&&(s.freshStatus&4))&&[4,26,30].every(a=>r.actualStart?.[a]===r.profile[a]&&r.actualEnd?.[a]===r.profile[a])).map(r=>matrixEstimate(A,r,{diagnostic:true})).filter(Boolean).map(m=>{
+   const svdd=Number.isFinite(measuredSvdd)&&measuredSvdd>0?measuredSvdd:null,ref=Number.isFinite(referenceOhm)&&referenceOhm>0?referenceOhm:null;
+   const voltageAdjustedOhm=svdd===null?null:m.resistanceOhm*svdd/m.svdd;
+   return {code:m.code,g1:m.g1,g2:m.g2,nominalOhm:m.resistanceOhm,nominalCurrentUa:m.current*1000,nominalDeviationPercent:ref===null?null:(m.resistanceOhm/ref-1)*100,declaredSvdd:svdd,voltageAdjustedOhm,voltageAdjustedDeviationPercent:ref===null||voltageAdjustedOhm===null?null:(voltageAdjustedOhm/ref-1)*100,requiredEffectiveBsRsOhm:ref===null||voltageAdjustedOhm===null?null:9000*ref/voltageAdjustedOhm,requiredSvddIfNominalCurrent:ref===null?null:ref*m.current/1000,absoluteVerified:false,appliedToResult:false};
+  });
+ }
+ function debugMatrixReport(A,pre,active,ref=null){
    const d=active?.diagnostic??pre?.diagnostic??{},rows=active?.diagnostic?.matrixRows??[],evidence=matrixEvidence(A,rows,d,ref);
    const valid=rows.filter((r,i)=>r.status==="OK"&&evidence.profileEvidence[i].matchRegisters&&evidence.profileEvidence[i].freshProofCount===r.samples.length&&r.samples.length>=6&&matrixEstimate(A,r,{diagnostic:true}));
    const measurements=valid.map(r=>matrixEstimate(A,r,{diagnostic:true})),ohms=measurements.map(x=>x.resistanceOhm).sort((a,b)=>a-b),median=a=>a.length?(a[(a.length-1)>>1]+a[a.length>>1])/2:null;
@@ -924,13 +946,14 @@ const ELMOS_BRIDGE_V2=(()=>{
    for(let s=0;s<3;s++)for(let p=0;p<16;p++)for(const [, ,g1,g2] of temperatureGainPairs()){
     const g=A.rpga(p),v=A.SUPPLIES[s],i=modelOhm?v/modelOhm*1000:null,mux=i===null?null:i*g.i2u/1000,adc=mux===null?null:Math.round((mux-.65)*g1*g2*32768);
     const row=s===svddCode?rows.find(r=>r.code===p&&r.g1===g1&&r.g2===g2):null,measurement=row?measurements.find(m=>m.code===p&&m.g1===g1&&m.g2===g2):null;
-    const reason=s!==svddCode?"SVDD-Wechsel gesperrt":code===null?"Originalzustand fehlt":(p>>1)!==(code>>1)?"RPGA2-Wechsel gesperrt":row?row.status:"nicht ausgeführt / nicht freigegeben";
+    const reason=s!==svddCode?"SVDD-Wechsel gesperrt":code===null?"Originalzustand fehlt":row?row.status:(p>>1)!==(code>>1)?"RPGA2-Wechsel gesperrt":"nicht ausgeführt / nicht freigegeben";
     combinations.push({svddCode:s,svdd:v,code:p,rpga1:g.g1,rpga2:g.g2,g1,g2,modelCurrentMa:i,modelMuxV:mux,modelAdc:adc,modelCurrentOK:i===null?null:i>=g.minCurrent&&i<=g.maxCurrent,modelMuxOK:mux===null?null:mux>=.425&&mux<=1,modelAdcOK:adc===null?null:Math.abs(adc)<=23593,modelTpga1OK:mux===null?null:(mux-.65)*g1>=-.45&&(mux-.65)*g1<=.75,hardwareStatus:reason,samples:row?.samples.length??0,measuredMedian:row?.median??null,measuredOhm:measurement?.resistanceOhm??null});
    }
    return {schema:"bridge-current-debug-51",absoluteVerified:false,modelSource:Number.isFinite(ref)&&ref>0?"declared-reference":nominalOhm?"median-of-raw-estimates":"no-model-load",modelOhm,originalCode:code,originalSvddCode:svddCode,originalFactory:{g01:d.g01??null,g2off:d.g2off??null},totalCombinations:combinations.length,sameSupplyGroupCandidates:code===null||svddCode===null||svddCode===3?0:32,attemptedProfiles:rows.filter(r=>r.samples.length||r.actualStart||r.status.startsWith("Abbruch")).length,validProfiles:valid.length,nominalOhm,minOhm:ohms[0]??null,maxOhm:ohms.at(-1)??null,spreadPercent:nominalOhm?(ohms.at(-1)-ohms[0])/nominalOhm*100:null,effectiveReferencePairs:pairs,factoryComparisons:factory,combinations,limitations:["Nur Original-SVDD und Original-RPGA2-Gruppe am Sensor; andere Kombinationen ausschliesslich Modell.","Gain-/MUX-/Hardwaregrenzen bleiben aktiv; nicht freigegebene Profile werden übersprungen.","Werkstrimmvergleich ist eine Hypothese und ändert weder Ergebnis noch NVM."]};
   }
-  async function diagnosticSuite(run,A,{identity,progress=()=>{},now=()=>new Date().toISOString(),comparisonMode=false,impedanceOnly=false,debug=false,fastFinalize=false,singlePass=false,optimized=false,comparisonReferenceOhm=null,declaredVdd=null,reconstruct=null,onReconstruction=()=>{}}={}){
-  const initial=identity(),manualRef=comparisonMode&&Number.isFinite(comparisonReferenceOhm)&&comparisonReferenceOhm>0?comparisonReferenceOhm:null,ref=manualRef??(initial?.uid==="002000FDF6F5"?SUITE_REF:null),report={schema:"bridge-v2-diagnostic-suite-52",version:"0.7.467",mode:debug?"current-debug":impedanceOnly?"impedance-only":"combined",startedAt:now(),uid:initial?.uid??null,reference:{ohm:ref,tolerancePercent:ref===null?null:SUITE_TOL,source:manualRef!==null?"Anwenderwert für diesen Prüflauf; nicht als Messwert verwendet":ref===null?"Keine Referenz für diese UID bestätigt":"Anwenderwert für UID 002000FDF6F5, nicht als Messwert verwendet",completeConnectedLoadVerified:false},stages:[],events:[],absoluteVerified:false,priorFieldEvidence:{version:"0.7.263",uid:"002000FDF6F5",rpga:12,tpga:1,expectedAdc:-159,observedAdc:30364,statusBefore:0xc01e,statusDuring:0xc09e,interpretation:"STATUS.bs_fail; keine Wiederholung der RPGA2-Umschaltung"},limitations:["Keine physikalische SVDD-/VDD- oder unabhängige Strommessung.","Keine automatische Änderung RPGA2/SVDD, keine NVM-Programmierung.","Referenz 11.16 kΩ ist eine Vergleichsannahme; keine Absolutkalibrierung."]};
+  async function diagnosticSuite(run,A,{identity,progress=()=>{},now=()=>new Date().toISOString(),comparisonMode=false,impedanceOnly=false,debug=false,fastFinalize=false,singlePass=false,optimized=false,comparisonReferenceOhm=null,confirmedLoad=false,measuredSvdd=null,declaredVdd=null,reconstruct=null,onReconstruction=()=>{}}={}){
+  const initial=identity(),manualRef=comparisonMode&&Number.isFinite(comparisonReferenceOhm)&&comparisonReferenceOhm>0?comparisonReferenceOhm:null,ref=manualRef??(initial?.uid==="002000FDF6F5"?SUITE_REF:null),report={schema:"bridge-v2-diagnostic-suite-53",version:"0.7.467",mode:debug?"current-debug":impedanceOnly?"impedance-only":"combined",startedAt:now(),uid:initial?.uid??null,reference:{ohm:ref,tolerancePercent:ref===null?null:SUITE_TOL,source:manualRef!==null?"Anwenderwert für diesen Prüflauf; nicht als Messwert verwendet":ref===null?"Keine Referenz für diese UID bestätigt":"Anwenderwert für UID 002000FDF6F5, nicht als Messwert verwendet",completeConnectedLoadVerified:debug&&confirmedLoad===true&&manualRef!==null},stages:[],events:[],absoluteVerified:false,priorFieldEvidence:{version:"0.7.263",uid:"002000FDF6F5",rpga:12,tpga:1,expectedAdc:-159,observedAdc:30364,statusBefore:0xc01e,statusDuring:0xc09e,interpretation:"STATUS.bs_fail; keine Wiederholung der RPGA2-Umschaltung"},limitations:["Keine physikalische SVDD-/VDD- oder unabhängige Strommessung.","Keine automatische Änderung RPGA2/SVDD, keine NVM-Programmierung.","Referenz 11.16 kΩ ist eine Vergleichsannahme; keine Absolutkalibrierung."]};
+  report.measuredSvdd=debug&&Number.isFinite(measuredSvdd)&&measuredSvdd>0?{volts:measuredSvdd,source:"Anwenderangabe, direkt SVDD gegen SVSS; nicht vom Chip gemessen"}:null;
   report.declaredVdd=Number.isFinite(declaredVdd)&&declaredVdd>0?{volts:declaredVdd,source:"Anwenderangabe; nicht vom Chip gemessen"}:null;
   const same=()=>{const q=identity();return !!initial?.uid&&q?.uid===initial.uid&&q?.port===initial.port&&q?.session===initial.session;};
   let blocked=null;
@@ -1010,12 +1033,27 @@ const ELMOS_BRIDGE_V2=(()=>{
    await phase("afe-offset-pga","2/4 PGA2 2.86, vollständige Druck-AFE-Matrix und internes Nullsignal",true,{...bench,pressureIsolation:false,freshStart},true);
    await phase("matrix-polarity","3/4 Vollständige TPGA-Matrix und Polarität",true,{...bench,pressureIsolation:true},true);
   }
-  skip("rpga2-reference","RPGA 12 hat bereits STATUS.bs_fail und ADC_T ausserhalb des Bereichs ausgelöst; weitere Versorgungsstufen gesperrt, bis Strom und SVDD unabhängig geklärt sind.");
+  let referenceStage=null;
+  if(debug&&confirmedLoad===true&&manualRef!==null&&!blocked){
+   const baselineStage=report.stages.find(x=>x.id==="bridge-comparison"),proof0=verifiedMatrixPostflight(before,baselineStage?.result);
+   report.referenceProbePlan=referenceDebugPlan(A,before,manualRef);
+   if(!proof0)skip("rpga2-reference","Originalzustand nach erster Matrix nicht vollständig bestätigt.");
+   else if(!report.referenceProbePlan.allowed)skip("rpga2-reference",report.referenceProbePlan.reason);
+   else{
+    const gate=pre=>{if(!pre?.restored||pre.uid!==before.uid||!eq(pre.words,before.words)||!eq(pre.diagnostic.originalRam,before.diagnostic.originalRam))throw Error("Referenztest: Originalkonfiguration seit erster Messung geändert.");};
+    await phase("rpga2-reference","Zusatztest · bestätigte elektrische Last / Werksprofil",true,{bench:true,matrix:true,restartConsent:true,expectedOhm:manualRef,tolerance:5,afeDiagnostic:false,exhaustive:false,pressureIsolation:false,fastComparison:false,impedanceOnly:false,optimized:false,onOriginal:gate},true);
+    referenceStage=report.stages.find(x=>x.id==="rpga2-reference");
+    report.referenceProbeDebug=debugMatrixReport(A,before,referenceStage?.result,manualRef);
+    report.referenceProbeDebug.scaleEvidence=resistanceScaleEvidence(A,referenceStage?.result,manualRef,report.measuredSvdd?.volts);
+   }
+  }else skip("rpga2-reference","Keine ausdrücklich bestätigte unabhängige Lastreferenz oder vorheriger Test nicht freigegeben.");
+  
   skip("pressure-off","Druck-ADC AUS führte bereits zu Sättigung von ADC_T und ADC_TC.");
   // Reuse the fresh full CRC-checked matrix readback after restoration only
    // when it also matches the outer preflight; otherwise repeat postflight.
    const stage=report.stages.find(x=>x.id==="bridge-comparison");
-   const proof=fastFinalize&&comparisonMode&&!blocked&&same()&&stage?.status==="completed"?verifiedMatrixPostflight(before,stage.result):null;
+   const lastActive=referenceStage??stage;
+   const proof=fastFinalize&&comparisonMode&&!blocked&&same()&&lastActive?.status==="completed"?verifiedMatrixPostflight(before,lastActive.result):null;
    let final;
    if(proof){
     const at=now();final=proof;
@@ -1026,7 +1064,7 @@ const ELMOS_BRIDGE_V2=(()=>{
   report.finalCheck={sameSensor:same(),nvmIdentical:before?.words&&final?.words?eq(before.words,final.words):null,ramIdentical:before?.diagnostic?.originalRam&&final?.diagnostic?.originalRam?eq(before.diagnostic.originalRam,final.diagnostic.originalRam):null,finalStatus:final?.diagnostic?.status??null,originalConfigurationConfirmed:final?.restored===true,blockedReason:blocked};
   report.finishedAt=now();report.status=!blocked&&report.finalCheck.sameSensor&&report.finalCheck.nvmIdentical&&report.finalCheck.ramIdentical&&report.finalCheck.originalConfigurationConfirmed&&!(report.finalCheck.finalStatus&0x80)?"completed":"partial";
   if(comparisonMode){
-   if(debug){report.debugMatrix=debugMatrixReport(A,before,stage?.result,manualRef);report.electricalDebug=stage?.result?.diagnostic?.electrical??electricalReport(null,stage?.result?.diagnostic?.matrixRows??[]);report.electricalDebug.skipped=stage?.result?.diagnostic?.afeDiagnostic?.skipped??[{id:"electrical",reason:"Keine bestätigte sichere Messsequenz."}];}
+   if(debug){report.debugMatrix=debugMatrixReport(A,before,stage?.result,manualRef);report.debugMatrix.scaleEvidence=resistanceScaleEvidence(A,stage?.result,manualRef,report.measuredSvdd?.volts);report.electricalDebug=stage?.result?.diagnostic?.electrical??electricalReport(null,stage?.result?.diagnostic?.matrixRows??[]);report.electricalDebug.skipped=stage?.result?.diagnostic?.afeDiagnostic?.skipped??[{id:"electrical",reason:"Keine bestätigte sichere Messsequenz."}];}
    report.experimentalComparison=experimentalComparison(report);
    report.diagnosticResistance=diagnosticResistance(report);
    const pressure=report.stages.find(x=>x.id==="bridge-comparison")?.result?.diagnostic?.pressure;
@@ -1085,12 +1123,16 @@ const ELMOS_BRIDGE_V2=(()=>{
   dialog.addEventListener("click",e=>{if(e.target===dialog&&!busy){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
   const startMeasurement=async(impedanceOnly=false,debug=false)=>{
    if(busy)return;
+   const refText=$("bridgeV2ReferenceOhm")?.value.trim()??"",svddText=$("bridgeV2MeasuredSvdd")?.value.trim()??"";
+   const comparisonReferenceOhm=debug&&refText?Number(refText):null,measuredSvdd=debug&&svddText?Number(svddText):null;
+   if(debug&&((refText&&(!Number.isFinite(comparisonReferenceOhm)||comparisonReferenceOhm<=0))||(svddText&&(!Number.isFinite(measuredSvdd)||measuredSvdd<=0)))){status.textContent="Bitte positive gültige Referenzwerte eingeben.";return;}
+   const confirmedLoad=debug&&comparisonReferenceOhm!==null&&$("bridgeV2ConfirmLoad")?.checked===true;
    const digitalRange=!impedanceOnly&&digital()?rangeValues():null;
    if(digitalRange&&!validDigitalRange(digitalRange.min,digitalRange.max)){status.textContent="Bitte gültigen DSP-Minimal- und Maximalwert eingeben (−32’768 bis +32’767).";return;}
-   if(!window.confirm(debug?"Debug-Matrix starten? Nur am Prüfplatz. Bis zu 32 sichere Messprofile; andere SVDD/RPGA2-Kombinationen nur rechnerisch. Zusätzlich SIP/SIN-Fenster, Nullsignal, Polarität und ggf. schwache Stromsenken. Kann deutlich länger dauern. Analogausgang vorübergehend ungültig. Kein NVM-Schreiben.":"Brücke ausmessen? Nur am Prüfplatz: Analogausgang vorübergehend ungültig. Originalprofil wird wiederhergestellt und geprüft. Kein NVM-Schreiben."))return;
+   if(!window.confirm(debug?"Debug-Matrix starten? Nur am Prüfplatz. Bis zu 32 sichere Messprofile; SVDD unverändert. RPGA2-Zusatztest nur mit explizit bestätigter vollständiger Last und konservativer Freigabe. Zusätzlich SIP/SIN-Fenster, Nullsignal, Polarität und ggf. schwache Stromsenken. Kann deutlich länger dauern. Analogausgang vorübergehend ungültig. Kein NVM-Schreiben.":"Brücke ausmessen? Nur am Prüfplatz: Analogausgang vorübergehend ungültig. Originalprofil wird wiederhergestellt und geprüft. Kein NVM-Schreiben."))return;
    busy=true;start.disabled=true;if(impedance)impedance.disabled=true;if(debugButton)debugButton.disabled=true;download.disabled=true;close.disabled=true;rangeBox.disabled=true;report=null;result.replaceChildren();const activeButton=debug&&debugButton?debugButton:impedanceOnly&&impedance?impedance:start;const oldLabel=activeButton.textContent;activeButton.textContent="Messung läuft …";setProgress(true,impedanceOnly?"Brückenimpedanz wird ermittelt …":"Brückenkennwerte werden berechnet …");
    try{
-    report=await diagnosticSuite(run,ELMOS_TEMPERATURE_AFE,{identity,comparisonMode:true,impedanceOnly,debug,fastFinalize:true,singlePass:true,optimized:!debug,reconstruct:pre=>reconstructBridge(pre,ELMOS_NVM_RECON,{digitalRange,state:$("nvmReconstruction")?._nvmState,readLocal:k=>{try{return localStorage.getItem(k)}catch{return null}}}),onReconstruction:r=>{renderReconstruction(r);setProgress(true,"Brückenimpedanz wird ermittelt … bitte warten.");},progress:(m,stage)=>{status.textContent=m;if(stage==="postflight"||stage==="bridge-comparison"&&m.includes("Original-RAM und NVM prüfen"))setProgress(true,"Originalkonfiguration wird abschliessend geprüft … bitte warten.");else if(stage==="bridge-comparison"||stage==="preflight")setProgress(true,m);}});
+    report=await diagnosticSuite(run,ELMOS_TEMPERATURE_AFE,{identity,comparisonMode:true,impedanceOnly,debug,comparisonReferenceOhm,confirmedLoad,measuredSvdd,fastFinalize:true,singlePass:true,optimized:!debug,reconstruct:pre=>reconstructBridge(pre,ELMOS_NVM_RECON,{digitalRange,state:$("nvmReconstruction")?._nvmState,readLocal:k=>{try{return localStorage.getItem(k)}catch{return null}}}),onReconstruction:r=>{renderReconstruction(r);setProgress(true,"Brückenimpedanz wird ermittelt … bitte warten.");},progress:(m,stage)=>{status.textContent=m;if(stage==="postflight"||stage==="bridge-comparison"&&m.includes("Original-RAM und NVM prüfen"))setProgress(true,"Originalkonfiguration wird abschliessend geprüft … bitte warten.");else if(stage==="bridge-comparison"||stage==="preflight")setProgress(true,m);}});
     if(digitalRange&&report.status==='completed'&&report.finalCheck?.sameSensor&&report.finalCheck.nvmIdentical&&report.finalCheck.ramIdentical&&report.finalCheck.originalConfigurationConfirmed){
      const pre=report.stages.find(x=>x.id==='preflight')?.result;
      if(!digitalRange.preferSaved&&pre?.restored){const saved=ELMOS_NVM_RECON.saveDigitalRange(pre.words,pre.uid,digitalRange.min,digitalRange.max,(k,v)=>localStorage.setItem(k,v));report.digitalReferenceSaved=saved;}
@@ -1102,6 +1144,7 @@ const ELMOS_BRIDGE_V2=(()=>{
     if(overview.resistanceWarning)box.append(node("p",overview.resistanceWarning,"bv2-warning"));
     if(debug&&report.debugMatrix){const d=report.debugMatrix,b=section("Debug · Messprofilvergleich");metrics(b,[["Ausgeführt",d.attemptedProfiles,"Profile","Von bis zu "+d.sameSupplyGroupCandidates,0],["Auswertbar",d.validProfiles,"Profile","Frische ADC-Werte und Register bestätigt",0],["Modellmatrix",d.totalCombinations,"Kombinationen","Messwerte und rechnerische Kandidaten getrennt",0],["Rohwert-Streuung",d.spreadPercent,"%","Zwischen gültigen Profilen",3]]);b.append(node("p","Referenzspannungs-Vergleiche: "+d.effectiveReferencePairs.length+" · Werkstrimm-kompatible Profile: "+d.factoryComparisons.length+". Alle Rohwerte, übersprungenen Kombinationen und Gründe im JSON.","bv2-meta"));}
     if(debug&&report.electricalDebug){const x=report.electricalDebug,b=section("Elektrischer Messpfad");metrics(b,[["SIP/SIN-Tausch Restfehler",x.swapResidual,"Digits","Differentieller ADC_S",1],["Internes Nullsignal",x.zeroAdcS,"Digits","ADC_S",1],["ADC_T Polaritätsrest",x.temperaturePolarityResidual,"Digits","Strompfad",1],["Stromsenken ΔADC_T",x.weakDeltaAdcT,"Digits","Nur bei Freigabe",1]]);b.append(node("p",x.rows.length+" elektrische Teiltests · SIP/SIN-Fensterkomparatoren im JSON. Keine absolute SVDD-Messung.","bv2-meta"));}
+    if(debug&&report.referenceProbePlan){const b=section("Zusatztest · Lastreferenz");b.append(node("p",report.referenceProbePlan.allowed?"Freigegebene RPGA-Codes: "+report.referenceProbePlan.codes.join(", ")+" · nur diagnostisch.":report.referenceProbePlan.reason,"bv2-meta"));const q=report.referenceProbeDebug;if(q)metrics(b,[["Gemessene Profile",q.validProfiles,"Profile","Zusatzmatrix",0],["Werkstrimm-Vergleich",q.factoryComparisons.length,"Profile","Keine Korrektur des normalen Ergebnisses",0],["Rohwert",q.nominalOhm,"Ω","Nominale Schätzung",1]]);}
     const fin=report.finalCheck,restored=fin?.sameSensor&&fin.nvmIdentical&&fin.ramIdentical&&fin.originalConfigurationConfirmed;
     const end=section("","bv2-completion");end.querySelector("h3").remove();
     const missingBaseline=fin?.sameSensor&&fin.originalConfigurationConfirmed&&fin.nvmIdentical===null&&fin.ramIdentical===null&&!report.stages.find(x=>x.id==="preflight")?.result;
@@ -1110,13 +1153,13 @@ const ELMOS_BRIDGE_V2=(()=>{
     if(report.status!=="completed")end.append(node("p","Messung nicht vollständig abgeschlossen. "+(fin?.blockedReason??"Details im Messprotokoll."),"bv2-warning"));
     appendTechnicalDetails(report);
     const seconds=(Date.parse(report.finishedAt)-Date.parse(report.startedAt))/1000;status.textContent=(report.status==="completed"?"Messung abgeschlossen.":"Messung teilweise abgeschlossen.")+(Number.isFinite(seconds)?" · "+fmt(seconds,1)+" s":"");
-   }catch(e){report={schema:"bridge-v2-diagnostic-suite-52",version:"0.7.467",mode:debug?"current-debug":impedanceOnly?"impedance-only":"combined",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Messung fehlgeschlagen – Messprotokoll prüfen.";result.append(node("p",report.error,"bv2-warning"));}
+   }catch(e){report={schema:"bridge-v2-diagnostic-suite-53",version:"0.7.467",mode:debug?"current-debug":impedanceOnly?"impedance-only":"combined",status:"error",error:String(e?.message??e),finishedAt:new Date().toISOString()};status.textContent="Messung fehlgeschlagen – Messprotokoll prüfen.";result.append(node("p",report.error,"bv2-warning"));}
    finally{busy=false;start.disabled=false;if(impedance)impedance.disabled=false;if(debugButton)debugButton.disabled=false;close.disabled=false;rangeBox.disabled=false;download.disabled=!report;activeButton.textContent=oldLabel;setProgress(false);}
   };
   start.onclick=()=>startMeasurement(false);
    if(impedance)impedance.onclick=()=>startMeasurement(true);
     if(debugButton)debugButton.onclick=()=>startMeasurement(true,true);
-   download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=(report.mode==="current-debug"?"ELMOS_Brueckenstrom_Debug_Beta52_":"ELMOS_Brueckendiagnose_Beta52_")+(report.uid||"unbekannt")+"_"+(report.startedAt||report.finishedAt||new Date().toISOString()).replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+   download.onclick=()=>{if(!report||busy)return;const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=(report.mode==="current-debug"?"ELMOS_Brueckenstrom_Debug_Beta53_":"ELMOS_Brueckendiagnose_Beta53_")+(report.uid||"unbekannt")+"_"+(report.startedAt||report.finishedAt||new Date().toISOString()).replace(/[:.]/g,"-")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  }
  // Local checkpoint alone is not an active hardware calibration.
  function measurementBlock({points,staged,nvmDone,baseline,port,session,uid,archive}){
@@ -1196,6 +1239,6 @@ const ELMOS_BRIDGE_V2=(()=>{
   const reason=ready?"":!canPrepare?(isSsp3?"SSP3-Prüfplatztest benötigt One-Wire.":"DIY-Lastschalter oder unterstützter RAM-Transport fehlt."):"UID-/Sitzungsgebundener Kaltstartnachweis fehlt.";
   return {adapter,iface,power:power===true,genericRam:genericRam===true,cold:actualCold,canPrepare,ready,reason};
  }
- return Object.freeze({map,plan,analyze,mount,diagnosticSuite,debugMatrixReport,electricalProfiles,weakProbeAllowed,decodeBridgeComparators,electricalReport,qualifyOriginalSupply,verifiedMatrixPostflight,impedanceDiagPolicy,impedanceDiagFault,restartSupported,benchStartGate,rangeSelection,referenceProbePlan,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,fastComparisonReady,fastDiagnosticReady,temperatureGainPairs,fullModelSweep,matrixGainAllowed,matrixEstimate,matrixResult,matrixEvidence,afeDiagnosticProfiles,summarizeAfeRun,diagnosticStatusRead,calibratedZeroProfiles,pressureSweepProfiles,pressureSweepGuard,pressureFilterGain,afeDiagnosticSummary,isolationProfiles,isolationSummary,polarityProfiles,polaritySummary,currentPathReview,referenceConsistency,reconstructBridge,resultOverview,DEFAULT_DIGITAL_RANGE,validDigitalRange,digitalRangePercent,experimentalComparison,diagnosticResistance,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport,legacyI2cStartSupported,legacyI2cStartReport,recommendRpga,pressureSummary});
+ return Object.freeze({map,plan,analyze,mount,diagnosticSuite,debugMatrixReport,referenceDebugPlan,resistanceScaleEvidence,electricalProfiles,weakProbeAllowed,decodeBridgeComparators,electricalReport,qualifyOriginalSupply,verifiedMatrixPostflight,impedanceDiagPolicy,impedanceDiagFault,restartSupported,benchStartGate,rangeSelection,referenceProbePlan,startupDifferenceAllowed,isPlausible,benchTarget,matrixProfiles,fastComparisonReady,fastDiagnosticReady,temperatureGainPairs,fullModelSweep,matrixGainAllowed,matrixEstimate,matrixResult,matrixEvidence,afeDiagnosticProfiles,summarizeAfeRun,diagnosticStatusRead,calibratedZeroProfiles,pressureSweepProfiles,pressureSweepGuard,pressureFilterGain,afeDiagnosticSummary,isolationProfiles,isolationSummary,polarityProfiles,polaritySummary,currentPathReview,referenceConsistency,reconstructBridge,resultOverview,DEFAULT_DIGITAL_RANGE,validDigitalRange,digitalRangePercent,experimentalComparison,diagnosticResistance,unknownSiblingAllowed,measurementBlock,blankPowerStartAcknowledged,blankStartMatches,transportAccess,i2cRamStartMatches,i2cStartReport,legacyI2cStartSupported,legacyI2cStartReport,recommendRpga,pressureSummary});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_BRIDGE_V2;
