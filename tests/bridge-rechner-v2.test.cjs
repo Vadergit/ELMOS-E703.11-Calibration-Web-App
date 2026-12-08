@@ -520,6 +520,21 @@ async function test(V){
  const d49=report49.stages.find(x=>x.id==="bridge-comparison").result.diagnostic;
  check(report49.status==="completed"&&report49.diagnosticResistance?.withinRecommended===false&&report49.diagnosticResistance.profileCount===2&&d49.fastComparison.executed===2&&d49.fastComparison.stopReason==="consistent-diagnostic-current-outside-range","real field diagnostic cycle shortened: "+JSON.stringify(report49.finalCheck));
  check(reads49===128&&pressure49===0&&d49.matrixBaseline.length===1&&d49.fastComparison.pressureSamplesSkipped&&report49.finalCheck.nvmIdentical&&report49.finalCheck.ramIdentical,"blank combined mode skips unnecessary pressure, preserves full final proof");
- return "Beta 49 regression and diagnostic early stop passed";
+ // Beta 50: reproduce the field PLC timeout during the snapshot.
+ for(const kind of ["RAM","NVM"]){
+  const f50=make46();let failures=0,retries=0;const read50=f50.io.read,nvm50=f50.io.nvm;
+  f50.io.read=async a=>{if(kind==="RAM"&&a===0x76&&!failures++){throw Error("ESP32 antwortet nicht auf PLC 026D760C.");}return read50(a);};
+  f50.io.nvm=async a=>{if(kind==="NVM"&&a===0x20&&!failures++){throw Error("ESP32 antwortet nicht auf PLC 026D760C.");}return nvm50(a);};
+  f50.io.prepareSnapshotRetry=async k=>{check(k===kind&&!f50.writes.length,"snapshot only, before profile writes");retries++;};
+  const out50=await V.diagnosticSuite((measure,progress,options)=>V.analyze(f50.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true}),AReal,{identity:()=>({...ident,uid:"002001004044",bridgeReady:true}),comparisonMode:true,impedanceOnly:true,fastFinalize:true,singlePass:true,optimized:true});
+  const d50=out50.stages.find(x=>x.id==="bridge-comparison").result?.diagnostic;
+  check(out50.status==="completed"&&retries===1&&d50.snapshotReadRecovery[0].result==="recovered"&&out50.finalCheck.nvmIdentical&&out50.finalCheck.ramIdentical,"recover once: "+kind+" "+JSON.stringify(out50.finalCheck));
+ }
+ const f50b=make46();let retries50b=0;const read50b=f50b.io.read;
+ f50b.io.read=async a=>{if(a===0x76)throw Error("ESP32 antwortet nicht auf PLC 026D760C.");return read50b(a);};
+ f50b.io.prepareSnapshotRetry=async()=>{retries50b++;};
+ const bad50=await V.diagnosticSuite((measure,progress,options)=>V.analyze(f50b.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true}),AReal,{identity:()=>({...ident,uid:"002001004044",bridgeReady:true}),comparisonMode:true,impedanceOnly:true,fastFinalize:true,singlePass:true,optimized:true});
+ check(bad50.status==="partial"&&bad50.diagnosticResistance===null&&!f50b.writes.length&&retries50b===2&&bad50.finalCheck.nvmIdentical===null&&bad50.finalCheck.ramIdentical===null,"persistent timeout aborts each read stage, no false mismatch");
+ return "Beta 50 regression and snapshot recovery passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
