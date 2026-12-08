@@ -10118,7 +10118,7 @@ function createR5RecordVerifier(){
    }finally{st.calTask=false;renderStatus();if(resume&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.closing)startLive();}
   },
   verifyNvm:async(identity,points,settings,referenceC,onProgress)=>{
-   if(!window.ELMOS_TEMPERATURE_ONLY?.active?.()||!identity?.uid||!Number.isFinite(referenceC)||referenceC< -40||referenceC>125||settings.mode==='zero')throw Error('Temperaturkennlinie mit unabhängigem Referenzpunkt erforderlich.');
+   if(!window.ELMOS_TEMPERATURE_ONLY?.active?.()||!identity?.uid||!Number.isFinite(referenceC)||referenceC< -40||referenceC>125||settings.mode==='zero'&&!settings.useTypicalTke)throw Error('Temperaturkennlinie mit unabhängigem Referenzpunkt erforderlich.');
    if(st.mode!=='usb'||st.iface!=='plc'||!(st.adapterKind==='ssp3'||st.bridgeUserNvm&&st.bridgeGenericRam&&st.bridgeCalibrationNvm)||!st.programmerConfirmed||!st.plcAddressVerified||!nvmTransportSupported()||st.calTask||st.writing||st.nvmWorking||st.closing||nvmPendingWrite(identity.uid)||st.nvmArmUnsafePort===st.port)throw Error('Freie und bestätigte NVM-fähige USB-/One-Wire-Verbindung erforderlich.');
 
    if(!Array.isArray(points)||points.length<2||points.some(p=>p.uid!==identity.uid||JSON.stringify(p.profile)!==JSON.stringify(identity.profile)))throw Error('Messreihe nicht eindeutig.');
@@ -10202,7 +10202,7 @@ function createR5RecordVerifier(){
    const p=temperatureNvmProof;
    if(!p||!window.ELMOS_TEMPERATURE_ONLY?.active?.()||st.port!==p.port||st.sessionIndex!==p.session||st.uid?.hex!==p.uid||!hasCurrentNvmBackup()||!CAL.sameNvmImage(st.nvmBackup,p.plan.before)||st.calTask||st.writing||st.nvmWorking||st.closing||nvmPendingWrite(p.uid))throw Error('DSP-Prüfung oder NVM-Basis nicht mehr bestätigt.');
    const block=temperatureNvmStartupBlock();if(block)throw Error(block);
-   if(!window.confirm('Geprüfte Temperaturkoeffizienten dauerhaft in Sensor '+p.uid+' speichern? Original-NVM wird gesichert.'))return {cancelled:true};
+   if(!window.confirm('Geprüfte Temperaturkoeffizienten'+(p.settings.useTypicalTke?' und vorgegebenen TK E (Druckkoeffizienten)':'')+' dauerhaft in Sensor '+p.uid+' speichern? Original-NVM wird gesichert.'))return {cancelled:true};
    $('nvmAutoBackup').checked=true;
    st.calImage={before:p.plan.before,after:p.plan.after,changes:p.plan.changes,temperatureOnly:true};
    const result=await nvmProgram();

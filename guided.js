@@ -131,7 +131,6 @@ const ELMOS_GUIDED=(()=>{
     '<button class="gw-preset" data-gw-preset="quick"><strong>Schnell</strong><small>0–100 % · 2 Druckpunkte, ohne Temperaturkorrektur.</small></button>'+
     '<button class="gw-preset" data-gw-preset="tk0"><strong>TK0 · 3 Punkte</strong><small>Nullpunkt-Temperaturgang und Druckspanne · ohne TKE.</small></button>'+
      '<button class="gw-preset" data-gw-preset="tke"><strong>TK0 + TKE · 4 Punkte</strong><small>Nullpunkt und Empfindlichkeit temperaturabhängig kalibrieren.</small></button>'+
-    '<button class="gw-preset" data-gw-preset="fixedTke"><strong>Typischer TK E · 3 Punkte</strong><small>Empfindlichkeitskorrektur vorgeben, TK0 messen.</small></button>'+
      '<button class="gw-preset" data-gw-preset="temperature"><strong>Mit Temperatur</strong><small>0–100 % · 2 Druckpunkte × 3 Temperaturstufen.</small></button>'+
     '<button class="gw-preset" data-gw-preset="custom"><strong>Individuell</strong><small>0–100 % · 3 Druckpunkte × 2 Temperaturstufen; anpassbar.</small></button>'+ 
     '<button type="button" class="gw-preset" data-temperature-only><strong>Nur Temperatur</strong><small>Konstanter Druck · Temperaturkennlinie und TK0 ermitteln.</small></button></div>'+
@@ -139,7 +138,7 @@ const ELMOS_GUIDED=(()=>{
      '<label>Druckpunkte<select id="gwPressureCount"><option>2</option><option>3</option><option>4</option><option>5</option></select></label>'+
      '<label>Temperaturbedingungen<select id="gwTemperatureCount"><option value="1">1 · keine Temperaturkorrektur</option><option value="2">2 · lineare Temperaturkorrektur</option><option value="3">3 · quadratische Temperaturkorrektur</option></select></label>'+
      '<label>Abgleichart<select id="gwComplexity"><option value="simple">Automatisch · empfohlen</option><option value="advanced">Experte · Polynomordnung selber wählen</option></select></label>'+
-    '</div><div class="gw-fields gw-3" id="gwThermalFitRow" hidden><label>Temperaturmodell<select id="gwThermalFit"><option value="full">TK0 + TKE · 4 Messpunkte</option><option value="tk0">Nur TK0 · 3 Messpunkte</option><option value="fixed-tke">TK0 messen · TK E vorgeben (3 Punkte)</option></select></label><label id="gwTkeValueLabel" hidden>Typischer TK E des Produkts<input id="gwTkeValue" type="text" inputmode="decimal" placeholder="z. B. −0.025" autocomplete="off"></label><label id="gwTkeUnitLabel" hidden>Einheit<select id="gwTkeUnit"><option>%/K</option><option>ppm/K</option><option>%/10 K</option><option>%/100 K</option><option>1/K</option></select></label></div><p id="gwTkeHint" class="muted small" hidden>Bekannter TK E der Brücke. Der obere Druckpunkt bei der zweiten Temperatur entfällt. TK0 und Temperaturreferenz werden weiterhin gemessen. Keine separate TK-E-Nachprüfung nötig.</p><div class="gw-fields gw-3 gw-advanced" id="gwOrderFields" hidden><label>Druckpolynomordnung<select id="gwSOrder"><option value="1">1 · Linear</option><option value="2">2 · Quadratisch</option><option value="3">3 · Kubisch</option></select></label><label>Temperaturordnung<select id="gwTOrder"><option value="0">0 · Keine</option><option value="1">1 · Linear</option><option value="2">2 · Quadratisch</option></select></label></div>'+
+    '</div><div class="gw-fields gw-3" id="gwThermalFitRow" hidden><label>Temperaturmodell<select id="gwThermalFit"><option value="full">TK0 + TKE · 4 Messpunkte</option><option value="tk0">Nur TK0 · 3 Messpunkte</option><option value="fixed-tke" hidden>TK0 + typischer TK E</option></select></label><label class="toggle" style="align-self:center"><input type="checkbox" id="gwUseTypicalTke"> Typischen TK E verwenden</label><label id="gwTkeValueLabel" hidden>Typischer TK E des Produkts<input id="gwTkeValue" type="text" inputmode="decimal" placeholder="z. B. −0.025" autocomplete="off"></label><label id="gwTkeUnitLabel" hidden>Einheit<select id="gwTkeUnit"><option>%/K</option><option>ppm/K</option><option>%/10 K</option><option>%/100 K</option><option>1/K</option></select></label></div><p id="gwTkeHint" class="muted small" hidden>Bekannter TK E der Brücke. Der obere Druckpunkt bei der zweiten Temperatur entfällt. TK0 und Temperaturreferenz werden weiterhin gemessen. Keine separate TK-E-Nachprüfung nötig.</p><div class="gw-fields gw-3 gw-advanced" id="gwOrderFields" hidden><label>Druckpolynomordnung<select id="gwSOrder"><option value="1">1 · Linear</option><option value="2">2 · Quadratisch</option><option value="3">3 · Kubisch</option></select></label><label>Temperaturordnung<select id="gwTOrder"><option value="0">0 · Keine</option><option value="1">1 · Linear</option><option value="2">2 · Quadratisch</option></select></label></div>'+
     '<details class="gw-inline-help"><summary>Messmatrix und TK0/TKE</summary><p>Standard: vollständige Druck-Temperatur-Matrix. Bei 2 Druckpunkten und 2 Temperaturstufen sind TK0 allein oder TK0 mit vorgegebenem TK E mit 3 Messungen möglich.</p></details></div>'+
     '<div id="gwPlanPreview" class="gw-summary"></div></div>'+
    `<div id="gwPage2" class="gw-page gw-setup-page" hidden>
@@ -328,6 +327,7 @@ const ELMOS_GUIDED=(()=>{
   });
   $('gwPresetClose').addEventListener('click',()=>$('gwPresetDialog').close());
   document.querySelectorAll('[data-gw-preset]').forEach(button=>button.addEventListener('click',()=>preset(button.dataset.gwPreset)));
+  $('gwUseTypicalTke').addEventListener('change',()=>{const model=$('gwThermalFit');if($('gwUseTypicalTke').checked){model.dataset.beforeTke=model.value==='fixed-tke'?'tk0':model.value;model.value='fixed-tke';}else model.value=model.dataset.beforeTke||'tk0';renderPlan();});
   for(const id of ['gwPressureCount','gwTemperatureCount','gwSOrder','gwTOrder','gwThermalFit','gwTkeValue'])$(id).addEventListener('change',renderPlan);
   $('gwTkeUnit').dataset.previous=$('gwTkeUnit').value;
   $('gwTkeUnit').addEventListener('change',()=>{
@@ -535,6 +535,7 @@ const ELMOS_GUIDED=(()=>{
    $('gwThermalFitRow').hidden=!thermalEligible;
    if(!thermalEligible)$('gwThermalFit').value='full';
    const fixed=thermalEligible&&$('gwThermalFit').value==='fixed-tke';
+   $('gwUseTypicalTke').checked=fixed;
    for(const id of ['gwTkeValueLabel','gwTkeUnitLabel','gwTkeHint'])$(id).hidden=!fixed;
   try{
    const candidate=makePlan();plan=candidate;

@@ -83,3 +83,11 @@ test('Existing automatic full and TK0 models retain their behavior',()=>{
  assert.equal(tk0.points,3);
  assert.equal(PLAN.create({pCount:2,tCount:2,temperatures:[25,75],fitMode:'full'}).total,4);
 });
+
+test('Extended bridge/external source supports typical TKE and retains real point count',()=>{
+ const EXT=require('../temperature-beta/calibration.js');
+ for(const temperatureSource of ['bridge','external']){
+  const r=EXT.fit(points.map(p=>({...p,temperatureSource})),{...settings,tkePercentPerK:-.025});
+  assert.equal(r.points,3);assert.equal(r.tke.measured,false);assert.ok(Math.abs(output(r,r.tke.predictedAdcS,5000)-25000)<10);
+ }
+});
