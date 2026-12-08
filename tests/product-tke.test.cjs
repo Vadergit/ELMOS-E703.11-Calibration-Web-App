@@ -91,3 +91,14 @@ test('Extended bridge/external source supports typical TKE and retains real poin
   assert.equal(r.points,3);assert.equal(r.tke.measured,false);assert.ok(Math.abs(output(r,r.tke.predictedAdcS,5000)-25000)<10);
  }
 });
+
+test('RPGA transfer preserves pressure polynomial under affine temperature mapping',()=>{
+ const T=require('../temperature-only.js'),orig=Array(16).fill(0);
+ for(const [i,v] of [[0,.02],[1,.05],[2,-.01],[4,.65],[5,.04],[6,.015],[8,.02]])orig[i]=CAL.q(v,15);
+ const xs=[-.75,0,.75],ys=xs.map(x=>.04+.8*x);
+ const map=T.remapPressurePolynomial(orig,ys,xs,CAL);
+ assert.ok(Math.abs(map.a-.04)<1e-8);assert.ok(Math.abs(map.b-.8)<1e-8);
+ assert.equal(T.checkRpgaTransfer(orig,map,.04+.8*.33,.33,CAL),true);
+ assert.throws(()=>T.checkRpgaTransfer(orig,map,.4,.33,CAL),/nicht bestätigt/);
+ assert.throws(()=>T.remapPressurePolynomial(orig,[-.6,.08,.6],xs,CAL),/nicht eindeutig linear/);
+});
