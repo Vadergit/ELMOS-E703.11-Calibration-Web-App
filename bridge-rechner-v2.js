@@ -632,6 +632,10 @@ const ELMOS_BRIDGE_V2=(()=>{
     for(const v of variants){
      const row={...v,samples:[],status:"offen",i2u:A.rpga(d.originalCode).i2u};x.rows.push(row);
      phase="AFE-Diagnose: "+v.label;
+     if(electricalProbe&&v.id.startsWith("zero-offset-")){
+      const z=x.rows.find(r=>r.id==="internal-zero");
+      if(z?.status!=="OK"||Math.abs(z.adcS)>350||pressureFilterGain(filterWords)===null){row.status="übersprungen – internes Nullsignal oder Druckfilter nicht bestätigt";continue;}
+     }
      if(v.sweep){row.guard=pressureSweepGuard(v,v.zero?zeroBase:signalBase,filterWords,svddLimits);if(!row.guard.allowed){row.status="übersprungen – "+row.guard.reason;continue;}}
      if(v.g1*v.g2>1&&(!zeroBase||Math.abs(zeroBase.adcS)>350||!matrixGainAllowed(v,zeroBase))){row.status="übersprungen – internes Nullsignal / Gain-Reserve";continue;}
      note(phase);
@@ -669,7 +673,7 @@ const ELMOS_BRIDGE_V2=(()=>{
      if(dirty){note("Originalprofil wiederherstellen");await restore();}
      note("Original-RAM und NVM prüfen …");d.finalRam=await snap();d.finalNvm=await nvm();d.finalStatus=await io.read(0x36);d.finalHw=await io.read(0x34);await guard();if(!eq(ram,d.finalRam)||!eq(words,d.finalNvm))throw Error("Original-RAM oder NVM weicht ab.");
      r.restored=true;note("Original-RAM und NVM vollständig bestätigt.");
-     if(optimized&&(impedanceDiagFault(d.finalHw,baselinePins)||(d.finalStatus&0x81))){error="Hardwarezustand nach Rückprüfung nicht bestätigt.";d.benchError=error;d.firstFault??={phase:"Abschliessende Rückprüfung",hw:d.finalHw,status:d.finalStatus,bridgeSupplyEvent:!!(d.finalStatus&0x80)};}
+     if((optimized||electricalProbe)&&(impedanceDiagFault(d.finalHw,baselinePins)||(d.finalStatus&0x81))){error="Hardwarezustand nach Rückprüfung nicht bestätigt.";d.benchError=error;d.firstFault??={phase:"Abschliessende Rückprüfung",hw:d.finalHw,status:d.finalStatus,bridgeSupplyEvent:!!(d.finalStatus&0x80)};}
     }catch(e){
      r.restored=false;d.restoreError=e.message;
      try{await guard();await io.restart();await guard();await io.grant();if(!eq(ram,await snap())||!eq(words,await nvm()))throw Error("Kaltstart-Rückprüfung weicht ab.");phase="Original nach Kaltstart";await fault();await io.fresh();await fault();r.restored=true;}
