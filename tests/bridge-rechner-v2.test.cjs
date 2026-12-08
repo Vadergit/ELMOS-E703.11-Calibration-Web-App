@@ -544,6 +544,7 @@ async function test(V){
  f51.io.write=async(a,w)=>{if(a===0x22){idle51=w===0x7bba;return write51(a,w);}check(idle51&&[auth51.o[a],auth51.p[a]].includes(w),"debug exact RAM only");f51.writes.push([a,w]);f51.mem.set(a,w);};
  f51.io.freshEvidence=async()=>{const w=f51.mem.get(30),rpga=(f51.mem.get(26)>>4)&15,g1=[1,1.5,2,3][(w>>2)&3],g2=[1,2,3,5][(w>>4)&3];return {value:(w&3)===2?Math.round((rpga===8?-9871:-7341)*g1*g2):2000,status:4};};
  f51.io.fresh=async()=>(await f51.io.freshEvidence()).value;
+ f51.io.freshPressure=async()=>{const w=f51.mem.get(28);return w&0x2000?0:w&0x1000?-1000:1000;};
  const out51=await V.diagnosticSuite((measure,progress,options)=>V.analyze(f51.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true}),AReal,{identity:()=>({...ident,uid:"002001004044",bridgeReady:true}),comparisonMode:true,impedanceOnly:true,debug:true,fastFinalize:true,singlePass:true});
  const d51=out51.debugMatrix,stage51=out51.stages.find(x=>x.id==="bridge-comparison");
  check(out51.status==="completed"&&out51.mode==="current-debug"&&d51.totalCombinations===768&&d51.sameSupplyGroupCandidates===32&&stage51.result.diagnostic.matrixRows.length===32,"full debug inventory "+JSON.stringify(out51.finalCheck));
@@ -555,6 +556,15 @@ async function test(V){
  check(empty51.totalCombinations===768&&empty51.validProfiles===0&&empty51.modelOhm===null,"failed preflight still reports model inventory without fictitious measurements");
  const trim51=V.debugMatrixReport(AReal,{diagnostic:{afe0:3200}}, {diagnostic:{afe0:3200,g01:55284,g2off:10752,factoryTrimMatches:true,matrixRows:[{...field49[0],g1:2,median:-19742,profile:{...field49[0].profile,30:0x114a},actualStart:{...field49[0].profile,30:0x114a},actualEnd:{...field49[0].profile,30:0x114a},samples:field49[0].samples.map(z=>({...z,adc:z.adc*2}))}]}});
  check(trim51.factoryComparisons.length===1&&trim51.factoryComparisons[0].appliedToResult===false,"factory trim only diagnostic");
- return "Beta 51 full safe debug matrix and regression passed";
+ check(out51.electricalDebug.rows.some(r=>r.id==="sip-sin-swap"&&r.status==="OK")&&out51.electricalDebug.zeroAdcS===0,"electrical debug runs documented SIP/SIN and zero profiles");
+ check(out51.electricalDebug.matrixComparators.length===4&&!out51.electricalDebug.absoluteSvddAvailable&&!out51.electricalDebug.absoluteSipSinVoltageAvailable,"relative comparator coverage only");
+ check(out51.electricalDebug.skipped.some(r=>r.id==="weak-pulldown-toggle"),"out of range current prevents weak sink change");
+ const pin52=V.decodeBridgeComparators(0x42,0x180);
+ check(pin52.sin.belowLow&&pin52.sip.aboveFiltered&&pin52.bridgeEvent&&pin52.supplyFailure&&!pin52.absoluteVoltageAvailable,"individual comparator bits decoded");
+ const orig52={4:0x1216,26:0xc80,28:0x800,30:0x1154},unity52={4:0x121a,26:0xc80,28:0x800,30:0x1142};
+ const profiles52=V.electricalProfiles(orig52,unity52,1000,true);
+ check(profiles52.length===8&&profiles52.every(p=>(p.profile[26]&~0x100)===orig52[26])&&profiles52.find(p=>p.id==="weak-pulldown-toggle").profile[26]===0xd80,"only weak diagnostic bit can differ");
+ check(!V.electricalProfiles(orig52,unity52,9000,true).length,"pressure headroom mandatory");
+ return "Beta 52 electrical diagnostics and full regression passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
