@@ -1,0 +1,59 @@
+name: Publish verified ESP32 v0.41.9 Performance DEV
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-performance-v0419.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-performance-v0419
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: esp32-v0419-performance-test-only
+          run-id: 48164017630
+          github-token: ${{ github.token }}
+          path: build/verified-v0419
+      - name: Verify exact binaries and package
+        run: |
+          python3 - <<'PY'
+          import pathlib, hashlib, json
+          src=pathlib.Path('build/verified-v0419')
+          p='esp32c3_performance_v0419.ino'
+          m=(src/(p+'.merged.bin')).read_bytes()
+          files={'bootloader.bin':(src/(p+'.bootloader.bin')).read_bytes(),'partitions.bin':(src/(p+'.partitions.bin')).read_bytes(),'boot_app0.bin':m[0xe000:0x10000],'application.bin':(src/(p+'.bin')).read_bytes()}
+          offsets=[0,32768,57344,65536]
+          hashes=['e6397e68487ada6e81a273c4b24966418ef6cbf389bae7801363c97ddcbdaeb9','aaae2888c5a6a348004b5b436f47abb25ae32e72d9003902955a998eda723edd','f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0','d97f2213966b6c1972091b0086cb31fa2c327954a5e07b8ce24a5f64f1ccf45b']
+          for (name,data),offset,digest in zip(files.items(),offsets,hashes):
+              assert data and m[offset:offset+len(data)]==data and hashlib.sha256(data).hexdigest()==digest,name
+          assert b'v0.41.9 PERFORMANCE DEV' in files['application.bin']
+          manifest={'name':'ELMOS ESP32-C3 PERFORMANCE DEV','version':'0.41.9','r5_record_protocol':'crc16-final-v1','performance_protocol':'usb-ram-afe-v1','new_install_prompt_erase':False,'builds':[{'chipFamily':'ESP32-C3','parts':[{'path':k,'offset':o} for k,o in zip(files,offsets)]}]}
+          files['manifest.json']=(json.dumps(manifest,separators=(',',':'))+'\n').encode()
+          files['SHA256SUMS.txt']=''.join(f'{hashlib.sha256(v).hexdigest()}  {k}\n' for k,v in files.items()).encode()
+          dest=pathlib.Path('dev/performance/firmware/releases/esp32-c3/v0.41.9-performance-dev')
+          dest.mkdir(parents=True,exist_ok=True)
+          for k,v in files.items(): (dest/k).write_bytes(v)
+          PY
+          (cd dev/performance/firmware/releases/esp32-c3/v0.41.9-performance-dev && sha256sum -c SHA256SUMS.txt)
+      - name: Publish only isolated DEV package
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dev/performance/firmware/releases/esp32-c3/v0.41.9-performance-dev
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "release(dev): verified ESP32-C3 v0.41.9 performance firmware"
+          for i in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
