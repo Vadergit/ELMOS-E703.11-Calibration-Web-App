@@ -9342,7 +9342,7 @@ function createR5RecordVerifier(){
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
   return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
- async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false,impedanceOnly=false}={}){
+ async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false,impedanceOnly=false,optimized=false,onOriginal=null}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
   // SSP3's existing I2C frames are non-CRC. Inspect the cached boot
@@ -9418,15 +9418,15 @@ function createR5RecordVerifier(){
     if(first!==second||!bridgeV2Transport(first).read||await readCalibrationUid()!==uid)throw Error('SSP3-I²C: Registertransport oder Sensoridentität nicht bestätigt. Keine RAM-Freigabe.');
    }
    grantAttempted=true;await ramGrant();
-   const statusReadRecovery=[];let supplyEventAcknowledged=false;
+   const statusReadRecovery=[];let supplyEventAcknowledged=0;
    const localRead=async a=>{guard();return bench&&st.iface==="plc"?ELMOS_BRIDGE_V2.diagnosticStatusRead(readReg,a,{guard,pause:sleep,events:statusReadRecovery,identityCheck:async()=>{if(await readCalibrationUid()!==uid)throw Error("V2: UID nach Lese-Timeout nicht bestätigt.");}}):readReg(a);};
    const io={
     statusReadRecovery,uid:async()=>{guard();return readCalibrationUid();},read:localRead,
     acknowledgeSupplyEvent:async()=>{
-     guard();if(!bench||!matrix||authorization||supplyEventAcknowledged||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: STATUS-Quittierung nicht freigegeben.');
+     guard();if(!bench||!matrix||authorization||supplyEventAcknowledged>=(optimized&&fastComparison&&!afeDiagnostic&&!pressureIsolation&&!exhaustive&&expectedOhm===null?2:1)||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: STATUS-Quittierung nicht freigegeben.');
      const hw=await localRead(0x34),flags=await localRead(0x36);guard();
      if((hw&0xc0aa)||(flags&1)||!(flags&0x80))throw Error('V2: kein sicher quittierbares Brückenversorgungsereignis.');
-     supplyEventAcknowledged=true;bridgeV2Expected={a:0x36,w:0x0080};
+     supplyEventAcknowledged++;bridgeV2Expected={a:0x36,w:0x0080};
      try{await maintWrite(0x36,0x0080);}finally{bridgeV2Expected=null;}
     },
     nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
@@ -9467,7 +9467,7 @@ function createR5RecordVerifier(){
     unconfirmed:async m=>{failed=true;logging(m);}
    };
    const startGate=bridgeV2StartGate();
-   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,pressureIsolation,exhaustive,fastComparison,impedanceOnly,progress});
+   return await ELMOS_BRIDGE_V2.analyze(io,CAL,ELMOS_TEMPERATURE_AFE,{measure,allowRestart:startGate.ready,startGate,expectedOhm,verified,tolerance,iface:st.iface,psscRecovery:st.psscRamRecovery===true,readOnly:true,bench,matrix,afeDiagnostic,pressureIsolation,exhaustive,fastComparison,impedanceOnly,optimized,onOriginal,progress});
   }finally{
    try{if(current()&&grantAttempted)await ramLock();}finally{
     bridgeV2Expected=null;st.ramWriteScope=null;st.calTask=false;st.writing=false;
@@ -9476,7 +9476,7 @@ function createR5RecordVerifier(){
    }
   }
  }
- if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run,()=>({uid:st.uid?.hex,port:st.port,session:st.sessionIndex,iface:st.iface,digitalReference:st.iface==='i2c'?ELMOS_NVM_RECON.resolveDigitalRange(hasCurrentNvmBackup()?st.nvmBackup:null,st.uid?.hex,lsGet,getActiveDSPRange()?.limit??activeStandardReference()?.limit):null}),async()=>{
+ if(typeof ELMOS_BRIDGE_V2!=='undefined')ELMOS_BRIDGE_V2.mount(bridgeV2Run,()=>({uid:st.uid?.hex,port:st.port,session:st.sessionIndex,iface:st.iface,bridgeReady:bridgeV2StartGate().ready,digitalReference:st.iface==='i2c'?ELMOS_NVM_RECON.resolveDigitalRange(hasCurrentNvmBackup()?st.nvmBackup:null,st.uid?.hex,lsGet,getActiveDSPRange()?.limit??activeStandardReference()?.limit):null}),async()=>{
    if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
    if(!hasCurrentNvmBackup())throw Error('Aktuelles Sensor-NVM nicht bestätigt.');
    expert.refreshEEPROMViewer();renderDSPLive();
