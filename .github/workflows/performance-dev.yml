@@ -1,0 +1,57 @@
+name: Performance DEV verification
+on:
+  push:
+    paths:
+      - 'dev/performance/**'
+      - '.github/workflows/performance-dev.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-and-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and performance regressions
+        run: |
+          node --check dev/performance/app.js
+          node --check dev/performance/expert.js
+          node --check dev/performance/performance-core.js
+          node --test dev/performance/tests/performance-core.test.js dev/performance/tests/performance-integration.test.cjs
+      - name: Browser demo smoke test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 >/tmp/performance-server.log 2>&1 &
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          const browser=await chromium.launch({headless:true});
+          try {
+            const page=await browser.newPage();
+            const errors=[];page.on('pageerror',e=>errors.push(e.message));
+            await page.goto('http://127.0.0.1:8765/dev/performance/?demo=1',{waitUntil:'load'});
+            await page.waitForFunction(()=>window.ELMOS_PERFORMANCE?.snapshot().uid&&window.ELMOS_GUIDED_API,undefined,{timeout:45000});
+            const p=await page.evaluate(()=>window.ELMOS_PERFORMANCE.snapshot());
+            if(p.version!=='0.7.470-perf.2'||!p.commands||errors.length)throw Error(JSON.stringify({p,errors}));
+            console.log(JSON.stringify(p));
+          } finally {await browser.close();}
+          JS
+  firmware-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Build isolated ESP32 performance firmware
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "NimBLE-Arduino@2.6.0"
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app --libraries firmware/libraries --output-dir build/performance dev/performance/firmware/esp32c3_performance_v0419
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-v0419-performance-test-only
+          path: build/performance/
+          if-no-files-found: error
