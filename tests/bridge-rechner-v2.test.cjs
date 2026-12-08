@@ -429,13 +429,32 @@ async function test(V){
  check(v43.ok&&n43.ok&&v43.settings.dspMin===shared43.min&&v43.settings.dspMax===shared43.max&&Math.abs(v43.rows[0].span-n43.rows[0].span)<1e-9,"V2 and normal calculation use same endpoints");
  const view44=V.resultOverview({...raw40,bridgeReconstruction:v43});
  check(view44.bridge.length===4&&view44.bridge.map(x=>x[0]).join(",")==="Nullpunkt,Signalhub,TK0,TKE","compact four bridge metrics");
- check(view44.resistance[0]==="Brückenwiderstand"&&Math.abs(view44.resistance[1]-11.89977*0.95916)<.001&&view44.resistanceWarning.includes("eingeschränkt"),"raw resistance warning preserved");
+ check(view44.resistance[0]==="Brückenwiderstand"&&Math.abs(view44.resistance[1]-11.89977)<.001&&view44.resistanceWarning.includes("eingeschränkt"),"raw resistance warning preserved");
  check(raw40.diagnosticResistance.empiricalFallback.factor===0.95916&&Math.abs(raw40.diagnosticResistance.empiricalFallback.correctedOhm-raw40.diagnosticResistance.ohm*0.95916)<1e-8&&!raw40.diagnosticResistance.empiricalFallback.absoluteVerified&&!raw40.diagnosticResistance.empiricalFallback.usedForHardware,"separate fallback factor; raw estimate unchanged");
  check(Math.abs(10332*raw40.diagnosticResistance.empiricalFallback.factor-9910)<0.1,"field raw reference 9.910 kOhm");
- check(view44.resistance[3].includes("ausserhalb")&&view44.resistance[3].includes("korrigierte"),"corrected estimate retains range warning");
+ check(view44.resistance[3].includes("ausserhalb")&&view44.resistance[3].includes("Rohschätzung"),"uncorrected estimate retains range warning");
  const corrected44=V.resultOverview(out36);
- check(corrected44.resistance[1]===out36.experimentalComparison.experimentalOhm/1000&&!corrected44.resistanceWarning,"existing corrected comparison unchanged");
+ check(corrected44.resistance[1]===out36.diagnosticResistance.ohm/1000&&!corrected44.resistanceWarning,"historical empirical comparison not displayed as resistance");
  check(V.resultOverview({}).resistance[1]===null,"missing estimate remains missing");
- return "Beta 45 regression and original supply event handling passed";
+ // Beta 46: reproduce the factory-blank field NVM and input flags from UID 002001004044.
+ const fixture46=[16452,256,991,57088,3,513,62971,59889,31,30720,31648,55284,10752,4019,667,47616,4628,27654,24576,2463,4111,0,2176,0,18592,11862,1204,3200,0,4436,1,0,4096,...Array(18).fill(0),3917,48270,64596,...Array(9).fill(0),27965];
+ check(realCal.uncalibratedPressureBlank(fixture46),"field NVM recognized as CRC-verified pressure blank");
+ const d46={diag:0x0c3b,pressureBlank:true};
+ check(V.impedanceDiagPolicy(d46,true).allowed&&V.impedanceDiagPolicy(d46,true).baselinePins===0x2a,"existing factory input flags isolated");
+ check(!V.impedanceDiagPolicy({...d46,pressureBlank:false},true).allowed&&!V.impedanceDiagPolicy(d46,false).allowed,"no relaxed guard outside factory current path");
+ check(!V.impedanceDiagPolicy({...d46,diag:0x8c3b},true).allowed&&!V.impedanceDiagPolicy({...d46,diag:0x4c3b},true).allowed,"supply and NVM faults remain blocking");
+ check(V.impedanceDiagFault(0x00aa,0x2a)&&!V.impedanceDiagFault(0x0c3b,0x2a),"new filtered input faults abort");
+ const make46=()=>{
+  const mem=new Map(V.map.map(([a,i])=>[a,fixture46[i]]));mem.set(4,4630);mem.set(6,27653);mem.set(14,1);mem.set(28,2048);
+  const initial=[...mem];let idle=false,auth=null,writes=[];
+  const adc=()=>{const w=mem.get(30),g1=[1,1.5,2,3][(w>>2)&3],g2=[1,2,3,5][(w>>4)&3];return (w&3)===2?Math.round(0.1*32768*g1*g2):2000;};
+  return {initial,mem,writes,io:{uid:async()=>"002001004044",nvm:async a=>fixture46[a/2],read:async a=>a===0x36||a===0x32?(idle?1:0xc11e):a===0x34?0x0c3b:a===0x26?2000:mem.get(a)??0,grant:async()=>{},authorize:async(o,p)=>{check([4,26,30].every(a=>mem.get(a)===o[a])&&p[26]===3200,"factory blank RPGA and SVDD preserved");auth={o,p};},write:async(a,w)=>{writes.push([a,w]);if(a===0x22){idle=w===0x7bba;return;}check(idle&&[auth.o[a],auth.p[a]].includes(w),"factory blank authorized RAM only");mem.set(a,w);},fresh:async()=>adc(),freshEvidence:async()=>({value:adc(),status:4}),pause:async()=>{},restart:async()=>{throw Error("unexpected restart");},unconfirmed:async()=>{}}};
+ };
+ const f46=make46(),calls46=[];
+ const report46=await V.diagnosticSuite(async(measure,progress,options)=>{calls46.push(measure);return V.analyze(f46.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true});},AReal,{identity:()=>({...ident,uid:"002001004044"}),comparisonMode:true,impedanceOnly:true,reconstruct:()=>{throw Error("impedance-only must not reconstruct");}});
+ check(calls46.join(",")==="false,true,false"&&report46.bridgeReconstruction===undefined,"standalone impedance does not call reconstruction");
+ check(report46.status==="completed"&&report46.diagnosticResistance?.profileCount>=2&&report46.diagnosticResistance.pinWarnings===0x2a&&report46.diagnosticResistance.absoluteVerified===false,"factory blank yields diagnostic estimate: "+JSON.stringify(report46.finalCheck));
+ check(report46.finalCheck.nvmIdentical&&report46.finalCheck.ramIdentical&&JSON.stringify([...f46.mem])===JSON.stringify(f46.initial)&&f46.writes.every(([a,w])=>[0x22,4,26,30].includes(a)&&(a!==26||w===3200)),"factory blank original RAM/NVM and supply preserved");
+ return "Beta 46 regression and original supply event handling passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
