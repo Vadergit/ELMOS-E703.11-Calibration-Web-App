@@ -9343,6 +9343,24 @@ function createR5RecordVerifier(){
   const r5=st.bridgeR5Access,r5Handoff=st.iface==="plc"&&st.psscRamRecovery===true&&st.plcAddressVerified===true&&!!r5&&r5.port===st.port&&r5.session===st.sessionIndex&&r5.address===st.plcAddress;
   return {...gate,r5Handoff,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
+ async function readBridgeCalculationRam(){
+  if(!st.port||!st.chip||!st.uid?.hex||st.mode!=='usb'||st.closing||st.sensorLost)throw Error('Verbundener Sensor erforderlich.');
+  if(newCalibrationBlocker()||st.calCapturePending||st.calTask||st.writing||st.nvmWorking)throw Error('Ein anderer Sensorvorgang läuft.');
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,resume=st.live&&!st.manualLivePause;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
+  const guard=()=>{if(!current())throw Error('Sensor oder Sitzung gewechselt.');};
+  st.calTask=true;stopLive();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   guard();if(await readCalibrationUid(readReg,true)!==uid)throw Error('Sensor-UID nicht bestätigt.');
+   const addresses=ELMOS_NVM_RECON.ramCalculationAddresses;
+   const values=await readRegisterList(addresses);guard();
+   if(values.length!==addresses.length||values.some(w=>!Number.isInteger(w)||w<0||w>65535))throw Error('RAM-Rücklesung unvollständig.');
+   if(await readCalibrationUid(readReg,true)!==uid)throw Error('Sensor-UID nach RAM-Lesung geändert.');
+   guard();logging('Brückenrechner: '+addresses.length+' RAM-Wörter gelesen, kein NVM-Zugriff.');
+   return {uid,registers:Object.fromEntries(addresses.map((addr,i)=>[addr,values[i]]))};
+  }finally{st.calTask=false;renderStatus();if(resume&&current())startLive();}
+ }
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false,impedanceOnly=false,optimized=false,electricalProbe=false,onOriginal=null}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
@@ -9422,7 +9440,8 @@ function createR5RecordVerifier(){
    const statusReadRecovery=[];let supplyEventAcknowledged=0;
    const localRead=async a=>{guard();return bench&&st.iface==="plc"?ELMOS_BRIDGE_V2.diagnosticStatusRead(readReg,a,{guard,pause:sleep,events:statusReadRecovery,identityCheck:async()=>{if(await readCalibrationUid()!==uid)throw Error("V2: UID nach Lese-Timeout nicht bestätigt.");}}):readReg(a);};
    const io={
-    statusReadRecovery,uid:async()=>{guard();return readCalibrationUid();},read:localRead,
+    statusReadRecovery,uid:async()=>{guard();return readCalibrationUid(readReg,true);},read:localRead,
+    readRegisters:async addresses=>{guard();const words=await readRegisterList(addresses);guard();return words;},
     acknowledgeSupplyEvent:async()=>{
      guard();if(!bench||!matrix||authorization||supplyEventAcknowledged>=(optimized&&fastComparison&&!afeDiagnostic&&!pressureIsolation&&!exhaustive&&expectedOhm===null?2:1)||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: STATUS-Quittierung nicht freigegeben.');
      const hw=await localRead(0x34),flags=await localRead(0x36);guard();
@@ -9490,7 +9509,7 @@ function createR5RecordVerifier(){
    if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
    if(!hasCurrentNvmBackup())throw Error('Aktuelles Sensor-NVM nicht bestätigt.');
    expert.refreshEEPROMViewer();renderDSPLive();
-  });
+  },readBridgeCalculationRam);
  window.addEventListener('elmos-digital-range-change',()=>renderDSPLive());
 
  document.addEventListener('click',async event=>{
