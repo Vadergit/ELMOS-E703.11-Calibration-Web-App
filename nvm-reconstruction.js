@@ -233,9 +233,9 @@ function chooseDisplayReference(profile,standard){
   if(state.preferred==='ram'){
    const words=ramModelWords(state.ram?.registers);
    if(words&&state.connected&&state.ram.uid===state.sensorContext?.uid&&state.ram.token===state.sensorContext?.token)return {kind:'ram',words};
-   if(state.connected)return {kind:'none',words:null};
+   return !state.connected&&validWords(state.offline)?{kind:'file',words:state.offline}:{kind:'none',words:null};
   }
-  return chooseSource(state.live,state.offline,state.preferred);
+  return chooseSource(state.connected?state.live:null,state.offline,state.preferred);
  }
  function calculateRam(registers,opts={}){
   const words=ramModelWords(registers);
@@ -1110,7 +1110,7 @@ function chooseDisplayReference(profile,standard){
   const changed=previous?.token!==context?.token||previous?.uid!==context?.uid;
   const busyChanged=s.busy!==!!context?.busy,connectedChanged=s.connected!==!!context?.uid;
   s.sensorContext=context;s.connected=!!context?.uid;s.busy=!!context?.busy;
-  if(changed){s.ram=null;s.ramDigital=null;if(s.preferred==='ram'){s.readNotice='';s.readError=false;s.reading=false;}}
+  if(changed){s.ram=null;s.ramDigital=null;if(s.liveMeta?.uid!==context?.uid||!context?.uid){s.live=null;s.liveMeta=null;}if(s.preferred==='ram'){s.readNotice='';s.readError=false;s.reading=false;}}
   if(changed||busyChanged||connectedChanged)draw(root);
  }
  function beginRamRead(root){
@@ -1120,7 +1120,7 @@ function chooseDisplayReference(profile,standard){
  function setRamSnapshot(root,snapshot){
   const s=root?._nvmState;
   if(!s||!ramModelWords(snapshot?.registers)||snapshot.uid!==s.sensorContext?.uid||snapshot.token!==s.sensorContext?.token)return false;
-  s.ram={...snapshot,registers:{...snapshot.registers}};s.preferred='ram';s.readNotice='RAM geladen · kein NVM-Zugriff.';s.readError=false;s.reading=false;draw(root);return true;
+  s.ram={...snapshot,registers:{...snapshot.registers}};s.readNotice='RAM geladen · kein NVM-Zugriff.';s.readError=false;s.reading=false;draw(root);return true;
  }
  function setReadFeedback(root,message='',options={}){
   if(!root?._nvmState)return;
