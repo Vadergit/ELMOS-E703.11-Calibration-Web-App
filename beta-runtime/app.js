@@ -7500,6 +7500,14 @@ if(typeof document!=='undefined') (function UI(){
      try{await maintWrite(0x36,0x0080);}finally{bridgeV2Expected=null;}
     },
     nvm:async a=>{guard();return nvmReadWord(a);},grant:async()=>{guard();await ramGrant();},
+    prepareSnapshotRetry:async kind=>{
+     const ready=()=>current()&&st.readerAlive&&st.programmerConfirmed&&!st.sensorLost&&!st.responseWait&&st.iface==='plc'&&st.ramWriteScope==='bridge-v2'&&st.calTask&&st.writing;
+     if(!ready())throw Error('V2: Lesewiederholung nicht freigegeben.');
+     // Drain a potentially late response before CRC-checked identity probes.
+     await sleep(150);if(!ready()||await readCalibrationUid()!==uid||!ready())throw Error('V2: UID oder Sitzung nach Lesetimeout nicht bestätigt.');
+     if(kind==='NVM')await nvmWaitIdle(1200,15,25,localRead);
+     if(!ready()||await readCalibrationUid()!==uid||!ready())throw Error('V2: Lesewiederholung abgebrochen – Sensorzustand geändert.');
+    },
     authorize:async(original,target,diagnosticProof=null)=>{
      guard();if(!bench||(!matrix&&authorization)||!bridgeV2StartGate().ready||await readCalibrationUid()!==uid)throw Error('V2: Prüfplatzfreigabe fehlt.');
      const current0=await readReg(26),current2=await readReg(30),cfg=await readReg(4),current1=afeDiagnostic?await readReg(28):null;
