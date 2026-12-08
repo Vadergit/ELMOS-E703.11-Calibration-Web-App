@@ -10,6 +10,7 @@ const ELMOS_GUIDED_PLAN=(()=>{
   temperature:{label:'Mit Temperatur',pCount:2,tCount:3,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true},
    tk0:{label:'TK0 · 3 Punkte',pCount:2,tCount:2,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true,fitMode:'tk0',temperatures:[25,75]},
    tke:{label:'TK0 + TKE · 4 Punkte',pCount:2,tCount:2,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true,fitMode:'full',temperatures:[25,75]},
+   fixedTke:{label:'Typischer TK E · 3 Punkte',pCount:2,tCount:2,pmin:0,pmax:100,unit:'%',complex:false,tempComp:true,fitMode:'fixed-tke',temperatures:[25,75]},
   custom:{label:'Individuell',pCount:3,tCount:2,pmin:0,pmax:100,unit:'%',complex:true,tempComp:true}
  });
  // Reference zero is distinct from 0 % FS, even when the reference unit is percent.
