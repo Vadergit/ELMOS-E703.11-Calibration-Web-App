@@ -491,6 +491,35 @@ async function test(V){
   const ok=await V.qualifyOriginalSupply(io,async()=>{},record,0,true);
   check(scenario==="transient"?ok&&acks===2:!ok&&acks===(scenario==="hardware"?1:2),"bounded retry: "+scenario);
  }
- return "Beta 48 regression and original supply event handling passed";
+ // Beta 49: actual field ADC medians from UID 002001004044, Beta 48.
+ const field49=V.matrixProfiles(AReal,3200,4436,4630,null).filter(p=>p.g1===1&&p.g2===1).map((p,i)=>{
+  const adc=i===0?-9871:-7341;
+  return {...p,status:"OK",median:adc,spread:2,actualStart:{...p.profile},actualEnd:{...p.profile},samples:[adc+1,adc,adc-1,adc,adc+1,adc].map(value=>({adc:value,tc:2000,freshStatus:4}))};
+ });
+ check(field49.length===2&&!V.fastComparisonReady(AReal,field49)&&V.fastDiagnosticReady(AReal,field49),"field 10k diagnostic short stop");
+ const summary49=V.matrixResult(AReal,field49,{diagnosticEarlyStop:true});
+ check(!summary49.measurement&&summary49.diagnosticEstimate.profileCount===2&&!summary49.diagnosticEstimate.plausible&&Math.abs(summary49.diagnosticEstimate.resistanceOhm-10325.80513)<.1,"two field profiles remain diagnostic, no correction");
+ check(!V.fastDiagnosticReady(AReal,field49.slice(0,1)),"single profile not enough");
+ check(!V.fastDiagnosticReady(AReal,field49,{firstFault:{hw:0x8000}}),"fault disallows diagnostic stop");
+ check(!V.fastDiagnosticReady(AReal,field49,{impedanceDiagPolicy:{baselinePins:2}}),"input warning disallows diagnostic short stop");
+ check(!V.fastDiagnosticReady(AReal,[field49[0],{...field49[1],actualEnd:{...field49[1].actualEnd,30:0}}]),"mismatching readback blocks early stop");
+ check(!V.fastDiagnosticReady(AReal,[field49[0],{...field49[1],samples:field49[1].samples.map(x=>({...x,freshStatus:0}))}]),"stale ADC blocks early stop");
+ check(!V.fastDiagnosticReady(AReal,[field49[0],{...field49[1],median:-9000,samples:field49[1].samples.map(x=>({...x,adc:-9000}))}]),"inconsistent or deep out of range does not stop");
+ const f49=make46();let pressure49=0,reads49=0;
+ const read49=f49.io.read,nvm49=f49.io.nvm;
+ f49.io.read=async a=>a===0x34?0x0c00:read49(a);
+ f49.io.nvm=async a=>{reads49++;return nvm49(a);};
+ f49.io.freshPressure=async()=>{pressure49++;return 0;};
+ f49.io.freshEvidence=async()=>{const w=f49.mem.get(30),rpga=(f49.mem.get(26)>>4)&15,g1=[1,1.5,2,3][(w>>2)&3],g2=[1,2,3,5][(w>>4)&3];return {value:(w&3)===2?Math.round((rpga===8?-9871:-7341)*g1*g2):2000,status:4};};
+ let auth49=null,idle49=false;
+ f49.io.authorize=async(o,p)=>{check([4,26,30].every(a=>f49.mem.get(a)===o[a])&&(p[26]&~16)===3200,"same supply group and original profile");auth49={o,p};};
+ const write49=f49.io.write;
+ f49.io.write=async(a,w)=>{if(a===0x22){idle49=w===0x7bba;return write49(a,w);}check(idle49&&[auth49.o[a],auth49.p[a]].includes(w),"exact authorized RAM");f49.writes.push([a,w]);f49.mem.set(a,w);};
+ f49.io.fresh=async()=>(await f49.io.freshEvidence()).value;
+ const report49=await V.diagnosticSuite((measure,progress,options)=>V.analyze(f49.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true}),AReal,{identity:()=>({...ident,uid:"002001004044",bridgeReady:true}),comparisonMode:true,fastFinalize:true,singlePass:true,optimized:true,reconstruct:()=>({ok:false,error:"Kein Druckabgleich"})});
+ const d49=report49.stages.find(x=>x.id==="bridge-comparison").result.diagnostic;
+ check(report49.status==="completed"&&report49.diagnosticResistance?.withinRecommended===false&&report49.diagnosticResistance.profileCount===2&&d49.fastComparison.executed===2&&d49.fastComparison.stopReason==="consistent-diagnostic-current-outside-range","real field diagnostic cycle shortened: "+JSON.stringify(report49.finalCheck));
+ check(reads49===128&&pressure49===0&&d49.matrixBaseline.length===1&&d49.fastComparison.pressureSamplesSkipped&&report49.finalCheck.nvmIdentical&&report49.finalCheck.ramIdentical,"blank combined mode skips unnecessary pressure, preserves full final proof");
+ return "Beta 49 regression and diagnostic early stop passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
