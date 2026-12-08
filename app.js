@@ -171,9 +171,10 @@ if(typeof document!=='undefined') (function UI(){
   if(!livePacing)liveIntervalMs=400;
  let liveSecondaryIndex=0,liveLoopGeneration=0,liveBleBatchFailedSession=null;
  const perf=window.ELMOS_PERF.create();
- let liveRenderQueued=false;
- function scheduleLiveRender(){if(liveRenderQueued)return;liveRenderQueued=true;const port=st.port,session=st.sessionIndex;requestAnimationFrame(()=>{liveRenderQueued=false;if(st.port===port&&st.sessionIndex===session&&!st.closing){renderStatus();draw();}});}
+ let liveRenderQueued=false,perfLastFullRender=0;
+ function scheduleLiveRender(){if(liveRenderQueued)return;liveRenderQueued=true;const port=st.port,session=st.sessionIndex,token=st.regs;requestAnimationFrame(()=>{liveRenderQueued=false;if(st.port!==port||st.sessionIndex!==session||st.regs!==token||st.closing||!st.chip)return;const now=Date.now();if(now-perfLastFullRender>=750){perfLastFullRender=now;renderStatus();}else renderDSPLive();draw();perfRender();});}
  const perfContext=()=>({port:st.port,session:st.sessionIndex,uid:st.uid?.hex,token:st.regs,valid:!!(st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost)});
+ const perfUsbFeature=(name,flag)=>!!st.port&&window.ELMOS_PERF.usbFeature(debugTrace.bridgeInfo?.capabilities,st.port.transport==='ble'?'ble':'usb',name,new URLSearchParams(location.search).get(flag)==='0');
  const perfVisible=id=>{const e=$(id);return !!(e&&!e.closest('[hidden]')&&e.getClientRects().length);};
  const perfView=()=>perfVisible('gwPage3')?'afe':perfVisible('gwPage4')||perfVisible('gwPage6')?'measure':currentStep===7||currentStep===10?'diagnostic':'home';
  let perfUiAt=0,perfUsbRamRejected=null,perfUsbAfeRejected=null;
@@ -1469,7 +1470,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  function updateDSP(raw,source){
   if(!Number.isInteger(raw)||raw<-32768||raw>32767)throw Error('Ungültiger DSP_S-Wert');
-  st.dsp={raw,source,time:Date.now()};st.dspError=null;renderDSPLive()
+  st.dsp={raw,source,time:Date.now()};st.dspError=null;if(st.live&&!st.calTask&&!st.writing)scheduleLiveRender();else renderDSPLive()
  }
   function pressureUnit(){const opt=$('calUnit').value;return opt==='custom'?($('calUnitOther').value.trim()||'Einheit'):opt}
  function pointName(which){return ($((which==='lo'?'pointLoName':'pointHiName')).value.trim()||('Messpunkt '+(which==='lo'?'1':'2')))}
@@ -2015,11 +2016,11 @@ if(typeof document!=='undefined') (function UI(){
  }
  // Read-only BLE batching during calibration preparation.
  function fastBleRamAvailable(archive=false){
-  return (newCalibrationBusy||archive||st.calTask||(st.afeWriteActive&&st.writing))&&(st.port?.transport==='ble'||(st.port?.transport!=='ble'&&perfUsbRamRejected!==st.sessionIndex&&new URLSearchParams(location.search).get('perfUsbRam')==='1'))&&st.chip&&!!st.uid?.hex&&st.readerAlive&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&!st.nvmWorking&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('RAM_READ_BATCH_V1');
+  return (newCalibrationBusy||archive||st.calTask||(st.afeWriteActive&&st.writing))&&(st.port?.transport==='ble'||(perfUsbFeature('RAM_READ_BATCH_USB_V1','perfUsbRam')&&perfUsbRamRejected!==st.sessionIndex))&&st.chip&&!!st.uid?.hex&&st.readerAlive&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&!st.nvmWorking&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&debugTrace.bridgeInfo?.capabilities?.includes('RAM_READ_BATCH_V1');
  }
  // Local fixed-length read-only AFE sequence, capability-gated to BLE.
  async function readLocalBleAfeSeries(){
-  if(!fastBleRamAvailable()||!st.calTask||st.measurementPeriod!==1||perfUsbAfeRejected===st.sessionIndex||!debugTrace.bridgeInfo?.capabilities?.includes('AFE_SAMPLE_SERIES_V1'))return null;
+  if(!fastBleRamAvailable()||!st.calTask||st.measurementPeriod!==1||perfUsbAfeRejected===st.sessionIndex||!debugTrace.bridgeInfo?.capabilities?.includes('AFE_SAMPLE_SERIES_V1')||(st.port?.transport!=='ble'&&!perfUsbFeature('AFE_SAMPLE_SERIES_USB_V1','perfUsbRam')))return null;
   const port=st.port,session=st.sessionIndex,uid=st.uid.hex,slave=st.plcAddress;
   const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.plcAddress===slave&&st.calTask&&fastBleRamAvailable();
   if(!current())throw Error('Auto-AFE: Sitzung geändert.');
@@ -2049,7 +2050,7 @@ if(typeof document!=='undefined') (function UI(){
   // Display cache only; never use it in calibration or write verification.
   if(displayOnly&&read===readReg&&addresses.length){
    const ctx=perfContext(),values=addresses.map(a=>perf.cached(ctx,a)),missing=addresses.filter((a,i)=>values[i]===undefined);
-   if(missing.length<addresses.length){perf.add('ramHits',addresses.length-missing.length);const fresh=missing.length?await readRegisterList(missing,read,archive,false):[];let j=0;return values.map(v=>v===undefined?fresh[j++]:v);}
+   if(missing.length<addresses.length){const epoch=perf.generation();const fresh=missing.length?await readRegisterList(missing,read,archive,false):[];const after=perfContext();if(!after.valid||after.port!==ctx.port||after.session!==ctx.session||after.uid!==ctx.uid||after.token!==ctx.token||perf.generation()!==epoch)throw Error('RAM-Anzeigecache ungültig geworden; bitte aktualisieren.');perf.add('ramHits',addresses.length-missing.length);let j=0;return values.map(v=>v===undefined?fresh[j++]:v);}
   }
   if(read!==readReg||!fastBleRamAvailable(archive)||addresses.length<2){
    const values=[];for(const addr of addresses)values.push(await read(addr));return values;
@@ -3238,7 +3239,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   const blocked=workflowGate(next);
   if(blocked){show('flowMsg',blocked,'warn');$('flowMsg').hidden=false;renderFlowState();return}
-  currentStep=next;document.title=next===10?'Sensorbrücken-Rechner · ELMOS E703.11':'ELMOS E703.11 – Kalibrierassistent';$('flowMsg').hidden=true;
+  cancelIdleProfile();currentStep=next;document.title=next===10?'Sensorbrücken-Rechner · ELMOS E703.11':'ELMOS E703.11 – Kalibrierassistent';$('flowMsg').hidden=true;
   document.querySelectorAll('.panel').forEach(x=>x.hidden=Number(x.dataset.panel)!==next);
   document.querySelectorAll('[data-step]').forEach(button=>{
    const active=Number(button.dataset.step)===next;
@@ -3873,7 +3874,7 @@ function createR5RecordVerifier(){
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500,beforeSend=null){const requestedPort=st.port,requestedSession=st.sessionIndex,queuedAt=performance.now();return serialize(async()=>{let trace=null,answer=null,traceError=null;const perfStart=performance.now();perf.add('commands');perf.add('queueMs',perfStart-queuedAt);try{if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort?.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');const espHandshake=initialEspHandshake(text,requestedPort);if(espHandshake)timeout=Math.max(timeout,40000);if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);const disarmRecovery=text==='NVM DISARM'&&st.nvmDisarmRecoveryPort===requestedPort&&st.nvmArmUnsafePort===requestedPort&&st.readerAlive&&nvmSessionBetaSupported();if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port&&!disarmRecovery)throw Error('NVM-Sperre nicht bestätigt. Nur gezielte DISARM-Wiederholung zulässig.');try{trace=sessionStart(text,queuedAt,timeout)}catch(_){}if(beforeSend)beforeSend();perf.command(text);if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!disarmRecovery&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={espHandshake:espHandshake?text:null,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));if(trace)trace.sent=true;await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;answer=ans;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans}catch(e){traceError=e;throw e}finally{perf.add('commandMs',performance.now()-perfStart);if(traceError)perf.add('failed');sessionFinish(trace,answer,traceError)}})}
+ async function exchange(text,timeout=2500,beforeSend=null){const requestedPort=st.port,requestedSession=st.sessionIndex,queuedAt=performance.now();return serialize(async()=>{let trace=null,answer=null,traceError=null;const perfStart=performance.now();perf.add('commands');perf.add('queueMs',perfStart-queuedAt);try{if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort?.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');const espHandshake=initialEspHandshake(text,requestedPort);if(espHandshake)timeout=Math.max(timeout,40000);if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);const disarmRecovery=text==='NVM DISARM'&&st.nvmDisarmRecoveryPort===requestedPort&&st.nvmArmUnsafePort===requestedPort&&st.readerAlive&&nvmSessionBetaSupported();if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port&&!disarmRecovery)throw Error('NVM-Sperre nicht bestätigt. Nur gezielte DISARM-Wiederholung zulässig.');try{trace=sessionStart(text,queuedAt,timeout)}catch(_){}if(beforeSend)beforeSend();perf.command(text);if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!disarmRecovery&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={espHandshake:espHandshake?text:null,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));if(trace)trace.sent=true;await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;answer=ans;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans}catch(e){traceError=e;throw e}finally{perf.add('commandMs',performance.now()-perfStart);if(traceError){perf.add('failed');perf.invalidate();}sessionFinish(trace,answer,traceError)}})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -4449,6 +4450,7 @@ function createR5RecordVerifier(){
  async function readReg(addr,timeoutMs=2500){
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,slave=st.plcAddress;
   try{return await readRegOnce(addr,timeoutMs)}catch(error){
+   perf.invalidate();
    if(!diagnosticReadRetryAllowed(port,session,uid,slave,error))throw error;
    // The app decides; only one repeat. Firmware never retries autonomously.
    const incident=sessionCaptureActive()?sessionCapture.record:null;
@@ -5485,7 +5487,7 @@ function createR5RecordVerifier(){
  // ADC readings, chip approvals or calibration results associated with it.
  function markSensorUnavailable(reason){
   if(!st.port||st.closing||!st.chip)return;
-  logging('Sensor-Kommunikation abgebrochen: '+reason);
+  perf.invalidate();cancelIdleProfile();logging('Sensor-Kommunikation abgebrochen: '+reason);
   st.sensorLost=true;st.chip=false;st.plcAddressVerified=false;st.calibrationPreflight=null;st.plcRecoveryMonitor=null;st.bridgeWarmAccess=null;
   archiveStopTelemetry();st.mode='usb';st.afe0=null;
   stopLive();
@@ -5558,7 +5560,7 @@ function createR5RecordVerifier(){
   st.liveUserIdProof=null;
   resetNvmUserId();clearNvmWriteFeedback();
   stabilityReconnectHold=false;
-  st.reinitRunning=true;st.ramRecoveryAttempted=false;st.ramRecoveryRetryable=false;
+  perf.invalidate();cancelIdleProfile();st.reinitRunning=true;st.ramRecoveryAttempted=false;st.ramRecoveryRetryable=false;
   st.psscRamRecovery=false;st.coldStartAfeRestored=false;st.calibrationPreflight=null;
   st.startupTrials=[];
   if(newCalibrationStart){st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;st.magicResult=null;st.ptcHardware=null;st.temperatureBaseline=null;st.nvmBackupProof=null;}
@@ -5647,15 +5649,15 @@ function createR5RecordVerifier(){
   }
  }
  let postConnectProfileTimer=null,postConnectProfileBusy=false,initialProfilePort=null;
- let profileGeneration=0;
- function cancelIdleProfile(){profileGeneration++;clearTimeout(postConnectProfileTimer);}
+ const optionalProfileLease=window.ELMOS_PERF.createOptionalLease();
+ function cancelIdleProfile(){optionalProfileLease.cancel();clearTimeout(postConnectProfileTimer);}
  document.addEventListener('pointerdown',cancelIdleProfile,true);document.addEventListener('keydown',cancelIdleProfile,true);
  function scheduleIdleProfile(){
-  cancelIdleProfile();const generation=profileGeneration,port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  cancelIdleProfile();const leaseCancelled=optionalProfileLease.begin(),port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
   if(!port||!uid||(!storedDisplayProfile(uid)&&!storedStandardReference(uid)))return;
   try{decodeSafeAFE(st.afe)}catch(_){return;}
   postConnectProfileTimer=setTimeout(async()=>{
-   const cancelled=()=>generation!==profileGeneration||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||currentStep!==0;
+   const cancelled=()=>leaseCancelled()||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||currentStep!==0||document.hidden;
    if(cancelled()||usbConnectBusy||newCalibrationBlocker()||st.calCapturePending||st.manualLivePause)return;
    const resume=st.live;stopLive();
    try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});if(cancelled()||newCalibrationBlocker())return;
@@ -5889,7 +5891,7 @@ function createR5RecordVerifier(){
    return false;
   }
   if(st.adapterKind==='bridge'&&port.transport!=='ble'&&st.responseWait&&st.readerAlive){cancelAutoReconnect();show('connMsg','Programmer führt noch einen Befehl aus. Erst dessen Abschluss abwarten; USB wird nicht vorzeitig geschlossen.','warn');return false;}
-  st.startupAbort=true;
+  perf.invalidate();cancelIdleProfile();st.startupAbort=true;
   st.closing=true;
   stopLive();
   show('connMsg',activeTransportLabel(port)+'-Verbindung wird getrennt …');
@@ -6112,16 +6114,16 @@ function createR5RecordVerifier(){
   try{
    if(channel===0){
     const t=P.sign16(await readSecondary(0x28));
-    if(st.adc){st.adc.t=t;renderStatus()}
+    if(st.adc){st.adc.t=t;scheduleLiveRender()}
    }else if(channel===1){
     const tc=P.sign16(await readSecondary(0x26));
-    if(st.adc){st.adc.tc=tc;renderStatus()}
+    if(st.adc){st.adc.tc=tc;scheduleLiveRender()}
    }else if(channel===2){
     updateDSP(P.sign16(await readSecondary(0x30)),'usb');
    }else if(channel===3){
     // DSP_T already includes the chip temperature calibration coefficients.
     st.dspT={raw:P.sign16(await readSecondary(0x2E)),time:Date.now()};
-    st.dspTError=null;renderStatus();
+    st.dspTError=null;scheduleLiveRender();
    }else if(channel===4&&!monitored){
     // Probe read-only temperature settings, one register per idle secondary
     // slot; never write or reconfigure the chip during live monitoring.
@@ -6216,7 +6218,7 @@ function createR5RecordVerifier(){
      const safeInterval=liveIntervalMs===250&&pacing>250?Math.max(interval,pacing):interval;
      lastLiveDelayMs=Math.round(safeInterval);st.timeout=setTimeout(loop,safeInterval);
     }
-    renderLiveOverview();perfRender();
+    if(successful===true&&st.live)scheduleLiveRender();else{renderLiveOverview();perfRender();}
    }
   })()
  }
@@ -6848,7 +6850,7 @@ function createR5RecordVerifier(){
    const usbBlock=read===readReg&&port.transport!=='ble'&&new URLSearchParams(location.search).get('perfUsbNvm')==='1'&&st.adapterKind==='bridge'&&st.iface==='plc'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.readerAlive&&st.programmerConfirmed&&st.plcAddressVerified&&!st.closing&&!st.sensorLost&&debugTrace.bridgeInfo?.capabilities?.includes('NVM_READ_BLOCK_USB_V1');
    if(usbBlock&&!reuseReadAccess){const locked=await exchange('NVM DISARM');if(!/^# NVM DISARMED\r?$/m.test(locked)||/^\s*!/m.test(locked))throw Error('USB-NVM-Block: Schreibsperre nicht bestätigt.');}
    const fastBle=!options?.labRead&&(fastBleNvmAvailable(read)||usbBlock)&&!!uid;
-   const assertBleScan=()=>{if((fastBle||port.transport==='ble')&&(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing||st.sensorLost||st.uid?.hex!==uid))throw Error('Programmer-Sitzung oder Sensor während NVM-Lesung geändert. NVM erneut vollständig lesen.');};
+   const assertBleScan=()=>{if(st.port!==port||st.sessionIndex!==session||!st.readerAlive||st.closing||st.sensorLost||st.uid?.hex!==uid)throw Error('Programmer-Sitzung oder Sensor während NVM-Lesung geändert. NVM erneut vollständig lesen.');};
    const readBlock=async(start,count)=>{
     assertBleScan();
     if(st.ramWriteScope!=='backup'||!st.calTask||!st.writing||st.nvmWorking||!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<1||count>8||start+count>64)throw Error('NVM-Blocklesung nicht freigegeben');
@@ -10652,6 +10654,7 @@ function createR5RecordVerifier(){
    }catch(e){logging('Schnellstart-Cache nicht bestätigt: '+e.message);throw e;}
    finally{st.ramWriteScope=null;st.calTask=wasTask;st.writing=wasWriting;}
    if(reuse){perf.add('nvmReuse');perf.add('nvmSavedWords',67);onPhase?.('Geprüftes Original-NVM wiederverwendet');}
+   else if(!current())throw Error('Sensorverbindung während Cache-Prüfung geändert.');
   }
   if(!reuse){
    st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
@@ -10662,7 +10665,7 @@ function createR5RecordVerifier(){
   // Working RAM mappings already used by calibration, boot, output and alarm paths.
   const pairs=[...CAL.PROFILE_REGS,[6,17],[8,18],[10,19],[12,20],[16,22],[0x6A,30],...CAL_REGS.map((a,i)=>[a,31+i]),...[0x9C,0x9E,0xA0,0xA2,0xA4,0xA6,0xA8,0xAA].map((a,i)=>[a,55+i])];
   onPhase?.('RAM mit Original-NVM vergleichen');
-  const addresses=pairs.map(([a])=>a),values=await readRegisterList(addresses),ram=Object.fromEntries(addresses.map((a,i)=>[a,values[i]]));
+  const addresses=[...new Set(pairs.map(([a])=>a))],values=await readRegisterList(addresses),ram=Object.fromEntries(addresses.map((a,i)=>[a,values[i]]));
   if(!current()||await readCalibrationUid()!==uid||!current()||st.nvmBackup!==words||!hasCurrentNvmBackup())throw Error('Sensor oder Original-NVM während Schnellstart geändert.');
   const bootMatches=(a,v)=>CAL.oneWireBootRegisterMatches(words,v,a,{startupAccess:true,psscRecovery:st.psscRamRecovery,r5Handoff:!!st.bridgeR5Access});
   if(!freshCalibrationRamMatches(words,ram,pairs,bootMatches,CAL.uncalibratedPressureBlank(words))){
