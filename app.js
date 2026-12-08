@@ -6780,7 +6780,25 @@ function createR5RecordVerifier(){
    if(!uid)throw Error('Chip-UID fehlt. Sensor neu initialisieren.');
    const actualUid=await readCalibrationUid(read);
    if(actualUid!==uid){identityChanged=true;throw Error('Sensorwechsel erkannt: bisher '+uid+', aktuell '+actualUid+'. Sensor neu initialisieren.');}
-   const before=await bootSnapshot(read);await ramGrant();granted=true;const words=[];
+   const before=await bootSnapshot(read);
+   // v0.41.6: PLC ACCESS may require a configured AFE even while raw PLC
+   // communication and permanent register access are valid. For a backup
+   // only, preserve the already established physical connection and baud.
+   const reuseReadAccess=st.adapterKind==='bridge'&&st.iface==='plc'&&
+    st.bridgeBoard==='ESP32-C3 SuperMini'&&port.transport!=='ble'&&
+    /\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&
+    st.readerAlive&&st.programmerConfirmed&&!st.closing&&!st.sensorLost&&
+    st.plcAddressVerified&&!!(before[6]&4)&&!!(before[10]&0x100)&&
+    P.plcAddressFromConfig(before[6],before[10])===st.plcAddress;
+   if(reuseReadAccess){
+    const locked=await exchange('NVM DISARM');
+    if(!/^# NVM DISARMED\r?$/m.test(locked)||/^\s*!/m.test(locked))throw Error('NVM-Lesevorbereitung: Schreibsperre nicht bestätigt.');
+    if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||await readCalibrationUid(read)!==uid){identityChanged=true;throw Error('NVM-Lesevorbereitung: Chip-UID geändert.');}
+    logging('NVM-Lesen: bestehende PLC-Verbindung und dauerhafter Registerzugriff bestätigt; kein PLC ACCESS, keine AFE-Änderung.');
+   }else{
+    try{await ramGrant();granted=true;}catch(error){throw Error('NVM-Lesevorbereitung / PLC-Zugriff: '+error.message);}
+   }
+   const words=[];
    // Block-read only with explicit capability and the fresh-start backup scope.
    // Older firmware and lab reads retain the existing word-by-word path.
    const fastBle=!options?.labRead&&fastBleNvmAvailable(read)&&!!uid;
