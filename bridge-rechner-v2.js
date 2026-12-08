@@ -848,7 +848,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    if(active&&blocked){skip(id,blocked);return null;}
    const item={id,label,status:"running",startedAt:now(),options,progress:[]};report.stages.push(item);emit(id,label);
    try{
-    const r=await run(measure,m=>{item.progress.push({at:now(),message:m});emit(id,label+" · "+m);},options);
+    const r=await run(measure,m=>{const originalStage=typeof options.onOriginal==="function"?report.stages.find(s=>s.id==="preflight"&&s.status==="running"):null;if(originalStage){originalStage.progress.push({at:now(),message:m});emit("preflight",originalStage.label+" · "+m);}else{item.progress.push({at:now(),message:m});emit(id,label+" · "+m);}},options);
     item.result=r??null;
     if(!r){item.status="aborted";blocked="Teiltest abgebrochen.";return null;}
     if(r.uid!==initial.uid||!same()){item.status="error";blocked="Sensor-UID oder Sitzung gewechselt.";item.reason=blocked;return r;}
@@ -901,6 +901,8 @@ const ELMOS_BRIDGE_V2=(()=>{
      preItem.result=pre;preItem.finishedAt=now();preItem.status=pre.restored===true?"completed":"unconfirmed";
      handleOriginal(pre);
      if(blocked||pre.restored!==true)throw Error(blocked||"Originalzustand nicht bestätigt.");
+     const activeStage=report.stages.find(s=>s.id==="bridge-comparison");if(activeStage)activeStage.measurementStartedAt=now();
+     emit("bridge-comparison","2/3 Brückenstrom messen · kurze TPGA-Matrix");
     };
     await phase("bridge-comparison","2/3 Brückenstrom messen · kurze TPGA-Matrix",true,{...bench,afeDiagnostic:false,exhaustive:false,pressureIsolation:false,fastComparison:true,impedanceOnly,optimized,freshStart:false,onOriginal},true);
     if(!before){preItem.status="error";preItem.finishedAt=now();preItem.reason=blocked||"Originalzustand nicht bestätigt.";blocked=preItem.reason;}
@@ -993,7 +995,7 @@ const ELMOS_BRIDGE_V2=(()=>{
    if(!window.confirm("Brücke ausmessen? Nur am Prüfplatz: Analogausgang vorübergehend ungültig. Originalprofil wird wiederhergestellt und geprüft. Kein NVM-Schreiben."))return;
    busy=true;start.disabled=true;if(impedance)impedance.disabled=true;download.disabled=true;close.disabled=true;rangeBox.disabled=true;report=null;result.replaceChildren();const activeButton=impedanceOnly&&impedance?impedance:start;const oldLabel=activeButton.textContent;activeButton.textContent="Messung läuft …";setProgress(true,impedanceOnly?"Brückenimpedanz wird ermittelt …":"Brückenkennwerte werden berechnet …");
    try{
-    report=await diagnosticSuite(run,ELMOS_TEMPERATURE_AFE,{identity,comparisonMode:true,impedanceOnly,fastFinalize:true,singlePass:true,optimized:true,reconstruct:pre=>reconstructBridge(pre,ELMOS_NVM_RECON,{digitalRange,state:$("nvmReconstruction")?._nvmState,readLocal:k=>{try{return localStorage.getItem(k)}catch{return null}}}),onReconstruction:r=>{renderReconstruction(r);setProgress(true,"Brückenimpedanz wird ermittelt … bitte warten.");},progress:(m,stage)=>{status.textContent=m;if(stage==="postflight"||stage==="bridge-comparison"&&m.includes("Original-RAM und NVM prüfen"))setProgress(true,"Originalkonfiguration wird abschliessend geprüft … bitte warten.");else if(stage==="bridge-comparison")setProgress(true,m);}});
+    report=await diagnosticSuite(run,ELMOS_TEMPERATURE_AFE,{identity,comparisonMode:true,impedanceOnly,fastFinalize:true,singlePass:true,optimized:true,reconstruct:pre=>reconstructBridge(pre,ELMOS_NVM_RECON,{digitalRange,state:$("nvmReconstruction")?._nvmState,readLocal:k=>{try{return localStorage.getItem(k)}catch{return null}}}),onReconstruction:r=>{renderReconstruction(r);setProgress(true,"Brückenimpedanz wird ermittelt … bitte warten.");},progress:(m,stage)=>{status.textContent=m;if(stage==="postflight"||stage==="bridge-comparison"&&m.includes("Original-RAM und NVM prüfen"))setProgress(true,"Originalkonfiguration wird abschliessend geprüft … bitte warten.");else if(stage==="bridge-comparison"||stage==="preflight")setProgress(true,m);}});
     if(digitalRange&&report.status==='completed'&&report.finalCheck?.sameSensor&&report.finalCheck.nvmIdentical&&report.finalCheck.ramIdentical&&report.finalCheck.originalConfigurationConfirmed){
      const pre=report.stages.find(x=>x.id==='preflight')?.result;
      if(!digitalRange.preferSaved&&pre?.restored){const saved=ELMOS_NVM_RECON.saveDigitalRange(pre.words,pre.uid,digitalRange.min,digitalRange.max,(k,v)=>localStorage.setItem(k,v));report.digitalReferenceSaved=saved;}
