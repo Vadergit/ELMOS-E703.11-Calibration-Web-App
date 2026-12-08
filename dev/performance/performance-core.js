@@ -22,5 +22,6 @@
  function secondaryOrder(view){return view==='afe'?[0,4,2,1,4,3]:view==='measure'?[2,0,3,1,4]:view==='diagnostic'?[4,0,2,1,3]:[0,1,2,3,4];}
  function createOptionalLease(){let generation=0;return Object.freeze({cancel:()=>{generation++;},begin:()=>{const own=++generation;return ()=>own!==generation;}});}
  function usbFeature(caps,transport,feature,disabled=false){return !disabled&&transport==='usb'&&Array.isArray(caps)&&caps.includes(feature);}
- const api=Object.freeze({create,readOnly,polling,secondaryOrder,createOptionalLease,usbFeature});if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ELMOS_PERF=api;
+ function sameSensorContext(a,b){return !!(a?.valid&&b?.valid&&a.port&&a.uid&&a.token&&a.port===b.port&&a.uid===b.uid&&a.session===b.session&&a.token===b.token);}
+ const api=Object.freeze({create,readOnly,polling,secondaryOrder,createOptionalLease,usbFeature,sameSensorContext});if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ELMOS_PERF=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

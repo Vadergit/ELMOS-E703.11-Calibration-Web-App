@@ -10,3 +10,5 @@ test('Performance counters contain only observations',()=>{const p=P.create();as
 
 test('optional lease cancels older work',()=>{const l=P.createOptionalLease(),a=l.begin();assert.equal(a(),false);l.cancel();assert.equal(a(),true);const b=l.begin();assert.equal(b(),false);assert.equal(a(),true);});
 test('USB requires transport-specific capability',()=>{assert.equal(P.usbFeature(['RAM_READ_BATCH_V1'],'usb','RAM_READ_BATCH_USB_V1'),false);assert.equal(P.usbFeature(['RAM_READ_BATCH_USB_V1'],'usb','RAM_READ_BATCH_USB_V1'),true);assert.equal(P.usbFeature(['RAM_READ_BATCH_USB_V1'],'ble','RAM_READ_BATCH_USB_V1'),false);assert.equal(P.usbFeature(['RAM_READ_BATCH_USB_V1'],'usb','RAM_READ_BATCH_USB_V1',true),false);});
+
+test('cache fallback only for the same physical sensor and session',()=>{const a={valid:true,port:{},uid:'A',session:1,token:{}};assert.equal(P.sameSensorContext(a,{...a}),true);for(const x of [{valid:false},{uid:'B'},{port:{}},{session:2},{token:{}}])assert.equal(P.sameSensorContext(a,{...a,...x}),false);});

@@ -402,6 +402,7 @@ if(typeof document!=='undefined') (function UI(){
   }catch(_){/* Diagnostics must never affect command completion. */}
  }
  function sessionValidationFailure(command,error,reply='',phase=null){
+  perf.invalidate();
   if(!sessionLogEnabled||demoEnabled)return;
   try{sessionPush({id:++sessionSeq,at:new Date().toISOString(),session:st.sessionIndex,transport:activeTransportLabel(),interface:st.iface,phase:phase||sessionPhase(command),command:String(command).slice(0,512),status:'Fehler',sent:false,queueMs:null,durationMs:null,reply:typeof reply==='string'?reply.slice(0,2048):'',replyTruncated:typeof reply==='string'&&reply.length>2048,error:String(error.message||error).slice(0,512),kind:'protocol-validation'})}catch(_){}
  }
@@ -2028,13 +2029,13 @@ if(typeof document!=='undefined') (function UI(){
   perf.add('afeBatches');
   if(!current())throw Error('Auto-AFE: Sitzung geändert.');
   const m=reply.match(/^# AFES UID=([0-9A-F]{12}) FRAMES=([0-9A-F]{8}(?:,[0-9A-F]{8})*)\r?$/m);
-  if(!m||m[1]!==uid)throw Error('Auto-AFE: Messreihe oder UID ungültig.');
+  if(!m||m[1]!==uid){perf.invalidate();throw Error('Auto-AFE: Messreihe oder UID ungültig.');}
   const frames=m[2].split(',');
-  if(frames.length!==21)throw Error('Auto-AFE: Messreihe unvollständig.');
+  if(frames.length!==21){perf.invalidate();throw Error('Auto-AFE: Messreihe unvollständig.');}
   const words=frames.map((f,i)=>{
    const a=parseInt(f.slice(0,2),16),w=parseInt(f.slice(2,6),16),crc=parseInt(f.slice(6),16);
    const expected=P.crc8PLC([a,P.crc4([slave|1,a,0],20),0x02,w>>>8,w&255]);
-   if(a!==[4,0x36,0x2A][i%3]||crc!==expected)throw Error('Auto-AFE: Adresse oder CRC8 der Messreihe ungültig.');
+   if(a!==[4,0x36,0x2A][i%3]||crc!==expected){perf.invalidate();throw Error('Auto-AFE: Adresse oder CRC8 der Messreihe ungültig.');}
    return w;
   });
   const values=[];
@@ -2043,14 +2044,14 @@ if(typeof document!=='undefined') (function UI(){
    values.push(P.sign16(words[i+2]));
   }
   st.regs[4]=words[18];st.regs[0x36]=words[19];st.regs[0x2A]=words[20];
-  logging('BLE Auto-AFE: 7 lokale Messwerte mit CRC8 und UID bestätigt.');
+  logging(activeTransportLabel(port)+' Auto-AFE: 7 lokale Messwerte mit CRC8 und UID bestätigt.');
   return values;
  }
  async function readRegisterList(addresses,read=readReg,archive=false,displayOnly=false){
   // Display cache only; never use it in calibration or write verification.
-  if(displayOnly&&read===readReg&&addresses.length){
+  if(displayOnly&&read===readReg&&addresses.length&&st.adapterKind==='bridge'&&st.iface==='plc'){
    const ctx=perfContext(),values=addresses.map(a=>perf.cached(ctx,a)),missing=addresses.filter((a,i)=>values[i]===undefined);
-   if(missing.length<addresses.length){const epoch=perf.generation();const fresh=missing.length?await readRegisterList(missing,read,archive,false):[];const after=perfContext();if(!after.valid||after.port!==ctx.port||after.session!==ctx.session||after.uid!==ctx.uid||after.token!==ctx.token||perf.generation()!==epoch)throw Error('RAM-Anzeigecache ungültig geworden; bitte aktualisieren.');perf.add('ramHits',addresses.length-missing.length);let j=0;return values.map(v=>v===undefined?fresh[j++]:v);}
+   if(missing.length<addresses.length){const epoch=perf.generation();const fresh=missing.length?await readRegisterList(missing,read,archive,false):[];const after=perfContext();if(!window.ELMOS_PERF.sameSensorContext(ctx,after))throw Error('Sensorverbindung während RAM-Lesung geändert.');if(perf.generation()!==epoch){logging('RAM-Anzeigecache verworfen; vollständige Live-Lesung.');return readRegisterList(addresses,read,archive,false);}perf.add('ramHits',addresses.length-missing.length);let j=0;return values.map(v=>v===undefined?fresh[j++]:v);}
   }
   if(read!==readReg||!fastBleRamAvailable(archive)||addresses.length<2){
    const values=[];for(const addr of addresses)values.push(await read(addr));return values;
