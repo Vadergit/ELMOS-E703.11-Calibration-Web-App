@@ -5,7 +5,7 @@
    rekonstruierten Originalmessungen. Kein NVM/RAM-Zugriff und kein Schreiben. */
 const ELMOS_NVM_RECON = (() => {
  const validWords = a => Array.isArray(a) && a.length === 64 &&
-   a.every(v => Number.isInteger(v) && v >= 0 && v <= 65535);
+   Array.from(a).every(v => Number.isInteger(v) && v >= 0 && v <= 65535);
 
  // Parse first; never let an optional metadata/profile error discard valid
  // original NVM bytes. No browser, sensor or writing functions here.
@@ -206,15 +206,39 @@ function chooseDisplayReference(profile,standard){
   return r[0];
  };
  function bridgeSignal(words,adcDigits,manualADC=null){
-  if(!validWords(words)||!finite(adcDigits)||adcDigits< -32768||adcDigits>32767)return null;
+  return validWords(words)?bridgeSignalModel(words,adcDigits,manualADC):null;
+ }
+ function bridgeSignalModel(words,adcDigits,manualADC=null){
+  if(!finite(adcDigits)||adcDigits< -32768||adcDigits>32767)return null;
   const afe=words[28],adcGain=manualADC??adcGainPreset(words)?.[3],pga1=pg1[afe&3],pga2=pg2[(afe>>>7)&15],supply=[2.4,1.6,2.0,null][words[27]&3];
   const code=(afe>>>2)&31,steps=code===0?0:code>=1&&code<=8?code:code>=17&&code<=24?16-code:null;
   if(!supply||!pga2||steps===null||!finite(adcGain)||adcGain<=0)return null;
   const stage=adcDigits/32768*1000/(adcGain*pga2*supply)*((afe&0x4000)?-1:1)*((afe&0x8000)?-1:1);
   return (stage-steps*50)/(pga1*((afe&0x1000)?-1:1));
  }
- function calculate(words, opts={}) {
-  if(!validWords(words))return {ok:false, error:'Es werden 64 vollständige NVM-Wörter benötigt.'};
+ // Only the documented runtime registers used by the inverse model.
+ // Never construct a fake complete EEPROM image or derive/check EEPROM CRCs.
+ const RAM_CALC_MAP=Object.freeze([[16,0x04],...Array.from({length:5},(_,i)=>[24+i,0x14+2*i]),...Array.from({length:28},(_,i)=>[31+i,0x6c+2*i])].map(Object.freeze));
+ const ramCalculationAddresses=Object.freeze(RAM_CALC_MAP.map(([,addr])=>addr));
+ function calculateRam(registers,opts={}){
+  const words=new Array(64);
+  for(const [index,addr] of RAM_CALC_MAP){
+   const word=registers?.[addr];
+   if(!Number.isInteger(word)||word<0||word>65535)return {ok:false,error:'RAM-Register '+hex(addr)+' fehlt oder ist ungültig.'};
+   words[index]=word;
+  }
+  if(words[34]===0||!words.slice(35,51).some(Boolean))return {ok:false,error:'Kein auswertbarer Druckabgleich im aktuellen RAM.'};
+  const inferred=standardPressureReference(words);
+  const explicit=opts.dspMin!=null||opts.dspMax!=null;
+  const limit=opts.limit??inferred?.limit??25000;
+  const result=calculateModel(words,{...opts,limit},true);
+  return {...result,source:'Aktuelles RAM · '+(explicit?'vorgegebener DSP-Bereich':opts.limit!=null?'vorgegebener DSP-Endwert':inferred?'DSP-Endwert aus AODO abgeleitet':'DSP-Endwert ±25’000 Digits angenommen'),referenceAssumed:true,
+   warnings:[...(result.warnings??[]).map(w=>w.replace(/NVM-Wort 34 \/ RAM/g,'RAM').replace(/NVM/g,'RAM')),
+    'Nur laufende RAM-Konfiguration gelesen; NVM und gespeicherte Kalibrierreferenz nicht geprüft. Druck-/Temperaturbezüge sind Vorgaben; keine unabhängige Brückenmessung.']};
+ }
+ function calculate(words, opts={}) {return calculateModel(words,opts,false);}
+ function calculateModel(words, opts={},ram=false) {
+  if(!ram&&!validWords(words))return {ok:false, error:'Es werden 64 vollständige NVM-Wörter benötigt.'};
   const bridgeOnly=opts.bridgeOnly===true;
   const singleTemperature=bridgeOnly&&words.slice(35,51).every((c,i)=>i%4===0||c===0);
   const pmin=Number(opts.pmin??0),pmax=Number(opts.pmax??6),
@@ -275,7 +299,7 @@ function chooseDisplayReference(profile,standard){
   const post=!!(cfg&0x4000),postFine=!!(cfg&0x20),
    postGain=post?(postFine?1+q15(w[56]):q12(w[56])):1,
    postOffset=post?(postFine?q15(w[55]):q12(w[55])):0;
-  const physical=adc=>bridgeSignal(words,adc*32768,adcGain);
+  const physical=adc=>bridgeSignalModel(words,adc*32768,adcGain);
   // The normalized intermediate S (or T) can be outside ±1 even when the
   // originating 16-bit ADC sample is valid. Derive inverse bounds from the
   // real ADC domain via the NVM Q3.12 gain and offset (e.g. S_O = -2.371).
@@ -1064,6 +1088,6 @@ function chooseDisplayReference(profile,standard){
   draw(root);
   return true;
  }
- return {calculate,bridgeSignal,render,parseNvmImport,validWords,chooseSource,referenceMetadata,standardPressureReference,chooseDisplayReference,resolveReference,readDigitalRange,saveDigitalRange,resolveDigitalRange,digitalPressurePercent,validDigitalEndpoints,missingExplanations,setReadFeedback,preferLive};
+ return {calculate,calculateRam,ramCalculationAddresses,bridgeSignal,render,parseNvmImport,validWords,chooseSource,referenceMetadata,standardPressureReference,chooseDisplayReference,resolveReference,readDigitalRange,saveDigitalRange,resolveDigitalRange,digitalPressurePercent,validDigitalEndpoints,missingExplanations,setReadFeedback,preferLive};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_NVM_RECON;
