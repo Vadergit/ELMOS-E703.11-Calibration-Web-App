@@ -455,6 +455,24 @@ async function test(V){
  check(calls46.join(",")==="false,true,false"&&report46.bridgeReconstruction===undefined,"standalone impedance does not call reconstruction");
  check(report46.status==="completed"&&report46.diagnosticResistance?.profileCount>=2&&report46.diagnosticResistance.pinWarnings===0x2a&&report46.diagnosticResistance.absoluteVerified===false,"factory blank yields diagnostic estimate: "+JSON.stringify(report46.finalCheck));
  check(report46.finalCheck.nvmIdentical&&report46.finalCheck.ramIdentical&&JSON.stringify([...f46.mem])===JSON.stringify(f46.initial)&&f46.writes.every(([a,w])=>[0x22,4,26,30].includes(a)&&(a!==26||w===3200)),"factory blank original RAM/NVM and supply preserved");
- return "Beta 46 regression and original supply event handling passed";
+ // Beta 47: same real field NVM, fresh verified final snapshot, no pressure reads.
+ const f47=make46(),calls47=[];let pressure47=0,reads47=0;
+ f47.io.freshPressure=async()=>{pressure47++;return 0;};
+ const oldNvm47=f47.io.nvm;f47.io.nvm=async a=>{reads47++;return oldNvm47(a);};
+ const run47=async(measure,progress,options)=>{calls47.push(measure);return V.analyze(f47.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true});};
+ const report47=await V.diagnosticSuite(run47,AReal,{identity:()=>({...ident,uid:"002001004044"}),comparisonMode:true,impedanceOnly:true,fastFinalize:true});
+ const measured47=report47.stages.find(x=>x.id==="bridge-comparison").result.diagnostic;
+ check(report47.status==="completed"&&report47.diagnosticResistance?.ohm===report46.diagnosticResistance?.ohm&&report47.diagnosticResistance.profileCount===report46.diagnosticResistance.profileCount,"optimized measurement preserves estimate and profile count");
+ check(calls47.join(",")==="false,true"&&reads47===192&&pressure47===0&&measured47.matrixBaseline.length===1,"one full duplicate read eliminated, pressure samples omitted");
+ check(report47.postflightSource==="fresh-matrix-final-readback"&&report47.finalCheck.nvmIdentical&&report47.finalCheck.ramIdentical&&report47.stages.at(-1).reused,"fresh postflight is recorded and verified");
+ const before47=report47.stages[0].result,active47=report47.stages.find(x=>x.id==="bridge-comparison").result;
+ check(!!V.verifiedMatrixPostflight(before47,active47),"complete original and final evidence qualifies");
+ for(const patch of [{finalStatus:128},{finalHw:0x8000},{finalHw:0x00aa},{finalNvm:fixture46.slice(1)},{finalRam:measured47.finalRam.slice(1)},{restoreError:"fault"},{finalHw:null}]){
+  check(!V.verifiedMatrixPostflight(before47,{...active47,diagnostic:{...measured47,...patch}}),"incomplete or unsafe final evidence cannot be reused");
+ }
+ const f47b=make46(),calls47b=[];
+ const report47b=await V.diagnosticSuite(async(measure,progress,options)=>{calls47b.push(measure);const q=await V.analyze(f47b.io,realCal,AReal,{...options,measure,progress,readOnly:true,iface:"plc",allowRestart:true});if(measure)delete q.diagnostic.finalHw;return q;},AReal,{identity:()=>({...ident,uid:"002001004044"}),comparisonMode:true,impedanceOnly:true,fastFinalize:true});
+ check(calls47b.join(",")==="false,true,false"&&report47b.postflightSource==="independent-readback"&&report47b.status==="completed","missing proof falls back to full postflight");
+ return "Beta 47 regression and original supply event handling passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
