@@ -4095,7 +4095,7 @@ function createR5RecordVerifier(){
    }
   }
  }
- async function startEsp32BlankSensor(attempt){
+ async function startEsp32BlankSensor(attempt,{initializeMeasurement=false}={}){
   if(st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.bridgeGenericRam||
      !attempt.addressProbes.some(p=>p.address==='0x6C'&&p.result==='CRC_OK'&&p.word==='0x0000'))
    return false;
@@ -4108,6 +4108,17 @@ function createR5RecordVerifier(){
      ['00000000','FFFFFFFF'].includes(uid.slice(4)))return false;
   if(st.port!==port||st.sessionIndex!==session||st.closing||st.plcAddress!==0x6C)
    throw Error('USB-Verbindung während ESP32-Initialisierung geändert');
+  if(!initializeMeasurement){
+   // A factory-new chip can communicate without a bridge. Do not write RAM
+   // or fabricate a cold-start proof merely to make measurement values valid.
+   st.psscRamRecovery=true;
+   st.plcAddressVerified=true;st.plcAddressSource='UID + CFG_SPI_I2C + CFG_PADS1 / CRC8';
+   st.bridgeEffectiveBaud=attempt.requestedBaud;
+   await detect({requireUid:true});
+   if(st.uid?.hex!==uid)throw Error('UID während Blank-Chip-Erkennung geändert.');
+   st.bridgeRxNote='';attempt.result='chip-communication-confirmed';attempt.uid=uid;
+   return true;
+  }
   st.readOnlySensor=uid;
   st.plcAddressVerified=true;
   st.plcAddressSource='ESP32: CFG_SPI_I2C + CFG_PADS1 / CRC8';
@@ -4328,7 +4339,7 @@ function createR5RecordVerifier(){
   }else for(const rate of rates){
    if(await attemptAccess(rate,false)){found=true;break}
    const last=st.bridgePlcAttempts.at(-1);
-   if(!labVariant&&!autoProbe&&await startEsp32BlankSensor(last))return;
+   if(!labVariant&&await startEsp32BlankSensor(last,{initializeMeasurement:forceCold&&!autoProbe}))return;
    // Hardware matrix: on ESP32 v0.14 a normal no-frame start was 0/6,
    // while RAM recovery was 6/6 on the 4-ms sensor. Keep normal start
    // first for an unknown DUT and never recover automatically on background probes.
@@ -4488,8 +4499,8 @@ function createR5RecordVerifier(){
  }
  function decodeSafeAFE(w){
   if(w===0){
-   // SSP3 may return a parsed 00 00 35 despite no usable E703.11 access.
-   // Treat exactly this AFE readback as missing chip access, NOT a valid AFE.
+   // A zero AFE is not valid for measurement/write preflight. Communication
+   // is established independently through UID, CRC and configuration reads.
    const missing=Error('CFG_AFE1 antwortet mit 0x0000; Pflichtbit 11 fehlt. Keine Schreibfreigabe.');
    missing.code='AFE_ZERO_READBACK';
    throw missing;
@@ -4744,8 +4755,7 @@ function createR5RecordVerifier(){
    const record={at:new Date().toISOString(),stage,address:'0x'+h(candidate),verified:false};
    try{
     const afe=await readReg(R_AFE,1350);
-    const diagnosticOnly=afe===0&&st.adapterKind==='ssp3'&&!demoEnabled;
-    if(!diagnosticOnly||!allowReadOnly)decodeSafeAFE(afe);
+    if(!allowReadOnly)decodeSafeAFE(afe);
     const adc=await readReg(0x2A,1350);
     const cfg=await readReg(0x06,1350);
     const pads=await readReg(0x0A,1350);
@@ -4757,22 +4767,10 @@ function createR5RecordVerifier(){
     if(verifyPsscStartup&&st.adapterKind==='ssp3'&&cfg===0x6C04)
      logging('PLC-RAM 0x6C04 erreichbar. Original-NVM entscheidet über Direktbetrieb oder Recovery-Schutz.');
     record.cfgSpiI2c='0x'+h(cfg,2);record.cfgPads1='0x'+h(pads,2);
-    if(diagnosticOnly&&configured!==candidate)decodeSafeAFE(afe);
     if(configured!==candidate)throw Error('PLC-Adresskonflikt: gelesen über 0x'+h(candidate)+
      ', Sensorregister nennen 0x'+h(configured)+'. Keine Schreibfreigabe.');
-    if(diagnosticOnly){
-     const version=await readReg(0x38,1350);
-     const ser0=await readReg(0x50,1350),ser1=await readReg(0x52,1350);
-     if((version&0xFFF8)!==0x0020||!(ser0||ser1)||(ser0===0xFFFF&&ser1===0xFFFF)){
-      decodeSafeAFE(afe);
-     }
-     st.readOnlySensor=h(version,2)+h(ser1,2)+h(ser0,2);
-     st.afe=afe;
-     showReadOnlySensor();
-    }else{
-     st.readOnlySensor=null;
-     await detect();
-    }
+    st.readOnlySensor=null;
+    await detect({requireUid:true});
     st.plcAddressVerified=true;st.plcAddressSource='CFG_SPI_I2C + CFG_PADS1 / CRC8';
     record.verified=true;record.afe='0x'+h(afe,2);record.adcS=P.sign16(adc);
     st.plcAddressProbes.push(record);
@@ -4811,15 +4809,31 @@ function createR5RecordVerifier(){
  }
  async function detect({requireUid=false,verifyPlcAddress=false}={}){
   st.liveUserIdProof=null;renderLiveUserId();
-  // AFE and ADC_S form the minimum real chip-presence proof.
-  // Do not make the entire live display dependent on less reliable temperature
-  // or DSP registers. A full calibration capture remains strict and separate.
+  // Communication is independent of the analogue measurement configuration.
+  // Invalid AFE words require a repeated physical UID and PLC address proof,
+  // not a RAM repair. Strict calibration and write gates remain separate.
   sensorDisplayRange=null;standardDisplayRange=null;displayReferenceDiagnostic=null;
-  const w=await readReg(R_AFE),g=decodeSafeAFE(w);
+  const w=await readReg(R_AFE);
+  let g=null,communicationUid=null;
+  try{g=decodeSafeAFE(w)}catch(error){
+   // A CRC-valid zero AFE alone could be an echo. Require independent UID
+   // and configuration reads before marking a non-measuring chip connected.
+   const port=st.port,session=st.sessionIndex;
+   const uid=await readCalibrationUid();
+   if(!window.ELMOS_NVM_SESSION.validUid(uid))throw error;
+   if(st.iface==='plc'){
+    const cfg=await readReg(0x06),pads=await readReg(0x0A);
+    if(P.plcAddressFromConfig(cfg,pads)!==st.plcAddress)throw Error('PLC-Adresskonflikt bei Chip-Erkennung.');
+   }
+   if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session||st.closing)throw Error('Chip-UID nicht stabil bestätigt.');
+   communicationUid=uid;requireUid=true;
+   logging('Chip-UID bestätigt; AFE noch nicht gültig konfiguriert: '+error.message);
+  }
   const rawS=await readReg(0x2A),s=P.sign16(rawS);
   st.filterWords=null;
-  st.afe=w;st.staged={...g};st.chip=true;st.sensorLost=false;
-  gainSummary();
+  st.afe=w;st.chip=true;st.sensorLost=false;
+  if(g){st.staged={...g};gainSummary();}
+  else{st.adc=null;st.dsp=null;st.dspT=null;$('gainInfo').textContent='AFE nicht gültig konfiguriert – Chip-Kommunikation unabhängig bestätigt.';}
   // Optional AFE0 read must not invalidate the already proven pressure channel.
   try{await loadBridgeSupply()}
   catch(e){st.afe0=null;
@@ -4830,9 +4844,9 @@ function createR5RecordVerifier(){
   try{
    // Publish the already confirmed ADC_S value immediately, even if subsequent
    // ADC_T / ADC_TC requests are temporarily unavailable.
-   updateADC({s,t:null,tc:null},'usb');
+   if(g)updateADC({s,t:null,tc:null},'usb');
    try{
-    await readADC({allowPartial:true});
+    if(g)await readADC({allowPartial:true});
    }catch(e){
     logging('Erster Live-Messzyklus teilweise fehlgeschlagen: '+e.message);
     show('adcMsg','ADC_S erkannt; weitere Live-Register sind noch nicht verfügbar: '+e.message,'warn');
@@ -4849,7 +4863,7 @@ function createR5RecordVerifier(){
    // AODO RAM coefficients are already in st.regs after expert UID probing.
    // Render percentage immediately without waiting for an EEPROM scan.
    renderDSPLive();
-   if(requireUid&&!st.uid?.hex){
+   if(requireUid&&(!st.uid?.hex||(communicationUid&&st.uid.hex!==communicationUid))){
     st.chip=false;st.sensorLost=true;st.adc=null;st.dsp=null;
     stopLive();
     throw Error('Sensor-UID nach Registererkennung nicht bestätigt.');
@@ -4860,7 +4874,7 @@ function createR5RecordVerifier(){
   }finally{checkingDSPScale=false}
   renderStatus();
   show('connMsg',demoEnabled?'Demo-Sensor verbunden. Messwerte und Schreibvorgänge sind simuliert.':
-   'Chip-Register über '+(st.iface==='plc'?'1-Wire':st.iface.toUpperCase())+' lesbar. ADC_S bestätigt; Live-Werte werden separat aktualisiert.','success');
+   'Chip-Register über '+(st.iface==='plc'?'1-Wire':st.iface.toUpperCase())+' lesbar. '+(g?'Live-Werte werden separat aktualisiert.':'AFE nicht gültig konfiguriert; RAM und NVM können unabhängig geprüft werden.'),g?'success':'warn');
   // Sensor discovery only updates sensor state, never the selected screen.
   // An existing guided calibration may reset its invalidated measurement plan
   // via onConnected(), but classic USB/EEPROM/AFE remain at their current page.
@@ -4893,8 +4907,7 @@ function createR5RecordVerifier(){
     try{
      // A short serial response timeout permits several attempts during a 200 ms boot window.
      // 4 ms cannot be guaranteed from browser timing without a verified hardware power trigger.
-     const word=await readReg(R_AFE,240);
-     decodeSafeAFE(word); // Plausibility only: not an independent CRC8 proof.
+     await readReg(R_AFE,240); // CRC-checked response; detect verifies UID and address separately.
      if(st.startupAbort||st.closing||st.port!==port)break;
      await detect({requireUid:true,verifyPlcAddress:true}); // Retain all existing readback and write-access safety gates.
      success=true;
@@ -5616,6 +5629,7 @@ function createR5RecordVerifier(){
   clearTimeout(postConnectProfileTimer);
   const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
   if(!port||!st.chip||!uid)return;
+  try{decodeSafeAFE(st.afe)}catch(_){return;} // no automatic display-profile load on an unconfigured chip
   if(newCalibrationBusy||st.closing||postConnectProfileBusy||st.calTask||st.writing||st.nvmWorking||
      st.powerCycleRunning||st.ramMeasurementStarting||st.reinitRunning||
      st.startupRunning||st.magicRunning||st.diagRunning||window.ELMOS_TEST_LOGGER?.isBusy()){
@@ -6012,6 +6026,17 @@ function createR5RecordVerifier(){
  async function readLiveSample(){
   if(!st.chip||!st.port)throw Error('Kein bestätigter Chip für Live-Messung');
   const previous=st.adc;
+  // While the AFE is unconfigured, poll identity and the AFE read-only.
+  // A missing bridge or disabled converter is not a missing chip.
+  let configured=true;try{decodeSafeAFE(st.afe)}catch(_){configured=false;}
+  if(!configured){
+   const uid=st.uid?.hex;
+   if(!uid||await readCalibrationUid()!==uid)throw Error('Chip-UID bei Kommunikationsprüfung nicht bestätigt.');
+   st.afe=await readReg(R_AFE);
+   try{st.staged={...decodeSafeAFE(st.afe)};gainSummary();}catch(_){}
+   st.adc=null;st.dsp=null;st.dspT=null;renderStatus();
+   return null;
+  }
   if(st.iface==='plc'&&(st.adapterKind==='ssp3'||st.bridgePsscRam))await triggerSingleMeasurement();
   if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement();
   // BLE continuous conversion: primary and one secondary in one request.
@@ -6115,8 +6140,24 @@ function createR5RecordVerifier(){
     if((st.consecutiveErrors>=2||e.code==='RAM_PROFILE_LOST'||st.adapterNoReply)&&!st.writing&&!st.calTask&&!st.nvmWorking&&!st.powerCycleRunning){
      const resume=st.adapterKind==='ssp3'&&st.iface==='plc'&&st.uid?.hex&&
       st.uid.hex===lsGet('ssp3-auto-ram-uid')&&!st.manualLivePause;
-     markSensorUnavailable(st.liveLastError);
-     if(resume&&st.readerAlive)void reinitializeSensor();
+     // Do not classify a failed conversion as a communication loss. Check
+     // the physical UID (and PLC config address) again before disconnecting.
+     let stillCommunicating=false;
+     if(!st.adapterNoReply&&e.code!=='RAM_PROFILE_LOST'&&st.uid?.hex&&st.readerAlive){
+      const port=st.port,session=st.sessionIndex,uid=st.uid.hex;
+      try{
+       stillCommunicating=await readCalibrationUid()===uid;
+       if(stillCommunicating&&st.iface==='plc')stillCommunicating=P.plcAddressFromConfig(await readReg(0x06),await readReg(0x0A))===st.plcAddress;
+       stillCommunicating=stillCommunicating&&st.port===port&&st.sessionIndex===session&&!st.closing;
+      }catch(_){stillCommunicating=false;}
+     }
+     if(stillCommunicating){
+      st.adc=null;st.dsp=null;st.dspT=null;st.consecutiveErrors=0;
+      show('adcMsg','Chip verbunden; keine bestätigte Messung. ADC/AFE und Sensorbrücke separat prüfen.','warn');renderStatus();
+     }else{
+      markSensorUnavailable(st.liveLastError);
+      if(resume&&st.readerAlive)void reinitializeSensor();
+     }
     }else{
      show('adcMsg','Kommunikation zum Sensor wird überprüft. Erneuter Leseversuch läuft …','warn');
      renderStatus();
