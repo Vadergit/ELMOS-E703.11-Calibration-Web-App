@@ -565,6 +565,15 @@ async function test(V){
  const profiles52=V.electricalProfiles(orig52,unity52,1000,true);
  check(profiles52.length===8&&profiles52.every(p=>(p.profile[26]&~0x100)===orig52[26])&&profiles52.find(p=>p.id==="weak-pulldown-toggle").profile[26]===0xd80,"only weak diagnostic bit can differ");
  check(!V.electricalProfiles(orig52,unity52,9000,true).length,"pressure headroom mandatory");
- return "Beta 52 electrical diagnostics and full regression passed";
+ // Beta 53: independent reference plans never use the previously failed group.
+ const pre53=out51.stages.find(x=>x.id==="preflight").result;
+ const plan53=V.referenceDebugPlan(AReal,pre53,9910);
+ check(plan53.allowed&&plan53.codes.join(",")==="11"&&plan53.range.tolerance===5,"reference chooses conservative RPGA11 "+JSON.stringify(plan53));
+ check(!V.referenceDebugPlan(AReal,pre53,null).allowed,"no reference no new hardware profile");
+ const scale53=V.resistanceScaleEvidence(AReal,stage51.result,9910,2.41);
+ check(scale53.length===4&&scale53.every(x=>!x.appliedToResult&&x.requiredEffectiveBsRsOhm>8000&&x.requiredEffectiveBsRsOhm<10000),"separate supply sensitivity evidence");
+ const noV53=V.resistanceScaleEvidence(AReal,stage51.result,9910,null);
+ check(noV53.every(x=>x.requiredEffectiveBsRsOhm===null&&x.voltageAdjustedOhm===null),"no fake SVDD");
+ return "Beta 53 reference plan, polarity and full regression passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
