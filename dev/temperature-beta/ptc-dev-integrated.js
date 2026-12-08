@@ -34,55 +34,30 @@
  }
  function message(t){if($('gwPtcMessage'))$('gwPtcMessage').textContent=t;if($('gwPtcProgressText'))$('gwPtcProgressText').textContent=t}
  function sourceChanged(){configured=null;observed=null;refresh();}
- function restoreStoredAfe(){
-  if(configured||demo)return;
-  const saved=window.ELMOS_GUIDED_API?.ptcDevStoredProfile?.();
-  if(!saved||saved.source!==$('calTempSource')?.value)return;
-  const svddCode=saved.afe0&3;
-  if(saved.source==='external')settings.eocBias=Number(!!(saved.afe2&0x0800));
-  const bias=$('gwPtcSetup')?.querySelector('[data-ptc-key="eocBias"]');
-  if(bias)bias.value=String(settings.eocBias);
-  const code=saved.source==='bridge'?(saved.afe0>>4)&15:{g1:[1,1.5,2,3][(saved.afe2>>2)&3],g2:[1,2,3,5][(saved.afe2>>4)&3]};
-  configured={stored:true,p:{...model(),svddCode},code,registers:saved};observed=null;
-  message('Vorhandene Temperatur-AFE aus dem Sensor übernommen. Bei Bedarf erneut einstellen.');
- }
  function refresh(){
   document.documentElement.dataset.temperatureSource=$('calTempSource')?.value||'internal';
   for(const id of ['betaTemperatureToleranceLabel','betaAlarmHelp','ptcAlarmCurrent'])if($(id))$(id).hidden=!active();
   for(const id of ['gwPtcSetup','gwPtcControls','gwPtcPlot'])if($(id))$(id).hidden=!active();
   if(!active())return;
-  restoreStoredAfe();
   $('gwPtcModelDetails').hidden=external();$('gwPtcOptionalHint').hidden=external();
   for(const id of ['gwPtcFields','gwPtcTol'])$(id).hidden=external();for(const id of ['gwEocFields','gwEocTol'])$(id).hidden=!external();
   $('gwPtcDemoPressure').hidden=!demo;$('gwPtcRealAnchor').hidden=demo||external();$('gwPtcRealHint').hidden=demo||external();
   $('gwTempModelTitle').textContent=external()?'Externer Sensor · EOC':'Brückenwiderstand / PTC';$('gwTempAfeTitle').textContent=external()?'Temperatur-AFE · EOC':'Temperatur-AFE · PTC';$('gwPtcConfigure').textContent=external()?'Temperatur-AFE berechnen & einstellen':demo?'Gesamtwiderstand messen & AFE einstellen':settings.measuredOhm===null?'Temperatur-AFE automatisch einstellen':'Temperatur-AFE mit externem R einstellen';
   const m=$('gwPtcMeasured');if(m){const a=configured?.anchor;m.hidden=external()||!a;m.textContent=a?(a.source==='adc-t-estimate'?'ADC_T-Rückrechnung':'Referenzwiderstand')+' bei '+a.temp+' °C: R gesamt ≈ '+fmt(a.ohm)+' Ω'+(a.modelMismatch?' · PTC aus R nicht eindeutig ableitbar':' · PTC bei 25 °C ≈ '+fmt(configured.plan.nominalPtcOhm)+' Ω')+(Number.isFinite(a.current)?' · I ≈ '+ma(a.current):'')+(Number.isFinite(configured.finalProbe?.adc)?' · ADC_T nach Einstellung '+fmt(configured.finalProbe.adc)+' Digits':'')+' · R-Unsicherheit ±'+a.uncertainty+' % (Annahme)'+(a.bounds?' · Datenblatt-Toleranzhülle '+fmt(a.bounds.minOhm)+'–'+fmt(a.bounds.maxOhm)+' Ω (keine Messgenauigkeit)':''):'';}
-  if(configured?.stored){
-   const r=configured.registers,g=configured.code;
-   $('gwPtcStatus').textContent=(external()?'TPGA1 ×'+g.g1+' / TPGA2 ×'+g.g2+' · EOC-Bias '+(settings.eocBias?'10 µA':'aus'):'RPGA '+g+' · Verstärkung ×'+A.rpga(g).g1+' / ×'+A.rpga(g).g2)+' · bestätigt';
-   $('gwPtcPreview').textContent='Vorhandene Temperatur-AFE · SVDD '+A.SUPPLIES[configured.p.svddCode].toFixed(1)+' V · ADC_T '+fmt(r.adc)+' Digits';
-   $('gwPtcConfigure').textContent='Temperatur-AFE erneut einstellen';
-   renderPlot();return;
-  }
   if(external()){try{const r=E.plan(model());$('gwPtcPreview').textContent='EOC-Auslegungsbereich '+fmt(r.min*1000)+'–'+fmt(r.max*1000)+' mV · lineares Spannungsmodell; EOC nicht als Alarm-/Statusausgang verwenden.';$('gwPtcStatus').textContent=(configured?.code||r.best)?'TPGA1 ×'+(configured?.code||r.best).g1+' / TPGA2 ×'+(configured?.code||r.best).g2+(configured?' · bestätigt':' · Vorschlag'):'Keine TPGA-Kombination für die gesamte Modellhülle; reale Messung möglich.';}catch(e){$('gwPtcPreview').textContent=e.message;}renderPlot();return;}
   try{const r=configured?.plan||P.range(model());if($('gwPtcPreview'))$('gwPtcPreview').textContent='Modellannahme: PTC nominal '+fmt(r.ptcMinOhm)+'–'+fmt(r.ptcMaxOhm)+' Ω · R gesamt bei 25 °C '+fmt(r.nominalOhm)+' Ω · effektiver TKR '+fmt(r.effectiveCold)+'–'+fmt(r.effectiveHot)+' ppm/K · geschätzter Druckeinfluss auf Temperatur ±'+r.pressureTemperatureErrorC.toFixed(2)+' °C'+(Math.min(r.effectiveCold,r.effectiveHot)<1000||Math.max(r.effectiveCold,r.effectiveHot)>3700?' · TKR ausserhalb Elmos-Empfehlung 1’000–3’700 ppm/K':'');if($('gwPtcStatus'))$('gwPtcStatus').textContent=configured?'RPGA '+configured.code+' · '+fmt(configured.plan.selection.best.i2u)+' mV/mA · '+(configured.anchor?'Einzelmessung '+fmt(configured.anchor.ohm)+' Ω':'Modellauslegung')+(configured.nominalOnly?' · SVDD nominal, Temperaturgrenzen messen':''):'Auslegung '+fmt(r.minOhm)+'–'+fmt(r.maxOhm)+' Ω · Einzelmessung vor AFE-Auswahl empfohlen.';}catch(e){if($('gwPtcPreview'))$('gwPtcPreview').textContent=e.message}
   renderPlot();
  }
  function validate(plan){if(!plan.tempComp||!active())return;if(external()){E.plan(model());}else P.range(model());if(settings.minTemp< -40||settings.maxTemp>125||settings.minTemp>=settings.maxTemp)throw Error('Betriebsbereich innerhalb −40…125 °C und min < max wählen.');if(plan.tCount<2||plan.orderT<1)throw Error('Für den externen/Brücken-Temperaturabgleich mindestens zwei Temperaturstufen wählen.');if(plan.temperatures.some(t=>t<settings.minTemp||t>settings.maxTemp))throw Error('Kalibriertemperaturen liegen ausserhalb des Betriebsbereichs.');}
- function requireAfe(){restoreStoredAfe();if(active()&&$('gwPtcConfigure')?.getAttribute('aria-busy')==='true')throw Error('Temperatur-AFE wird noch ermittelt.');if(active()&&(!configured||(!demo&&!window.ELMOS_GUIDED_API?.ptcDevHardwareReady?.())))throw Error('Zuerst Temperatur-AFE am verbundenen Sensor einstellen.');if(active()&&(!observed||observed.hub<1))throw Error('Zuerst unterschiedliche Druckwerte P min und P max im AFE-Monitor aufnehmen.');// The estimated temperature envelope is advisory, not a navigation gate.
+ function requireAfe(){if(active()&&$('gwPtcConfigure')?.getAttribute('aria-busy')==='true')throw Error('Temperatur-AFE wird noch ermittelt.');if(active()&&(!configured||(!demo&&!window.ELMOS_GUIDED_API?.ptcDevHardwareReady?.())))throw Error('Zuerst Temperatur-AFE am verbundenen Sensor einstellen.');if(active()&&(!observed||observed.hub<1))throw Error('Zuerst unterschiedliche Druckwerte P min und P max im AFE-Monitor aufnehmen.');// The estimated temperature envelope is advisory, not a navigation gate.
  }
- function pressureBand(){if(!active()||!configured||configured.stored||!observed||observed.hub<4000)return null;const mid=(observed.min+observed.max)/2,half=observed.hub/2,vals=[settings.minTemp,25,settings.maxTemp].flatMap(t=>[-1,1].map(sign=>mid+(t-25)*settings.tk0+sign*half*(1+(t-25)*settings.tke/1e6)));return {min:Math.min(...vals),max:Math.max(...vals)};}
- function update(t,stats){latest=t;if(active()&&!configured&&window.ELMOS_GUIDED_API?.ptcDevStoredProfile?.()){restoreStoredAfe();refresh();}if(active()&&configured){if(!demo&&(!t.online||!window.ELMOS_GUIDED_API?.ptcDevHardwareReady?.())){configured=null;observed=null;message('Sensor oder Temperaturprofil geändert. AFE erneut einstellen.');refresh();return;}if(!external()&&[0,1,2].includes(t.svddCode)&&configured.p.svddCode!==t.svddCode){configured=null;observed=null;message('SVDD geändert. Temperatur-AFE neu auslegen.');refresh();return;}observed=stats?.count?stats:null;renderPlot();}renderCurrent();}
+ function pressureBand(){if(!active()||!configured||!observed||observed.hub<4000)return null;const mid=(observed.min+observed.max)/2,half=observed.hub/2,vals=[settings.minTemp,25,settings.maxTemp].flatMap(t=>[-1,1].map(sign=>mid+(t-25)*settings.tk0+sign*half*(1+(t-25)*settings.tke/1e6)));return {min:Math.min(...vals),max:Math.max(...vals)};}
+ function update(t,stats){latest=t;if(active()&&configured){if(!demo&&(!t.online||!window.ELMOS_GUIDED_API?.ptcDevHardwareReady?.())){configured=null;observed=null;message('Sensor oder Temperaturprofil geändert. AFE erneut einstellen.');refresh();return;}if(!external()&&[0,1,2].includes(t.svddCode)&&configured.p.svddCode!==t.svddCode){configured=null;observed=null;message('SVDD geändert. Temperatur-AFE neu auslegen.');refresh();return;}observed=stats?.count?stats:null;renderPlot();}renderCurrent();}
  function renderPlot(){
   renderCurrent();
   const warning=$('gwPtcPressureWarning'),bandNow=pressureBand();if(warning){const exceeds=!!bandNow&&(bandNow.min< -32768||bandNow.max>32767);warning.hidden=!exceeds;warning.textContent=exceeds?'Prognose ADC_S '+fmt(bandNow.min)+' … '+fmt(bandNow.max)+' Digits: ausserhalb des digitalen Darstellungsbereichs. Gain/Offset und analogen Linearbereich prüfen. Prognose allein ist kein Nachweis einer Sättigung.':'';}
   const el=$('gwPtcSvg'),label=$('gwPtcStats');if(!el||!active())return;
   if(!configured){el.textContent='Noch keine Temperatur-AFE-Auswahl.';label.textContent='';return;}
-  if(configured.stored){
-   el.textContent='Vorhandene AFE bestätigt · reale Temperaturmesspunkte erforderlich.';
-   label.textContent='Keine Modellprognose aus nicht gespeicherten Produktparametern.';
-   return;
-  }
   const {plan,code,p}=configured;
   if(external()){const x=t=>55+(t-p.minTemp)/(p.maxTemp-p.minTemp)*420,y=d=>12+(32768-Math.max(-32768,Math.min(32768,d)))/65536*124;const samples=plan.samples.map(r=>({t:r.temp,...E.envelope(p,r.voltage,code)})),xy=(r,k)=>x(r.t)+','+y(r[k]),band=samples.map(r=>xy(r,'hi')).concat([...samples].reverse().map(r=>xy(r,'lo'))).join(' ');el.innerHTML='<svg viewBox="0 0 490 160" width="100%" role="img" aria-label="EOC ADC_T Prognose"><polygon points="'+band+'" fill="#d6a62a" opacity=".24"/>'+[-23593,0,23593].map(v=>'<line x1="55" x2="475" y1="'+y(v)+'" y2="'+y(v)+'" stroke="'+(v?'#d66a55':'currentColor')+'" stroke-dasharray="4 3"/><text x="50" y="'+(y(v)+3)+'" text-anchor="end" font-size="10" fill="currentColor">'+fmt(v)+'</text>').join('')+'<polyline points="'+samples.map(r=>xy(r,'nom')).join(' ')+'" stroke="#d6a62a" stroke-width="2" fill="none"/>'+(Number.isFinite(latest?.adcT)&&demo?'<circle cx="'+x(25)+'" cy="'+y(latest.adcT)+'" r="4.5" fill="#398aca"/>':'')+[p.minTemp,25,p.maxTemp].map(t=>'<text x="'+x(t)+'" y="153" font-size="10" fill="currentColor" text-anchor="middle">'+t+' °C</text>').join('')+'</svg>';const vals=samples.flatMap(r=>[r.lo,r.hi]);label.textContent='ADC_T prognostiziert: '+fmt(Math.min(...vals))+' … '+fmt(Math.max(...vals))+' Digits · EOC-Modell inkl. Spannungs-, Gain- und Referenzreserve';return;}
   const nom=A.SUPPLIES[p.svddCode],sv=configured.nominalOnly?[nom,nom]:A.SUPPLY_LIMITS[p.svddCode],x=t=>55+(t-p.minTemp)/(p.maxTemp-p.minTemp)*420,y=d=>12+(32768-Math.max(-32768,Math.min(32768,d)))/65536*124;
@@ -93,7 +68,7 @@
  }
  
  function currentInfo(){
-  if($('calTempSource')?.value!=='bridge'||configured?.stored)return null;
+  if($('calTempSource')?.value!=='bridge')return null;
   const p=model(),r=configured?.plan||P.range(p),s=A.SUPPLIES[p.svddCode],bounds=A.SUPPLY_LIMITS[p.svddCode];
   const info={svdd:s,nom:s/r.nominalOhm*1000,min:bounds[0]/r.maxOhm*1000,max:bounds[1]/r.minOhm*1000};
   if(configured){const g=A.rpga(configured.code);info.allowedMin=g.minCurrent;info.allowedMax=g.maxCurrent;info.code=configured.code;

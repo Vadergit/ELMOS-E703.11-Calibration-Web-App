@@ -22,9 +22,8 @@ const ELMOS_GUIDED_PLAN=(()=>{
  function create(spec={}){
   const pCount=Number(spec.pCount??2),tCount=Number(spec.tCount??1),pmin=number(spec.pmin??0,'Unterer Druck'),pmax=number(spec.pmax??100,'Oberer Druck');
    const fitMode=spec.fitMode??'full';
-   if(!['full','tk0','fixed-tke'].includes(fitMode))throw Error('Unbekanntes Temperaturmodell');
-   const reduced=fitMode==='tk0'||fitMode==='fixed-tke';
-   if(reduced&&(pCount!==2||tCount!==2))throw Error('TK0 mit 3 Punkten benötigt 2 Drücke und 2 Temperaturen');
+   if(!['full','tk0'].includes(fitMode))throw Error('Unbekanntes Temperaturmodell');
+   if(fitMode==='tk0'&&(pCount!==2||tCount!==2))throw Error('TK0 mit 3 Punkten benötigt 2 Drücke und 2 Temperaturen');
   if(!Number.isInteger(pCount)||pCount<2||pCount>5)throw Error('2 bis 5 Druckpunkte wählen');
   if(!Number.isInteger(tCount)||tCount<1||tCount>3)throw Error('1 bis 3 Temperaturstufen wählen');
   if(pCount*tCount>10)throw Error('Diese Kombination ergibt '+pCount*tCount+' Messpunkte. Der bestehende Assistent unterstützt höchstens 10. Druck-/Temperaturstufen reduzieren.');
@@ -38,11 +37,11 @@ const ELMOS_GUIDED_PLAN=(()=>{
   const points=[];
   for(let j=0;j<tCount;j++)for(let i=0;i<pCount;i++){
    // TK0 intentionally omits the upper-pressure / upper-temperature corner.
-   if(reduced&&j===1&&i===1)continue;
+   if(fitMode==='tk0'&&j===1&&i===1)continue;
    const position=points.length;
-   const slot=reduced?(position===0?'lo':position===1?'hi':'extra1'):
+   const slot=fitMode==='tk0'?(position===0?'lo':position===1?'hi':'extra1'):
     position===0?'lo':position===pCount*tCount-1?'hi':'extra'+position;
-   points.push({index:position,slot,extraSlot:reduced&&position===2?1:null,pressureIndex:i,temperatureIndex:j,
+   points.push({index:position,slot,extraSlot:fitMode==='tk0'&&position===2?1:null,pressureIndex:i,temperatureIndex:j,
     pressure:pressureValues[i],temperature:temperatures[j],
     label:(tCount===1?'P'+(i+1):'T'+(j+1)+' / P'+(i+1)),title:(tCount===1?'Druck '+(i+1):'Temperatur '+(j+1)+' · Druck '+(i+1))});
   }
@@ -50,18 +49,10 @@ const ELMOS_GUIDED_PLAN=(()=>{
   const requestedT=spec.orderT===undefined?tCount-1:Number(spec.orderT);
   if(!Number.isInteger(requestedS)||requestedS<1||requestedS>Math.min(3,pCount-1))throw Error('Druckpolynomordnung muss zwischen 1 und '+Math.min(3,pCount-1)+' liegen');
   if(!Number.isInteger(requestedT)||requestedT<0||requestedT>Math.min(3,tCount-1))throw Error('Temperaturpolynomordnung muss zwischen 0 und '+(tCount-1)+' liegen');
-  if(reduced&&(requestedS!==1||requestedT!==1))
+  if(fitMode==='tk0'&&(requestedS!==1||requestedT!==1))
     throw Error('TK0 mit 3 Punkten benötigt Druck linear und Temperatur linear');
-   if((reduced?3:(requestedS+1)*(requestedT+1))>points.length)
+   if((fitMode==='tk0'?3:(requestedS+1)*(requestedT+1))>points.length)
     throw Error('Zu wenig Messpunkte für die gewählte Polynomordnung');
-  let tkeSettings={};
-  if(fitMode==='fixed-tke'){
-   if(typeof spec.tkePercentPerK!=='number'||!Number.isFinite(spec.tkePercentPerK))throw Error('Produktspezifischen TK E eingeben');
-   const tkeUnit=spec.tkeUnit??'%/K';
-   if(!['%/K','ppm/K','%/10 K','%/100 K','1/K'].includes(tkeUnit))throw Error('Ungültige TK E Einheit');
-   if(1+spec.tkePercentPerK/100*(temperatures[1]-temperatures[0])<=0)throw Error('TK E ergibt keinen positiven Empfindlichkeitsfaktor');
-   tkeSettings={tkePercentPerK:spec.tkePercentPerK,tkeUnit};
-  }
   const n=Number(spec.samples??12);
   if(!Number.isInteger(n)||n<1||n>100)throw Error('Pro Messpunkt 1 bis 100 Samples zulässig');
   const outputLimit=Number(spec.outputLimit??30000);
@@ -69,7 +60,7 @@ const ELMOS_GUIDED_PLAN=(()=>{
   const unit=String(spec.unit??'%');
   if(!['bar','mbar','kPa','psi','%','custom'].includes(unit))throw Error('Ungültige Druckeinheit');
   return Object.freeze({pCount,tCount,total:points.length,pmin,pmax,unit,...pressureReference(pmin,pmax,unit),
-   tempComp:requestedT>0,fitMode,...tkeSettings,temperatures,pressureValues,orderS:requestedS,orderT:requestedT,
+   tempComp:requestedT>0,fitMode,temperatures,pressureValues,orderS:requestedS,orderT:requestedT,
    samples:n,outputLimit,points:Object.freeze(points)});
  }
  /** Classic cards and guided measurements use the same physical capture order:
@@ -174,7 +165,6 @@ const ELMOS_GUIDED_PLAN=(()=>{
  // Only automate a unique model within the explicitly chosen calibration intent.
  function fixedFitModel(plan){
   if(!plan||plan.pCount!==2||plan.orderS!==1)return false;
-  if(plan.fitMode==='fixed-tke')return false; // explicitly review assumed coefficient before writing
   if(plan.fitMode==='tk0')return plan.tCount===2&&plan.orderT===1&&plan.total===3;
   if(plan.fitMode!=='full')return false;
   return (plan.tCount===1&&plan.orderT===0&&plan.total===2)||

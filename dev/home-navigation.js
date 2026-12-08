@@ -50,10 +50,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
   api()?.closeSettings?.();
   archive()?.close?.();
   const g=guided();
-  if(!g?.isOpen?.()){
-   // A shared tool can be displayed while the guided workspace is unmounted.
-   g?.close?.();closeDialog();return true;
-  }
+  if(!g?.isOpen?.()){closeDialog();return true}
   // Pending sensor-swap selection is a UI state, not an active chip command.
   // Reset only after the existing navigation safety checks have passed.
   g.resetForHome?.();
@@ -128,6 +125,7 @@ const ELMOS_HOME_NAVIGATION=(()=>{
  }
  async function abortAndGoHome(saveRecovery=false){
   if(navigating)return false;
+  if(window.ELMOS_MODULAR?.isOpen?.())return window.ELMOS_MODULAR.home(target);
   if(situation().critical)return requestHome();
   const abort=$('guidedHomeAbort'),stay=$('guidedHomeStay'),status=$('guidedHomeConfirmStatus'),save=$('guidedHomeSave');
   navigating=true;

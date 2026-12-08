@@ -71,18 +71,6 @@ function buildTemperatureAFE(){
   const value=estimate({adc,svdd,afe0,afe2});
   return {...value,adc,spread,saturated,valid:!saturated&&spread<=maxSpread&&estimates.every(v=>v.valid),samples:samples.slice()};
  }
- // Model-free selection from physically measured, valid RPGA probes.
- // Score the worst measured sample against both current and MUX limits.
- function selectMeasuredRpga(probes){
-  if(!Array.isArray(probes))return null;
-  return probes.filter(p=>p?.valid===true&&!p.saturated&&Number.isInteger(p.code)&&p.code>=0&&p.code<16&&Array.isArray(p.samples)&&p.samples.length>=5&&p.samples.every(v=>Number.isInteger(v)&&v>-32768&&v<32767)&&Number.isFinite(p.resistanceOhm)&&p.resistanceOhm>0).map(p=>{
-   const g=rpga(p.code),mux=p.samples.map(v=>REF+v/(ADC_SCALE*2)),current=mux.map(v=>v*1000/g.i2u);
-   const lo=Math.max(MUX_MIN,g.minCurrent*g.i2u/1000),hi=Math.min(MUX_MAX,g.maxCurrent*g.i2u/1000);
-   if(hi<=lo||current.some(i=>i<g.minCurrent||i>g.maxCurrent)||mux.some(v=>v<lo||v>hi))return null;
-   const headroom=Math.min(Math.min(...mux)-lo,hi-Math.max(...mux));
-   return {...p,headroom,normalizedHeadroom:headroom/(hi-lo),distanceToCenter:Math.abs(p.adc)};
-  }).filter(Boolean).sort((a,b)=>b.normalizedHeadroom-a.normalizedHeadroom||b.headroom-a.headroom||a.spread-b.spread||a.distanceToCenter-b.distanceToCenter||a.code-b.code)[0]||null;
- }
  function plan({minOhm,maxOhm,svddCode,fullSupplyTolerance=true}){
   pos(minOhm,'R min');pos(maxOhm,'R max');assert(minOhm<=maxOhm,'R min muss kleiner oder gleich R max sein.');
   assert(Number.isInteger(svddCode)&&svddCode>=0&&svddCode<=2,'Ungültiger SVDD-Code.');
@@ -176,7 +164,7 @@ function buildTemperatureAFE(){
  const result=fit(adjusted,opts);
  return {...result,temperatureSource:"bridge",temperatureCorrection:"dll-reference-float-model",correctedTemperatureDigits:adjusted.map(x=>x.adc_t),rawTemperatureDigits:adjusted.map(x=>x.rawAdcT),factoryWords:{g01:factory.g01,g2off:factory.g2off},offlineOnly:true};
 }
- return Object.freeze({SUPPLIES,SUPPLY_LIMITS,rpga,equivalent,linearRange,signal,estimate,validateProfile,resistanceBounds,probeOrder,assessProbe,selectMeasuredRpga,plan,merge,correctedBridgeTemperature,bridgeTemperatureResponse,fitBridgeOffline});
+ return Object.freeze({SUPPLIES,SUPPLY_LIMITS,rpga,equivalent,linearRange,signal,estimate,validateProfile,resistanceBounds,probeOrder,assessProbe,plan,merge,correctedBridgeTemperature,bridgeTemperatureResponse,fitBridgeOffline});
 }
 const ELMOS_TEMPERATURE_AFE=buildTemperatureAFE();
 if(typeof module!=="undefined"&&module.exports)module.exports=ELMOS_TEMPERATURE_AFE;

@@ -150,7 +150,7 @@ const ELMOS_EXPERT=(()=>{
   return candidates.find(x=>sameBackupImage(x.entry,previous.entry)&&x.entry.created===previous.entry.created)
    ||candidates.find(x=>sameBackupImage(x.entry,previous.entry))||null;
  }
- function init({st,CAL,readReg,readRegisterList=null,readCalibrationUid=null,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null,parameterRamWrite=null,parameterNvmWrite=null,parameterEditorEligible=factoryResetEligible}){
+ function init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null,parameterRamWrite=null,parameterNvmWrite=null,parameterEditorEligible=factoryResetEligible}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -227,7 +227,7 @@ const ELMOS_EXPERT=(()=>{
   }
   // Separate snapshot of the live RAM configuration. Never silently reuse stale
   // values after reconnect, a fresh EEPROM scan or a new programming session.
-  let overviewRam=null,overviewRamUid=null,overviewRamSession=null,overviewRamToken=null,overviewRamPort=null,overviewRamCrc=null,overviewRamAt=null,overviewReading=false,overviewError=null;
+  let overviewRam=null,overviewRamUid=null,overviewRamSession=null,overviewRamCrc=null,overviewRamAt=null,overviewReading=false,overviewError=null;
   let parameterEnabled=false,parameterBusy=false,parameterReadBusy=false,parameterKey='',parameterSession='',parameterEdits={saved:{},ram:{}};
    const resetParameterEditor=()=>{parameterEnabled=false;parameterEdits={saved:{},ram:{}};};
    const currentParameterSession=()=>st.port&&st.chip&&st.uid?.hex?st.uid.hex+':'+st.sessionIndex:'';
@@ -235,9 +235,6 @@ const ELMOS_EXPERT=(()=>{
    const draftCount=kind=>Object.keys(parameterEdits[kind]).length;
    const parameterReadLocked=()=>parameterBusy||parameterReadBusy||overviewReading;
    const readBlocked=()=>parameterReadLocked()||st.calTask||st.writing||st.nvmWorking||st.afeWriteActive||st.closing||st.reinitRunning||st.powerCycleRunning;
-   const ramConnected=()=>!!(st.mode==='usb'&&st.port&&st.chip&&st.uid?.hex&&st.readerAlive&&!st.sensorLost&&!st.closing);
-   const currentOverviewRam=()=>ramConnected()&&overviewRam&&overviewRamUid===st.uid.hex&&overviewRamSession===st.sessionIndex&&overviewRamPort===st.port&&overviewRamToken===st.regs?overviewRam:null;
-   const editorOverviewRam=()=>overviewValid()&&overviewRamCrc===st.nvmBackup[63]?currentOverviewRam():null;
    function parameterControls(valid,current){
     if(!$('parameterEditorActions'))return null;
     const session=currentParameterSession(),key=valid?session+':'+st.nvmBackup.join(','):'';
@@ -256,7 +253,7 @@ const ELMOS_EXPERT=(()=>{
     $('parameterEditorButtons').hidden=!parameterEnabled;
     const blocked=!valid||readBlocked();
     $('parameterReadNvm').disabled=!st.port||!st.chip||readBlocked();
-    $('parameterReadRam').disabled=!ramConnected()||readBlocked();
+    $('parameterReadRam').disabled=!valid||readBlocked();
     for(const kind of ['saved','ram']){
      const n=draftCount(kind),eligible=parameterEditorEligible(kind==='saved');
      const write=$('parameter'+kind+'Write');
@@ -267,7 +264,7 @@ const ELMOS_EXPERT=(()=>{
     }
     const capturedKey=parameterKey,capturedEdits=parameterEdits;
     const isCurrent=(kind,source)=>parameterEnabled&&!readBlocked()&&overviewValid()&&parameterKey===capturedKey&&parameterEdits===capturedEdits&&
-     (kind==='saved'?st.nvmBackup===source:editorOverviewRam()===source);
+     (kind==='saved'?st.nvmBackup===source:overviewRam===source&&overviewRamSession===st.sessionIndex&&overviewRamUid===st.uid.hex);
     return {enabled:parameterEnabled,busy:blocked,edits:capturedEdits,isCurrent,changeMany(kind,source,patch){
      if(!isCurrent(kind,source))return false;
      const next={...parameterEdits[kind]};for(const [key,value] of Object.entries(patch)){if(value===null)delete next[key];else next[key]=value;}
@@ -277,13 +274,12 @@ const ELMOS_EXPERT=(()=>{
    }
    function refreshParameterButtons(){
     if(!$('parameterEditorActions'))return;
-    if(overviewRam&&!currentOverviewRam()){overviewRam=null;overviewRamAt=null;overviewError=null;refreshOverview();return;}
-    const valid=overviewValid(),current=editorOverviewRam();
+    const valid=overviewValid(),current=valid&&overviewRam&&overviewRamUid===st.uid.hex&&overviewRamSession===st.sessionIndex&&overviewRamCrc===st.nvmBackup[63]?overviewRam:null;
     parameterControls(valid,current);
-    $('eepromReadRam').disabled=!ramConnected()||readBlocked();
+    $('eepromReadRam').disabled=!valid||readBlocked();
    }
    async function refreshParameterRam(){
-    if(readBlocked()||!ramConnected())return false;
+    if(readBlocked()||!overviewValid())return false;
     if(draftCount('ram')&&!confirm('RAM neu lesen? Ungeschriebene RAM-Änderungen werden verworfen. EEPROM-Entwurf bleibt erhalten.'))return false;
     clearDraft('ram');parameterReadBusy=true;refreshOverview();
     try{return await readOverviewRam(true);}
@@ -295,12 +291,12 @@ const ELMOS_EXPERT=(()=>{
     parameterEdits={saved:{},ram:{}};parameterReadBusy=true;refreshOverview();
     try{
      const ok=await readNvm();
-     if(ok)await readOverviewRam(true);
+     if(ok&&parameterEnabled)await readOverviewRam(true);
      return ok;
     }finally{parameterReadBusy=false;refreshOverview();renderFlowState();}
    }
    async function writeParameters(kind){
-    if(!parameterEnabled||readBlocked()||!overviewValid()||!parameterEditorEligible(kind==='saved')||(kind==='ram'&&!editorOverviewRam()))return;
+    if(!parameterEnabled||readBlocked()||!overviewValid()||!parameterEditorEligible(kind==='saved'))return;
     const before=kind==='saved'?st.nvmBackup.slice():{...overviewRam},edits={...parameterEdits[kind]};
     let plan;
     try{plan=kind==='saved'?ELMOS_EEPROM_OVERVIEW.nvmEditorPlan(CAL,before,edits):ELMOS_EEPROM_OVERVIEW.planEdits(before,edits);}
@@ -333,7 +329,7 @@ const ELMOS_EXPERT=(()=>{
      if(!overviewValid()||readBlocked()||!parameterRamWrite||!parameterNvmWrite)return;
      if(!confirm('Manuelle Sensorparameteränderung: Kommunikation, Kalibrierung und Sensorfunktion können beeinträchtigt werden. Nur für gezielte Entwicklungsversuche auf eigene Verantwortung. Bearbeitung freigeben?'))return;
      parameterEnabled=true;refreshOverview();
-     if(!editorOverviewRam())await refreshParameterRam();
+     if(!overviewRam)await refreshParameterRam();
     });
     $('parameterReadNvm').addEventListener('click',refreshParameterNvm);
     $('parameterReadRam').addEventListener('click',refreshParameterRam);
@@ -356,13 +352,16 @@ const ELMOS_EXPERT=(()=>{
   function refreshOverview(){
    const valid=overviewValid(),target=$('eepromOverviewRows'),status=$('eepromOverviewStatus'),
     button=$('eepromReadRam');
-   const current=currentOverviewRam();
-   if(overviewRam&&!current){overviewRam=null;overviewRamAt=null;overviewError=null;}
-   button.disabled=!ramConnected()||readBlocked();
+   if(!valid){
+    overviewRam=null;overviewRamUid=null;overviewRamSession=null;overviewRamCrc=null;overviewRamAt=null;overviewError=null;
+   }
+   const current=valid&&overviewRam&&overviewRamUid===st.uid.hex&&
+    overviewRamSession===st.sessionIndex&&overviewRamCrc===st.nvmBackup[63]?
+     overviewRam:null;
+   if(valid&&!current)overviewRam=null;
+   button.disabled=!valid||readBlocked();
    const plan=valid?overviewPlan():null;
-   const editor=parameterControls(valid,editorOverviewRam());
-   // RAM-only display never grants editing; a CRC-bound snapshot remains required.
-   ELMOS_EEPROM_OVERVIEW.render(target,valid?st.nvmBackup:null,current,plan,editor);
+   ELMOS_EEPROM_OVERVIEW.render(target,valid?st.nvmBackup:null,current,plan,parameterControls(valid,current));
    const alarmCurrent=valid&&alarmStatusSnapshot&&alarmStatusSnapshot.uid===st.uid.hex&&
     alarmStatusSnapshot.session===st.sessionIndex&&alarmStatusSnapshot.crc===st.nvmBackup[63]?
      alarmStatusSnapshot:null;
@@ -375,10 +374,11 @@ const ELMOS_EXPERT=(()=>{
     'Aktueller STATUS_SYNC wurde um '+new Date(alarmCurrent.at).toLocaleTimeString('de-CH')+' gelesen.':
     'Alarm- und EOC-Einstellungen aus EEPROM. Aktuellen Status auf Wunsch separat lesen.';
    status.className='eeprom-overview-note'+(overviewError?' eeprom-overview-error':' muted');
-   status.textContent=overviewReading?'Aktuelles RAM wird gelesen …':overviewError||
-    ('RAM: '+(current?'46 Konfigurationsregister · UID geprüft · um '+new Date(overviewRamAt).toLocaleTimeString('de-CH')+' gelesen':'noch nicht gelesen')+
-     ' · EEPROM: '+(valid?'64 Wörter CRC-geprüft':'optional, noch nicht gelesen')+(plan?' · Vorgemerkte Änderungen vorhanden':'')+
-     (parameterEnabled?'. Änderungen werden nur vorgemerkt.':'. Keine Registeränderung.'));
+   status.textContent=overviewError||(!valid?'Keine gültige EEPROM-Lesung vorhanden.':
+    'EEPROM: 64 Wörter CRC-geprüft · RAM: '+(current?
+     'am '+new Date(overviewRamAt).toLocaleTimeString('de-CH')+' gelesen':
+     'noch nicht gelesen')+(plan?' · Vorgemerkte Änderungen vorhanden':'')+
+    (parameterEnabled?'. Wert anklicken zum Bearbeiten. Änderungen werden nur vorgemerkt.':'. Die Ansicht verändert keine Register.'));
   }
   async function readAlarmStatus(){
    if(!overviewValid()||alarmStatusReading||st.calTask||st.writing||st.nvmWorking||
@@ -401,17 +401,15 @@ const ELMOS_EXPERT=(()=>{
     if(resume&&st.chip&&!st.nvmWorking)startLive();
    }
   }
-  async function readOverviewRam(internal=false,allowCache=false){
-   if(!ramConnected())return false;
+  async function readOverviewRam(internal=false){
+   if(!overviewValid())return;
    if(overviewReading||st.calTask||st.writing||st.nvmWorking||st.afeWriteActive||
       st.closing||st.reinitRunning||st.powerCycleRunning){
     show('eepromOverviewStatus','Ein anderer Sensorvorgang läuft. Bitte zuerst abschliessen.','warn');return;
    }
    if(!internal)return refreshParameterRam();
-   const uid=st.uid.hex,session=st.sessionIndex,port=st.port,token=st.regs,crc=overviewValid()?st.nvmBackup[63]:null,
+   const uid=st.uid.hex,session=st.sessionIndex,crc=st.nvmBackup[63],
     resume=st.live&&!st.manualLivePause;
-   const current=()=>ramConnected()&&st.uid.hex===uid&&st.sessionIndex===session&&st.port===port&&st.regs===token;
-   const guard=()=>{if(!current())throw Error('Sensorverbindung hat sich während des Lesens geändert.');};
    const indices=[16,17,18,19,20,21,22,24,25,26,27,28,29,30,
     ...Array.from({length:32},(_,i)=>31+i)];
    // CM index -> documented E703.11 RAM register address, in bytes.
@@ -422,22 +420,18 @@ const ELMOS_EXPERT=(()=>{
    $('eepromReadRam').disabled=true;
    try{
     if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-    guard();
-    if(typeof readCalibrationUid!=='function'||await readCalibrationUid(readReg,true)!==uid)throw Error('Sensor-UID vor RAM-Lesung nicht bestätigt.');
-    const snapshot={},addresses=indices.map(address);
-    if(addresses.some(addr=>addr===null))throw Error('Unbekannte RAM-Adresse.');
-    // Reuse the existing capability-gated BLE block read. USB remains sequential.
-    for(let start=0;start<addresses.length;start+=12){
-     guard();const chunk=addresses.slice(start,start+12);
-     const values=readRegisterList?await readRegisterList(chunk,readReg,false,allowCache):await (async()=>{const out=[];for(const addr of chunk)out.push(await readReg(addr));return out;})();
-     guard();if(values.length!==chunk.length||values.some(w=>!Number.isInteger(w)||w<0||w>65535))throw Error('RAM-Lesung unvollständig.');
-     values.forEach((word,j)=>snapshot[indices[start+j]]=word);
-     $('eepromOverviewStatus').textContent='RAM wird gelesen: '+Math.min(start+chunk.length,addresses.length)+' / '+indices.length+' Register …';
+    const snapshot={};
+    for(let n=0;n<indices.length;n++){
+     const i=indices[n],addr=address(i);
+     if(st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip)
+      throw Error('Sensorverbindung hat sich während des Lesens geändert.');
+     if(addr===null)throw Error('Unbekannte RAM-Adresse zu CM '+i);
+     snapshot[i]=await readReg(addr);
+     $('eepromOverviewStatus').textContent='RAM wird nur lesend geprüft: '+(n+1)+' / '+indices.length+' Register …';
     }
-    if(await readCalibrationUid(readReg,true)!==uid)throw Error('Sensor-UID nach RAM-Lesung nicht bestätigt.');
-    guard();
-    if(crc!==null&&(!overviewValid()||st.nvmBackup[63]!==crc))throw Error('EEPROM-Grundlage während RAM-Lesung geändert.');
-    overviewRam=snapshot;overviewRamUid=uid;overviewRamSession=session;overviewRamPort=port;overviewRamToken=token;
+    if(!overviewValid()||st.uid.hex!==uid||st.sessionIndex!==session||st.nvmBackup[63]!==crc)
+     throw Error('Die EEPROM-Grundlage hat sich während des RAM-Lesens geändert.');
+    overviewRam=snapshot;overviewRamUid=uid;overviewRamSession=session;
     overviewRamCrc=crc;overviewRamAt=Date.now();overviewError=null;
    }catch(e){
     overviewRam=null;overviewRamAt=null;
@@ -451,11 +445,6 @@ const ELMOS_EXPERT=(()=>{
    return !!overviewRam;
   }
 
-  // Automatic opening is strictly read-only and never discards pending edits.
-  async function openOverviewRam(){
-   if(!ramConnected()||readBlocked()||draftCount('ram')||draftCount('saved'))return false;
-   return readOverviewRam(true,true);
-  }
   // UI-only expansion state. It is cleared whenever the verified chip identity changes.
   const expandedEEPROM=new Set();
   let eepromViewerUid=null;
@@ -1870,7 +1859,7 @@ const ELMOS_EXPERT=(()=>{
   $('expertRestorePreview').addEventListener('click',prepareRestore);
   $('expertBackupImport').addEventListener('change',()=>withProgress('Backup-Datei wird geladen',importFile));
   renderBackups();refreshEEPROMViewer();
-  return {onDetect,identify,readNvm,openOverviewRam,refreshParameterButtons,parameterReadLocked,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,recoveryOutputTarget,restoreRecoveryOutputTarget,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
+  return {onDetect,identify,readNvm,refreshParameterButtons,parameterReadLocked,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,recoveryOutputTarget,restoreRecoveryOutputTarget,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
  return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection,directAnalogCommunicationPreview}
 })();

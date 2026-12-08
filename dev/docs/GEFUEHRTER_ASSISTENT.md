@@ -1,10 +1,10 @@
+> **Standard ab v0.7.82:** Die geführte Ansicht ist beim ersten Öffnen und nach einem Reload ohne gespeicherte Moduswahl standardmässig aktiv. Beim bewussten Wechsel zu «Klassisch» merkt sich der Browser diese Auswahl. Der Druckbereich ist in der Kalibrierung mit **0–100 %** vorbelegt; alle geführten Presets setzen diesen Bereich, lassen aber andere Einheiten weiterhin zu. In der Nachmessung wird der tatsächliche kalibrierte Druckbereich weiterhin in der physischen Einheit dokumentiert.
+
 # Geführter Kalibrierassistent
 
-**Aktueller Projektstand: v0.7.426 (06.12.2026).** Geführt ist Standard, sofern Klassisch nicht bewusst gewählt wurde. Neue Abgleiche starten bei 0–100 %; negative Bereiche direkt im Messkonzept eingeben. Auto-AFE folgt Pmin → Pmax → Pmin; bei bipolaren Bereichen wird die DSP-Prüfung am Referenznullpunkt vorgesehen. Gespeicherte Sensor-Anzeigeprofile werden nicht durch neue Referenzfelder überschrieben.
+**Aktueller Projektstand: v0.7.75.** Der nachfolgende Leitfaden entstand ursprünglich für v0.6.0; ältere Schrittbezeichnungen sind als Entwicklungsverlauf zu verstehen.
 
-Der EEPROM Viewer bleibt im geführten Modus ohne klassische Schrittleiste. Home führt unter Beachtung der Sicherheitsprüfungen zur Aufgabenauswahl. Der EEPROM-Editor ist auch ohne Expertenmodus verfügbar; RAM und NVM separat lesen und schreiben. Bei Fehlern geführte Diagnose nutzen und bei angebotener Recovery-Funktion den Stand sichern. Siehe [aktuelles Wiki](../wiki.html).
-
-**Aktuelle Bedienung:** Die geführte Startansicht bietet Aufgabenkacheln, darunter Kalibrierung, Ausgang, EEPROM/Diagnose, Test/Logging, Nachmessung und Archiv. Für den DIY-Anschluss sind nur **ESP32-C3 SuperMini** und **Arduino Pro Micro** vorgesehen; der ELMOS SSP3 bleibt separat verfügbar. Test/Logging und Nachmessung verfügen über lesbare CSV-Exporte, PDF-Protokolle und bis zu zwei optionale Fotos. Die aktuelle Navigation und Sicherheitsgrenzen stehen in der [Bedienungsanleitung](../ANLEITUNG.md), [DIY-Programmer-Anleitung](USB_BRIDGE_GUIDE.md) und [Roadmap](../ROADMAP.md).
+**Aktuelle Bedienung:** Die geführte Startansicht bietet sechs Aufgabenkacheln, darunter Kalibrierung, Ausgang, EEPROM/Diagnose, Test/Logging, Nachmessung und Archiv. Für den DIY-Anschluss sind nur **ESP32-C3 SuperMini** und **Arduino Pro Micro** vorgesehen; der ELMOS SSP3 bleibt separat verfügbar. Test/Logging und Nachmessung verfügen über lesbare CSV-Exporte, PDF-Protokolle und bis zu zwei optionale Fotos. Die aktuelle Navigation und Sicherheitsgrenzen stehen in der [Bedienungsanleitung](../ANLEITUNG.md), [DIY-Programmer-Anleitung](USB_BRIDGE_GUIDE.md) und [Roadmap](../ROADMAP.md).
 
 ## Wozu der neue Modus?
 
@@ -14,11 +14,11 @@ Der bisherige siebenstufige Ablauf, der Expertenmodus, der EEPROM-Viewer und der
 
 ## Ablauf
 
-1. **SSP3 / Chip verbinden.** Unveränderte Portauswahl und Chipprüfung; die Adapterauswahl ist neu. Die geführte Aufgabenauswahl ist auch ohne Sensor sichtbar; Hardwareaktionen benötigen bestätigten Chipzugriff.
-2. **Aufgabe wählen.** Neuer Druckabgleich, nur AODO-Ausgang anpassen oder EEPROM/Diagnose ohne klassische Schrittleiste im geführten Modus.
+1. **SSP3 / Chip verbinden.** Unveränderte Portauswahl und Chipprüfung; die Adapterauswahl ist neu. Erst ein bestätigter E703.11-Chipzugriff führt automatisch in die neue Führung (wenn in Einstellungen gewählt).
+2. **Aufgabe wählen.** Neuer Druckabgleich, nur AODO-Ausgang anpassen oder EEPROM/Diagnose in der bisherigen Ansicht.
 3. **Messkonzept wählen.** Schnell 2 Druckpunkte ohne Temperaturkompensation, 2 Druckpunkte × 3 Temperaturen oder beliebige kompatible Kombination von 2–5 Druckpunkten und 1–3 Temperaturbedingungen.
 4. **Sensor definieren.** Druckbereich, Einheit, echte Temperatur-Sollwerte, Mess-Samples, DSP-Endwert, Versorgungsspannung und gewünschte Ausgangsspannungen S0/S1. Optional bestehende chipunabhängige Config-Datei laden. Keine Sensor-ID/EEPROM-Daten kopieren.
-5. **AFE optimieren.** Auto-AFE oder manuelle Optimierung direkt im RAM mit Rücklesung. Keine automatische Änderung am NVM.
+5. **AFE optimieren.** PGA1 → Offset → PGA2, wie bisher direkt im RAM mit Rücklesung. Keine automatische Änderung am NVM.
 6. **Messpunkte nacheinander aufnehmen.** Für jede Kombination Druck × Temperatur wird eine Referenzmessung erstellt. Der Assistent zeigt den tatsächlichen Sollwert an und schaltet nach einem erfolgreich aufgenommenen Punkt zum nächsten noch fehlenden Punkt.
 7. **DSP berechnen und RAM prüfen.** Die vorhandene JavaScript-Koeffizientenberechnung und der bestehende sichere RAM-Schreibpfad werden weiterverwendet.
 8. **Unabhängig verifizieren.** Vor der NVM-Freigabe müssen alle ausgewählten DSP-Prüfpunkte erfolgreich sein.

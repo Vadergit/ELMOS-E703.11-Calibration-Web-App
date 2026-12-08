@@ -1,19 +1,6 @@
 # Roadmap für den E703.11-Kalibrierassistenten
 
-Stand v0.7.426 (06.12.2026) · Softwarestand im öffentlichen `main`-Branch. Abgehakte Punkte sind im Code umgesetzt; sie bedeuten **keine** automatische Hardware- oder Produktionsfreigabe. Veröffentlichungstermine für noch offene Punkte sind nicht festgelegt.
-
-## Aktuelle Ergänzungen im Main
-
-- [x] Geführte Navigation im EEPROM Viewer ohne klassische Seitenleiste.
-- [x] Kompakter Standard-EEPROM-Editor mit getrennten RAM-/NVM-Aktionen.
-- [x] Negative Druckreferenzen, dynamische Auto-AFE und DSP-Prüfung am Referenznullpunkt bei bipolarem Bereich.
-- [x] Standardreferenz 0–100 % für neue Abgleiche.
-- [x] Eindeutige Programmer-Kennung im Startlog.
-- [x] Geführte Diagnose mit Aktivitätsanzeige, optionaler automatischer R5-Suche und Stillstandserkennung.
-- [x] Lesende NVM-Neuprüfung auch bei reinen Ausgangsänderungen.
-- [ ] Vollständige Hardwarevalidierung der neuen Schreib-, Recovery- und Desktop-BLE-Pfade.
-
-Die laufende [Development Roadmap in der README](README.md#development-roadmap--geplante-weiterentwicklungen) ist die zentrale Liste für neue Entwicklungsaufgaben. Die folgenden Abschnitte dokumentieren ältere Meilensteine; offene Einträge darin sind nicht pauschal neu bewertet.
+Stand v0.7.77 · Softwarestand im öffentlichen `main`-Branch. Abgehakte Punkte sind im Code umgesetzt; sie bedeuten **keine** automatische Hardware- oder Produktionsfreigabe. Veröffentlichungstermine für noch offene Punkte sind nicht festgelegt.
 
 ## Neu umgesetzt seit v0.7.9 (v0.7.63–v0.7.74)
 

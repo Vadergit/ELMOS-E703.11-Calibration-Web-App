@@ -5,7 +5,7 @@
    rekonstruierten Originalmessungen. Kein NVM/RAM-Zugriff und kein Schreiben. */
 const ELMOS_NVM_RECON = (() => {
  const validWords = a => Array.isArray(a) && a.length === 64 &&
-   Array.from(a).every(v => Number.isInteger(v) && v >= 0 && v <= 65535);
+   a.every(v => Number.isInteger(v) && v >= 0 && v <= 65535);
 
  // Parse first; never let an optional metadata/profile error discard valid
  // original NVM bytes. No browser, sensor or writing functions here.
@@ -206,52 +206,15 @@ function chooseDisplayReference(profile,standard){
   return r[0];
  };
  function bridgeSignal(words,adcDigits,manualADC=null){
-  return validWords(words)?bridgeSignalModel(words,adcDigits,manualADC):null;
- }
- function bridgeSignalModel(words,adcDigits,manualADC=null){
-  if(!finite(adcDigits)||adcDigits< -32768||adcDigits>32767)return null;
+  if(!validWords(words)||!finite(adcDigits)||adcDigits< -32768||adcDigits>32767)return null;
   const afe=words[28],adcGain=manualADC??adcGainPreset(words)?.[3],pga1=pg1[afe&3],pga2=pg2[(afe>>>7)&15],supply=[2.4,1.6,2.0,null][words[27]&3];
   const code=(afe>>>2)&31,steps=code===0?0:code>=1&&code<=8?code:code>=17&&code<=24?16-code:null;
   if(!supply||!pga2||steps===null||!finite(adcGain)||adcGain<=0)return null;
   const stage=adcDigits/32768*1000/(adcGain*pga2*supply)*((afe&0x4000)?-1:1)*((afe&0x8000)?-1:1);
   return (stage-steps*50)/(pga1*((afe&0x1000)?-1:1));
  }
- // Only the documented runtime registers used by the inverse model.
- // Never construct a fake complete EEPROM image or derive/check EEPROM CRCs.
- const RAM_CALC_MAP=Object.freeze([[16,0x04],...Array.from({length:5},(_,i)=>[24+i,0x14+2*i]),...Array.from({length:28},(_,i)=>[31+i,0x6c+2*i])].map(Object.freeze));
- const ramCalculationAddresses=Object.freeze(RAM_CALC_MAP.map(([,addr])=>addr));
- function ramModelWords(registers){
-  const words=new Array(64);
-  for(const [index,addr] of RAM_CALC_MAP){
-   const word=registers?.[addr];
-   if(!Number.isInteger(word)||word<0||word>65535)return null;
-   words[index]=word;
-  }
-  return words;
- }
- function calculatorSource(state){
-  if(state.preferred==='ram'){
-   const words=ramModelWords(state.ram?.registers);
-   if(words&&state.connected&&state.ram.uid===state.sensorContext?.uid&&state.ram.token===state.sensorContext?.token)return {kind:'ram',words};
-   return !state.connected&&validWords(state.offline)?{kind:'file',words:state.offline}:{kind:'none',words:null};
-  }
-  return chooseSource(state.connected?state.live:null,state.offline,state.preferred);
- }
- function calculateRam(registers,opts={}){
-  const words=ramModelWords(registers);
-  if(!words)return {ok:false,error:'RAM-Abbild unvollständig oder ungültig.'};
-  if(words[34]===0||!words.slice(35,51).some(Boolean))return {ok:false,error:'Kein auswertbarer Druckabgleich im aktuellen RAM.'};
-  const inferred=standardPressureReference(words);
-  const explicit=opts.dspMin!=null||opts.dspMax!=null;
-  const limit=opts.limit??inferred?.limit??25000;
-  const result=calculateModel(words,{...opts,limit},true);
-  return {...result,source:'Aktuelles RAM · '+(explicit?'vorgegebener DSP-Bereich':opts.limit!=null?'vorgegebener DSP-Endwert':inferred?'DSP-Endwert aus AODO abgeleitet':'DSP-Endwert ±25’000 Digits angenommen'),referenceAssumed:true,
-   warnings:[...(result.warnings??[]).map(w=>w.replace(/NVM-Wort 34 \/ RAM/g,'RAM').replace(/NVM/g,'RAM')),
-    'Nur laufende RAM-Konfiguration gelesen; NVM und gespeicherte Kalibrierreferenz nicht geprüft. Druck-/Temperaturbezüge sind Vorgaben; keine unabhängige Brückenmessung.']};
- }
- function calculate(words, opts={}) {return calculateModel(words,opts,false);}
- function calculateModel(words, opts={},ram=false) {
-  if(!ram&&!validWords(words))return {ok:false, error:'Es werden 64 vollständige NVM-Wörter benötigt.'};
+ function calculate(words, opts={}) {
+  if(!validWords(words))return {ok:false, error:'Es werden 64 vollständige NVM-Wörter benötigt.'};
   const bridgeOnly=opts.bridgeOnly===true;
   const singleTemperature=bridgeOnly&&words.slice(35,51).every((c,i)=>i%4===0||c===0);
   const pmin=Number(opts.pmin??0),pmax=Number(opts.pmax??6),
@@ -312,7 +275,7 @@ function chooseDisplayReference(profile,standard){
   const post=!!(cfg&0x4000),postFine=!!(cfg&0x20),
    postGain=post?(postFine?1+q15(w[56]):q12(w[56])):1,
    postOffset=post?(postFine?q15(w[55]):q12(w[55])):0;
-  const physical=adc=>bridgeSignalModel(words,adc*32768,adcGain);
+  const physical=adc=>bridgeSignal(words,adc*32768,adcGain);
   // The normalized intermediate S (or T) can be outside ±1 even when the
   // originating 16-bit ADC sample is valid. Derive inverse bounds from the
   // real ADC domain via the NVM Q3.12 gain and offset (e.g. S_O = -2.371).
@@ -461,16 +424,14 @@ function chooseDisplayReference(profile,standard){
   const content=dialog?.querySelector('.nvmrecon-formula-content');
   if(!dialog||!content)return;
   content.replaceChildren();
-  const state=root._nvmState,selected=calculatorSource(state);
+  const state=root._nvmState,selected=chooseSource(state.live,state.offline,state.preferred);
   const trace=(typeof ELMOS_NVM_TRACE!=='undefined'&&state.last?.ok&&selected.words)?
    ELMOS_NVM_TRACE.trace(key,state.last,selected.words):null;
   if(!trace){
-   content.appendChild(dom('p','Keine Berechnung verfügbar. Bitte zuerst RAM oder NVM laden.','nvmrecon-muted'));
+   content.appendChild(dom('p','Keine Berechnung verfügbar. Bitte zuerst ein gültiges NVM-Backup laden.','nvmrecon-muted'));
    if(!dialog.open)dialog.showModal();
    return;
   }
-  if(selected.kind==='ram')for(const step of trace.steps)for(const key of ['title','formula','substitution','description'])if(typeof step[key]==='string')step[key]=step[key].replace(/NVM/g,'RAM-Modell');
-  if(selected.kind==='ram'){trace.summary=trace.summary.replace(/NVM/g,'RAM');trace.note=trace.note.replace(/NVM/g,'RAM');}
   content.appendChild(dom('div','SO WIRD DER WERT BERECHNET','nvmrecon-formula-eyebrow'));
   content.appendChild(dom('h2',trace.title,'nvmrecon-formula-title'));
   content.appendChild(dom('p',trace.summary,'nvmrecon-formula-summary'));
@@ -519,15 +480,13 @@ function chooseDisplayReference(profile,standard){
    root._nvmInit=true;
    root._nvmState={live:null,offline:null,preferred:'file',connected:false,busy:false,liveMeta:null,sourceKey:null,fileUid:null,limitEdited:false,reference:null,profileFile:null,profileFileError:null,profileKey:null,profileLocked:{},profileCurrent:null,profileOverride:false,sessionProfile:null,readNotice:'',readError:false,reading:false,fileName:null,fileError:null,fileNotice:'',fileKind:null,opts:{pmin:0,pmax:100,ta:25,tb:75,vdd:5,limit:null,tempModel:'auto',pressureUnit:'%',adcGain:null},last:null};
    const heading=dom('h3','Datenquelle & Referenzen','nvmrecon-section-title');
-   const detail=dom('p','Beim Öffnen wird das aktuelle RAM des verbundenen Sensors gelesen. Die Rückrechnung erfolgt lokal; NVM und JSON-Dateien sind weiterhin optional verfügbar.','nvmrecon-muted nvmrecon-intro');
+   const detail=dom('p','NVM-Backup laden und Referenzbedingungen festlegen. Die Rückrechnung erfolgt lokal, ohne Sensorzugriff.','nvmrecon-muted nvmrecon-intro');
    const actions=dom('div',undefined,'nvmrecon-actions');
    const file=dom('input');file.type='file';file.accept='.json,application/json';
    file.id='nvmReconFile';file.setAttribute('aria-label','NVM-Backup JSON lokal öffnen');
-   const ramRead=dom('button','↻ RAM aktualisieren','nvmrecon-read-sensor primary');
-   ramRead.id='nvmReconReadRam';ramRead.type='button';ramRead.title='Aktuelle RAM-Konfiguration lesen, ohne NVM-Zugriff';
-   const read=dom('button','NVM auslesen','nvmrecon-read-sensor');
+   const read=dom('button','↻ Sensor-NVM auslesen','nvmrecon-read-sensor');
    read.id='nvmReconReadSensor';read.type='button';
-   read.title='Optional: 64 NVM-Wörter direkt vom angeschlossenen Sensor lesen und prüfen';
+   read.title='Aktuelle 64 NVM-Wörter direkt vom angeschlossenen Sensor lesen und prüfen';
    const upload=dom('button','NVM / Komplettabgleich laden','nvmrecon-upload');
    upload.type='button';upload.setAttribute('aria-controls',file.id);
    upload.addEventListener('click',()=>file.click());
@@ -535,11 +494,9 @@ function chooseDisplayReference(profile,standard){
    clear.addEventListener('click',()=>{
     const state=root._nvmState;state.offline=null;state.fileUid=null;state.fileName=null;state.fileError=null;state.fileNotice='';state.fileKind=null;
     state.profileFile=null;state.profileFileError=null;
-    state.preferred=state.ram?'ram':'eeprom';file.value='';draw(root);
+    state.preferred='eeprom';file.value='';draw(root);
    });
-   const useFile=dom('button','Datei verwenden','nvmrecon-use-file');useFile.type='button';useFile.hidden=true;
-   useFile.onclick=()=>{root._nvmState.preferred='file';draw(root);};
-   actions.append(ramRead,read,upload,file,useFile,clear,dom('span','RAM live · NVM optional · JSON offline','nvmrecon-actions-hint'));
+   actions.append(read,upload,file,clear,dom('span','64 Wörter · Sensor-NVM oder lokale JSON-Datei','nvmrecon-actions-hint'));
    const importFeedback=dom('p',undefined,'nvmrecon-import-feedback');
    importFeedback.setAttribute('role','status');importFeedback.setAttribute('aria-live','polite');
    importFeedback.hidden=true;
@@ -644,10 +601,7 @@ function chooseDisplayReference(profile,standard){
    const commit=()=>{
     const st=root._nvmState,{min,max,valid}=preview();
     if(!valid){digitalNote.textContent='Ungültiger DSP-Bereich. Die letzte gültige Vorgabe bleibt aktiv.';return;}
-    if(st.preferred==='ram'&&calculatorSource(st).kind==='ram'&&!st.busy&&!st.reading){
-     st.ramDigital={min,max,kind:'ram-local'};draw(root);return;
-    }
-    if(st.busy||!st.connected||calculatorSource(st).kind!=='eeprom'||st.liveMeta?.iface!=='i2c'||!saveDigitalRange(st.live,st.liveMeta.uid,min,max,(k,v)=>localStorage.setItem(k,v))){digitalNote.textContent='DSP-Bereich konnte nicht gespeichert werden. Die letzte gültige Vorgabe bleibt aktiv.';return;}
+    if(st.busy||!st.connected||chooseSource(st.live,st.offline,st.preferred).kind!=='eeprom'||st.liveMeta?.iface!=='i2c'||!saveDigitalRange(st.live,st.liveMeta.uid,min,max,(k,v)=>localStorage.setItem(k,v))){digitalNote.textContent='DSP-Bereich konnte nicht gespeichert werden. Die letzte gültige Vorgabe bleibt aktiv.';return;}
     draw(root);window.dispatchEvent(new Event('elmos-digital-range-change'));
    };
    for(const input of digitalFields()){
@@ -746,16 +700,16 @@ function chooseDisplayReference(profile,standard){
    box=root.querySelector('.nvmrecon-result'),missing=root.querySelector('.nvmrecon-missing');
   box.replaceChildren();
   if(missing){missing.replaceChildren();missing.hidden=true;}
-  const selected=calculatorSource(state),words=selected.words,isRam=selected.kind==='ram';
-  const sourceUid=isRam?state.ram.uid:selected.kind==='eeprom'?state.liveMeta?.uid:state.fileUid;
+  const selected=chooseSource(state.live,state.offline,state.preferred),words=selected.words;
+  const sourceUid=selected.kind==='eeprom'?state.liveMeta?.uid:state.fileUid;
   const readLocal=key=>{try{return localStorage.getItem(key)}catch{return null}};
-  const reference=words&&!isRam?referenceMetadata(words,sourceUid,readLocal):null;
+  const reference=words?referenceMetadata(words,sourceUid,readLocal):null;
   const sourceKey=words?[selected.kind,sourceUid||'',words.join(','),selected.kind==='file'?state.fileName||'':''].join('|'):null;
   const profileModule=typeof ELMOS_NVM_PROFILE!=='undefined'?ELMOS_NVM_PROFILE:null;
   const archiveApi=typeof window!=='undefined'?window.ELMOS_ARCHIVE:null;
   if(state.archiveKey!==sourceKey){
    state.archiveKey=sourceKey;state.archiveProfile=null;
-   if(words&&!isRam&&sourceUid&&archiveApi?.findDisplayCalibration){
+   if(words&&sourceUid&&archiveApi?.findDisplayCalibration){
     const requestedKey=sourceKey,snapshot=words.slice();
     Promise.resolve().then(()=>archiveApi.findDisplayCalibration(sourceUid,snapshot[63])).then(saved=>{
      if(state.archiveKey!==requestedKey||!saved||!Array.isArray(saved.nvmWords)||
@@ -768,7 +722,6 @@ function chooseDisplayReference(profile,standard){
   const candidates=[state.profileFile,state.archiveProfile,reference?.savedProfile,
    selected.kind==='eeprom'&&state.sessionProfile?.verified?state.sessionProfile:null].filter(Boolean);
   const compatibilityOf=p=>{
-   if(isRam)return {ok:false,verified:false,reason:'Für die RAM-Rückrechnung werden gespeicherte Profilreferenzen nicht automatisch als bestätigt übernommen.'};
    const check=profileModule?.match(p,words,sourceUid)||{ok:false,verified:false};
    if(check.ok&&p.nvmWords&&(!words||p.nvmWords.length!==64||!p.nvmWords.every((w,i)=>w===words[i])))
     return {ok:false,verified:false,reason:'Die 64 NVM-Wörter stimmen nicht mit dem Profil überein.'};
@@ -782,14 +735,13 @@ function chooseDisplayReference(profile,standard){
   const profileLimit=compatibility.verified&&validLimit(profile?.fields?.limit)?profile.fields.limit:reference?.profileLimit;
   // Infer from the SELECTED image only; reject automatic targets for bad CRC.
   const calibration=typeof require==='function'?require('./calibration.js'):ELMOS_CAL;
-  const crcOK=!!words&&!isRam&&calibration.crc8(words)===(words[15]>>>8)&&calibration.crc16(words)===words[63];
+  const crcOK=!!words&&calibration.crc8(words)===(words[15]>>>8)&&calibration.crc16(words)===words[63];
   const canInfer=crcOK&&words[34]!==0&&words.slice(35,51).some(Boolean)&&(readLocal('elmos-dsp-auto-standard-v1')!=='0');
-  const ramInference=isRam?standardPressureReference(words):null;
-  const choice=isRam?{limit:ramInference?.limit??25000,limitSource:ramInference?'ram-aodo':'ram-assumed'}:words&&crcOK?resolveReference(words,profileLimit,canInfer):null;
+  const choice=words&&crcOK?resolveReference(words,profileLimit,canInfer):null;
   const profileKey=JSON.stringify([sourceKey,profile?.kind,profile?.uid,profile?.crc,profile?.fields,profile?.recordedAt,choice?.limit,choice?.limitSource,choice?.profileLimit]);
   if(sourceKey!==state.sourceKey||profileKey!==state.profileKey){
    const changedSource=sourceKey!==state.sourceKey,oldLimit=state.opts.limit;
-   if(changedSource){state.profileOverride=false;state.limitEdited=false;state.ramDigital=null;state.sourceKey=sourceKey}
+   if(changedSource){state.profileOverride=false;state.limitEdited=false;state.sourceKey=sourceKey}
    state.profileKey=profileKey;
    if(changedSource||!state.profileOverride){
     // Never inherit pressure, temperature, ADC_T or VDD from another sensor/file.
@@ -820,8 +772,8 @@ function chooseDisplayReference(profile,standard){
   state.profileCurrent=profile;
   state.reference=reference;
   state.referenceChoice=choice;
-  const isDigital=state.connected&&(isRam?state.sensorContext?.iface==='i2c':selected.kind==='eeprom'&&state.liveMeta?.iface==='i2c'&&crcOK);
-  const digitalRef=isDigital?(isRam?(state.ramDigital??(ramInference?{min:-ramInference.limit,max:ramInference.limit,kind:'ram-local'}:{...DIGITAL_DEFAULT})):resolveDigitalRange(words,sourceUid,readLocal,choice?.limit)):null;
+  const isDigital=selected.kind==='eeprom'&&state.connected&&state.liveMeta?.iface==='i2c'&&crcOK;
+  const digitalRef=isDigital?resolveDigitalRange(words,sourceUid,readLocal,choice?.limit):null;
   if(digitalRef){state.opts.dspMin=digitalRef.min;state.opts.dspMax=digitalRef.max;}else{delete state.opts.dspMin;delete state.opts.dspMax;}
   const digitalBox=root.querySelector('.nvmrecon-digital-range');
   if(digitalBox){
@@ -830,7 +782,7 @@ function chooseDisplayReference(profile,standard){
    if(state.digitalUiKey!==key){state.digitalUiKey=key;for(const k of ['min','max'])digitalBox.querySelector('[data-digital-key="'+k+'"]').value=digitalRef?String(digitalRef[k]):'';}
    if(digitalRef){
     renderDigitalRangeValues(digitalBox,digitalRef.min,digitalRef.max);
-    digitalBox.querySelector('.nvmrecon-digital-note').textContent=isRam?'RAM-Rechenvorgabe · nur in diesem Rechner, nicht im Sensor gespeichert':digitalRef.kind==='i2c-profile'?'Aktiv · passendes Abgleichprofil':digitalRef.kind==='i2c-manual'?'Aktiv · eigene Vorgabe, nur Anzeige und Rückrechnung':'Aktiv · 10–90 %-Standard automatisch angenommen, nur Anzeige und Rückrechnung';
+    digitalBox.querySelector('.nvmrecon-digital-note').textContent=digitalRef.kind==='i2c-profile'?'Aktiv · passendes Abgleichprofil':digitalRef.kind==='i2c-manual'?'Aktiv · eigene Vorgabe, nur Anzeige und Rückrechnung':'Aktiv · 10–90 %-Standard automatisch angenommen, nur Anzeige und Rückrechnung';
    }
   }
   const limitLabel=root.querySelector('[data-profile-key="limit"]');if(limitLabel)limitLabel.hidden=isDigital;
@@ -892,8 +844,7 @@ function chooseDisplayReference(profile,standard){
     text='Ein aktueller Kalibrierablauf ist im Browser vorhanden. Solange dessen NVM nicht bestätigt ist, werden die Werte nicht automatisch dem EEPROM zugeordnet.';
    if(profile)text+=' Diese Fixwerte stammen aus dem Kalibrierprofil und sind keine separaten NVM-Register.';
     if(choice?.decision?.useStandard&&choice.profileLimit!==null&&choice.decision.delta>100)text+=' Achtung: DSP-Profilwert widerspricht AODO. Der korrigierte DSP-Endwert wird verwendet; der physikalische Druckbereich ist erneut zu bestätigen.';
-    if(words&&!isRam&&!crcOK)text+=' CRC ungültig: automatische DSP-Zuordnung gesperrt.';
-    if(isRam)text='RAM-Rückrechnung: Druck- und Temperaturreferenzen frei einstellbar. Gespeicherte Profilreferenzen benötigen eine separate NVM-Prüfung.';
+    if(words&&!crcOK)text+=' CRC ungültig: automatische DSP-Zuordnung gesperrt.';
    if(profileProblem)text+=' '+profileProblem;
    if(state.profileFileError)text+=' Profilimport fehlgeschlagen: '+state.profileFileError;
    if(!text)text='Du kannst ein Kalibrierprotokoll oder eine Config-Vorlage laden. Ohne Profil bleiben die Referenzen bearbeitbar.';
@@ -921,13 +872,10 @@ function chooseDisplayReference(profile,standard){
 
   const clear=root.querySelector('.nvmrecon-clear');
   if(clear)clear.disabled=!validWords(state.offline);
-  const fileUse=root.querySelector('.nvmrecon-use-file');if(fileUse)fileUse.hidden=!validWords(state.offline)||selected.kind==='file';
-  const ramRead=root.querySelector('#nvmReconReadRam');
-  if(ramRead){ramRead.disabled=!state.connected||state.busy||state.reading;ramRead.textContent=state.reading&&state.preferred==='ram'?'RAM wird gelesen …':'↻ RAM aktualisieren';}
   const read=root.querySelector('#nvmReconReadSensor');
   if(read){
    read.disabled=!state.connected||state.busy||state.reading;
-   read.textContent=state.reading&&state.preferred!=='ram'?'NVM wird gelesen …':'NVM auslesen';
+   read.textContent=state.reading?'NVM wird gelesen …':'↻ Sensor-NVM auslesen';
    read.title=state.connected?'Aktuelle NVM-Wörter erneut mit UID, CRC8 und CRC16 prüfen':'Zum direkten Lesen zuerst einen Sensor verbinden';
   }
   const feedback=root.querySelector('.nvmrecon-read-feedback');
@@ -943,9 +891,7 @@ function chooseDisplayReference(profile,standard){
    fileFeedback.textContent=state.fileError||state.fileNotice||'';
   }
   const origin=root.querySelector('.nvmrecon-reference-hint');
-  if(origin&&isRam){
-   origin.hidden=false;origin.textContent=(digitalRef?'Digitaler DSP-Bereich: '+digitalRef.min+' bis '+digitalRef.max+' Digits':state.limitEdited?'DSP-Endwert: manuell gewählt':ramInference?'DSP-Endwert aus AODO abgeleitet: ±'+ramInference.limit+' Digits':'DSP-Endwert ±25’000 Digits angenommen')+' · Referenzbedingungen sind Rechenvorgaben, keine geprüften Abgleichdaten.';
-  }else if(origin&&reference){
+  if(origin&&reference){
    const limitText=digitalRef?'DSP-Bereich: '+digitalRef.min+' bis '+digitalRef.max+' Digits · '+(digitalRef.kind==='i2c-profile'?'Abgleichreferenz':'digitale Rechenvorgabe'):state.limitEdited?'DSP-Endwert: manuell gewählt · unabhängig prüfen':
     choice?.limitSource==='aodo'?'DSP-Endwert: AODO ±'+fmt(choice.comparison.inferredLimit,1)+' → ±'+choice.limit+' Digits (10–90 % VDD angenommen)'+
      (choice.profileLimit!==null?' · Profil ±'+choice.profileLimit+' · '+choice.decision.reason:''):
@@ -963,14 +909,11 @@ function chooseDisplayReference(profile,standard){
   }else if(origin)origin.hidden=true;
   if(!words){
    status.className='nvmrecon-status nvmrecon-source-empty';
-   status.textContent=state.reading?'Aktuelles RAM wird geladen …':state.connected?'Keine aktuellen RAM-Daten · RAM aktualisieren oder NVM/Datei laden.':'Kein Sensor verbunden · JSON-Backup importieren oder Sensor verbinden.';
+   status.textContent='Keine NVM-Daten · JSON-Backup importieren oder EEPROM eines Sensors lesen.';
    state.last=null;return;
   }
   status.className='nvmrecon-status nvmrecon-source-active';
-  if(isRam){
-   status.classList.add('nvmrecon-live-current');
-   status.replaceChildren(dom('span','● AKTUELLER SENSOR · RAM','nvmrecon-source-tag'),dom('strong','UID '+state.ram.uid,'nvmrecon-source-name'),dom('span',ramCalculationAddresses.length+' RAM-Register · gelesen '+new Date(state.ram.readAt).toLocaleString('de-CH',{dateStyle:'short',timeStyle:'medium'})+' · kein NVM-Zugriff · Rechenwerte, keine Live-Messung','nvmrecon-source-hint'));
-  }else if(selected.kind==='eeprom'){
+  if(selected.kind==='eeprom'){
    status.classList.add('nvmrecon-live-current');
    const meta=state.liveMeta;
    const dt=meta?.readAt?new Date(meta.readAt):null;
@@ -990,7 +933,7 @@ function chooseDisplayReference(profile,standard){
    status.replaceChildren(badge,name,hint);
   }
   if(!digitalRef&&!validLimit(state.opts.limit)){state.last=null;box.appendChild(dom('p','Kein verlässlicher DSP-Endwert verfügbar. Ohne passende Referenz oder ausdrücklich eingegebenen Endwert ist keine Brückenrückrechnung möglich.','nvmrecon-error'));return}
-  const r=isRam?calculateRam(state.ram.registers,{...state.opts,bridgeOnly:true}):calculate(words,{...state.opts,bridgeOnly:true});state.last=r;
+  const r=calculate(words,{...state.opts,bridgeOnly:true});state.last=r;
   if(!r.ok){box.appendChild(dom('p',r.error,'nvmrecon-error'));return}
   const gainText=r.settings.adcGainSource==='datasheet'?
    'ADC-Gain automatisch erkannt: AADC '+fmt(r.settings.adcGain,6)+' · '+(r.settings.adcGainProfile||'Datenblatt-Tabelle 7.5-1')+'.':
@@ -1017,8 +960,8 @@ function chooseDisplayReference(profile,standard){
    const ul=dom('ul');
    for(const item of unavailable)ul.appendChild(dom('li',item));
    notice.appendChild(ul);
-   const origin=isRam?'RAM-Abbild':selected.kind==='file'?'Importdatei':'LIVE-EEPROM';
-   notice.appendChild(dom('p','Datenquelle: '+origin+'. '+(isRam?'Aktuelle RAM-Einstellungen und Referenzbedingungen prüfen.':'Kontrolliere die NVM-Werte und den gespeicherten Abgleich.')));
+   const origin=selected.kind==='file'?'Importdatei':'LIVE-EEPROM';
+   notice.appendChild(dom('p','Geprüfte Datenquelle: '+origin+'. Kontrolliere die NVM-Werte und gegebenenfalls, ob der Sensor wirklich kalibriert und ins NVM programmiert wurde.'));
    box.appendChild(notice);
   }
   const metricsTitle=dom('div',undefined,'nvmrecon-results-head');
@@ -1037,7 +980,7 @@ function chooseDisplayReference(profile,standard){
   ]){
    const isPrimary=metrics.childElementCount<2;
    const card=dom('div',undefined,'nvmrecon-metric'+(isPrimary?' nvmrecon-metric-primary':'')+(!finite(value)?' nvmrecon-metric-unavailable':''));
-   if(!finite(value))card.title='Aus den vorhandenen '+(isRam?'RAM':'NVM')+'-Daten nicht bestimmbar';
+   if(!finite(value))card.title='Aus den vorhandenen NVM-Daten nicht bestimmbar';
    const output=dom('div',undefined,'nvmrecon-metric-reading');
    output.append(dom('strong',fmt(value,name==='ADC-Spanne'?0:name==='TKE'?1:4)),dom('span',unit,'nvmrecon-metric-unit'));
    const heading=dom('div',undefined,'nvmrecon-metric-heading');
@@ -1073,7 +1016,7 @@ function chooseDisplayReference(profile,standard){
   const raw=dom('details',undefined,'nvmrecon-warnings');
   const coeffCount=r.settings.scoeff.filter(c=>c!==0).length;
   const tempCount=r.settings.tcoeff.filter(c=>c!==0).length;
-  raw.appendChild(dom('summary','Registerdiagnose: '+(isRam?'RAM':'NVM')+'-Rohwerte und Kalibrierkoeffizienten ('+coeffCount+'/16 S, '+tempCount+'/4 T aktiv)'));
+  raw.appendChild(dom('summary','Registerdiagnose: NVM-Rohwerte und Kalibrierkoeffizienten ('+coeffCount+'/16 S, '+tempCount+'/4 T aktiv)'));
   const rawText=dom('p',
    'S_F [34] '+hex(words[34])+' = '+fmt(r.settings.sF,6)+' · S_O [33] '+hex(words[33])+' = '+fmt(r.settings.sO,6)+
    ' · T_F [32] '+hex(words[32])+' = '+fmt(r.settings.tF,6)+' · T_O [31] '+hex(words[31])+' = '+fmt(r.settings.tO,6)+
@@ -1096,31 +1039,12 @@ function chooseDisplayReference(profile,standard){
    const entries=dom('ul');
    for(const item of missingExplanations(r)){
     const li=dom('li');
-    li.append(dom('strong',item.name+': '),document.createTextNode(isRam?item.reason.replace(/NVM/g,'RAM'):item.reason));
+    li.append(dom('strong',item.name+': '),document.createTextNode(item.reason));
     entries.appendChild(li);
    }
    missing.appendChild(entries);
    missing.hidden=false;
   }
- }
- // Context is separate from verified NVM metadata: no synthetic EEPROM image.
- function syncSensorContext(root,context){
-  const s=root?._nvmState;if(!s)return;
-  const previous=s.sensorContext;
-  const changed=previous?.token!==context?.token||previous?.uid!==context?.uid;
-  const busyChanged=s.busy!==!!context?.busy,connectedChanged=s.connected!==!!context?.uid;
-  s.sensorContext=context;s.connected=!!context?.uid;s.busy=!!context?.busy;
-  if(changed){s.ram=null;s.ramDigital=null;if(s.liveMeta?.uid!==context?.uid||!context?.uid){s.live=null;s.liveMeta=null;}if(s.preferred==='ram'){s.readNotice='';s.readError=false;s.reading=false;}}
-  if(changed||busyChanged||connectedChanged)draw(root);
- }
- function beginRamRead(root){
-  const s=root?._nvmState;if(!s)return false;
-  s.preferred='ram';s.ram=null;s.readNotice='Aktuelle RAM-Register werden gelesen …';s.readError=false;s.reading=true;draw(root);return true;
- }
- function setRamSnapshot(root,snapshot){
-  const s=root?._nvmState;
-  if(!s||!ramModelWords(snapshot?.registers)||snapshot.uid!==s.sensorContext?.uid||snapshot.token!==s.sensorContext?.token)return false;
-  s.ram={...snapshot,registers:{...snapshot.registers}};s.readNotice='RAM geladen · kein NVM-Zugriff.';s.readError=false;s.reading=false;draw(root);return true;
  }
  function setReadFeedback(root,message='',options={}){
   if(!root?._nvmState)return;
@@ -1140,6 +1064,6 @@ function chooseDisplayReference(profile,standard){
   draw(root);
   return true;
  }
- return {calculate,calculateRam,ramCalculationAddresses,ramModelWords,calculatorSource,syncSensorContext,beginRamRead,setRamSnapshot,bridgeSignal,render,parseNvmImport,validWords,chooseSource,referenceMetadata,standardPressureReference,chooseDisplayReference,resolveReference,readDigitalRange,saveDigitalRange,resolveDigitalRange,digitalPressurePercent,validDigitalEndpoints,missingExplanations,setReadFeedback,preferLive};
+ return {calculate,bridgeSignal,render,parseNvmImport,validWords,chooseSource,referenceMetadata,standardPressureReference,chooseDisplayReference,resolveReference,readDigitalRange,saveDigitalRange,resolveDigitalRange,digitalPressurePercent,validDigitalEndpoints,missingExplanations,setReadFeedback,preferLive};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_NVM_RECON;

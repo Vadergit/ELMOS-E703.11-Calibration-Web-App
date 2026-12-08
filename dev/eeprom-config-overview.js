@@ -5,7 +5,7 @@
 const ELMOS_EEPROM_OVERVIEW=(()=>{
  const SETTINGS=typeof ELMOS_SETTINGS!=='undefined'?ELMOS_SETTINGS:require('./elmos-settings.js');
  const isWord=x=>Number.isInteger(x)&&x>=0&&x<=65535;
- const validWords=x=>Array.isArray(x)&&x.length===64&&Array.from(x).every(isWord);
+ const validWords=x=>Array.isArray(x)&&x.length===64&&x.every(isWord);
  const raw=x=>'0x'+Number(x).toString(16).toUpperCase().padStart(4,'0');
  const signed=x=>(x&0x8000)?x-65536:x;
  const formatNumber=x=>Number(x).toLocaleString('de-CH',{maximumFractionDigits:6});
@@ -257,22 +257,21 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
    raw:values.map(raw).join(' / ')};
  };
  function summarize(words,ram,staged){
-  const acceptedSaved=validWords(words)?words:null;
-  const acceptedRam=ram&&typeof ram==='object'&&!Array.isArray(ram)&&Object.values(ram).some(isWord)?ram:null;
-  if(!acceptedSaved&&!acceptedRam)return null;
-  const acceptedStaged=acceptedSaved&&validWords(staged)?staged:null;
+  if(!validWords(words))return null;
+  const acceptedRam=ram&&typeof ram==='object'&&!Array.isArray(ram)?ram:null;
+  const acceptedStaged=validWords(staged)?staged:null;
   return groups.map(name=>({
    name,rows:entries.filter(x=>x.group===name).map(item=>{
-    const saved=getValue(acceptedSaved,item),active=getValue(acceptedRam,item),planned=getValue(acceptedStaged,item);
+    const saved=getValue(words,item),active=getValue(acceptedRam,item),planned=getValue(acceptedStaged,item);
     return {label:item.label,register:(item.indices||[item.index]).map(i=>'CM '+i.toString(16).toUpperCase().padStart(2,'0')).join(', '),
      saved,active,planned,
      // For individual decoded fields, compare the displayed setting rather than unrelated bits in a shared register.
      // Multi-word groups normally compare raw words to detect e.g. changed
      // coefficients even when their displayed counts are equal. Shared control
      // registers can instead define a field-specific effective comparison.
-     differs:!!active&&!!saved&&(item.compareKey?item.compareKey(active.values)!==item.compareKey(saved.values):
+     differs:!!active&&(item.compareKey?item.compareKey(active.values)!==item.compareKey(saved.values):
       item.indices?active.raw!==saved.raw:active.text!==saved.text),
-     pending:!!planned&&!!saved&&(item.compareKey?item.compareKey(planned.values)!==item.compareKey(saved.values):
+     pending:!!planned&&(item.compareKey?item.compareKey(planned.values)!==item.compareKey(saved.values):
       planned.raw!==saved.raw)};
    })
   }));
@@ -289,10 +288,10 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   container.replaceChildren();
   const sections=summarize(words,ram,staged);
   if(!sections){
-   container.appendChild(elem('p','muted small','Noch keine Sensordaten. Sensor verbinden oder «RAM aktualisieren» drücken.'));
+   container.appendChild(elem('p','muted small','Noch keine verifizierten EEPROM-Daten. Bitte zuerst «EEPROM lesen» drücken.'));
    return;
   }
-  const hasSaved=validWords(words),hasPlan=hasSaved&&validWords(staged);
+  const hasPlan=validWords(staged);
   const grid=elem('div','eeprom-overview-grid');
   for(const section of sections){
    const card=elem('section','eeprom-overview-card');
@@ -312,7 +311,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
      else td.textContent=source?source.text:'—';
      td.title=source?kind.toUpperCase()+' · '+row.register+' · Rohwert '+source.raw+
       (ramDifferent?' · Abweichung zum EEPROM: '+row.saved.raw:''):
-      (kind==='ram'?'RAM noch nicht gelesen':'EEPROM nicht gelesen');
+      (kind==='ram'?'RAM noch nicht gelesen':'Keine Werte');
      editorCell(td,row.label,kind==='saved'?words:kind==='ram'?ram:null,kind,editor,source?.text||'—');
      line.appendChild(td);
     }
@@ -334,7 +333,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
     row.appendChild(elem('th','',i<=50?'S'+(i-35):'T'+(i-51)));
     for(const [kind,source] of [['saved',words],['ram',ram],...(hasPlan?[['planned',staged]]:[])]){
      const v=source?.[i],known=isWord(v);
-     const changed=known&&hasSaved&&v!==words[i];
+     const changed=known&&v!==words[i];
      const ramDifferent=kind==='ram'&&changed;
      const cell=elem('td',ramDifferent?'eeprom-overview-ram-different':kind==='planned'&&changed?'eeprom-overview-changed':'');
      if(ramDifferent)cell.appendChild(elem('span','eeprom-overview-value-diff',q15(v)));
@@ -349,9 +348,9 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
   coefficients.appendChild(tb);extra.appendChild(coefficients);
   container.appendChild(extra);
   container.appendChild(elem('p','muted small',
-   (hasSaved?'EEPROM = gespeicherter, CRC-geprüfter Stand':'EEPROM noch nicht gelesen – optional')+' · RAM = gelesener Arbeitsstand'+
+   'EEPROM = gespeicherter, CRC-geprüfter Stand · RAM = einmalig gelesener Arbeitsstand'+
    (hasPlan?' · Vorgemerkt = noch nicht in EEPROM programmiert':'')+
-   (hasSaved?'. Gelb = RAM-Abweichung. ':'. Kein EEPROM-Vergleich ohne bestätigte NVM-Daten. ')+(editor?.enabled?'Gestrichelte Werte anklicken; gelb mit Sternmarkierung = vorgemerkt, noch nicht geschrieben.':'Nur lesend. Unbekannte Werte werden nicht geschätzt.')));
+   '. Gelb = RAM-Abweichung. '+(editor?.enabled?'Gestrichelte Werte anklicken; gelb mit Sternmarkierung = vorgemerkt, noch nicht geschrieben.':'Nur lesend. Unbekannte Werte werden nicht geschätzt.')));
  }
  function describeEdits(source,edits){
   return Object.entries(edits).map(([key,value])=>{const f=fields.find(x=>x.key===key),old=valueFor(f,source),fmt=v=>f.options?(f.options.find(x=>x.value===v)?.label||'Individuell / unbekannt'):String(v);return key+': '+fmt(old)+' → '+fmt(value);}).join('\n');
