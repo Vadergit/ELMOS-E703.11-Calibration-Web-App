@@ -7410,7 +7410,8 @@ if(typeof document!=='undefined') (function UI(){
   const gate=ELMOS_BRIDGE_V2.benchStartGate({adapter:st.adapterKind,iface:st.iface,power:st.sensorPowerEnabled,genericRam:st.bridgeGenericRam,plcRam:st.bridgePsscRam,i2cNvm:st.iface==='i2c'&&bridgeV2Transport().bench,cold:bridgeColdStartVerified()||blank||i2c,ssp3Cold:psscRecoveryProven(),addressVerified:st.plcAddressVerified});
   const attempt=st.bridgeV2I2cAttempt;
   const i2cAttempt=st.iface==='i2c'&&attempt?.port===st.port&&attempt.session===st.sessionIndex?{command:attempt.command,report:attempt.report,error:attempt.error,uid:attempt.uid}:null;
-  return {...gate,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
+  const r5=st.bridgeR5Access,r5Handoff=st.iface==="plc"&&st.psscRamRecovery===true&&st.plcAddressVerified===true&&!!r5&&r5.port===st.port&&r5.session===st.sessionIndex&&r5.address===st.plcAddress;
+  return {...gate,r5Handoff,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false,impedanceOnly=false,optimized=false,electricalProbe=false,onOriginal=null}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
