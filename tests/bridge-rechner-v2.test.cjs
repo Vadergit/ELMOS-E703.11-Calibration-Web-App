@@ -574,6 +574,21 @@ async function test(V){
  check(scale53.length===4&&scale53.every(x=>!x.appliedToResult&&x.requiredEffectiveBsRsOhm>8000&&x.requiredEffectiveBsRsOhm<10000),"separate supply sensitivity evidence");
  const noV53=V.resistanceScaleEvidence(AReal,stage51.result,9910,null);
  check(noV53.every(x=>x.requiredEffectiveBsRsOhm===null&&x.voltageAdjustedOhm===null),"no fake SVDD");
- return "Beta 53 reference plan, polarity and full regression passed";
+ // Beta 54: exact field communication pair is permitted only with a
+ // verified R5 handoff and current cold-start/PLC identity proof.
+ const w54=pre53.words.slice();w54[17]=0x6c02;w54[18]=0xc000;
+ const opts54={iface:"plc",confirmed:true,psscRecovery:true,r5Handoff:true};
+ check(V.startupDifferenceAllowed(realCal,w54,6,0x6c05,opts54),"verified R5 handoff accepted");
+ check(!V.startupDifferenceAllowed(realCal,w54,6,0x6c05,{...opts54,r5Handoff:false})&&!V.startupDifferenceAllowed(realCal,w54,6,0x6c05,{...opts54,confirmed:false})&&!V.startupDifferenceAllowed(realCal,w54,6,0x7c05,opts54),"unproved or wrong address stays blocked");
+ let obsIndex=0;
+ const transient54=await V.observeSupplyFault({pause:async()=>{},read:async a=>a===0x34?(++obsIndex<=2?0x8c00:0x0c00):0xc09e},async()=>{},0x8c00,0xc09e);
+ check(transient54.result==="live-fault-cleared"&&transient54.samples.length===8&&transient54.writes===0,"six clean polls required");
+ const persistent54=await V.observeSupplyFault({pause:async()=>{},read:async a=>a===0x34?0x8c00:0xc09e},async()=>{},0x8c00,0xc09e);
+ check(persistent54.result==="active-supply-fault"&&persistent54.samples.length===15,"persistent active fault never released");
+ const other54=await V.observeSupplyFault({pause:async()=>{},read:async a=>a===0x34?0x4c00:0xc09e},async()=>{},0x8c00,0xc09e);
+ check(other54.result==="other-fault-or-idle"&&other54.samples.length===1,"other hardware fault stops observation");
+ const blocked54=V.preflightBlockReason({factoryTrimMatches:true,diag:0x8c00,status:0xc09e,ramDifferences:[{addr:6,ram:0x6c05,nvm:0x6c02,allowed:false,knownStartup:false}],supplyObservation:persistent54});
+ check(blocked54.includes("0x6C05")&&blocked54.includes("0x8C00"),"both independent blockers disclosed");
+ return "Beta 54 startup proof and supply observation regression passed";
 }
 test(require("../bridge-rechner-v2.js")).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});
