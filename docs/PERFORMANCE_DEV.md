@@ -1,12 +1,12 @@
-# Performance DEV v0.7.470-perf.1
+# Performance DEV v0.7.470-perf.2
 
 Basis: Main 0b4c69e7301df75f78296fbb9b753caa700825ba (v0.7.469).
 
 - Start mit Live-Digits; bekannte lokale Anzeigeprofile optional im Leerlauf, Abbruch bei Benutzeraktion; bei unbekannten Sensoren vollständiges Anzeigeprofil erst nach expliziter NVM-Lesung.
-- RAM-Anzeigecache (1500 ms, UID/Port/Sitzung/RAM-Token, konservative Invalidierung). Explizite Aktualisierung und Sicherheitslesungen bleiben live.
+- RAM-Anzeigecache (5000 ms, UID/Port/Sitzung/RAM-Token, konservative Invalidierung). Explizite Aktualisierung und Sicherheitslesungen bleiben live.
 - NVM-Schnellstart: nur bestehendes CRC-geprüftes Original mit identischer Sitzung, physischer UID, neun NVM-Kontrollwörtern, Bootkonfiguration, Controllerstatus und komplettem RAM-Vergleich; vollständige Lesung vor NVM-Programmierung und nach Neustart unverändert.
 - Adaptive Live-Anzeige und zusammengefasste Darstellung; Benutzerinteraktion hat Vorrang vor optionalen Aufgaben. Serielle Transaktionen bleiben sequenziell.
-- BLE vorhandene RAMR/AFES/Blockbefehle; USB RAM/AFE mit ?perfUsbRam=1 und Capability, USB NVM-Backupblöcke mit ?perfUsbNvm=1 und NVM_READ_BLOCK_USB_V1. Kein USB-Blockschreibpfad. Firmware unverändert. Keine automatische Wiederholung nach uneindeutiger USB-Antwort.
+- BLE vorhandene RAMR/AFES/Blockbefehle; USB RAM/AFE nur bei den neuen USB-spezifischen Capabilities, abschaltbar mit ?perfUsbRam=0, USB NVM-Backupblöcke mit ?perfUsbNvm=1 und NVM_READ_BLOCK_USB_V1. Kein USB-Blockschreibpfad. Performance-Firmware v0.41.9 liegt separat als Quellcode bei; CI-Build/Hardwarefreigabe erforderlich. Produktionsfirmware unverändert. Keine automatische Wiederholung nach uneindeutiger USB-Antwort.
 - Einstellungen > Kommunikationsperformance: gemessene Zeiten, Host-Kommandos, Cache-Treffer, NVM-Wörter, Export.
 
 ## Test
@@ -14,7 +14,15 @@ Basis: Main 0b4c69e7301df75f78296fbb9b753caa700825ba (v0.7.469).
 2. EEPROM Viewer/Brückenrechner mehrfach öffnen; explizit RAM aktualisieren. Sensor wechseln und Neustart prüfen.
 3. EEPROM vollständig lesen, anschliessend neuen Abgleich starten; NVM-Schnellstart nur bei bestehendem Kaltstartnachweis und passendem Original.
 4. Vollständigen Abgleich bis Nachprüfung und NVM-Programmierung durchführen. Originalvergleich, CRC und Kaltstart bestätigen.
-5. Erst separat USB RAM/AFE-Labormodus (?perfUsbRam=1), dann USB NVM (?perfUsbNvm=1) testen. Bei Timeout Adapter neu verbinden; keine Schreibversuche ohne verifiziertes Backup.
+5. Erst separat USB RAM/AFE-Labormodus (mit passender Performance-Firmware), dann USB NVM (?perfUsbNvm=1) testen. Bei Timeout Adapter neu verbinden; keine Schreibversuche ohne verifiziertes Backup.
 6. Performance JSON und USB-Debuglog exportieren.
 
 Node: `node --test tests/performance-core.test.js`.
+
+## Revision 2
+- Alte /dev/-Experimente vollständig wiederhergestellt, Performance-Preview separat unter /dev/performance/.
+- Cache invalidiert bei Protokollfehler, Sensorwechsel, Neustart und Trennung. Cache nur für Anzeige (5 s), niemals als Programmiernachweis.
+- Optionale Profilprüfung nutzt abbrechbare Lease. In-flight-Transaktion wird nicht unterbrochen. Keine Neuordnung zusammengehöriger Schreibbefehle.
+- UI-Rendering pro Frame zusammengefasst, teure Vollaktualisierung gedrosselt. Explizite Bedienaktionen bleiben synchron.
+- Automatisierungs-Beta verwendet den bestehenden getrennten Runtime-Code; kein Performance-Versprechen für diese Beta.
+- Neue Firmware und Browser-Smoketest werden in separater CI geprüft. Kein automatisches Firmware-Release.

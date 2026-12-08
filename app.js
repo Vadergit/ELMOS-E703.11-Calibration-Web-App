@@ -3445,7 +3445,7 @@ if(typeof document!=='undefined') (function UI(){
     Object.assign(st,{chip:false,uid:null,readOnlySensor:null,nvmBackup:null,nvmBackupVerified:false,nvmBackupProof:null,liveUserIdProof:null,calibrationPreflight:null,plcAddressVerified:false,bridgeColdStart:null,bridgeV2BlankStart:null,bridgeV2I2cStart:null,calImage:null,calStaged:false,calVerified:false,nvmDone:false});
     recoveryNeedsRefresh=true;cancelAutoReconnect();renderStatus();
    }
-   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false,cancelSent:false,searchEnd:false,ackPending:false,recordMode:/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||''),recordVerifier:createR5RecordVerifier(),paced:debugTrace.bridgeInfo?.capabilities?.includes('R5_PACED_USB_V1')===true};
+   const lease={physical,controller:null,entered:false,repairSent:false,exit:false,tail:'',released:false,rxError:false,cancelSent:false,searchEnd:false,ackPending:false,recordMode:/\bv0\.41\.[6789]\b(?!\.)/.test(debugTrace.versionReply?.raw||''),recordVerifier:createR5RecordVerifier(),paced:debugTrace.bridgeInfo?.capabilities?.includes('R5_PACED_USB_V1')===true};
    const readable=new ReadableStream({start(controller){lease.controller=controller},cancel(){lease.controller=null}});
    const writable=new WritableStream({async write(bytes){
     if(recoveryLease!==lease||st.port!==physical||!st.readerAlive||!physical.writable)throw Error('Recovery-USB-Verbindung verloren');
@@ -3648,7 +3648,7 @@ if(typeof document!=='undefined') (function UI(){
  document.addEventListener('click',e=>{if(e.target.closest?.('[data-plc-signal-logger]')){e.preventDefault();openSignalLogger();}});
  // Guided USB troubleshooter: exclusive, bounded, read-only/volatile commands.
  function smartBannerSupported(){
-  return !st.nvmArmUnsafePort&&!demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.[3456])?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+  return !st.nvmArmUnsafePort&&!demoEnabled&&!!st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.port.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.iface==='plc'&&st.bridgeSinglePin&&/\bv0\.41(?:\.[34569])?\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
  }
  async function smartPauseForOpen(){
   // Opening the wizard reserves the UI, not the hardware. An in-flight
@@ -3697,7 +3697,7 @@ if(typeof document!=='undefined') (function UI(){
   if(st.adapterNoReply)return 'Programmer antwortet nicht. Zuerst USB-Verbindung wiederherstellen.';
   if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)return 'NVM-Sperre nicht bestätigt. ESP32 neu starten und USB neu verbinden.';
   if(demoEnabled||!st.port||!st.readerAlive||!st.programmerConfirmed||st.port.transport==='ble'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.bridgeSinglePin)return 'ESP32-C3 zuerst über USB im PLC/GPIO4-Modus verbinden.';
-  if(!/\bv0\.41(?:\.[3456])?\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Beta: ESP32-Firmware v0.41 (Standard), v0.41.3 (GPIO4-Diagnose) oder v0.41.4/v0.41.5/v0.41.6 (R5-Test).';
+  if(!/\bv0\.41(?:\.[34569])?\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return 'Beta: ESP32-Firmware v0.41 (Standard), v0.41.3 (GPIO4-Diagnose) oder v0.41.4/v0.41.5/v0.41.6/v0.41.9 (R5/Performance-Test).';
   if(programmerBusy||recoveryBlocked()||recoveryNeedsRefresh||recoveryBusy()||shouldConfirmPageLeave(st))return 'Laufenden Vorgang oder ungesicherte Kalibrierung zuerst abschliessen.';
   return '';
  }
@@ -3719,7 +3719,7 @@ if(typeof document!=='undefined') (function UI(){
     const referenceFrame=[0x6C,0x7C].some(slave=>[0x38,0x52,0x50].some(reg=>cmd===PROTOCOL.plcRead(reg,1,slave)+'\r'));
     if(lease.referenceOnly&&!(referenceFrame||/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING|NVM DISARM|PLC RX DIAG|PLC_BAUD (?:25000|100000))\r$/.test(cmd)))throw Error('Referenzsensor: ausschliesslich Lesezugriff erlaubt.');
     const targetRead=!lease.referenceOnly&&[0x6C,0x7C].some(slave=>[...window.ELMOS_NVM_SESSION.map.map(x=>x[0]),0x2A,0x30,0x38,0x52,0x50,0x46,0x48].some(reg=>cmd===PROTOCOL.plcRead(reg,1,slave)+'\r'));
-    const cmRead=!lease.referenceOnly&&/\bv0\.41\.6\b(?!\.)/.test(context.firmware)&&[0x6C,0x7C].some(slave=>Array.from({length:64},(_,index)=>0x4C00|index*2).some(word=>cmd===PROTOCOL.plcWrite(0x4E,word,slave)+'\r'));
+    const cmRead=!lease.referenceOnly&&/\bv0\.41\.[69]\b(?!\.)/.test(context.firmware)&&[0x6C,0x7C].some(slave=>Array.from({length:64},(_,index)=>0x4C00|index*2).some(word=>cmd===PROTOCOL.plcWrite(0x4E,word,slave)+'\r'));
     const normal=/^(?:\.VERSION|BRIDGE_INFO|BRIDGE_PING|NVM DISARM|PLC RX DIAG|PLC_BAUD (?:25000|100000)|PLC_UID (?:25000|100000))\r$/.test(cmd);
     const block=/^NVM READ BLOCK (0|8|16|24|32|40|48|56) 8\r$/.test(cmd)&&context.capabilities.includes('NVM_READ_BLOCK_USB_V1');
     const lab=/^PLC LAB (?:RUN (?:125000 1500 50 (?:100|1000)|100000 1000 100 1000|187500 1000 50 1000|125000 1500 25 1000|125000 350 50 1000) 0 1 100 0 3|RUN 125000 1500 50 1000 0 0 100 0 3|META \d{1,10})\r$/.test(cmd)&&context.capabilities.includes('PLC_LAB_V3');
@@ -3792,7 +3792,7 @@ function createR5RecordVerifier(){
  let sscRamRecoveryRunning=false;
  function sscRamEligibility(){
   const e=recoveryEligibility();if(!e?.allowed&&e?.code!=='auto-draining')return typeof e==='string'?{allowed:false,message:e}:e;
-  if(!/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')||!debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_SYNC_V1'))return {allowed:false,message:'RAM-Schnellrettung benötigt v0.41.6, v0.41.7 oder v0.41.8.'};
+  if(!/\bv0\.41\.[6789]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')||!debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_SYNC_V1'))return {allowed:false,message:'RAM-Schnellrettung benötigt v0.41.6 bis v0.41.9.'};
   if(!st.sensorPowerEnabled||!$('plcGpio4Mode')?.checked||st.iface!=='plc')return {allowed:false,message:'One-Wire, GPIO4 und GPIO10-Lastschalter zuerst konfigurieren.'};
   return {allowed:true,message:e.code==='auto-draining'?'Laufender Auto-Connect wird zuerst abgeschlossen.':'RAM-Schnellrettung bereit.'};
  }
@@ -4238,7 +4238,7 @@ function createR5RecordVerifier(){
   }
  }
  function startRecoveredPlcMonitor(){
-  if(st.port?.transport==='ble'||!st.psscRamRecovery||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.uid?.hex||!/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return;
+  if(st.port?.transport==='ble'||!st.psscRamRecovery||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.uid?.hex||!/\bv0\.41\.[6789]\b(?!\.)/.test(debugTrace.versionReply?.raw||''))return;
   st.plcRecoveryMonitor={port:st.port,session:st.sessionIndex,uid:st.uid.hex,started:Date.now(),last:0,samples:0,stable:false};
  }
  async function monitorRecoveredPlc(){
@@ -4337,7 +4337,7 @@ function createR5RecordVerifier(){
    }
   };
   let found=false,earlyRecoveryTried=false;
-  const warmEligible=!forceCold&&!labVariant&&!owLabBusy&&!demoEnabled&&!hasUnresolvedNvmJournal()&&st.port?.transport!=='ble'&&st.bridgeSinglePin&&st.bridgeBoard==='ESP32-C3 SuperMini'&&/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
+  const warmEligible=!forceCold&&!labVariant&&!owLabBusy&&!demoEnabled&&!hasUnresolvedNvmJournal()&&st.port?.transport!=='ble'&&st.bridgeSinglePin&&st.bridgeBoard==='ESP32-C3 SuperMini'&&/\bv0\.41\.[6789]\b(?!\.)/.test(debugTrace.versionReply?.raw||'');
   if(warmEligible)found=await tryWarmPlcAccess();
   const warm=found;
   if(ramOnlyRecovery&&!found){
@@ -4385,7 +4385,7 @@ function createR5RecordVerifier(){
   }
   if(!found){
    const attempts=st.bridgePlcAttempts;
-   if(!labVariant&&power&&st.port?.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.bridgeSinglePin&&/\bv0\.41\.[678]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&allPlcStartsLow(attempts)){
+   if(!labVariant&&power&&st.port?.transport!=='ble'&&st.bridgeBoard==='ESP32-C3 SuperMini'&&st.bridgeSinglePin&&/\bv0\.41\.[6789]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&allPlcStartsLow(attempts)){
     st.plcNoEdgeHold=st.sessionIndex;cancelAutoReconnect();
     logging('Auto-Connect pausiert: alle vier Startpfade GPIO4 LOW / keine Empfangsflanken. Manuelle Initialisierung oder geführte Diagnose weiterhin möglich.');
     debugAppend('events',{kind:'plcNoEdgeHold',reason:'all-starts-low-no-edges',session:st.sessionIndex,attempts:attempts.length});
@@ -6832,7 +6832,7 @@ function createR5RecordVerifier(){
    // only, preserve the already established physical connection and baud.
    const reuseReadAccess=st.adapterKind==='bridge'&&st.iface==='plc'&&
     st.bridgeBoard==='ESP32-C3 SuperMini'&&port.transport!=='ble'&&
-    /\bv0\.41\.6\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&
+    /\bv0\.41\.[69]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&
     st.readerAlive&&st.programmerConfirmed&&!st.closing&&!st.sensorLost&&
     st.plcAddressVerified&&!!(before[6]&4)&&!!(before[10]&0x100)&&
     P.plcAddressFromConfig(before[6],before[10])===st.plcAddress;
