@@ -19,7 +19,7 @@ const ELMOS_GUIDED=(()=>{
   ['Fertig','Abschlussprüfung','NVM-Verifikation kontrollieren. Den elektrischen Ausgang vor der Freigabe messen.']
  ];
  let stage=0,task='calibration',root=null,original=[],mode=false,plan=null,signature=null,taskOpening=false;
- let autoPresentation=false;
+ let autoPresentation=false,autoPostBootData=null;
  let startWaitCancelled=false,startRecoveryMode=null,startPreparation=null,temperaturePlanning=false;
  let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
@@ -737,7 +737,7 @@ const ELMOS_GUIDED=(()=>{
   alerts.hidden=!urgent;
  }
  function renderVerificationPlot(){
-  const host=$('gwVerifyPlot'),data=window.ELMOS_GUIDED_API?.verificationResults?.();
+  const host=$('gwVerifyPlot'),data=autoPostBootData||window.ELMOS_GUIDED_API?.verificationResults?.();
   if(!host||!data)return;
   const key=JSON.stringify(data);
   if(host.dataset.renderKey===key)return;
@@ -747,7 +747,7 @@ const ELMOS_GUIDED=(()=>{
   const signed=n=>Number.isFinite(n)?(n>0?'+':'')+format(n):'—';
   const q=ELMOS_GUIDED_PLAN.verificationSeriesPlot(data.tolerance,data.points);
   if(!q){host.append(node('p','gw-verify-empty','Gültige Anzahl Prüfpunkte und Toleranz eingeben.'));return;}
-  const frame=node('div','gw-verify-series');
+  const frame=node('div','gw-verify-series');if(autoPostBootData)frame.append(node('p','muted','Nachmessung nach Neustart · '+autoPostBootData.completed+' / '+autoPostBootData.total+' Prüfpunkte'));
   const ns='http://www.w3.org/2000/svg';
   const svgNode=(tag,attrs,content)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(content!==undefined)e.textContent=content;return e;};
   const svg=svgNode('svg',{viewBox:'0 0 '+q.width+' '+q.height,role:'img','aria-label':'Prüfpunkte von links nach rechts, Abweichung und Toleranz in '+data.unit});
@@ -1825,6 +1825,7 @@ const ELMOS_GUIDED=(()=>{
   }finally{nextSensorBusy=false;updateUI()}
  }
  async function prepareNextSensor(){
+  if(window.ELMOS_AUTO_RUN?.canNextSemi?.())return window.ELMOS_AUTO_RUN.nextSemi();
   const s=state(),api=window.ELMOS_GUIDED_API;
   if(stage!==10||nextSensorBusy||!s.chip||!s.nvmDone||s.demo||!api?.prepareNextSensor)return;
   nextSensorBusy=true;updateUI();
@@ -1991,6 +1992,7 @@ const ELMOS_GUIDED=(()=>{
  // an unfinished task. Pure navigation: no sensor writes or USB changes.
  function resetForHome(){
   if(autoPresentation)return false;
+  autoPostBootData=null;
   if(!mode||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())return false;
   window.ELMOS_TEMPERATURE_ONLY?.detach?.();temperaturePlanning=false;startPreparation=null;showStartRecovery(null);msg('');
   window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
@@ -2114,7 +2116,11 @@ const ELMOS_GUIDED=(()=>{
  }
  // Presentation bridge: the pressure automation owns hardware operations;
  // the actual guided pages keep their original DOM, fields and safety gates.
+ function autoPostBootResults(rows,tolerance,total){
+  autoPostBootData={unit:'bar',tolerance,total,completed:rows.length,points:rows.map((v,slot)=>({slot,pressure:v.reference,status:v.pass?'passed':'failed',error:v.errorBar,actual:v.indicated,expected:v.reference,reason:v.pass?'':'Toleranz überschritten'}))};renderVerificationPlot();
+ }
  function beginAutoPresentation(p){
+  autoPostBootData=null;
   if(!mode)open();
   if(!mode||stage!==0||nextSensorPending||connectionOpen||taskOpening||fixedFitBusy||autoPresentation)throw Error('Geführte Startseite für Semi-Automatik nicht verfügbar');
   const shell=root.querySelector('.gw-shell');if(!shell)throw Error('Geführte Oberfläche fehlt');
@@ -2132,11 +2138,11 @@ const ELMOS_GUIDED=(()=>{
   stage=Math.max(1,Math.min(10,n));visited.add(stage);render();
  }
  function endAutoPresentation({resetAfe=false,diagnostic=false}={}){
-  autoPresentation=false;const shell=root?.querySelector('.gw-shell');if(shell)shell.inert=false;
+  autoPostBootData=null;autoPresentation=false;const shell=root?.querySelector('.gw-shell');if(shell)shell.inert=false;
   if(resetAfe)window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
   if(mode){if(diagnostic)openConnectionPanel();else updateUI();}
  }
- return {beginAutoPresentation,autoShowStage,endAutoPresentation,isAutoPresentation:()=>autoPresentation,init,open,close,goToRecoveryStep,recoveryState,onProductTkeChanged,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
+ return {beginAutoPresentation,autoShowStage,autoPostBootResults,endAutoPresentation,isAutoPresentation:()=>autoPresentation,init,open,close,goToRecoveryStep,recoveryState,onProductTkeChanged,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
 })();
 if(typeof window!=='undefined')window.ELMOS_GUIDED=ELMOS_GUIDED;
 if(typeof document!=='undefined'){
