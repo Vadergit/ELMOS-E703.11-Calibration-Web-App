@@ -33,3 +33,6 @@ Node: `node --test tests/performance-core.test.js`.
 - Bei unverändertem Blank-Sensor mit vorhandenem Handoff keine automatische Wiederholung des Kaltstarts, wenn die Startnachweise fehlen oder widersprüchlich sind. Stattdessen Diagnose. Ein erster physischer Start ohne vorherigen Nachweis oder ein bewusst neuer Abgleich mit geändertem RAM bleibt möglich.
 - Vollständige CM-Lesung, UID/CRC8/CRC16, konservative Kontrolllesungen, unabhängiges NVM VERIFY FIRST und Schreibschutz bleiben unverändert. Bestehende Firmware v0.41.9 weiterverwenden.
 - Prüfplatz: fabrikneuen Sensor verbinden, einen Erstabgleich starten, Debug-Log auf `Firmware-Blank-Handoff`, `RAM-Schnellstart` und Anzahl `PLC START` kontrollieren. Anschliessend bereits abgeglichenen Sensor und Sensorwechsel prüfen.
+
+## Revision 13 – vollständiger Abgleich mit v0.41.10
+Die Capability PLC_NATIVE_READ_LAB_V1 beschreibt den zusätzlichen Lesetest und sperrt keine vollständige Kalibrierung mehr. Native Firmware muss ihre üblichen RAM-/User-NVM-/Kalibrierfähigkeiten melden. UID, Original-Backup, CRC8/CRC16, Kaltstartnachweis, Firmware ARM FIRST/HOST, Werksschutz und Rücklesung bleiben unverändert. Native PLCN bleibt ein separater lesender Benchmark, schnelle CM-Lesezeiten bleiben erhalten.
