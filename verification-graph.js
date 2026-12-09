@@ -47,7 +47,7 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
       100*(sample.sensorPressure-referencePressure)/itemSpan:null;
    const percentPreview=finite(measuredPercent)&&finite(referencePercent)?
      measuredPercent-referencePercent:null;
-   const previewPercent=mode!=='temperature'&&!finite(pressurePct)?
+   const previewPercent=!record?.verificationConfig?.characterization&&mode!=='temperature'&&!finite(pressurePct)?
      (finite(physicalPreview)?physicalPreview:percentPreview):null;
    const plotValue=finite(value)?value:previewPercent;
    const valueSource=finite(value)?'verified':finite(previewPercent)?'unverified-percent':'none';
@@ -65,10 +65,10 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
    unknown:data.filter(x=>x.status==='unknown').length,measured:data.filter(x=>x.item).length,
    pending:data.filter(x=>x.status==='pending').length,total:data.length};
  }
- function renderRaw(host,items,active,choose){
+ function renderRaw(host,items,active,choose,rawKey=null){
   // Show sensor values for new recordings; legacy archives retain the raw DSP_S chart.
-  const hasSensor=items.some(p=>finite(p.item?.sample?.sensorValue));
-  const reading=p=>hasSensor?p.item?.sample?.sensorValue:p.item?.sample?.dspS;
+  const hasSensor=!rawKey&&items.some(p=>finite(p.item?.sample?.sensorValue));
+  const reading=p=>rawKey?p.item?.sample?.[rawKey]:hasSensor?p.item?.sample?.sensorValue:p.item?.sample?.dspS;
   const valid=items.filter(p=>finite(reading(p)));
   if(!valid.length){
    host.append(node('p',local('Noch keine digitalen Sensorwerte vorhanden.','No digital sensor readings available yet.'),'vg-muted'));
@@ -87,7 +87,7 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
   const y=v=>top+(maxY-v)/(maxY-minY)*(h-top-bottom);
   const unit=hasSensor?(valid[0].item.sample.sensorUnit||valid[0].item.sample.pressureUnit||''):'Digits';
   const wrapper=node('div',null,'vg-raw');
-  wrapper.append(node('strong',hasSensor?local('Gemessene digitale Sensorwerte','Measured digital sensor values')+
+  wrapper.append(node('strong',rawKey?(rawKey==='adcS'?'ADC_S · Druck':'ADC_T · Temperatur')+' (Digits)':hasSensor?local('Gemessene digitale Sensorwerte','Measured digital sensor values')+
    (unit?' ('+unit+')':''):local('Gemessene DSP_S-Rohwerte (älteres Protokoll)','Measured DSP_S raw readings (legacy report)')));
   const scroller=node('div',null,'vg-chartscroll');
   const plot=svg('svg',{viewBox:'0 0 '+w+' '+h,width:w,height:h,
@@ -103,16 +103,16 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
    if(!finite(v)){last=null;continue}
    const cx=x(i),cy=y(v);
    if(last)plot.append(svg('line',{x1:last.x,y1:last.y,x2:cx,y2:cy,class:'vg-raw-line'}));
-   const caption=(hasSensor?local('Sensorwert ','Sensor value '):'DSP_S ')+decimal(v,hasSensor?5:0);
+   const caption=(rawKey?(rawKey==='adcS'?'ADC_S ':'ADC_T '):hasSensor?local('Sensorwert ','Sensor value '):'DSP_S ')+decimal(v,hasSensor?5:0);
    const dot=svg('circle',{cx,cy,r:5.3,class:'vg-marker '+p.status,'aria-label':caption,tabindex:0,role:'button'});
-   dot.append(svg('title',{},local('Prüfpunkt ','Point ')+(p.index+1)+' · '+caption+(unit?' '+unit:'')));
+   if(!rawKey)dot.append(svg('title',{},local('Prüfpunkt ','Point ')+(p.index+1)+' · '+caption+(unit?' '+unit:'')));
    dot.addEventListener('click',()=>choose?.(p.index));
    dot.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose?.(p.index)}});
    plot.append(dot);
    last={x:cx,y:cy};
   }
   scroller.append(plot);wrapper.append(scroller);
-  wrapper.append(node('p',hasSensor?
+  wrapper.append(node('p',rawKey?'Roh-ADC pro Messpunkt; keine Aussage über die Druckgenauigkeit.':hasSensor?
    local('Die Kurve zeigt den digitalen Sensorwert. Ohne bestätigte Druckskalierung bleibt die Bewertung offen.',
     'The curve shows the digital sensor value. Without confirmed pressure scaling, the result remains unassessed.'):
    local('Dieses ältere Protokoll enthält DSP_S-Rohwerte.','This older report contains DSP_S raw readings.'),'vg-caption'));
@@ -131,6 +131,7 @@ const ELMOS_VERIFICATION_GRAPH=(()=>{
   head.append(title);
   head.append(node('p',result.measured+' / '+result.total+' '+local('Messpunkte erfasst','measurement points recorded'),'vg-muted'));
   host.append(head);
+  if(record?.verificationConfig?.characterization){renderRaw(host,data,active,onSelect,'adcS');renderRaw(host,data,active,onSelect,'adcT');return result;}
   const metrics=window.ELMOS_VERIFICATION_METRICS?.rows(record,document.documentElement.lang==='en')||[];
   if(metrics.length){
    const block=node('section',null,'vg-derived-metrics');
