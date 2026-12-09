@@ -35,7 +35,7 @@ jobs:
             await page.goto('http://127.0.0.1:8765/dev/performance/?demo=1',{waitUntil:'load'});
             await page.waitForFunction(()=>window.ELMOS_PERFORMANCE?.snapshot().uid&&window.ELMOS_GUIDED_API,undefined,{timeout:45000});
             const p=await page.evaluate(()=>window.ELMOS_PERFORMANCE.snapshot());
-            if(p.version!=='0.7.470-perf.3'||!p.commands||errors.length)throw Error(JSON.stringify({p,errors}));
+            if(p.version!=='0.7.470-perf.7'||!p.commands||errors.length)throw Error(JSON.stringify({p,errors}));
             console.log(JSON.stringify(p));
             // Verify installer content and actual package independently of external flashing libraries.
             const root='http://127.0.0.1:8765/dev/performance/';
