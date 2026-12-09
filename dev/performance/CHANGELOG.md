@@ -1,3 +1,7 @@
+## v0.7.470-perf.24 – 2026-12-09
+
+- DPI 520: eigene vollbreite Arbeitsseite statt Einstellungsleiste, Home-Navigation, grosse Ist-/Soll-Druckanzeige, Status und Messbereich, aufklappbare Schnittstellen-/Diagnose-/Logger-Abschnitte. Ungültige und getrennte Werte sichtbar markiert. Rückkehr nur bei getrenntem Port und abgeschlossener Diagnose. Adressierte Drucksteuerung bleibt gesperrt.
+
 ## v0.7.470-perf.23 – 2026-12-09
 
 - Manueller DPI 520: adressierter, nur lesender Modus als Standard (9600 8O1). Checksummed Frames, Listener/Talker und Live-Abfragen. @04 und andere Fehlerflags als ungültig markieren; Drucksteuerung im adressierten Modus gesperrt. Automatik unverändert.
