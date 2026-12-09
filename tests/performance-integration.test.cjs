@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const app=read('app.js'),html=read('index.html'),fw=read('firmware/esp32c3_performance_v0419/esp32c3_performance_v0419.ino');
-test('performance module loads before app and correct version is selected',()=>{assert.match(html,/data-app-version="0\.7\.470-perf\.11"/);assert.ok(html.indexOf('performance-core.js')<html.indexOf('app.js?v=0.7.470-perf.11'));});
+test('performance module loads before app and correct version is selected',()=>{assert.match(html,/data-app-version="0\.7\.470-perf\.12"/);assert.ok(html.indexOf('performance-core.js')<html.indexOf('app.js?v=0.7.470-perf.12'));});
 test('cache is limited to display and manual refresh uses live reads',()=>{assert.match(app,/displayOnly&&read===readReg/);assert.match(app,/perf\.generation\(\)!==epoch/);assert.match(app,/readBridgeCalculationRam\(true\)/);assert.match(read('expert.js'),/readOverviewRam\(true,true\)/);assert.match(app,/perf\.invalidate\(\);cancelIdleProfile\(\);st\.reinitRunning/);});
 test('USB fast paths have separate advertised capabilities and do not change program readback',()=>{assert.match(app,/perfUsbFeature\('RAM_READ_BATCH_USB_V1'/);assert.match(app,/perfUsbFeature\('AFE_SAMPLE_SERIES_USB_V1'/);assert.match(fw,/RAM_READ_BATCH_USB_V1/);assert.match(fw,/AFE_SAMPLE_SERIES_USB_V1/);assert.match(fw,/nvmReadTransportCurrent\(peer\)\|\|nvmArmed/);assert.match(app,/const readOriginal=\(\)=>readProgramNvmImage/);assert.match(app,/originalRead\.some\(\(v,i\)=>v!==initial\[i\]\)/);});
 test('NVM cache reuse has nine physical checks and subsequent full RAM comparison',()=>{assert.match(app,/for\(const i of \[0,1,15,16,17,18,19,20,63\]\)/);assert.match(app,/if\(!freshCalibrationRamMatches\(words,ram,pairs/);assert.match(app,/NVM DISARM/);assert.match(app,/CAL\.crc16\(words\)/);});
@@ -19,3 +19,28 @@ test('native lab cannot pass app NVM transport gate',()=>{assert.match(app,/func
 test('blank first calibration reuses the recorded physical startup attempt without PLC START',()=>{const s=app.slice(app.indexOf(' async function initializeConnectedBlankForCalibration('),app.indexOf(' function resetNewCalibrationReference'));assert.match(s,/c\.port!==port\|\|c\.session!==session\|\|c\.uid!==uid/);assert.match(s,/blankPowerStartAcknowledged/);assert.match(s,/await readCalibrationUid\(\)!==uid/);assert.match(s,/initializeMeasurement:true,expectedUid:uid,onPhase/);assert.match(s,/hasCurrentNvmBackup\(\)/);assert.doesNotMatch(s,/await reinitializeSensor|st\.bridgeColdStart=/);assert.match(app,/if\(!reusedRam\)\{\s*reusedRam=await initializeConnectedBlankForCalibration/);});
 
 test('fast NVM timing restricted to native lab blank read, repeats conservative, full CRC and bounded fallback',()=>{const s=app.slice(app.indexOf(' async function startRamMeasurementOperation('),app.indexOf(' async function probePlcAddresses('));assert.match(s,/nvmWaitIdle\(1200,fast\?0:12,fast\?3:15,read\)/);assert.match(s,/fastRead=esp32Blank&&port.transport!=='ble'/);assert.match(s,/CAL.crc16\(words\)!==words\[63\]\|\|CAL.crc8\(words\)/);assert.match(s,/await readWord\(i,false\)!==words\[i\]/);assert.match(s,/if\(!fastRead\|\|error.code!=='NVM_READ_VERIFY'\)throw error/);assert.match(s,/words=await readCheckedOriginal\(false\)/);assert.ok(s.indexOf('words=await readCheckedOriginal(false)')<s.indexOf('await send(0x22,0x7BBA)'));assert.match(app,/await maintWrite\(0x4E,0x4C00\|addr\);await nvmWaitIdle\(12000,12,15,read\)/);});
+
+test('firmware blank handoff is positive only for a complete normal switched start',()=>{
+ const start=app.indexOf(' function blankFirmwareHandoff('),end=app.indexOf(' let performanceBlankAccess',start);
+ const parse=new Function(app.slice(start,end)+';return blankFirmwareHandoff')();
+ const reply='# PLC_BLANK_AFE CRC_OK UID=0020018A9778 BAUD=100000 HOST_RAM_INIT_REQUIRED=1 NVM_ARMED=0 NVM_WRITES=0\r\n!BRIDGE PLC_NO_VALID_FRAME\r\n';
+ const base={command:'PLC START',recover:false,vddSwitchConfigured:true,requestedBaud:100000,startReply:reply};
+ assert.deepEqual(parse(base),{uid:'0020018A9778',baud:100000});
+ for(const change of [{command:'PLC ACCESS'},{recover:true},{vddSwitchConfigured:false},{requestedBaud:25000},{startReply:'!BRIDGE PLC_NO_VALID_FRAME'},{startReply:reply.replace('NVM_ARMED=0','NVM_ARMED=1')},{startReply:reply.replace('0020018A9778','002000000000')},{startReply:reply+'!BRIDGE PLC_BAD_CRC\n'},{startReply:reply+reply}])assert.equal(parse({...base,...change}),null);
+});
+test('blank handoff skips diagnostic roundtrip but requires real CRC register and UID proof',()=>{
+ const access=app.slice(app.indexOf(' const attemptAccess=async'),app.indexOf(' let found=false,earlyRecoveryTried=false;'));
+ assert.ok(access.indexOf('if(blankFirmwareHandoff(attempt))')<access.indexOf('await noteBridgeRx(attempt)'));
+ const blank=app.slice(app.indexOf(' async function startEsp32BlankSensor('),app.indexOf(' const bridgeV2LegacyI2c='));
+ assert.match(blank,/afe!==0\|\|!\(cfg&4\)\|\|P\.plcAddressFromConfig/);
+ assert.match(blank,/handoff&&uid!==handoff\.uid/);
+ assert.ok(blank.indexOf('await readCalibrationUid(readEsp32StartupRegister)')<blank.indexOf("source:'host-register-read'"));
+ assert.match(blank,/NVM VERIFY FIRST/);
+ const detect=app.slice(app.indexOf(' async function detect('),app.indexOf(' async function recoverOneWireStartup('));
+ assert.match(detect,/const s=g\?P\.sign16\(await readReg\(0x2A\)\):null/);
+ assert.match(detect,/await readCalibrationUid\(\)!==uid/);
+ const prepare=app.slice(app.indexOf(' async function prepareNewCalibration('),app.indexOf(' async function prepareNextSensor('));
+ assert.match(prepare,/st\.afe===0&&!draft&&!st\.nvmDone&&!st\.calStaged&&!st\.calfit&&!st\.calpoints\.length&&blankFirmwareHandoff\(c\.attempt\)/);
+ assert.match(prepare,/Kein automatischer Neustart; Verbindungsdiagnose prüfen/);
+ assert.match(prepare,/await reinitializeSensor\(\{newCalibrationStart:path\}\)/);
+});
