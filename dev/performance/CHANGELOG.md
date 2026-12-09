@@ -1,3 +1,9 @@
+## v0.7.470-perf.45 – 2026-12-09
+
+- Neue Kachel Semi-automatischer Sensorabgleich: Druckprofil und Regler konfigurieren, danach automatische Navigation durch die echten geführten Abgleichseiten. Bestehende Automatik bleibt separat verfügbar.
+- Live-Status, Soll-/Istdruck in bar, AFE-Messungen, Fehler, Diagnoseexport und Abbruch bleiben in einer fixierten Leiste sichtbar. Originale Bedienelemente während der Automatik gegen Eingriffe gesperrt.
+- Bei Fehler oder Abbruch Druckabbau und manuelle Übernahme im letzten Tab. Bei unklarem NVM-Zustand Diagnose statt erneutem automatischem Schreiben. Keine automatische Fortsetzung nach manueller Übernahme. Druckabgleich ohne Temperaturkorrektur; Alarme bleiben unverändert.
+
 ## v0.7.470-perf.44 – 2026-12-09
 
 - Autoabgleich: Live-Polling während des gesamten Laufs pausieren; vorhandene AFE per RAM-Lesung bestätigen; einmaliger identischer PLC-Lese-Retry bei Timeout, keine automatischen Schreib-Retries.
