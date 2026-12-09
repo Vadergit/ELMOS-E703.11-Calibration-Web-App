@@ -2119,7 +2119,7 @@ const ELMOS_GUIDED=(()=>{
   if(!mode||stage!==0||nextSensorPending||connectionOpen||taskOpening||fixedFitBusy||autoPresentation)throw Error('Geführte Startseite für Semi-Automatik nicht verfügbar');
   const shell=root.querySelector('.gw-shell');if(!shell)throw Error('Geführte Oberfläche fehlt');
   autoPresentation=true;shell.inert=true;task='calibration';visited=new Set([0]);signature=null;plan=null;selectedPoint=0;captureHighFirst=false;latestCapture=null;lastCaptureRenderKey=null;temperaturePlanning=false;
-  window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
+  window.ELMOS_GUIDED_AUTO_AFE?.reset?.();window.ELMOS_GUIDED_AUTO_AFE?.useRestoredManual?.();
   try{
    for(const [id,val] of Object.entries({gwPressureCount:2,gwTemperatureCount:1,gwComplexity:'simple',gwThermalFit:'full',gwSOrder:1,gwTOrder:0,pmin:p.min,pmax:p.max,calUnit:'bar',calSampleCount:p.samples,calDspLimit:p.limit}))if($(id))$(id).value=String(val);
    setTemperatureInputs(1,[p.temp]);autoShowStage(1);return root;
@@ -2131,11 +2131,12 @@ const ELMOS_GUIDED=(()=>{
   if(point!==null&&plan){const idx=capturePoints().findIndex(p=>p.slot===point);if(idx>=0){selectedPoint=idx;lastCaptureRenderKey=null}}
   stage=Math.max(1,Math.min(10,n));visited.add(stage);render();
  }
- function endAutoPresentation(){
+ function endAutoPresentation({resetAfe=false,diagnostic=false}={}){
   autoPresentation=false;const shell=root?.querySelector('.gw-shell');if(shell)shell.inert=false;
-  if(mode)updateUI();
+  if(resetAfe)window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
+  if(mode){if(diagnostic)openConnectionPanel();else updateUI();}
  }
- return {beginAutoPresentation,autoShowStage,endAutoPresentation,init,open,close,goToRecoveryStep,recoveryState,onProductTkeChanged,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
+ return {beginAutoPresentation,autoShowStage,endAutoPresentation,isAutoPresentation:()=>autoPresentation,init,open,close,goToRecoveryStep,recoveryState,onProductTkeChanged,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
 })();
 if(typeof window!=='undefined')window.ELMOS_GUIDED=ELMOS_GUIDED;
 if(typeof document!=='undefined'){
