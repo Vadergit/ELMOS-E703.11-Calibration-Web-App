@@ -6,7 +6,7 @@ const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
 let displayUnit='bar',deviceIsBar=false,displayValues={Actual:null,Setpoint:null};
 let io=null,driver=null,addressed=false,busy=false,polling=false,live=false,timer=null,pendingAction=null,venting=false,logRenderedAt=0,identified=false,armed=false,mayPressure=false,reliefRequired=false,disconnectRequested=false,fullScale=null,limit=null,events=[],last=null,fault=false;
-const snapshot=()=>({device:'DPI 520',version:13,displayUnit,pressureValueUnit:'bar (when device confirms bar)',addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,reliefRequired,disconnectRequested,last,events});
+const snapshot=()=>({device:'DPI 520',version:14,displayUnit,pressureValueUnit:'bar (when device confirms bar)',addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,reliefRequired,disconnectRequested,last,events});
 if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io||!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy(),snapshot,refreshUI:ui});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('StopBits')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 
@@ -59,7 +59,9 @@ function ui(){
  $('Read').disabled=!ready;$('Live').disabled=!ready;$('Live').textContent=live?'Live-Abfrage stoppen':'Live-Abfrage starten';
  setDisabled('Arm',!(addressed?actionReady:ready)||armed||mayPressure||!$('Safe').checked);
  setDisabled('Apply',!(addressed?actionReady:ready)||!armed||mayPressure||!$('Safe').checked);
- setDisabled('Control',!addressed||!actionReady||mayPressure||!$('Safe').checked);
+ const activeAdjust=armed&&driver?.verified&&last?.actualReading?.valid&&last?.targetReading?.valid&&last?.inLimits!==null&&/^REM.*C1I/.test(last?.raw?.state||'');
+ setDisabled('Control',!addressed||!actionReady||!$('Safe').checked||(mayPressure&&!activeAdjust)||disconnectRequested);
+ shown('Control',activeAdjust?'CONTROL · Sollwert ändern':'CONTROL');
  setDisabled('Zero',!(addressed?actionReady:ready)||!armed);
  setDisabled('Stop',!addressed||!connected||!identified||fault||diagnosing||pendingAction?.priority===true);
  shown('ActionStatus',pendingAction?pendingAction.label+' · wartet auf laufende RS232-Abfrage':venting?'Venten läuft · STOP möglich':busy&&!polling?'Befehl wird ausgeführt':'');
@@ -218,11 +220,38 @@ async function apply(){
  if(addressed){if(mayPressure)throw Error('Zuerst Regler stoppen und Anlage extern prüfen');const got=await driver.setpoint(target);log('setpoint-verified',got);await readAll();return}
  mayPressure=true;$('Relieved').checked=false;await driver.setPressure(target);status('Sollwert '+limitText(target)+' gesendet; Ist-Druck beobachten.');await readAll();
 }
-async function control(){
- if(!addressed||mayPressure||!$('Safe').checked||!$('Target').value.trim())throw Error('Prüfplatz bestätigen und positiven Sollwert eingeben');
+function validatedTarget(){
  const target=inputBar('Target'),max=armed?limit:inputBar('Max');
  if(!Number.isFinite(max)||max<=0||!Number.isFinite(fullScale)||max>fullScale)throw Error('Prüfplatzgrenze prüfen');
- P().checkTarget(target,max);if(target<=0)throw Error('Für 0 bar bitte VENTEN verwenden');
+ P().checkTarget(target,max);
+ if(!Number.isFinite(target)||target<=0)throw Error('Positiven Sollwert eingeben. Für 0 bitte VENT verwenden.');
+ if(Math.abs(Math.round(target*1000)/1000-target)>1e-8)throw Error('Auflösung: 1 mbar / 0.001 bar');
+ return target;
+}
+function requestControl(){
+ // Invalid user input must not interrupt a running, valid regulation.
+ try{validatedTarget()}catch(e){shown('ActionStatus',e.message);log('target-input-rejected',e.message);return}
+ requestAction(control,'CONTROL');
+}
+async function control(){
+ if(!addressed||!$('Safe').checked||disconnectRequested)throw Error('Prüfplatz bestätigen');
+ const target=validatedTarget();
+ if(mayPressure){
+  if(!armed||!driver?.verified||!last?.actualReading?.valid||!last?.targetReading?.valid||last?.inLimits===null||!/^REM.*C1I/.test(last?.raw?.state||''))throw Error('Aktive Regelung nicht eindeutig bestätigt');
+  if(stopWaiting())return;
+  try{
+   status('Sollwert ändern · '+limitText(target));
+   const result=await driver.updateSetpoint(target,{shouldStop:stopWaiting});
+   if(result?.interrupted||stopWaiting())return;
+   log('active-setpoint-verified',result);showPressure('Setpoint',result.target);shown('TargetHint','Rücklesung bestätigt · '+new Date().toLocaleTimeString());live=true;
+   await readAll();
+  }catch(e){
+   armed=false;driver.verified=false;$('Safe').checked=false;reliefRequired=true;
+   if(!io.readError&&!stopWaiting())try{await driver.stop();log('active-change-protective-stop','C0 bestätigt')}catch(stopError){log('protective-stop-error',stopError.message)}
+   throw e;
+  }
+  return;
+ }
  if(!armed)await arm();
  if(stopWaiting())return;
  if(!armed||mayPressure||!$('Safe').checked)throw Error('Steuerung nicht freigegeben');
@@ -304,7 +333,7 @@ function mount(){
  requestAction(disconnect,'Trennen')
 };$('Read').onclick=()=>run(readAll);
  $('Live').onclick=()=>{if(live)stopLive();else{live=true;ui();run(()=>readAll({fast:addressed}),true)}};
- $('Arm').onclick=()=>requestAction(arm,'Freigabe');$('Apply').onclick=()=>requestAction(apply,'Sollwert');$('Control').onclick=()=>requestAction(control,'CONTROL');$('Zero').onclick=()=>requestAction(zero,'VENT');$('Stop').onclick=()=>requestAction(stopControl,'STOP',true);$('Log').closest('details')?.addEventListener('toggle',renderLog);
+ $('Arm').onclick=()=>requestAction(arm,'Freigabe');$('Apply').onclick=()=>requestAction(apply,'Sollwert');$('Control').onclick=requestControl;$('Zero').onclick=()=>requestAction(zero,'VENT');$('Stop').onclick=()=>requestAction(stopControl,'STOP',true);$('Log').closest('details')?.addEventListener('toggle',renderLog);
  $('Mode').onchange=()=>{addressed=$('Mode').value==='addressed';$('Parity').value=addressed?'odd':'none';ui()};addressed=$('Mode').value==='addressed';$('Safe').onchange=ui;$('Relieved').onchange=()=>{
  if(!$('Relieved').checked||!addressed){ui();return}
  if(fault){if(disconnectRequested)run(disconnect);else ui();return}

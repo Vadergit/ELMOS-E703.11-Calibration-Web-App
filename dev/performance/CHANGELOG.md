@@ -1,3 +1,7 @@
+## v0.7.470-perf.34 – 2026-12-09
+
+- DPI 520: CONTROL kann bei bestätigter laufender Remote-Regelung innerhalb der bestehenden Freigabe den Sollwert ändern. Frische Einheit-, C1- und Ist-Druck-Prüfung, Sollwert-Rücklesung und abschliessende C1-Prüfung. Kein erneutes C1, kein VENT erforderlich. STOP bleibt priorisiert; fehlerhafte Eingaben werden vor Befehlsstart abgewiesen, ohne laufende Regelung zu sperren. Bei Fehler während der Übertragung Schutzstopp versuchen. Hardwarevalidierung offen.
+
 ## v0.7.470-perf.33 – 2026-12-09
 
 - DPI 520: bis zu sechs Statusabfragen bei erwartetem C0/C1. Nach Steuerfehler bei intakter Verbindung Live-Monitoring fortsetzen, STOP verfügbar. Externe Druckfreiheit nach C0 bestätigen, danach Prüfplatz neu freigeben. Keine Druckfreigabe aus unbekanntem Zustand. Performance-Integrationstest prüft Release-Konsistenz statt fest codierter perf.16.
