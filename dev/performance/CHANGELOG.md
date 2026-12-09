@@ -1,3 +1,7 @@
+## v0.7.470-perf.22 – 2026-12-09
+
+- DPI 520: geprüfte Antwort {ADD16|04} korrekt erkennen; ungültige Adressprüfsummen ablehnen. Kurzdiagnose 9600 8O1 mit/ohne RTS/CTS als Standard. Adressierte Identifikation und anschliessende lesende Druck-/Statusabfragen; keine Druckfreigabe.
+
 ## v0.7.470-perf.21 – 2026-12-09
 
 - DPI-520-Diagnose: Framing-/Parity-Lesefehler protokollieren; Reader und Writer unabhängig von Cancel-Fehlern freigeben, Port schliessen und mit nächstem Profil fortfahren. Abgebrochene Profile samt Rohdaten im Export. Abbruch weiterhin bei nicht bestätigtem Port-Close.
