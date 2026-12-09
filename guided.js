@@ -162,7 +162,7 @@ const ELMOS_GUIDED=(()=>{
    '<div id="gwPage3" class="gw-page gw-afe-page" hidden><div class="gw-columns gw-afe-layout">'+
     '<section class="gw-tile gw-control gw-afe-controls"><div class="gw-section-head"><span class="gw-section-no">01</span><div><h3>Verstärkung und Offset</h3><p>Änderungen werden direkt ins Chip-RAM übernommen</p></div></div><div id="gwAutoAfe"></div><div id="gwAFEPanel"></div><div id="gwPtcControls"></div><div id="gwGain"></div><div id="gwAFEMsg"></div><div id="gwConfigAFE"></div><details class="gw-afe-guide"><summary>AFE richtig einstellen</summary><ol><li>Minimalen und maximalen Referenzdruck anlegen.</li><li>PGA1, Offset und PGA2 anpassen. Ziel: grosser Hub ohne Übersteuerung.</li><li>Digitalen Darstellungsbereich und analogen Linearbereich beachten. Die erforderliche Reserve hängt vom Sensor und seiner Temperaturdrift ab.</li></ol><small>Änderst du die AFE nach einer Messung, müssen bereits erfasste Messpunkte neu aufgenommen werden.</small></details></section>'+
     '<section class="gw-tile gw-afe-monitor"><div class="gw-monitor-head"><div><h3>ADC_S · Live-Verlauf</h3><p>Rohsignal der Druckmesskette · letzte 60 Sekunden</p></div><span id="gwAfeLiveBadge" class="gw-live-badge">Warte auf Werte</span></div><div class="gw-afe-current"><strong id="gwAfeAdcValue" aria-live="off">—</strong><span>Digits</span></div><div class="gw-afe-chart" id="gwAfeChartHost"></div><div class="gw-chart-legend"><span class="gw-legend-limit">16-Bit-Darstellungsgrenzen</span><span class="gw-legend-dsp"><span id="gwAfeTargetLabel">ADC_S-Ziel:</span> <b id="gwAfeDspTarget">—</b> <span id="gwAfeTargetHint">(Auto-AFE-Ziel, keine Sättigungsgrenze)</span></span><span class="gw-legend-zero">Nulllinie</span><span class="gw-legend-line">ADC_S live</span></div>'+
-    '<div class="gw-afe-kpis"><div><span>Minimum</span><strong id="gwAfeMin">—</strong></div><div><span>Maximum</span><strong id="gwAfeMax">—</strong></div><div><span>Hub (Max − Min)</span><strong id="gwAfeHub">—</strong></div></div>'+
+    '<div class="gw-afe-kpis"><div><span>Minimum</span><strong id="gwAfeMin">—</strong></div><div><span>Maximum</span><strong id="gwAfeMax">—</strong></div><div><span>Live-Spanne (Max − Min)</span><strong id="gwAfeHub">—</strong></div></div>'+
     '<div class="gw-monitor-actions"><div id="gwAfeLiveActions"></div><button type="button" id="gwAfeReset" class="gw-secondary-btn">Min/Max zurücksetzen</button></div><div id="gwAfeQuality" class="gw-afe-quality" role="status">Min/Max werden ab dem Start dieses AFE-Schritts erfasst.</div><div id="gwAfeMessage"></div><div id="gwPtcPlot"></div></section></div></div>'+
    '<div id="gwPage4" class="gw-page" hidden><div class="gw-points-layout"><div class="gw-point-nav" id="gwPointNav"></div><div class="gw-tile gw-control"><div id="gwPointConfirmation" class="gw-point-confirmation" hidden role="status" aria-live="polite"></div><div id="gwCurrentSetpoint" class="gw-summary gw-next-point"></div><div id="gwPointHost"></div><div id="gwSampleStatus"></div><div id="gwPointMessages"></div></div></div><details class="gw-inline-help"><summary>Hinweise zur Referenzmessung</summary><p>Druck und Temperatur sind Referenz-Sollwerte und werden nicht automatisch erzeugt. Am Prüfstand einstellen und erst bei stabilen Bedingungen aufnehmen.</p></details></div>'+
    '<div id="gwPage5" class="gw-page" hidden><div class="gw-columns"><div class="gw-tile gw-control"><h3>Polynom und DSP-Ziel</h3><div class="gw-fields gw-3" id="gwFitFields"></div><div class="gw-panel-actions" id="gwFitActions"></div><div id="gwFitStatuses"></div><div id="gwFitDetails"></div></div><details class="gw-fit-help"><summary>Ablauf und Sicherheit</summary><p>Koeffizienten berechnen, Zahlenbereich und Fehler prüfen, dann separat ins RAM übertragen und rücklesen. Anschliessend unabhängige DSP-Prüfung. Keine NVM-Programmierung.</p></details></div></div>'+
@@ -975,18 +975,14 @@ const ELMOS_GUIDED=(()=>{
   const quality=$('gwAfeQuality');
   quality.className='gw-afe-quality';
   if(!stats.count){
-   quality.textContent='Noch keine Messungen. Min-/Max-Druck anlegen; die Grafik zeigt den digitalen Bereich −32’768 bis +32’767 Digits.';
+   quality.textContent='Noch keine Live-Messungen. Digitaler Bereich −32’768 bis +32’767 Digits. Der Drucksignalhub wird separat an den Referenzpunkten geprüft.';
   }else if(stats.limitExceeded||t.adcS<=-32768||t.adcS>=32767){
    quality.classList.add('is-warning');
-   quality.textContent='Digitale Darstellungsgrenze erreicht. Mögliche Sättigung: PGA, Offset und analogen Linearbereich prüfen.';
-  }else if(stats.count>=2&&stats.hub<4000){
-   quality.classList.add('is-warning');
-   quality.textContent='Signalhub zu klein: '+measurementNumber(stats.hub)+' von mindestens 4’000 Digits. Minimalen und maximalen Druck anlegen. Bleibt der Hub zu klein, PGA-Verstärkung erhöhen und erneut prüfen.';
+   quality.textContent='ADC-LIVE-01: Digitale Darstellungsgrenze erreicht (−32’768 / +32’767). Live-Minimum '+measurementNumber(stats.min)+', Maximum '+measurementNumber(stats.max)+', aktuell '+measurementNumber(t.adcS)+' Digits. PGA, Offset und analogen Linearbereich prüfen.';
   }else if(stats.count<2){
-   quality.textContent='Warte auf weitere Messwerte für die Hubprüfung.';
+   quality.textContent='Warte auf weitere Live-Messwerte.';
   }else{
-   quality.classList.add('is-good');
-   quality.textContent='Im beobachteten Zeitraum keine digitale Sättigungsgrenze erreicht. Hub '+measurementNumber(stats.hub)+' Digits bei '+stats.count+' Messwerten. Gesamten Druckbereich prüfen.';
+   quality.textContent='Live-Spanne '+measurementNumber(stats.hub)+' Digits bei '+stats.count+' Messwerten; keine digitale Grenze im beobachteten Zeitraum erreicht. Bei konstantem Druck zeigt die Spanne die Signalschwankung. Kein bestätigter Drucksignalhub: untere und obere Referenz mit identischer AFE separat prüfen.';
   }
  }
  function updateFinishTelemetry(){
