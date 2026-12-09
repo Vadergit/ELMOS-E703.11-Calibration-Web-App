@@ -1380,7 +1380,7 @@ const ELMOS_GUIDED=(()=>{
    $('gwUseAlarms').checked=task==='alarms'||imported?.mode==='edit'||!!window.ELMOS_GUIDED_API?.alarmPending?.();
    $('gwAlarmConfigArea').hidden=!$('gwUseAlarms').checked;
   }
-  msg('');
+  if(!(stage===0&&startPreparation&&startRecoveryMode))msg('');
   updateUI();syncPreparation();
  }
  // Keep the guided DOM, active plan and USB session intact while a read-only
@@ -1641,13 +1641,13 @@ const ELMOS_GUIDED=(()=>{
    await pause(100);current=readState();
   }
   if(cancelled())throw Error('Start abgebrochen.');
-  if(!current.chip||!current.uid||current.connectionSession!==initial.connectionSession||(initial.uid&&current.uid!==initial.uid))throw Error('Sensoridentität nicht bestätigt. Bitte Verbindung prüfen.');
+  if(!current.chip||!current.usbConnected||!current.uid||current.connectionSession!==initial.connectionSession||(initial.uid&&current.uid!==initial.uid))throw Error('Sensoridentität nicht bestätigt. Bitte Verbindung prüfen.');
   return current;
  }
  async function openTask(selected,prepare=false){
   if(taskOpening)return false;
   temperaturePlanning=false;
-  taskOpening=true;startWaitCancelled=false;showStartRecovery(null);
+  taskOpening=true;startWaitCancelled=false;msg('');showStartRecovery(null);
   task=selected;
   try{
    let current=state();
