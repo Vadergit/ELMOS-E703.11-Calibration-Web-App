@@ -18,7 +18,7 @@ class ReadOnly {
  async notation(n){if(!this.identified||![1,2,3,4].includes(n))throw Error('Nur lesende Notation erlaubt');await this.exchange('N'+n);await pause(n===1?800:150);try{return await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}}
  async unit(){const s=await this.notation(4);this.reporting=/^@1/.test(s);if(!this.reporting||!/U\s*bar\s*$/i.test(s))throw Error('DPI: bar und Fehlerausgabe @1 nicht bestätigt: '+s);return s}
  async controllerState(expected){const s=await this.notation(2);if(!/^(LOC|REM)R[01]S[0-3]D[0-2]C[01]I[0-7]F\d{2}$/i.test(s))throw Error('Reglerstatus nicht eindeutig: '+s);if(expected!==undefined&&!s.includes('C'+expected+'I'))throw Error('Reglerzustand nicht bestätigt: '+s);return s}
- async pressure(source){await this.cmd('D'+source);let r;for(let i=0;i<3;i++){r=reading(await this.notation(1),this.reporting);if(r.valid||r.flags!==4)break;await pause(300)}return r}
+ async pressure(source){await this.cmd('D'+source);await this.exchange('N1');let r;for(let i=0;i<4;i++){await pause(i===0?800:300);let raw;try{raw=await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}r={...reading(raw,this.reporting),raw,attempts:i+1};this.io.log?.('pressure-read',{source,attempt:i+1,...r});if(r.valid||r.flags!==4)break}return r}
  async requirePressure(source){const r=await this.pressure(source);if(!r.valid)throw Error('Druckmessung ungültig @'+(r.flags===null?'??':r.flags.toString(16).padStart(2,'0')));return r.value}
  async init(max,fullScale){
   if(!this.identified||!Number.isFinite(max)||max<=0||!Number.isFinite(fullScale)||max>fullScale)throw Error('Prüfplatzgrenze ungültig');

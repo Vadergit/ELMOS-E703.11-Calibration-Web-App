@@ -1,3 +1,7 @@
+## v0.7.470-perf.28 – 2026-12-09
+
+- DPI 520: bei @04 erneut abfragen ohne erneute D-/N-Auswahl, maximal vier Versuche, Rohwerte und Versuchsanzahl loggen. Freigabe erst nach vollständiger gültiger Vorprüfung; Fehlermeldung unterscheidet Ist/Soll/In-Limits/Grenze. Bei bereits ausgeschaltetem Regler ohne vorherigen Druckbefehl keine künstliche Drucksperre durch fehlgeschlagene Vorprüfung. Externe Entlastungsbestätigung prüft C0 erneut. Schutz bei aktivem oder unklarem Druck bleibt erhalten.
+
 ## v0.7.470-perf.27 – 2026-12-09
 
 - DPI 520: Live-Polling von Eingabesperren getrennt; Sollwert kann vor Freigabe eingegeben werden, Fokus und Eingabewert bleiben erhalten. Prüfplatzgrenze bleibt bei aktiver Freigabe bzw. unklarem Druckzustand gesperrt. Identische Status-/Anzeigetexte nicht erneut in DOM schreiben. Versionsanzeige auf DPI-Seite. Druckbefehle und Freigabekriterien unverändert.

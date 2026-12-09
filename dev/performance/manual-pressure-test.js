@@ -5,7 +5,7 @@ const B=window.ELMOS_BETA;if(!B)return;const dpiEnabled=B.device('dpi');
 const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
 let io=null,driver=null,addressed=false,busy=false,polling=false,live=false,timer=null,identified=false,armed=false,mayPressure=false,fullScale=null,limit=null,events=[],last=null,fault=false;
-const snapshot=()=>({device:'DPI 520',version:7,addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
+const snapshot=()=>({device:'DPI 520',version:8,addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
 if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io||!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy(),snapshot,refreshUI:ui});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('Stop')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 function log(type,data){if(type==='rx-bytes'||type==='tx'){data={text:data,hex:Array.from(data,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(' ')}}events.push({at:new Date().toISOString(),type,data});if(events.length>4000)events.shift();const out=$('Log');if(out){out.value=events.slice(-200).map(e=>e.at+' '+e.type+' '+JSON.stringify(e.data)).join('\n');out.scrollTop=out.scrollHeight}}
@@ -49,26 +49,30 @@ function parse(fn,raw){try{return fn(raw)}catch(e){log('parse-warning',e.message
 async function readAll(){
  if(!identified||!driver)throw Error('DPI 520 nicht identifiziert');
  // D0/D1 select reported data only, not the pressure setpoint.
- await driver.cmd('D0');
- const actual=await driver.notation(1);const stability=await driver.notation(3);const state=await driver.notation(2);
- let target;
- try{await driver.cmd('D1');target=await driver.notation(1)}finally{await driver.cmd('D0')}
  if(addressed){
-  const decode=window.ELMOS_DPI_ADDRESSED.reading,a=decode(actual,driver.reporting),t=decode(target,driver.reporting),s=parse(P().dpiStatus,stability);
+  const a=await driver.pressure(0);
+  let t;try{t=await driver.pressure(1)}finally{if(!io.readError)await driver.cmd('D0')}
+  const stability=await driver.notation(3),state=await driver.controllerState(),s=parse(P().dpiStatus,stability);
+  const actual=a.raw,target=t.raw;
   last={at:new Date().toISOString(),actual:a.valid?a.value:null,target:t.valid?t.value:null,actualReading:a,targetReading:t,inLimits:s?.inLimits??null,raw:{actual,target,stability,state}};
   shown('Actual',a.value.toFixed(3));shown('Setpoint',t.value.toFixed(3));
   for(const [r,k,h] of [[a,'Actual','ActualHint'],[t,'Setpoint','TargetHint']]){$(k).classList.toggle('mdpi-stale',!r.valid);shown(h,r.valid?'Gültig · '+new Date().toLocaleTimeString():'Ungültiger Rohwert · @'+(r.flags===null?'??':r.flags.toString(16).padStart(2,'0')))}
   shown('StateSimple',/C0I/i.test(state)?'Aus':/C1I/i.test(state)?'Ein':'Unbekannt');
-  shown('Stable',s===null?stability:s.inLimits?'Ja':'Nein');shown('State',state);log('sample',last);
+  shown('Stable',s===null?'Ungültig · '+stability:s.inLimits?'Ja':'Nein');shown('State',state);log('sample',last);
   if(/C1I/.test(state)||a.valid&&Math.abs(a.value)>0.005)mayPressure=true;
-  if(armed&&(!a.valid||!t.valid||a.value>limit+0.005||a.value< -0.005||t.value>limit||t.value<0)){
-   mayPressure=true;armed=false;driver.verified=false;
-   try{await driver.stop()}catch(e){log('protective-stop-error',e.message)}
-   throw Error('Druckdaten ungültig oder ausserhalb Freigabe; Regelung gesperrt, Druck extern prüfen');
+  if(armed&&(!a.valid||!t.valid||s===null||a.value>limit+0.005||a.value< -0.005||t.value>limit||t.value<0)){
+   const why=[!a.valid?'Ist-Druck ungültig: '+actual:null,!t.valid?'Soll-Druck ungültig: '+target:null,s===null?'In-Limits ungültig: '+stability:null,a.valid&&(a.value>limit+0.005||a.value< -0.005)?'Ist-Druck ausserhalb Grenze':null,t.valid&&(t.value>limit||t.value<0)?'Soll-Druck ausserhalb Grenze':null].filter(Boolean).join('; ');
+   const wasRisk=mayPressure||!state.includes('C0I');
+   armed=false;driver.verified=false;limit=null;$('Safe').checked=false;
+   if(wasRisk){mayPressure=true;try{await driver.stop()}catch(e){log('protective-stop-error',e.message)}}
+   throw Error(why+' · Freigabe zurückgenommen'+(wasRisk?' · Druck extern prüfen':' · Regler war bereits aus'));
   }
   status('Adressiert verbunden · '+(armed?'Steuerung freigegeben':'Lesebetrieb')+(!a.valid||!t.valid?' · Druckdaten als ungültig markiert.':''));
   return;
  }
+ await driver.cmd('D0');
+ const actual=await driver.notation(1),stability=await driver.notation(3),state=await driver.notation(2);
+ let target;try{await driver.cmd('D1');target=await driver.notation(1)}finally{await driver.cmd('D0')}
  const a=parse(P().dpiReading,actual),t=parse(P().dpiReading,target),s=parse(P().dpiStatus,stability);
  last={at:new Date().toISOString(),actual:a,target:t,inLimits:s?.inLimits??null,raw:{actual,target,stability,state}};
  shown('Actual',a===null?'—':a);shown('Setpoint',t===null?'—':t);shown('ActualHint',a===null?'Ungültige Antwort':'Gültig · '+new Date().toLocaleTimeString());shown('TargetHint',t===null?'Ungültige Antwort':'Gültig');$('Actual').classList.toggle('mdpi-stale',a===null);$('Setpoint').classList.toggle('mdpi-stale',t===null);shown('StateSimple',/C0I/i.test(state)?'Aus':/C1I/i.test(state)?'Ein':'Unbekannt');shown('Stable',s===null?stability:s.inLimits?'Ja':'Nein');shown('State',state);
@@ -122,7 +126,18 @@ async function connect(){
 async function arm(){
  if(!identified||fault||!$('Safe').checked)throw Error('Prüfplatz und Druckgrenze bestätigen');
  const max=Number($('Max').value);if(!$('Max').value||!Number.isFinite(max)||max<=0||!Number.isFinite(fullScale)||max>fullScale)throw Error('Positive Prüfplatzgrenze in bar rel. eingeben; maximal bestätigter Gerätebereich: '+(fullScale??'unbekannt'));
- if(addressed){const info=await driver.init(max,fullScale);limit=max;armed=true;live=true;log('control-enabled',info);await readAll();return}
+ if(addressed){
+  if(mayPressure)throw Error('Zuerst Druckzustand extern klären');
+  const info=await driver.init(max,fullScale);
+  try{
+   await readAll();
+   if(mayPressure||!last?.raw?.state?.includes('C0I')||last.actual===null||last.target===null||last.inLimits===null||Math.abs(last.actual)>0.005||last.target<0||last.target>max){
+    throw Error('Freigabe nicht möglich: Ist '+last?.raw?.actual+'; Soll '+last?.raw?.target+'; In-Limits '+last?.raw?.stability+'; Status '+last?.raw?.state);
+   }
+   limit=max;armed=true;live=true;log('control-enabled',info);status('Steuerung freigegeben · Regler aus · kein Druckbefehl gesendet');
+  }catch(e){armed=false;driver.verified=false;limit=null;$('Safe').checked=false;throw e}
+  return
+ }
  const state=await driver.notation(2);if(!/C0/i.test(state))throw Error('Regler am Gerät zuerst ausschalten: '+state);
  const rawUnit=await driver.notation(4);if(!/U\s*bar\s*$/i.test(rawUnit))throw Error('DPI am Gerät auf bar einstellen: '+rawUnit);
  const reading=P().dpiReading(await (async()=>{await driver.cmd('D0');return driver.notation(1)})());
@@ -202,7 +217,7 @@ function mount(){
  $('Connect').onclick=()=>run(connect);$('Disconnect').onclick=()=>run(disconnect);$('Read').onclick=()=>run(readAll);
  $('Live').onclick=()=>{if(live)stopLive();else{live=true;ui();run(readAll,true)}};
  $('Arm').onclick=()=>run(arm);$('Apply').onclick=()=>run(apply);$('Control').onclick=()=>run(control);$('Zero').onclick=()=>run(zero);$('Stop').onclick=()=>run(stopControl);
- $('Mode').onchange=()=>{addressed=$('Mode').value==='addressed';$('Parity').value=addressed?'odd':'none';ui()};addressed=$('Mode').value==='addressed';$('Safe').onchange=ui;$('Relieved').onchange=()=>{if($('Relieved').checked&&!armed&&last?.raw?.state?.includes('C0I')){mayPressure=false;}ui()};$('Export').onclick=exportLog;$('Clear').onclick=()=>{events=[];$('Log').value='';ui()};
+ $('Mode').onchange=()=>{addressed=$('Mode').value==='addressed';$('Parity').value=addressed?'odd':'none';ui()};addressed=$('Mode').value==='addressed';$('Safe').onchange=ui;$('Relieved').onchange=()=>{if(!$('Relieved').checked||armed||!addressed||fault){ui();return}run(async()=>{const state=await driver.controllerState(0);mayPressure=false;$('Safe').checked=false;$('Relieved').checked=false;log('external-relief-confirmed',{state});status('Regler aus erneut bestätigt; externe Druckfreiheit vom Bediener bestätigt. Vor Regelung erneut freigeben.');await readAll()})};$('Export').onclick=exportLog;$('Clear').onclick=()=>{events=[];$('Log').value='';ui()};
  ui();if(location.hash==='#dpi520')openPage();
 }
 window.addEventListener('beforeunload',e=>{if(io&&(armed||mayPressure)){e.preventDefault();e.returnValue=''}});
