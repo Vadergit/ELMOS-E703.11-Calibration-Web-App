@@ -16,21 +16,37 @@ async function get(url,kind){
  const response=await fetch(url,{cache:'no-store'});if(!response.ok){if(url.includes('/v0.28-combined/')&&response.status===404)throw Error('Firmware v0.28 ist nicht verfügbar. Es wurde nichts geflasht.');throw Error('Firmware-Datei fehlt: '+url);}
  return response[kind]();
 }
-async function espReleaseAvailable(version='0.29'){
+async function verifyPerformanceFiles(path,manifestResponse){
+  const manifestBytes=await manifestResponse.arrayBuffer();
+  const sumResponse=await fetch(path+'SHA256SUMS.txt',{cache:'no-store'});
+  if(!sumResponse.ok)throw Error('SHA256SUMS.txt: HTTP '+sumResponse.status);
+  const sums=Object.fromEntries((await sumResponse.text()).trim().split(/\r?\n/).map(line=>{const [hash,name]=line.trim().split(/\s+/);return [name,hash?.toLowerCase()];}));
+  await Promise.all(['bootloader.bin','partitions.bin','boot_app0.bin','application.bin','manifest.json'].map(async name=>{
+   let bytes=manifestBytes;
+   if(name!=='manifest.json'){const response=await fetch(path+name,{cache:'no-store'});if(!response.ok)throw Error(name+': HTTP '+response.status);bytes=await response.arrayBuffer();}
+   if(!bytes.byteLength)throw Error(name+': leer');
+   const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+   if(!sums[name]||actual!==sums[name])throw Error(name+': SHA-256 stimmt nicht');
+  }));
+  return true;
+ }
+ let performanceAvailabilityError='';
+ async function espReleaseAvailable(version='0.29'){
  const path='./firmware/releases/esp32-c3/'+versions[version]+'/';
  try{
   const response=await fetch(path+'manifest.json',{cache:'no-store'});
-  if(!response.ok)return false;
-  const manifest=await response.json();
+  if(!response.ok){if(version==='0.41.9')performanceAvailabilityError='Manifest: HTTP '+response.status;return false;}
+  const manifest=await response.clone().json();
   if(['0.41.6','0.41.7','0.41.8','0.41.9'].includes(version)&&manifest.r5_record_protocol!=='crc16-final-v1')return false;
-  if(version==='0.41.9'&&manifest.performance_protocol!=='usb-ram-afe-v1')return false;
+  if(version==='0.41.9'&&manifest.performance_protocol!=='usb-ram-afe-v1'){performanceAvailabilityError='Manifest: Performance-Protokoll fehlt';return false;}
   if(version==='0.41.8'&&manifest.power_scope_protocol!=='gpio4-cycles-v1')return false;
   const parts=manifest.builds?.find(b=>b.chipFamily==='ESP32-C3')?.parts;
   const names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin'],offsets=[0,32768,57344,65536];
   if(manifest.version!==version||!Array.isArray(parts)||parts.length!==4||!parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))return false;
+  if(version==='0.41.9'){await verifyPerformanceFiles(path,response);performanceAvailabilityError='';return true;}
   const checks=await Promise.all([...names,'SHA256SUMS.txt'].map(name=>fetch(path+name,{method:'HEAD',cache:'no-store'})));
   return checks.every(response=>response.ok);
- }catch{return false;}
+ }catch(error){if(version==='0.41.9')performanceAvailabilityError=String(error.message||error);return false;}
 }
 async function prepareEsp(version){
  const path='./firmware/releases/esp32-c3/'+versions[version]+'/';
@@ -295,11 +311,17 @@ function requestBoot(){
 let versionCheck=0;
 async function refreshEspDefault(){
  const ticket=++versionCheck,previous=version.value;
- const [ready,firstReady,oneWireReady,bleReady,ble33Ready,ble34Ready,ble35Ready,ble36Ready,ble37Ready,ble38Ready,ble39Ready,ble40Ready,ble41Ready,trace420Ready,trace413Ready,trace421Ready,r5PacedReady,r5DrainReady,r5RecordsReady,r5TraceReady,powerScopeReady,performanceReady]=await Promise.all([espReleaseAvailable(),espReleaseAvailable('0.30'),espReleaseAvailable('0.31'),espReleaseAvailable('0.32'),espReleaseAvailable('0.33'),espReleaseAvailable('0.34'),espReleaseAvailable('0.35'),espReleaseAvailable('0.36'),espReleaseAvailable('0.37'),espReleaseAvailable('0.38'),espReleaseAvailable('0.39'),espReleaseAvailable('0.40'),espReleaseAvailable('0.41'),espReleaseAvailable('0.42.0'),espReleaseAvailable('0.41.3'),espReleaseAvailable('0.42.1'),espReleaseAvailable('0.41.4'),espReleaseAvailable('0.41.5'),espReleaseAvailable('0.41.6'),espReleaseAvailable('0.41.7'),espReleaseAvailable('0.41.8'),espReleaseAvailable('0.41.9')]);
+ const performanceOption=version.querySelector('option[value="0.41.9"]');
+ performanceOption.textContent='v0.41.9 · Paket wird geprüft';
+ const performanceCheck=espReleaseAvailable('0.41.9').then(ready=>{
+  if(ticket===versionCheck&&dialog.open&&!busy){performanceOption.disabled=!ready;performanceOption.textContent=ready?'v0.41.9 · USB + BLE Performance (DEV)':'v0.41.9 · '+(performanceAvailabilityError||'Paket nicht bestätigt');refresh();}
+  return ready;
+ });
+ const [ready,firstReady,oneWireReady,bleReady,ble33Ready,ble34Ready,ble35Ready,ble36Ready,ble37Ready,ble38Ready,ble39Ready,ble40Ready,ble41Ready,trace420Ready,trace413Ready,trace421Ready,r5PacedReady,r5DrainReady,r5RecordsReady,r5TraceReady,powerScopeReady,performanceReady]=await Promise.all([espReleaseAvailable(),espReleaseAvailable('0.30'),espReleaseAvailable('0.31'),espReleaseAvailable('0.32'),espReleaseAvailable('0.33'),espReleaseAvailable('0.34'),espReleaseAvailable('0.35'),espReleaseAvailable('0.36'),espReleaseAvailable('0.37'),espReleaseAvailable('0.38'),espReleaseAvailable('0.39'),espReleaseAvailable('0.40'),espReleaseAvailable('0.41'),espReleaseAvailable('0.42.0'),espReleaseAvailable('0.41.3'),espReleaseAvailable('0.42.1'),espReleaseAvailable('0.41.4'),espReleaseAvailable('0.41.5'),espReleaseAvailable('0.41.6'),espReleaseAvailable('0.41.7'),espReleaseAvailable('0.41.8'),performanceCheck]);
  if(ticket!==versionCheck||busy||!dialog.open)return;
  const next=version.querySelector('option[value="0.29"]'),old=version.querySelector('option[value="0.28"]'),first=version.querySelector('option[value="0.30"]');
  const oneWire=version.querySelector('option[value="0.31"]');
- const performance=version.querySelector('option[value="0.41.9"]');performance.disabled=!performanceReady;performance.textContent=performanceReady?'v0.41.9 · USB + BLE Performance (DEV)':'v0.41.9 · Veröffentlichung ausstehend';
+ const performance=version.querySelector('option[value="0.41.9"]');performance.disabled=!performanceReady;performance.textContent=performanceReady?'v0.41.9 · USB + BLE Performance (DEV)':'v0.41.9 · '+(performanceAvailabilityError||'Paket nicht bestätigt');
  const powerScope=version.querySelector('option[value="0.41.8"]');powerScope.disabled=!powerScopeReady;powerScope.textContent=powerScopeReady?'v0.41.8 · GPIO4/GPIO10 Digitaltrace (TEST)':'v0.41.8 · Build / Veröffentlichung ausstehend';
  const r5Trace=version.querySelector('option[value="0.41.7"]');r5Trace.disabled=!r5TraceReady;r5Trace.textContent=r5TraceReady?'v0.41.7 · R5-Stufendiagnose (TEST)':'v0.41.7 · Build / Veröffentlichung ausstehend';
  const records=version.querySelector('option[value="0.41.6"]');records.disabled=!r5RecordsReady;records.textContent=r5RecordsReady?'v0.41.6 · R5 CRC-Protokoll (DIAGNOSE)':'v0.41.6 · Build / Veröffentlichung ausstehend';
