@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const app=read('app.js'),html=read('index.html'),fw=read('firmware/esp32c3_performance_v0419/esp32c3_performance_v0419.ino');
-test('performance module loads before app and correct version is selected',()=>{assert.match(html,/data-app-version="0\.7\.470-perf\.15"/);assert.ok(html.indexOf('performance-core.js')<html.indexOf('app.js?v=0.7.470-perf.15'));});
+test('performance module loads before app and correct version is selected',()=>{assert.match(html,/data-app-version="0\.7\.470-perf\.16"/);assert.ok(html.indexOf('performance-core.js')<html.indexOf('app.js?v=0.7.470-perf.16'));});
 test('cache is limited to display and manual refresh uses live reads',()=>{assert.match(app,/displayOnly&&read===readReg/);assert.match(app,/perf\.generation\(\)!==epoch/);assert.match(app,/readBridgeCalculationRam\(true\)/);assert.match(read('expert.js'),/readOverviewRam\(true,true\)/);assert.match(app,/perf\.invalidate\(\);cancelIdleProfile\(\);st\.reinitRunning/);});
 test('USB fast paths have separate advertised capabilities and do not change program readback',()=>{assert.match(app,/perfUsbFeature\('RAM_READ_BATCH_USB_V1'/);assert.match(app,/perfUsbFeature\('AFE_SAMPLE_SERIES_USB_V1'/);assert.match(fw,/RAM_READ_BATCH_USB_V1/);assert.match(fw,/AFE_SAMPLE_SERIES_USB_V1/);assert.match(fw,/nvmReadTransportCurrent\(peer\)\|\|nvmArmed/);assert.match(app,/const readOriginal=\(\)=>readProgramNvmImage/);assert.match(app,/originalRead\.some\(\(v,i\)=>v!==initial\[i\]\)/);});
 test('NVM cache reuse has nine physical checks and subsequent full RAM comparison',()=>{assert.match(app,/for\(const i of \[0,1,15,16,17,18,19,20,63\]\)/);assert.match(app,/if\(!freshCalibrationRamMatches\(words,ram,pairs/);assert.match(app,/NVM DISARM/);assert.match(app,/CAL\.crc16\(words\)/);});
@@ -28,7 +28,7 @@ test('native PLC firmware with NVM capabilities supports complete calibration wi
  assert.match(app,/if\(c.index<16\|\|c.index>63\)throw Error\('Werksbereich gesperrt'\)/);
 });
 
-test('perf.9 loads distinct native laboratory installer script and exposes option with verified preflight',()=>{const p=read('programmer-integrated-perf.js');assert.match(html,/programmer-integrated-perf\.js\?v=0\.7\.470-perf\.15/);assert.match(p,/option value="0\.41\.10" disabled/);assert.match(p,/'0\.41\.10':'v0\.41\.10-native-plc-lab'/);assert.match(p,/version==='0\.41\.10'&&manifest\.native_plc_protocol/);assert.match(p,/nativeCheck=espReleaseAvailable\('0\.41\.10'\)/);assert.match(html,/href="native-plc-installer.html"/);});
+test('perf.9 loads distinct native laboratory installer script and exposes option with verified preflight',()=>{const p=read('programmer-integrated-perf.js');assert.match(html,/programmer-integrated-perf\.js\?v=0\.7\.470-perf\.16/);assert.match(p,/option value="0\.41\.10" disabled/);assert.match(p,/'0\.41\.10':'v0\.41\.10-native-plc-lab'/);assert.match(p,/version==='0\.41\.10'&&manifest\.native_plc_protocol/);assert.match(p,/nativeCheck=espReleaseAvailable\('0\.41\.10'\)/);assert.match(html,/href="native-plc-installer.html"/);});
 
 test('blank first calibration reuses the recorded physical startup attempt without PLC START',()=>{const s=app.slice(app.indexOf(' async function initializeConnectedBlankForCalibration('),app.indexOf(' function resetNewCalibrationReference'));assert.match(s,/c\.port!==port\|\|c\.session!==session\|\|c\.uid!==uid/);assert.match(s,/blankPowerStartAcknowledged/);assert.match(s,/await readCalibrationUid\(\)!==uid/);assert.match(s,/initializeMeasurement:true,expectedUid:uid,onPhase/);assert.match(s,/hasCurrentNvmBackup\(\)/);assert.doesNotMatch(s,/await reinitializeSensor|st\.bridgeColdStart=/);assert.match(app,/if\(!reusedRam\)\{\s*reusedRam=await initializeConnectedBlankForCalibration/);});
 
@@ -112,11 +112,40 @@ test('v0.41.10 guided diagnosis admits the actual capability set and R5 uses CRC
  assert.equal(parse('# bridge v0.41.3','CAPS=PLC_GPIO4_IO,PLC_RX_DIAG'),'v0.41.3');
  assert.throws(()=>parse('# bridge v0.41.10',caps.replace(',R5_RECORDS_CRC_V1','')),/Firmware/);
  assert.throws(()=>parse('# bridge v0.41.100',caps),/Firmware/);
- assert.match(smart,/const recoverySingles=\['v0.41.6','v0.41.9','v0.41.10'\]/);
+ assert.match(smart,/const recoverySingles=\['v0.41.6','v0.41.9','v0.41.10','v0.41.11'\]/);
  const start=app.indexOf(' function smartEligibility('),end=app.indexOf(' async function acquireSmartTroubleshooter(',start);
  const eligibility=new Function('st','demoEnabled','debugTrace','hasUnresolvedNvmJournal','programmerBusy','recoveryBlocked','recoveryNeedsRefresh','recoveryBusy','shouldConfirmPageLeave',app.slice(start,end)+';return smartEligibility()');
  const state={port:{transport:'usb'},readerAlive:true,programmerConfirmed:true,bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',bridgeSinglePin:true};
  assert.equal(eligibility(state,false,{versionReply:{raw:'# bridge v0.41.10'}},()=>false,false,()=>false,false,()=>false,()=>false),'');
  assert.match(app,/recordMode:debugTrace\.bridgeInfo\?\.capabilities\?\.includes\('R5_RECORDS_CRC_V1'\)===true/);
- assert.match(recovery,/\['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10'\]\.includes\(adapterVersion\)/);
+ assert.match(recovery,/\['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'\]\.includes\(adapterVersion\)/);
+});
+
+test('electrical diagnosis distinguishes missing TX high, receiver silence and decoder mismatch',()=>{
+ const mod={exports:{}};new Function('module',read('smart-troubleshooter-core.js'))(mod);
+ const parse=mod.exports.parseElectrical;
+ const make=(highMiss=0,lowMiss=0,rx=0,legacy='NO_FRAME',native='NO_FRAME')=>{
+  const probe='# ELECTRIC PROBE BAUD=100000 ADDR=6C WINDOW_BITS=192 TX_HI_EXPECT=32 TX_LO_EXPECT=32 TX_HI_SEEN='+(32-highMiss+lowMiss)+' TX_LO_SEEN='+(32+highMiss-lowMiss)+' TX_HI_MISS='+highMiss+' TX_LO_MISS='+lowMiss+' RX_EDGES='+rx+' LEGACY='+legacy+' NATIVE='+native+' LEGACY_WORD=0020 NATIVE_WORD=0020';
+  return '# ELECTRIC BEGIN COLD=1\n'+Array(8).fill(probe).join('\n')+'\n# ELECTRIC END NVM_WRITES=0 VDD_MEASURED=0';
+ };
+ assert.equal(parse(make(32)).classification,'tx-high-not-observed');
+ assert.equal(parse(make(0,32)).classification,'tx-low-not-observed');
+ assert.equal(parse(make()).classification,'tx-confirmed-no-rx');
+ assert.equal(parse(make(0,0,40)).classification,'rx-edges-unverified');
+ assert.equal(parse(make(0,0,40,'NO_FRAME','CRC_OK')).classification,'decoder-disagreement');
+ assert.equal(parse(make(0,0,40,'CRC_OK','CRC_OK')).classification,'crc-valid-frame');
+ assert.equal(parse(make().split('\n').slice(0,-1).join('\n')).complete,false);
+ assert.equal(parse(make()).physicalVddVerified,false);
+ assert.match(app,/context\.capabilities\.includes\('PLC_ELECTRIC_DIAG_V1'\)/);
+ assert.match(app,/!lease\.referenceOnly&&context\.capabilities\.includes\('PLC_ELECTRIC_DIAG_V1'\)/);
+ assert.match(read('recovery.html'),/electricalEvidence:electricalEvidence\(\)/);
+ const firmware=read('firmware/esp32c3_electric_diag_v04111/esp32c3_electric_diag_v04111.ino');
+ assert.match(firmware,/v0\.41\.11 ELECTRIC DIAG DEV/);
+ assert.match(firmware,/PLC_ELECTRIC_DIAG_V1/);
+ assert.match(firmware,/if\(i2cMode\|\|nvmArmed\|\|!plc::singlePin\)/);
+ const header=read('firmware/esp32c3_electric_diag_v04111/recovery_lab.h');
+ assert.match(header,/electricalScan\(true,true\)/);
+ assert.match(header,/electricalProbe\(baud,slave,192\)/);
+ assert.match(header,/plc::decodeNative/);
+ assert.match(read('firmware/esp32c3_electric_diag_v04111/plc_read.h'),/electrical->sample\(!one,/);
 });
