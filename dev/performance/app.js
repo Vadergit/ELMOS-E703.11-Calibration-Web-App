@@ -4156,20 +4156,43 @@ function createR5RecordVerifier(){
    }
   }
  }
+ // Recognize the positive firmware handoff before legacy no-frame handling.
+ function blankFirmwareHandoff(attempt){
+  if(attempt?.command!=='PLC START'||attempt.recover!==false||attempt.vddSwitchConfigured!==true)return null;
+  const lines=String(attempt.startReply||'').split(/\r?\n/).map(l=>l.trim());
+  const errors=lines.filter(l=>l.startsWith('!')),markers=lines.filter(l=>l.startsWith('# PLC_BLANK_AFE '));
+  if(errors.length!==1||errors[0]!=='!BRIDGE PLC_NO_VALID_FRAME'||markers.length!==1)return null;
+  const m=markers[0].match(/^# PLC_BLANK_AFE CRC_OK UID=([0-9A-F]{12}) BAUD=(\d+) HOST_RAM_INIT_REQUIRED=1 NVM_ARMED=0 NVM_WRITES=0$/);
+  if(!m||Number(m[2])!==attempt.requestedBaud||(parseInt(m[1].slice(0,4),16)&0xFFF8)!==0x0020||/^(?:0{8}|F{8})$/.test(m[1].slice(4)))return null;
+  return {uid:m[1],baud:Number(m[2])};
+ }
  let performanceBlankAccess=null;
  async function startEsp32BlankSensor(attempt,{initializeMeasurement=false,expectedUid=null,onPhase}={}){
+  const handoff=blankFirmwareHandoff(attempt);
   if(st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.bridgeGenericRam||
-     !attempt.addressProbes.some(p=>p.address==='0x6C'&&p.result==='CRC_OK'&&p.word==='0x0000'))
+     (!handoff&&!attempt.addressProbes.some(p=>p.address==='0x6C'&&p.result==='CRC_OK'&&p.word==='0x0000')))
    return false;
   const port=st.port,session=st.sessionIndex;
   st.plcAddress=0x6C;
   const afe=await readEsp32StartupRegister(R_AFE),cfg=await readEsp32StartupRegister(0x06),pads=await readEsp32StartupRegister(0x0A);
-  if(afe!==0||!(cfg&4)||P.plcAddressFromConfig(cfg,pads)!==st.plcAddress)return false;
+  if(afe!==0||!(cfg&4)||P.plcAddressFromConfig(cfg,pads)!==st.plcAddress){
+   if(handoff)throw Error('Firmware-Blank-Handoff stimmt nicht mit AFE/PLC-Rücklesung überein. Kein weiterer automatischer Neustart.');
+   return false;
+  }
   const uid=await readCalibrationUid(readEsp32StartupRegister);
   if((parseInt(uid.slice(0,4),16)&0xFFF8)!==0x0020||
-     ['00000000','FFFFFFFF'].includes(uid.slice(4)))return false;
+     ['00000000','FFFFFFFF'].includes(uid.slice(4))||(handoff&&uid!==handoff.uid)){
+   if(handoff)throw Error('Firmware-Blank-Handoff: UID nicht bestätigt. Kein weiterer automatischer Neustart.');
+   return false;
+  }
   if(st.port!==port||st.sessionIndex!==session||st.closing||st.plcAddress!==0x6C||(expectedUid&&uid!==expectedUid))
    throw Error('USB-Verbindung oder UID während ESP32-Initialisierung geändert');
+  // Record the actual independent CRC-checked register read above, not
+  // fabricated RX diagnostics. The switched-start/timing gate stays intact.
+  if(handoff&&!attempt.addressProbes.some(p=>p.address==='0x6C'&&p.result==='CRC_OK'&&p.word==='0x0000')){
+   attempt.addressProbes.push({address:'0x6C',result:'CRC_OK',word:'0x0000',source:'host-register-read',uid});
+   logging('Firmware-Blank-Handoff durch AFE, PLC-Konfiguration und UID bestätigt; keine zusätzliche RX-Diagnose.');
+  }
   if(!initializeMeasurement){
    // A factory-new chip can communicate without a bridge. Do not write RAM
    // or fabricate a cold-start proof merely to make measurement values valid.
@@ -4300,6 +4323,7 @@ function createR5RecordVerifier(){
  }
  async function connectBridgeChip({autoProbe=false,directI2c=false,forceCold=false,ramOnlyRecovery=false}={}){
   st.bridgeRxNote='';
+  performanceBlankAccess=null;
   st.bridgeColdStart=null;st.bridgeV2BlankStart=null;st.bridgeV2I2cStart=null;
   st.bridgePlcAttempts=[];st.plcNoEdgeHold=null;st.bridgeEffectiveBaud=null;st.bridgeWarmAccess=null;st.plcRecoveryMonitor=null;st.bridgeR5Access=null;st.psscRamRecovery=false;
   const port=st.port,session=st.sessionIndex;
@@ -4377,7 +4401,12 @@ function createR5RecordVerifier(){
     attempt.result='failed';attempt.error=e.message;
     if(typeof e.adapterReply==='string'){attempt.startReply=e.adapterReply;logging('PLC-Startantwort vollständig: '+e.adapterReply);}
     debugAppend('events',{kind:'plcAccessError',command:attempt.command,error:e.message,raw:e.adapterReply||null});
-    if(!(retryable(e)||retryable({message:e.adapterReply||''}))||st.closing||st.port!==port)throw e;
+    if(!(retryable(e)||retryable({message:e.adapterReply||''}))||st.closing||st.port!==port||st.sessionIndex!==session)throw e;
+    if(blankFirmwareHandoff(attempt)){
+     attempt.result='blank-handoff';
+     return false; // caller independently verifies and enters blank path
+    }
+    if(attempt.startReply?.includes('# PLC_BLANK_AFE '))throw Error('Unvollständiger oder widersprüchlicher Firmware-Blank-Handoff. Kein weiterer automatischer Neustart.');
     await noteBridgeRx(attempt);
     return false;
    }
@@ -4409,6 +4438,7 @@ function createR5RecordVerifier(){
    if(await attemptAccess(rate,false)){found=true;break}
    const last=st.bridgePlcAttempts.at(-1);
    if(!labVariant&&await startEsp32BlankSensor(last,{initializeMeasurement:forceCold&&!autoProbe}))return;
+   if(!labVariant&&blankFirmwareHandoff(last))throw Error('Bestätigter Firmware-Blank-Handoff konnte nicht übernommen werden. Kein weiterer automatischer Neustart.');
    // Hardware matrix: on ESP32 v0.14 a normal no-frame start was 0/6,
    // while RAM recovery was 6/6 on the 4-ms sensor. Keep normal start
    // first for an unknown DUT and never recover automatically on background probes.
@@ -4919,7 +4949,8 @@ function createR5RecordVerifier(){
    communicationUid=uid;requireUid=true;
    logging('Chip-UID bestätigt; AFE noch nicht gültig konfiguriert: '+error.message);
   }
-  const rawS=await readReg(0x2A),s=P.sign16(rawS);
+  // The converter may be disabled until explicit RAM initialization.
+  const s=g?P.sign16(await readReg(0x2A)):null;
   st.filterWords=null;
   st.afe=w;st.chip=true;st.sensorLost=false;
   if(g){st.staged={...g};gainSummary();}
@@ -4929,7 +4960,7 @@ function createR5RecordVerifier(){
   catch(e){st.afe0=null;
    logging('CFG_AFE0-Brückenspannung noch nicht verfügbar: '+String(e.message||e));
    renderBridgeSupplyState()}
-  logging('Chip-Leseantwort: AFE=0x'+h(w,2)+' ADC_S='+s);
+  logging('Chip-Leseantwort: AFE=0x'+h(w,2)+(g?' ADC_S='+s:' · UID bestätigt, Mess-ADC noch nicht initialisiert.'));
   checkingDSPScale=true;
   try{
    // Publish the already confirmed ADC_S value immediately, even if subsequent
@@ -10761,8 +10792,7 @@ function createR5RecordVerifier(){
      !st.programmerConfirmed||!st.plcAddressVerified||!st.chip||!st.readerAlive||st.closing||st.sensorLost||
      st.nvmDone||st.calStaged||st.calfit||st.calpoints.length||draft||st.calibrationRamWorkspace||
      st.calibrationPreflight||st.temperatureBaseline||st.restorePlan||st.outputOnlyPlan||st.alarmOnlyPlan)return null;
-  if(!attempt.startReply?.includes('PLC_BLANK_AFE CRC_OK UID='+uid+' ')||
-     !attempt.startReply.includes('HOST_RAM_INIT_REQUIRED=1 NVM_ARMED=0 NVM_WRITES=0'))return null;
+  if(blankFirmwareHandoff(attempt)?.uid!==uid)return null;
   const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
   onPhase?.('Bereits verbundenen Sensor prüfen');
   if(!current()||await readCalibrationUid()!==uid||!current())throw Error('Sensoridentität für RAM-Schnellstart nicht bestätigt.');
@@ -10789,7 +10819,7 @@ function createR5RecordVerifier(){
  async function prepareNewCalibration({onWait,onPhase,isCancelled,seriesRetryArchiveId=null,preferSeriesFilter=false,preserveTemperatureSelection=false}={}){
   if(newCalibrationBusy)throw Error('Vorbereitung eines neuen Abgleichs läuft bereits.');
   if(!st.chip||!st.port||st.closing)throw Error('Zuerst Sensor verbinden.');
-  newCalibrationBusy=true;
+  newCalibrationBusy=true;cancelIdleProfile();
   let priorPause=null, restartStarted=false, calibrationReady=false;
   const priorUid=st.uid?.hex,port=st.port,session=st.sessionIndex;
   try{
@@ -10831,7 +10861,14 @@ function createR5RecordVerifier(){
      initializedInPlace=!!reusedRam;
      if(initializedInPlace){blankRamOnly=verifiedBlankRamStart();if(blankRamOnly&&!confirmBlankRamTest())throw Error(blankRamOnlyReason());}
     }
-    if(!reusedRam)logging('Schnellstart nicht möglich: AFE='+h(st.afe??0,2)+'; Kaltstartnachweis='+bridgeColdStartVerified()+'; vorhandener Blank-Start='+!!performanceBlankAccess+'; reguläre Neuinitialisierung.');
+    if(!reusedRam){
+    const c=performanceBlankAccess;
+    if(c?.port===port&&c.session===session&&c.uid===priorUid&&c.attempt===st.bridgePlcAttempts?.at(-1)&&
+      st.afe===0&&!draft&&!st.nvmDone&&!st.calStaged&&!st.calfit&&!st.calpoints.length&&blankFirmwareHandoff(c.attempt)){
+     throw Error('Erstabgleich: bereits bestätigter Firmware-Blank-Start, aber RAM-Schnellstart nicht freigegeben. Kein automatischer Neustart; Verbindungsdiagnose prüfen.');
+    }
+    logging('Schnellstart nicht möglich: AFE='+h(st.afe??0,2)+'; Kaltstartnachweis='+bridgeColdStartVerified()+'; vorhandener Blank-Start='+!!performanceBlankAccess+'; reguläre Neuinitialisierung nur für fehlenden Startnachweis oder geändertes RAM.');
+   }
    }
    if(isCancelled?.())throw Error('Abgleichstart abgebrochen. Kein zusätzlicher Sensorneustart.');
    if(!reusedRam){
