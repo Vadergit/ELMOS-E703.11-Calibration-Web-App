@@ -1,12 +1,12 @@
 /* Manual DPI 520 bench diagnostics, perf only. No pressure command on connection. */
 (function(){
 'use strict';
-const B=window.ELMOS_BETA;if(!B?.device('dpi'))return;
+const B=window.ELMOS_BETA;if(!B)return;const dpiEnabled=B.device('dpi');
 const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
 let io=null,driver=null,busy=false,live=false,timer=null,identified=false,armed=false,mayPressure=false,fullScale=null,limit=null,events=[],last=null,fault=false;
 const snapshot=()=>({device:'DPI 520',version:1,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
-window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io,snapshot});
+if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io,snapshot});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('Stop')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 function log(type,data){events.push({at:new Date().toISOString(),type,data});if(events.length>4000)events.shift();const out=$('Log');if(out){out.value=events.slice(-200).map(e=>e.at+' '+e.type+' '+JSON.stringify(e.data)).join('\n');out.scrollTop=out.scrollHeight}}
 function status(s,error=false){$('Status').textContent=s;$('Status').className=error?'callout error':'callout';log(error?'error':'info',s)}
@@ -89,9 +89,9 @@ function mountHomeTile(){
  const grid=document.querySelector('#gwPage0 .gw-task-diagnostics .gw-task-grid');
  if(!grid||$('Home'))return;
  const tile=document.createElement('button');tile.type='button';tile.id='mdpiHome';tile.className='gw-choice';
- tile.innerHTML='<span class="gw-choice-icon">↗</span><strong>DPI 520 · Manueller Test</strong><small>Druckregler verbinden, Live-Werte und manuelle Steuerung · ohne Sensor.</small>';
+ tile.innerHTML='<span class="gw-choice-icon">↗</span><strong>DPI 520 · Manueller Test</strong><small>'+(dpiEnabled?'Druckregler verbinden, Live-Werte und manuelle Steuerung · ohne Sensor.':'DPI 520 in den Beta-Einstellungen aktivieren und neu laden.')+'</small>';
  tile.addEventListener('click',()=>{
-  const root=$('Root'),panel=document.getElementById('settingsPanel'),open=document.getElementById('settingsOpen');
+  const root=dpiEnabled?$('Root'):document.getElementById('betaFeatureSettings'),panel=document.getElementById('settingsPanel'),open=document.getElementById('settingsOpen');
   if(!root||!panel||!open)return;
   if(panel.hidden)open.click();
   requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));
@@ -99,6 +99,9 @@ function mountHomeTile(){
  grid.append(tile);
 }
 function mount(){
+ mountHomeTile();
+ const observer=new MutationObserver(mountHomeTile);observer.observe(document.body,{childList:true,subtree:true});
+ if(!dpiEnabled)return;
  const host=document.querySelector('#settingsPanel .settings-body');if(!host||$('Root'))return;
  const s=document.createElement('section');s.id='mdpiRoot';s.className='settings-group';
  s.innerHTML='<h3>DPI 520 · Manueller Druckregler-Test (Beta)</h3><p class="muted small">Unabhängig vom Sensor. Verbindung und Live-Abfrage ändern keinen Drucksollwert. Drucksteuerung nur am beaufsichtigten, mechanisch begrenzten Prüfplatz. Bei Gefahr extern entlasten.</p><div class="flex"><button class="primary" id="mdpiConnect">COM-Port verbinden</button><button id="mdpiDisconnect">Trennen</button><button id="mdpiRead">Einmal lesen</button><button id="mdpiLive">Live-Abfrage starten</button></div><p id="mdpiStatus" role="status" aria-live="polite" class="callout">Nicht verbunden</p><div class="fieldrow"><div class="stat"><small>Ist-Druck · Geräteeinheit</small><strong id="mdpiActual">—</strong></div><div class="stat"><small>Soll-Druck · Geräteeinheit</small><strong id="mdpiSetpoint">—</strong></div><div class="stat"><small>In-Limits</small><strong id="mdpiStable">—</strong></div><div class="stat"><small>Reglerstatus (roh)</small><span class="mono" id="mdpiState">—</span></div></div><p class="small">Gerätekennung: <span class="mono" id="mdpiIdentity">—</span><br>Einheit / Regelparameter: <span class="mono" id="mdpiUnit">—</span></p><details><summary>RS232-Einstellungen</summary><div class="fieldrow"><label>Baudrate<select id="mdpiBaud"><option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option></select></label><label>Datenbits<select id="mdpiBits"><option>7</option><option selected>8</option></select></label><label>Parität<select id="mdpiParity"><option value="none">Keine</option><option value="even">Gerade</option><option value="odd">Ungerade</option></select></label><label>Stopbits<select id="mdpiStop"><option>1</option><option>2</option></select></label><label>Flusskontrolle<select id="mdpiFlow"><option value="none">Keine</option><option value="hardware">RTS/CTS</option></select></label></div><p class="small">DPI: Direct Mode, Computer-Ausgabe, CR/LF-Antwort, bar rel. für Steuerung.</p></details><h3 style="margin-top:16px">Manuelle Drucksteuerung</h3><div class="fieldrow"><label>Max. sicherer Prüfdruck [bar rel.]<input id="mdpiMax" type="number" min="0" step="any" placeholder="Prüfplatzgrenze"></label><label>Sollwert [bar rel.]<input id="mdpiTarget" type="number" min="0" step="any" placeholder="Sollwert"></label></div><label class="toggle"><input id="mdpiSafe" type="checkbox"> Prüfplatz, Prüfling, Druckgrenze und unabhängige mechanische Begrenzung / Entlastung geprüft.</label><div class="flex"><button id="mdpiArm">Steuerung freigeben</button><button class="primary" id="mdpiApply">Sollwert anfahren</button><button id="mdpiZero">0 bar / Regler aus</button></div><div class="callout warn" id="mdpiReleaseHint" hidden><label class="toggle"><input id="mdpiRelieved" type="checkbox"> Druck extern sicher entlastet und Regler aus (manuell geprüft).</label>Nur nach tatsächlicher Prüfung trennen; 0 bar / Regler aus ist kein Not-Aus.</div><details open><summary>RS232-Kommunikationslogger</summary><textarea id="mdpiLog" class="mono" readonly rows="8" style="width:100%;margin-top:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px"></textarea><div class="flex"><button id="mdpiExport">JSON-Diagnose exportieren</button><button id="mdpiClear">Log leeren</button></div></details>';
@@ -107,8 +110,7 @@ function mount(){
  $('Live').onclick=()=>{if(live)stopLive();else{live=true;ui();run(readAll,true)}};
  $('Arm').onclick=()=>run(arm);$('Apply').onclick=()=>run(apply);$('Zero').onclick=()=>run(zero);
  $('Safe').onchange=ui;$('Relieved').onchange=ui;$('Export').onclick=exportLog;$('Clear').onclick=()=>{events=[];$('Log').value='';ui()};
- ui();mountHomeTile();
- const observer=new MutationObserver(mountHomeTile);observer.observe(document.body,{childList:true,subtree:true});
+ ui();
 }
 window.addEventListener('beforeunload',e=>{if(io&&(armed||mayPressure)){e.preventDefault();e.returnValue=''}});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();

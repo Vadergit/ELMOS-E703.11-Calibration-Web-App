@@ -1,3 +1,9 @@
+## v0.7.470-perf.17 – 2026-12-09
+
+- DPI 520: manueller Druckregler-Test mit eigener Kachel unter Diagnose & Service, auch bei deaktivierter Geräteoption als Einstieg in die Beta-Einstellungen sichtbar.
+- RS232-Diagnose, Live-Werte, begrenzte manuelle Steuerung und JSON-Export; Hardwarevalidierung ausstehend.
+- Nur Performance-DEV, keine Änderung an Sensorabgleich oder Firmware.
+
 ## v0.7.466 – 2026-12-08
 
 - Neue Abgleichaufgabe: aktive Temperaturquelle aus dem verbundenen Sensor übernehmen, ohne RAM/NVM zu verändern.
