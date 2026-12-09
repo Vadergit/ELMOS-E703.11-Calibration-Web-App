@@ -1,3 +1,7 @@
+## v0.7.470-perf.38 – 2026-12-09
+
+- Autoabgleich: DPI 520 auch bei C1 lesend erkennen, Ist-Druck und Reglerzustand vor Start anzeigen. Expliziter STOP und Statusprüfung auf derselben Seite; keine automatische Druckvorgabe beim Verbinden. Start nur bei bestätigtem C0 und Druck innerhalb des Nullfensters, erneute Initialisierungsprüfung bleibt bestehen. Version auf Arbeitsseite sichtbar. Hardwaretest offen.
+
 ## v0.7.470-perf.37 – 2026-12-09
 
 - Automatischer Sensorabgleich: eigene Arbeitsseite statt Dialog, Sensor-/Druckreglerstatus, Fortschritt, Profil und Protokoll. 1-bar-Testpreset (0–1 bar rel., 25 °C Referenz, 12 Samples, 5 Nachmesspunkte, ±0.5 % FS, Druckfenster ±0.2 % FS, RAM-only, Ausgang unverändert). DPI 520 Addressed 9600 8O1 als Standard; gemeinsamer Treiber mit Sollwert-Rücklesung, Status und begrenzter VENT-Sequenz. Bestehende AFE/DSP/NVM-Logik unverändert; Hardwaretest offen.
