@@ -5542,7 +5542,7 @@ if(typeof document!=='undefined') (function UI(){
    if(required!==verificationRequiredCount()||tol!==Number($('calVerifyTolerance').value)||(devPtcFit()&&(!Number.isFinite(temperatureErrorC)||Math.abs(temperatureErrorC)>Number($('devTemperatureTolerance')?.value??2))))
     throw Error('Prüfeinstellungen wurden während der Messung geändert');
    st.calValidation=st.calValidation.filter(point=>point.slot!==slot);
-   st.calValidation.push({slot,pressure:p,actual:got,expected:target,errorBar,temperature:temp,measuredTemp,...(devPtcFit()?{temperatureErrorC}:{})});
+   st.calValidation.push({slot,pressure:p,actual:got,expected:target,errorBar,statusSync:stat,temperature:temp,measuredTemp,...(devPtcFit()?{temperatureErrorC}:{})});
    st.calValidation.sort((a,b)=>a.slot-b.slot);
    visualAttempt.status='passed';
    // Single-point verification is a valid scope selected by the user, even
@@ -8612,8 +8612,11 @@ if(typeof document!=='undefined') (function UI(){
     return {at:new Date().toISOString(),adc,dsp,dspT,status,afe:{...st.staged}};
    }finally{if(resume&&st.chip&&!st.closing)startLive()}
   },
-  autoBackup:async(expected)=>{
+  autoBackup:async(expected,{reuseSessionImage=false}={})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   // The RAM-only path can reuse a verified image from this exact connection.
+   // NVM programming still requires independent control reads and full comparison.
+   if(reuseSessionImage&&autoRunLease&&hasCurrentNvmBackup()&&CAL.crc16(st.nvmBackup)===st.nvmBackup[63]&&CAL.crc8(st.nvmBackup)===(st.nvmBackup[15]>>>8)&&await readCalibrationUid()===expected.uid&&hasCurrentNvmBackup())return {uid:expected.uid,words:[...st.nvmBackup],verified:true,reused:true,sessionImageOnly:true};
    // Reuse only a session-bound, CRC-verified image after independent NVM control reads.
    // Final NVM programming still reads and compares the entire original image.
    if(autoRunLease&&hasCurrentNvmBackup()&&!st.calTask&&!st.writing&&!st.nvmWorking&&CAL.crc16(st.nvmBackup)===st.nvmBackup[63]&&CAL.crc8(st.nvmBackup)===(st.nvmBackup[15]>>>8)){
