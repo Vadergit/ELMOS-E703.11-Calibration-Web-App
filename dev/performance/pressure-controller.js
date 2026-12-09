@@ -61,17 +61,17 @@ class Dpi{
  async read(){const bar=dpiReading(await this.notation(1));const state=dpiStatus(await this.notation(3));return {bar,...state}}
  async vent(timeout=60000,tol=0.001){if(!this.verified)throw Error('DPI nicht identifiziert');await this.setPressure(0);const end=Date.now()+timeout;while(Date.now()<end){const {bar}=await this.read();if(Math.abs(bar)<=tol){await this.cmd('C0');const state=await this.notation(2);if(!/C0I0F2[01]$/i.test(state))throw Error('DPI Regler-Aus nicht bestätigt: '+state);const after=dpiReading(await this.notation(1));if(Math.abs(after)>tol)throw Error('DPI Restdruck nach C0: '+after);return {bar:after,ventComplete:false,zeroReached:true,controllerOff:true}}await sleep(750)}throw Error('DPI Nulldruck nicht erreicht; manuell entlasten')}
 }
-async function stable(driver,target,{tolerance,holdMs,timeoutMs,maximum,abort=()=>false,onRead=()=>{},interval=750}){
- checkTarget(target,maximum);const start=Date.now();let first=null,values=[];
+async function stable(driver,target,{tolerance,holdMs,timeoutMs,maximum,abort=()=>false,onRead=()=>{},interval=750,minSamples=3}){
+ checkTarget(target,maximum);if(!Number.isInteger(minSamples)||minSamples<1||minSamples>3||!Number.isFinite(holdMs)||holdMs<0)throw Error('Ungültige Stabilitätsparameter');const start=Date.now();let first=null,values=[];
  while(Date.now()-start<timeoutMs){
  if(abort())throw Error('Abgebrochen');
- const sample=await driver.read();onRead(sample);if(sample.bar>maximum+tolerance||sample.bar< -tolerance)throw Error('Ist-Druck ausserhalb Profilgrenze: '+sample.bar);
+ const sample=await driver.read();if(abort())throw Error('Abgebrochen');onRead(sample);if(!Number.isFinite(sample.bar)||sample.bar>maximum+tolerance||sample.bar< -tolerance)throw Error('Ist-Druck ausserhalb Profilgrenze: '+sample.bar);
  if(sample.inLimits&&Math.abs(sample.bar-target)<=tolerance){
  if(first===null)first=Date.now();values.push(sample.bar);
- if(values.length>=3&&Date.now()-first>=holdMs&&Math.max(...values)-Math.min(...values)<=tolerance){return {bar:values.reduce((a,b)=>a+b,0)/values.length,stabilizationMs:Date.now()-start,spread:Math.max(...values)-Math.min(...values),samples:values}}
+ if(values.length>=minSamples&&Date.now()-first>=holdMs&&Math.max(...values)-Math.min(...values)<=tolerance){return {bar:values.reduce((a,b)=>a+b,0)/values.length,stabilizationMs:Date.now()-start,spread:Math.max(...values)-Math.min(...values),samples:values}}
  if(Math.max(...values)-Math.min(...values)>tolerance){first=null;values=[]}
  }else{first=null;values=[]}
- await sleep(interval)
+ if(interval>0)await sleep(interval)
  }throw Error('Druck nicht stabil: '+target+' bar')
 }
 const api={Transport,Pace,Dpi,stable,paceInLimits,dpiReading,dpiStatus,gaugeRange,checks,checkTarget};
