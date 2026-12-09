@@ -3051,7 +3051,7 @@ if(typeof document!=='undefined') (function UI(){
  function renderFlowState(){
   if(!expert||!uiReady)return; // initial UI rendering must not use incomplete module APIs
   for(const id of ['calTkeValue','calTkeUnit'])$(id).disabled=!!(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.nvmDone);
-  syncNvmUserIdFromBackup();
+  syncNvmUserIdFromBackup();renderSeriesId();
   const writeFeedback=$('nvmWriteStatus');
   if(!st.nvmDone&&['success','warn'].includes(writeFeedback?.dataset.state))clearNvmWriteFeedback();
   if($('calRestoreDraft')){
@@ -7409,6 +7409,66 @@ function createR5RecordVerifier(){
   setNvmUserIdFormat(input.dataset.format==='hex'?'decimal':'hex',value);
   // No input event: switching the representation does not change the NVM word.
  }
+ // Browser-local serial numbering is deliberately separate from reusable product presets.
+ function seriesIdState(){
+  const raw=lsGet('elmos-series-id-v1');
+  if(!raw)return {enabled:false,next:1,pending:null};
+  const p=JSON.parse(raw);
+  if(typeof p.enabled!=='boolean'||!Number.isInteger(p.next)||p.next<1||p.next>65536||
+     (p.pending!==null&&(!p.pending||typeof p.pending.uid!=='string'||p.pending.id!==p.next||p.next>65535)))throw Error('Seriennummernspeicher ungültig.');
+  return p;
+ }
+ function saveSeriesIdState(p){
+  const raw=JSON.stringify(p);lsSet('elmos-series-id-v1',raw);
+  if(lsGet('elmos-series-id-v1')!==raw)throw Error('Seriennummer konnte nicht gespeichert werden.');
+ }
+ function proposedSeriesId(p,word,uid){
+  if(Number.isInteger(word)&&word>0&&word<=65535)return word;
+  if(word!==0||!p.enabled||p.next>65535||(p.pending&&p.pending.uid!==uid))return undefined;
+  return p.next;
+ }
+ function renderSeriesId(){
+  const enabled=$('seriesIdEnabled'),next=$('seriesIdNext'),status=$('seriesIdStatus');if(!enabled||!next||!status)return;
+  try{
+   const p=seriesIdState(),busy=!!(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking);
+   enabled.checked=p.enabled;enabled.disabled=busy;
+   next.disabled=busy||!p.enabled;
+   if(document.activeElement!==next)next.value=p.next<=65535?String(p.next):'';
+   const msg=p.pending?'ID '+p.pending.id+' für '+p.pending.uid+' reserviert. Erst nach bestätigter Neustartprüfung weiter.':
+    p.next>65535?'Nummernbereich ausgeschöpft. Neue Start-ID bewusst festlegen.':
+    p.enabled?'Nächste freie Vorgabe: '+p.next+' · vorhandene Sensor-IDs bleiben erhalten.':'Automatische Nummerierung aus.';
+   if(status.textContent!==msg)status.textContent=msg;
+  }catch(e){enabled.disabled=true;next.disabled=true;status.textContent=e.message;}
+ }
+ function changeSeriesIdSettings(){
+  const status=$('seriesIdStatus');
+  try{
+   const p=seriesIdState(),enabled=$('seriesIdEnabled').checked,raw=$('seriesIdNext').value;
+   const next=raw===''&&p.next===65536?65536:Number(raw);
+   if(!Number.isInteger(next)||next<1||next>65536||(next===65536&&p.next!==65536))throw Error('Start-ID: ganze Zahl von 1 bis 65535 eingeben.');
+   // An explicit change of the next ID starts a new numbering sequence.
+   saveSeriesIdState({enabled,next,pending:next===p.next?p.pending:null});
+   renderFlowState();
+  }catch(e){renderSeriesId();status.textContent=e.message;}
+ }
+ function reserveSeriesId(uid,id){
+  const p=seriesIdState();
+  if(!p.enabled||p.next>65535||id!==p.next)return false;
+  if(p.pending&&p.pending.uid!==uid)throw Error('Serien-ID '+id+' ist noch für einen anderen Sensor reserviert. Neustartprüfung abschliessen oder nächste ID bewusst ändern.');
+  if(p.pending)return false;
+  saveSeriesIdState({...p,pending:{uid,id}});
+  return true;
+ }
+ function releaseSeriesId(uid){
+  const p=seriesIdState();if(p.pending?.uid===uid)saveSeriesIdState({...p,pending:null});
+ }
+ function completeSeriesId(expected){
+  const p=seriesIdState();
+  if(expected.calibration!==true||p.pending?.uid!==expected.id||p.pending.id!==expected.words[30]||p.next!==p.pending.id)return false;
+  saveSeriesIdState({...p,next:p.next+1,pending:null});
+  logging('Seriennummer '+expected.words[30]+' nach Neustartprüfung bestätigt. Nächste ID '+(p.next===65535?'nicht verfügbar':p.next+1)+'.');
+  return true;
+ }
  function resetNvmUserId(){
   const input=$('nvmUserId');
   delete input.dataset.sensorContext;
@@ -7424,9 +7484,14 @@ function createR5RecordVerifier(){
   }
   if(!context||input.dataset.userEdited==='1'||st.nvmDone||!hasCurrentNvmBackup())return;
   const word=st.nvmBackup[30];
-  // Existing application convention: zero means no assigned Sensor-ID.
-  const value=Number.isInteger(word)&&word>0&&word<=65535?word:undefined;
-  if(requestedNvmUserId()!==value)setNvmUserIdFormat(input.dataset.format,value);
+  let value=Number.isInteger(word)&&word>0&&word<=65535?word:undefined;
+  try{value=proposedSeriesId(seriesIdState(),word,st.uid.hex);}catch(_){}
+  if(requestedNvmUserId()!==value){
+   setNvmUserIdFormat(input.dataset.format,value);
+   if(st.calImage&&st.calImage!==st.restorePlan&&st.calImage!==st.outputOnlyPlan&&st.calImage!==st.alarmOnlyPlan&&!st.calImage.temperatureOnly){
+    st.calImage=null;$('nvmDiff').textContent='Sensor-ID geändert. Änderungsliste erneut vorbereiten.';
+   }
+  }
  }
  async function readNvmBridgeSupply(expectedWord){
   const ram=await readReg(R_BRIDGE);
@@ -8251,7 +8316,7 @@ function createR5RecordVerifier(){
  }
  async function nvmProgramOperation(progress){
   if(st.nvmWorking||st.writing)return;
-  let chipProgrammingStarted=false;
+  let chipProgrammingStarted=false,seriesIdReserved=false;
   const tempOnly=st.calImage?.temperatureOnly===true;
   const tempProof=tempOnly?temperatureNvmProof:null;
   const writePort=st.port,writeSession=st.sessionIndex,writeUid=st.uid?.hex;
@@ -8485,6 +8550,7 @@ function createR5RecordVerifier(){
     persistNvmPending(id,{schema:1,uid:id,original:initial.slice(),target:modified.slice(),operation:restoring?'restore':outputOnly?'output':alarmOnly?'alarm':'calibration',at:new Date().toISOString(),beforeBoot:{...beforeBoot},archiveId:window.ELMOS_ARCHIVE?.current?.id||null,allowTimedOneWire:!!(!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire===true)});
     st.nvmPendingActive={port:writePort,session:writeSession,uid:id};
    }
+   if(!tempOnly&&!restoring&&!outputOnly&&!alarmOnly)seriesIdReserved=reserveSeriesId(id,modified[30]);
    // Only USER region access is authorized; NEVER unlock factory calibration area.
    nvmWriteFeedback('Chip bestätigt, NVM-Schreibfreigabe wird angefordert …');
    if(st.adapterKind==='bridge'&&st.bridgeCalibrationNvm){
@@ -8599,6 +8665,7 @@ function createR5RecordVerifier(){
     (st.adapterKind==='ssp3'&&!demoEnabled&&!restoring&&!outputOnly&&!alarmOnly?' Elektrischen Ausgang im normalen Betriebsmodus vor Freigabe extern messen.':' Sensor neu starten und Ausgang messen.'),completeExportSaved||restoring||outputOnly||alarmOnly?'success':'warn');
    return {verified:true,archiveWarning:!restoring&&!outputOnly&&!alarmOnly&&!completeExportSaved};
   }catch(e){
+   if(seriesIdReserved&&!chipProgrammingStarted){try{releaseSeriesId(writeUid);}catch(err){logging('Serien-ID: '+err.message);}}
    try{await window.ELMOS_ARCHIVE?.event('error',{stage:'nvm_program',programmingStarted:chipProgrammingStarted,message:e.message,nvmDiagnosis:e.nvmDiagnosis||null})}catch(_){}
    const suffix=chipProgrammingStarted?
     ' Schreibversuch bereits begonnen: Chip nicht unkontrolliert neu starten! Backup und Diagnose sichern.':
@@ -8744,6 +8811,7 @@ function createR5RecordVerifier(){
    ca('nvmMsg',success,'success');
    st.nvmDone=true;
    st.postBootProof={port:st.port,session:st.sessionIndex,uid:expected.id};
+   try{completeSeriesId(expected);}catch(e){logging('Serien-ID nicht weitergezählt: '+e.message);const status=$('seriesIdStatus');if(status)status.textContent=e.message;}
    return true;
   }catch(e){try{await window.ELMOS_ARCHIVE?.event('error',{stage:'post_boot_check',message:e.message})}catch(_){}
    reportBootCheck('Neustartprüfung fehlgeschlagen. '+e.message,'error');
@@ -9015,6 +9083,20 @@ function createR5RecordVerifier(){
   const data=JSON.stringify(entries);
   lsSet(presetKey,data);
   if(lsGet(presetKey)!==data)throw Error('Browserspeicher konnte nicht aktualisiert werden');
+ }
+ function saveCompletedSensorPreset(name,matrix){
+  name=String(name||'').trim();
+  if(!name||name.length>80)throw Error('Vorlagenname (1–80 Zeichen) eingeben.');
+  if(!st.chip||!st.nvmDone||!st.postBootProof||st.postBootProof.uid!==st.uid?.hex||st.postBootProof.port!==st.port||st.postBootProof.session!==st.sessionIndex||st.calTask||st.writing||st.nvmWorking)throw Error('Zuerst den vollständigen Abgleich und die Neustartprüfung abschliessen.');
+  const entries=readPresets();
+  if(entries.some(p=>p.label===name))throw Error('Name bereits vorhanden. Anderen Namen wählen oder bestehendes Preset in der Vorlagenverwaltung bearbeiten.');
+  const previous=$('configLabel').value;
+  try{
+   $('configLabel').value=name;
+   const profile=configFromUi(ELMOS_CONFIG.GROUPS,matrix);
+   savePresets([...entries,profile]);renderPresets([...entries,profile],name);
+   return profile.label;
+  }finally{$('configLabel').value=previous;}
  }
  function previewPreset(profile){
   selectedConfig=profile;
@@ -9426,6 +9508,8 @@ function createR5RecordVerifier(){
  // Backup ist aus Sicherheitsgründen bei jedem neuen Browserdurchlauf standardmässig aktiviert.
  $('nvmAutoBackup').checked=true;
  $('nvmAutoBackup').addEventListener('change',renderFlowState);
+ $('seriesIdEnabled')?.addEventListener('change',changeSeriesIdSettings);
+ $('seriesIdNext')?.addEventListener('change',changeSeriesIdSettings);
  $('nvmUserIdSwitch').addEventListener('click',switchNvmUserIdFormat);
  refreshNvmUserIdPreview();
  $('nvmUserId').addEventListener('beforeinput',guardNvmUserIdBeforeInput);
@@ -11519,7 +11603,7 @@ function createR5RecordVerifier(){
    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nicht vollständig verifiziert werden. Bitte erneut versuchen.');
    return true;
   },
-  prepareNextSensor,
+  prepareNextSensor,saveCompletedSensorPreset,
   applySeriesSettings:applyNextSensorSettings,
   hasKnownSwapPort:async()=>{
    if(st.port&&st.readerAlive)return true;
