@@ -10015,7 +10015,7 @@ function createR5RecordVerifier(){
    };
    const adcS=median('adcS'),adcT=median('adcT'),adcTC=median('adcTC'),
     dspS=median('dspS'),dspT=median('dspT');
-   if(loggerOwner?[adcS,adcT,adcTC,dspS,dspT].every(v=>!Number.isFinite(v)):!Number.isFinite(adcS)||!Number.isFinite(dspS)){
+   if(loggerOwner?[adcS,adcT,adcTC,dspS,dspT].every(v=>!Number.isFinite(v)):options.rawCharacterization===true?(!Number.isFinite(adcS)||!Number.isFinite(adcT)):(!Number.isFinite(adcS)||!Number.isFinite(dspS))){
     const error=Error('Druck-ADC oder DSP_S nicht lesbar');
     error.rawSamples=samples.slice();error.partialReadErrors=errors.slice();throw error;
    }
