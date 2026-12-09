@@ -85,6 +85,19 @@ async function disconnect(){
  stopLive();await io.close();io=null;driver=null;identified=armed=mayPressure=fault=false;limit=null;$('Safe').checked=false;$('Relieved').checked=false;status('COM-Port geschlossen. Keine automatische Druckänderung beim Trennen.');
 }
 function exportLog(){const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ELMOS_DPI520_Manual_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function mountHomeTile(){
+ const grid=document.querySelector('#gwPage0 .gw-task-diagnostics .gw-task-grid');
+ if(!grid||$('Home'))return;
+ const tile=document.createElement('button');tile.type='button';tile.id='mdpiHome';tile.className='gw-choice';
+ tile.innerHTML='<span class="gw-choice-icon">↗</span><strong>DPI 520 · Manueller Test</strong><small>Druckregler verbinden, Live-Werte und manuelle Steuerung · ohne Sensor.</small>';
+ tile.addEventListener('click',()=>{
+  const root=$('Root'),panel=document.getElementById('settingsPanel'),open=document.getElementById('settingsOpen');
+  if(!root||!panel||!open)return;
+  if(panel.hidden)open.click();
+  requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));
+ });
+ grid.append(tile);
+}
 function mount(){
  const host=document.querySelector('#settingsPanel .settings-body');if(!host||$('Root'))return;
  const s=document.createElement('section');s.id='mdpiRoot';s.className='settings-group';
@@ -94,7 +107,8 @@ function mount(){
  $('Live').onclick=()=>{if(live)stopLive();else{live=true;ui();run(readAll,true)}};
  $('Arm').onclick=()=>run(arm);$('Apply').onclick=()=>run(apply);$('Zero').onclick=()=>run(zero);
  $('Safe').onchange=ui;$('Relieved').onchange=ui;$('Export').onclick=exportLog;$('Clear').onclick=()=>{events=[];$('Log').value='';ui()};
- ui();
+ ui();mountHomeTile();
+ const observer=new MutationObserver(mountHomeTile);observer.observe(document.body,{childList:true,subtree:true});
 }
 window.addEventListener('beforeunload',e=>{if(io&&(armed||mayPressure)){e.preventDefault();e.returnValue=''}});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
