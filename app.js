@@ -174,7 +174,8 @@ if(typeof document!=='undefined') (function UI(){
  let liveRenderQueued=false,perfLastFullRender=0;
  function scheduleLiveRender(){if(liveRenderQueued)return;liveRenderQueued=true;const port=st.port,session=st.sessionIndex,token=st.regs;requestAnimationFrame(()=>{liveRenderQueued=false;if(st.port!==port||st.sessionIndex!==session||st.regs!==token||st.closing||!st.chip)return;const now=Date.now();if(now-perfLastFullRender>=750){perfLastFullRender=now;renderStatus();}else renderDSPLive();draw();perfRender();});}
  const perfContext=()=>({port:st.port,session:st.sessionIndex,uid:st.uid?.hex,token:st.regs,valid:!!(st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost)});
- const perfUsbFeature=(name,flag)=>!!st.port&&window.ELMOS_PERF.usbFeature(debugTrace.bridgeInfo?.capabilities,st.port.transport==='ble'?'ble':'usb',name,new URLSearchParams(location.search).get(flag)==='0');
+ // v0.41.9 USB replies can be truncated (RAMR after NVM reads). USB batches require explicit test opt-in; BLE is unchanged.
+ const perfUsbFeature=(name,flag)=>!!st.port&&new URLSearchParams(location.search).get(flag)==='1'&&st.ramWriteScope!=='backup'&&window.ELMOS_PERF.usbFeature(debugTrace.bridgeInfo?.capabilities,st.port.transport==='ble'?'ble':'usb',name,false);
  const perfVisible=id=>{const e=$(id);return !!(e&&!e.closest('[hidden]')&&e.getClientRects().length);};
  const perfView=()=>perfVisible('gwPage3')?'afe':perfVisible('gwPage4')||perfVisible('gwPage6')?'measure':currentStep===7||currentStep===10?'diagnostic':'home';
  let perfUiAt=0,perfUsbRamRejected=null,perfUsbAfeRejected=null;
@@ -10744,8 +10745,14 @@ function createR5RecordVerifier(){
    if(!blankRamOnly&&!newCalibrationRestartProven(path,{port,session,uid:priorUid,trials:st.startupTrials,powerResult:st.powerCycleResult,bridgeProof:st.bridgeColdStart,manualConfirmed}))throw Error('Sensorneustart nicht bestätigt. Keine neue Kalibrierung gestartet.');
    st.calibrationRamWorkspace=null;
    if(!blankRamOnly){
-    st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
-    if(!await nvmScan({expertRead:true,fastBleRead:true,skipDisplayProfile:port.transport==='ble',onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden.');
+    // Restart invalidates the old proof. Only a fresh full CRC/UID-verified image from RAM initialization can avoid a second read.
+    if(hasCurrentNvmBackup()&&st.nvmBackupProof?.source==='ram-initialization'&&st.nvmBackupProof.port===port&&st.nvmBackupProof.session===session&&st.nvmBackupProof.uid===priorUid){
+     if(await readCalibrationUid()!==priorUid||!hasCurrentNvmBackup())throw Error('Sensoridentität nach RAM-Initialisierung nicht bestätigt.');
+     onPhase?.('Original-NVM aus Sensorneustart bestätigt',64,64);perf.add('nvmReuse');logging('Abgleichstart: frisches Original-NVM aus RAM-Initialisierung übernommen; keine doppelte NVM-Lesung.');
+    }else{
+     st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;
+     if(!await nvmScan({expertRead:true,fastBleRead:true,skipDisplayProfile:port.transport==='ble',onPhase,labProgress:(done,total)=>onPhase?.('Original-NVM lesen',done,total)})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nach dem Neustart nicht vollständig mit UID und CRC gelesen werden. '+($('backupMsg')?.textContent||'Sensorverbindung prüfen.'));
+    }
    }
    }
    logging('Abgleichvorbereitung '+(reusedRam?'Schnellstart':'Neustart')+' inklusive NVM: '+(Date.now()-startTimer)+' ms.');

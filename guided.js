@@ -80,13 +80,15 @@ const ELMOS_GUIDED=(()=>{
   const visible=!!startPreparation&&stage===0&&!connectionOpen&&!nextSensorPending;
   panel.hidden=!visible;if(!visible)return;
   $('gwPage0').hidden=true;
-  $('gwKicker').textContent='Abgleich vorbereiten';$('gwTitle').textContent='Sensor wird vorbereitet';$('gwDesc').textContent='Die Abgleichplanung öffnet sich automatisch nach Abschluss der Prüfungen.';
+  const failed=startRecoveryMode==='error';
+  $('gwKicker').textContent='Abgleich vorbereiten';$('gwTitle').textContent=failed?'Abgleichstart unterbrochen':'Sensor wird vorbereitet';$('gwDesc').textContent=failed?'Die Prüfung wurde beendet. Kein automatisches NVM-Schreiben.':'Die Abgleichplanung öffnet sich automatisch nach Abschluss der Prüfungen.';
+  const detail=panel.querySelector('.gw-preparation-card p');if(detail)detail.textContent=failed?'Fehlerdetails unten beachten. Erneut versuchen oder Verbindung & Diagnose öffnen.':'Die Sensorprüfungen laufen. Bitte Sensor und Programmer verbunden lassen.';
   $('gwPreparationPhase').textContent=startPreparation.label;
   panel.classList.toggle('gw-start-failed',startRecoveryMode==='error');
   const spinner=panel.querySelector('.gw-preparation-spinner');if(spinner)spinner.hidden=startRecoveryMode==='error';
-  const bar=$('gwPreparationProgress'),{done,total}=startPreparation;
+  const bar=$('gwPreparationProgress'),{done,total}=startPreparation;bar.hidden=failed;$('gwPreparationCount').hidden=failed;
   if(Number.isFinite(total)&&total>0&&Number.isFinite(done)){bar.max=total;bar.value=done;$('gwPreparationCount').textContent=done+' / '+total;}else{bar.removeAttribute('value');$('gwPreparationCount').textContent='';}
-  $('gwConnectionToggle').disabled=true;
+  $('gwConnectionToggle').disabled=!failed;
  }
  function showStartRecovery(mode){startRecoveryMode=mode;const box=$('gwStartRecovery');if(!box)return;box.hidden=!mode;$('gwStartRetry').hidden=mode!=='error';$('gwStartDiagnose').hidden=mode!=='error';$('gwStartCancel').textContent=mode==='wait'?'Warten abbrechen':'Abbrechen';$('gwStartCancel').disabled=false;}
  const setText=(id,text)=>{if($(id))$(id).textContent=String(text)};
