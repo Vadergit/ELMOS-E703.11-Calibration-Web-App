@@ -1915,6 +1915,7 @@ const ELMOS_GUIDED=(()=>{
   window.scrollTo({top:0,behavior:'auto'});
  }
  function close({preservePreference=false}={}){
+  if(window.ELMOS_ABGLEICHOPTIMIERUNG?.close?.()===false)return;
   if(!mode){
    // Explicit switch to classic while a guided shared tool is open.
    if(toolMode&&!preservePreference){toolMode=false;saveView('classic');syncTopMode();}
@@ -1946,6 +1947,7 @@ const ELMOS_GUIDED=(()=>{
  // Only called after the central home navigation has safely stopped and archived
  // an unfinished task. Pure navigation: no sensor writes or USB changes.
  function resetForHome(){
+  if(window.ELMOS_ABGLEICHOPTIMIERUNG?.close?.()===false)return false;
   if(!mode||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())return false;
   window.ELMOS_TEMPERATURE_ONLY?.detach?.();temperaturePlanning=false;
   window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
@@ -1965,7 +1967,7 @@ const ELMOS_GUIDED=(()=>{
   return !s.nvmBusy&&!s.connectionBusy&&ELMOS_GUIDED_PLAN.finishPresentation(s).verified;
  }
  function hasUnfinishedTask(){if(window.ELMOS_TEMPERATURE_ONLY?.active?.())return false;return !!(mode&&((stage>0&&(stage!==10||!hasVerifiedCompletion()))||nextSensorPending))}
- function hasPendingOperation(){return !!(mode&&((window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())||taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
+ function hasPendingOperation(){return !!(window.ELMOS_ABGLEICHOPTIMIERUNG?.isBusy?.()||mode&&((window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())||taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
  function onSensorReset({portDisconnected=false,preserveView=false}={}){
   if(!mode||nextSensorPending)return;
   if(window.ELMOS_TEMPERATURE_ONLY?.active?.()){window.ELMOS_TEMPERATURE_ONLY.sync();return;}
