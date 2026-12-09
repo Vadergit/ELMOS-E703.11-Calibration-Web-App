@@ -26,3 +26,10 @@ Node: `node --test tests/performance-core.test.js`.
 - UI-Rendering pro Frame zusammengefasst, teure Vollaktualisierung gedrosselt. Explizite Bedienaktionen bleiben synchron.
 - Automatisierungs-Beta verwendet den bestehenden getrennten Runtime-Code; kein Performance-Versprechen für diese Beta.
 - Neue Firmware und Browser-Smoketest werden in separater CI geprüft. Kein automatisches Firmware-Release.
+
+## Revision 12 – fabrikneue Sensoren
+- CFG_AFE1=0x0000 bedeutet nicht Kommunikationsausfall. UID und PLC-Konfiguration bleiben separat zu bestätigen; kein ADC_S als Verbindungsbedingung bei unkonfiguriertem AFE.
+- Eindeutige Firmware-Blank-Meldung direkt behandeln; zusätzliche PLC RX DIAG entfällt bei bestätigtem Handoff. Host bestätigt AFE, Adresse und UID unabhängig.
+- Bei unverändertem Blank-Sensor mit vorhandenem Handoff keine automatische Wiederholung des Kaltstarts, wenn die Startnachweise fehlen oder widersprüchlich sind. Stattdessen Diagnose. Ein erster physischer Start ohne vorherigen Nachweis oder ein bewusst neuer Abgleich mit geändertem RAM bleibt möglich.
+- Vollständige CM-Lesung, UID/CRC8/CRC16, konservative Kontrolllesungen, unabhängiges NVM VERIFY FIRST und Schreibschutz bleiben unverändert. Bestehende Firmware v0.41.9 weiterverwenden.
+- Prüfplatz: fabrikneuen Sensor verbinden, einen Erstabgleich starten, Debug-Log auf `Firmware-Blank-Handoff`, `RAM-Schnellstart` und Anzahl `PLC START` kontrollieren. Anschliessend bereits abgeglichenen Sensor und Sensorwechsel prüfen.
