@@ -5,6 +5,16 @@ class AddressedAuto{
  constructor(io,Core,P){this.io=io;this.core=new Core(io);this.P=P;this.verified=false;this.max=null;this.passiveZeroTolerance=null}
  async probe(){const id=await this.core.identify();const fullScale=this.P.gaugeRange(id);const unit=await this.core.unit();const state=await this.core.controllerState();return {id,fullScale,unit,state,address:this.core.address}}
  async init(max){const info=await this.probe();this.P.checkTarget(max,info.fullScale);await this.core.init(max,info.fullScale);this.max=max;this.verified=true;return info}
+ async confirmOffZero(tol){
+  if(!this.verified||!Number.isFinite(tol)||tol<=0)throw Error('DPI nicht freigegeben');
+  const state=await this.core.controllerState();
+  if(!state.startsWith('REM')||!state.includes('C0I'))return null;
+  const bar=await this.core.requirePressure(0,true);
+  if(!Number.isFinite(bar)||Math.abs(bar)>Math.min(tol,0.005))return null;
+  const confirmed=await this.core.controllerState(0);
+  if(!confirmed.startsWith('REM'))throw Error('DPI Remote-Modus nicht bestätigt');
+  return {bar,state:confirmed,controllerOff:true,zeroReached:true,ventComplete:false,alreadyOff:true};
+ }
  async preparePassiveZero(tol){
   if(!this.verified||!Number.isFinite(tol)||tol<=0)throw Error('DPI Nulldruck nicht freigegeben');
   const state=await this.core.controllerState(0),bar=await this.core.requirePressure(0,true);
