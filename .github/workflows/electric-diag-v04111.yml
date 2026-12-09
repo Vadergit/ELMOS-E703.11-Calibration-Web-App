@@ -1,0 +1,64 @@
+name: Electrical diagnosis DEV v0.41.11
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dev/performance/firmware/esp32c3_electric_diag_v04111/**'
+      - '.github/workflows/electric-diag-v04111.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: electric-diag-v04111
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Compile isolated electrical diagnosis firmware
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "NimBLE-Arduino@2.6.0"
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app --libraries firmware/libraries --output-dir build/electric dev/performance/firmware/esp32c3_electric_diag_v04111
+      - name: Verify binary and package
+        run: |
+          set -euo pipefail
+          mkdir -p build/flash
+          cp build/electric/esp32c3_electric_diag_v04111.ino.bin build/flash/application.bin
+          cp build/electric/esp32c3_electric_diag_v04111.ino.bootloader.bin build/flash/bootloader.bin
+          cp build/electric/esp32c3_electric_diag_v04111.ino.partitions.bin build/flash/partitions.bin
+          cp dev/performance/firmware/releases/esp32-c3/v0.41.10-native-plc-lab/boot_app0.bin build/flash/boot_app0.bin
+          strings build/flash/application.bin | grep -F 'v0.41.11 ELECTRIC DIAG DEV'
+          strings build/flash/application.bin | grep -F 'PLC_ELECTRIC_DIAG_V1'
+          strings build/flash/application.bin | grep -F 'PLC_NATIVE_READ_LAB_V1'
+          strings build/flash/application.bin | grep -F 'NVM ARM FIRST'
+          echo '{"name":"ELMOS ESP32-C3 Electrical Diagnosis DEV","version":"0.41.11","native_plc_protocol":"plcn-lab-v1","electric_diag_protocol":"gpio-tx-rx-v1","new_install_prompt_erase":false,"builds":[{"chipFamily":"ESP32-C3","parts":[{"path":"bootloader.bin","offset":0},{"path":"partitions.bin","offset":32768},{"path":"boot_app0.bin","offset":57344},{"path":"application.bin","offset":65536}]}]}' > build/flash/manifest.json
+          (cd build/flash && sha256sum *.bin manifest.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-c3-v04111-electric-diag-dev
+          path: build/flash/
+          if-no-files-found: error
+      - name: Publish package only to performance preview
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git diff --exit-code "$GITHUB_SHA" origin/main -- dev/performance/firmware/esp32c3_electric_diag_v04111 firmware/libraries .github/workflows/electric-diag-v04111.yml
+          git reset --hard origin/main
+          dest=dev/performance/firmware/releases/esp32-c3/v0.41.11-electric-diag-dev
+          mkdir -p "$dest"
+          cp build/flash/{application.bin,bootloader.bin,partitions.bin,boot_app0.bin,manifest.json,SHA256SUMS.txt} "$dest/"
+          (cd "$dest" && sha256sum -c SHA256SUMS.txt)
+          git add -f "$dest"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "release(dev): electrical diagnosis v0.41.11"
+            git push origin HEAD:main
+          fi
