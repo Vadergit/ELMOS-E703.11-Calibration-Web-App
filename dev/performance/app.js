@@ -4156,7 +4156,8 @@ function createR5RecordVerifier(){
    }
   }
  }
- async function startEsp32BlankSensor(attempt,{initializeMeasurement=false}={}){
+ let performanceBlankAccess=null;
+ async function startEsp32BlankSensor(attempt,{initializeMeasurement=false,expectedUid=null,onPhase}={}){
   if(st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.bridgeGenericRam||
      !attempt.addressProbes.some(p=>p.address==='0x6C'&&p.result==='CRC_OK'&&p.word==='0x0000'))
    return false;
@@ -4167,8 +4168,8 @@ function createR5RecordVerifier(){
   const uid=await readCalibrationUid(readEsp32StartupRegister);
   if((parseInt(uid.slice(0,4),16)&0xFFF8)!==0x0020||
      ['00000000','FFFFFFFF'].includes(uid.slice(4)))return false;
-  if(st.port!==port||st.sessionIndex!==session||st.closing||st.plcAddress!==0x6C)
-   throw Error('USB-Verbindung während ESP32-Initialisierung geändert');
+  if(st.port!==port||st.sessionIndex!==session||st.closing||st.plcAddress!==0x6C||(expectedUid&&uid!==expectedUid))
+   throw Error('USB-Verbindung oder UID während ESP32-Initialisierung geändert');
   if(!initializeMeasurement){
    // A factory-new chip can communicate without a bridge. Do not write RAM
    // or fabricate a cold-start proof merely to make measurement values valid.
@@ -4178,13 +4179,19 @@ function createR5RecordVerifier(){
    await detect({requireUid:true});
    if(st.uid?.hex!==uid)throw Error('UID während Blank-Chip-Erkennung geändert.');
    st.bridgeRxNote='';attempt.result='chip-communication-confirmed';attempt.uid=uid;
+   performanceBlankAccess={port,session,uid,attempt};
    return true;
+  }
+  if(expectedUid){
+   // The same physical sensor has just answered with CRC-valid AFE=0 and UID.
+   // Enter the existing verified RAM-initialization path without a new PLC START.
+   st.chip=false;performanceBlankAccess=null;
   }
   st.readOnlySensor=uid;
   st.plcAddressVerified=true;
   st.plcAddressSource='ESP32: CFG_SPI_I2C + CFG_PADS1 / CRC8';
   st.bridgeEffectiveBaud=attempt.requestedBaud;
-  if(!await startRamMeasurementOperation({esp32Blank:true}))
+  if(!await startRamMeasurementOperation({esp32Blank:true,onPhase}))
    throw Error('ESP32: RAM-Messstart fehlgeschlagen. '+st.bridgeRxNote);
   st.bridgeRxNote='';
   attempt.result='ram-measurement-confirmed';
@@ -4203,7 +4210,8 @@ function createR5RecordVerifier(){
     const resume=st.live&&!st.manualLivePause;stopLive();
     try{
      if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-     const reply=await exchange('NVM VERIFY FIRST',60000);
+     onPhase?.('Unabhängigen Firmware-Erstabgleichnachweis prüfen');
+    const reply=await exchange('NVM VERIFY FIRST',60000);
      if(!reply.includes('# FIRST CALIBRATION VERIFIED UID='+uid+' CRC8=OK CRC16=OK NVM_WRITES=0')||
         st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!hasCurrentNvmBackup())
       throw Error('Erstabgleich-Nachweis nicht bestätigt');
@@ -4649,7 +4657,7 @@ function createR5RecordVerifier(){
  async function startRamMeasurement(){
   return withProgress('Live-Messung wird vorbereitet',()=>startRamMeasurementOperation(),true);
  }
- async function startRamMeasurementOperation({esp32Blank=false}={}){
+ async function startRamMeasurementOperation({esp32Blank=false,onPhase}={}){
   if(!st.port||!st.readOnlySensor||st.chip||st.closing||st.ramMeasurementStarting||
      (esp32Blank?(st.adapterKind!=='bridge'||st.bridgeBoard!=='ESP32-C3 SuperMini'||!st.bridgeGenericRam):st.adapterKind!=='ssp3')||
      st.iface!=='plc'||!st.plcAddressVerified||st.calTask||st.writing||st.nvmWorking||st.calStaged||st.calpoints.length)return false;
@@ -4687,13 +4695,17 @@ function createR5RecordVerifier(){
    }
    const afeBefore=await read(R_AFE);
    if(afeBefore!==0)decodeSafeAFE(afeBefore);
-   const words=[];
-   for(let i=0;i<64;i++)words.push(await readWord(i));
+   const words=[];const originalStarted=Date.now();
+   onPhase?.('Original-NVM lesen',0,64);
+   for(let i=0;i<64;i++){words.push(await readWord(i));onPhase?.('Original-NVM lesen',i+1,64);}
+   logging('RAM-Initialisierung: physische NVM-Lesung 64 Wörter '+(Date.now()-originalStarted)+' ms.');
    if(h(words[1],2)+h(words[0],2)!==uid.slice(4)||
       CAL.crc16(words)!==words[63]||CAL.crc8(words)!==(words[15]>>>8))
     throw Error('EEPROM-UID oder CRC8/CRC16 ungültig. Keine RAM-Übernahme.');
+   onPhase?.('Original-NVM und Wiederholungslesung prüfen');
    for(const i of [0,1,15,16,17,18,19,20,21,22,CAL.SVDD_INDEX,28,63])
     if(await readWord(i)!==words[i])throw Error('EEPROM-Wiederholungslesung unstabil');
+   onPhase?.('AFE und Messprofil im RAM initialisieren');
    firstCalibration=CAL.uncalibratedPressureBlank(words);
    if(esp32Blank&&!firstCalibration)
     throw Error('Original-NVM entspricht keinem bestätigten Erstabgleichprofil.');
@@ -10721,6 +10733,35 @@ function createR5RecordVerifier(){
   logging('Schnellstart: bestehender Kaltstartnachweis, UID, CRC8/CRC16 und RAM bestätigt; kein Sensorneustart ('+(Date.now()-started)+' ms).');
   return ram;
  }
+ // A previously identified blank chip can complete the existing RAM start
+ // using the same port/session/UID and actual PLC START evidence. Never
+ // synthesize a cold-start proof or reuse one from a different attempt.
+ async function initializeConnectedBlankForCalibration({port,session,uid,onPhase,draft}){
+  const c=performanceBlankAccess,attempt=c?.attempt;
+  if(!c||c.port!==port||c.session!==session||c.uid!==uid||attempt!==st.bridgePlcAttempts?.at(-1)||
+     attempt?.result!=='chip-communication-confirmed'||attempt.uid!==uid||
+     !ELMOS_BRIDGE_V2.blankPowerStartAcknowledged(attempt,{timingRequired:st.bridgeStartupTiming===true})||
+     st.adapterKind!=='bridge'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.sensorPowerEnabled||
+     !st.programmerConfirmed||!st.plcAddressVerified||!st.chip||!st.readerAlive||st.closing||st.sensorLost||
+     st.nvmDone||st.calStaged||st.calfit||st.calpoints.length||draft||st.calibrationRamWorkspace||
+     st.calibrationPreflight||st.temperatureBaseline||st.restorePlan||st.outputOnlyPlan||st.alarmOnlyPlan)return null;
+  if(!attempt.startReply?.includes('PLC_BLANK_AFE CRC_OK UID='+uid+' ')||
+     !attempt.startReply.includes('HOST_RAM_INIT_REQUIRED=1 NVM_ARMED=0 NVM_WRITES=0'))return null;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
+  onPhase?.('Bereits verbundenen Sensor prüfen');
+  if(!current()||await readCalibrationUid()!==uid||!current())throw Error('Sensoridentität für RAM-Schnellstart nicht bestätigt.');
+  if(await readReg(R_AFE)!==0){logging('RAM-Schnellstart: AFE nicht mehr im Blank-Zustand.');return null;}
+  if(!current())throw Error('Sensorverbindung geändert.');
+  const started=Date.now();
+  onPhase?.('Sensor ohne Neustart im RAM initialisieren');
+  if(!await startEsp32BlankSensor(attempt,{initializeMeasurement:true,expectedUid:uid,onPhase})||!current()||!hasCurrentNvmBackup()||!CAL.uncalibratedPressureBlank(st.nvmBackup))throw Error('RAM-Schnellstart nicht bestätigt. Kein automatischer weiterer Neustart.');
+  if(!bridgeColdStartVerified()&&!verifiedBlankRamStart())throw Error('Erstabgleichnachweis nicht bestätigt. Kein automatischer weiterer Neustart.');
+  const profile=await readCalibrationProfile(),boot=await bootSnapshot();
+  if(!current()||await readCalibrationUid()!==uid||!current()||!hasCurrentNvmBackup())throw Error('Sensoridentität nach RAM-Schnellstart nicht bestätigt.');
+  resetNvmUserId();erasePoints();st.nvmDone=false;st.programmedSnapshot=null;st.restorePlan=null;st.profilePendingAFE=null;
+  logging('RAM-Schnellstart: vorhandenen PLC START genutzt; kein zusätzlicher Sensorneustart; '+(Date.now()-started)+' ms.');
+  return {...profile,...boot};
+ }
  // A verified display profile describes the existing sensor, not the next calibration.
  // Reset only new calibration reference fields; keep live/NVM display profiles intact.
  function resetNewCalibrationReference(){
@@ -10765,10 +10806,16 @@ function createR5RecordVerifier(){
    const path=newCalibrationPowerPath({adapter:st.adapterKind,iface:st.iface,powerEnabled:st.sensorPowerEnabled,ssp3Confirmed:$('plcPowerConfirm').checked});
    st.manualLivePause=true;stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    const startTimer=Date.now();
-   let reusedRam=null,blankRamOnly=false;
+   let reusedRam=null,blankRamOnly=false,initializedInPlace=false;
    if(path==='bridge-power'){
     if(archive?.active)await finishSensorArchive(priorUid);
     reusedRam=await tryReuseCalibrationStart({port,session,uid:priorUid,onPhase,draft});
+    if(!reusedRam){
+     reusedRam=await initializeConnectedBlankForCalibration({port,session,uid:priorUid,onPhase,draft});
+     initializedInPlace=!!reusedRam;
+     if(initializedInPlace){blankRamOnly=verifiedBlankRamStart();if(blankRamOnly&&!confirmBlankRamTest())throw Error(blankRamOnlyReason());}
+    }
+    if(!reusedRam)logging('Schnellstart nicht möglich: AFE='+h(st.afe??0,2)+'; Kaltstartnachweis='+bridgeColdStartVerified()+'; vorhandener Blank-Start='+!!performanceBlankAccess+'; reguläre Neuinitialisierung.');
    }
    if(isCancelled?.())throw Error('Abgleichstart abgebrochen. Kein zusätzlicher Sensorneustart.');
    if(!reusedRam){
@@ -10797,7 +10844,7 @@ function createR5RecordVerifier(){
     }
    }
    }
-   logging('Abgleichvorbereitung '+(reusedRam?'Schnellstart':'Neustart')+' inklusive NVM: '+(Date.now()-startTimer)+' ms.');
+   logging('Abgleichvorbereitung '+(initializedInPlace?'RAM-Initialisierung ohne Neustart':reusedRam?'Schnellstart':'Neustart')+' inklusive NVM: '+(Date.now()-startTimer)+' ms.');
    if(st.port!==port||st.sessionIndex!==session||await readCalibrationUid()!==priorUid)throw Error('Sensor nach NVM-Lesung gewechselt.');
    onPhase?.('RAM-Messprofil und Bootregister prüfen');
    const profile=reusedRam||await readCalibrationProfile(),words=st.nvmBackup;
@@ -10816,7 +10863,7 @@ function createR5RecordVerifier(){
    await adoptStoredTemperatureAfe();
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
    logging('Neuer Abgleich: '+(reusedRam?'Schnellstart':path)+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
-   show('connMsg',blankRamOnly?'Erstabgleich im RAM bereit: Sensor-UID und Original-NVM geprüft; NVM-Schreiben bleibt gesperrt.':(reusedRam?'Neuer Abgleich bereit: Bestehende Verbindung, NVM und RAM geprüft.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.'),blankRamOnly?'warn':'success');
+   show('connMsg',blankRamOnly?'Erstabgleich im RAM bereit: Sensor-UID und Original-NVM geprüft; NVM-Schreiben bleibt gesperrt.':(initializedInPlace?'Neuer Abgleich bereit: Sensor ohne zusätzlichen Neustart im RAM initialisiert. NVM geprüft.':reusedRam?'Neuer Abgleich bereit: Bestehende Verbindung, NVM und RAM geprüft.':'Neuer Abgleich bereit: Sensor neu gestartet, NVM und RAM geprüft.'),blankRamOnly?'warn':'success');
    retireCalibrationRecovery(priorUid,'new-calibration',true);
    localStorage.removeItem(checkpointKey(priorUid));
    resetNewCalibrationReference();
