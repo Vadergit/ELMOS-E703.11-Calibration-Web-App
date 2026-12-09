@@ -1,3 +1,7 @@
+## v0.7.470-perf.25 – 2026-12-09
+
+- Adressierter DPI 520: 300 ms Startphase, begrenzte Wiederherstellung des Readers bei Parity-/Framing-/Break-Fehlern vor dem ersten Befehl, Protokollierung der Startdaten. Bis zu drei getrennte Verbindungsversuche mit Port-Cleanup. Kein automatischer Wechsel der seriellen Parameter. Drucksteuerung unverändert gesperrt.
+
 ## v0.7.470-perf.24 – 2026-12-09
 
 - DPI 520: eigene vollbreite Arbeitsseite statt Einstellungsleiste, Home-Navigation, grosse Ist-/Soll-Druckanzeige, Status und Messbereich, aufklappbare Schnittstellen-/Diagnose-/Logger-Abschnitte. Ungültige und getrennte Werte sichtbar markiert. Rückkehr nur bei getrenntem Port und abgeschlossener Diagnose. Adressierte Drucksteuerung bleibt gesperrt.

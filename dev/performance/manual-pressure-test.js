@@ -5,11 +5,11 @@ const B=window.ELMOS_BETA;if(!B)return;const dpiEnabled=B.device('dpi');
 const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
 let io=null,driver=null,addressed=false,busy=false,live=false,timer=null,identified=false,armed=false,mayPressure=false,fullScale=null,limit=null,events=[],last=null,fault=false;
-const snapshot=()=>({device:'DPI 520',version:4,addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
+const snapshot=()=>({device:'DPI 520',version:5,addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
 if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io||!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy(),snapshot,refreshUI:ui});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('Stop')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 function log(type,data){if(type==='rx-bytes'||type==='tx'){data={text:data,hex:Array.from(data,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(' ')}}events.push({at:new Date().toISOString(),type,data});if(events.length>4000)events.shift();const out=$('Log');if(out){out.value=events.slice(-200).map(e=>e.at+' '+e.type+' '+JSON.stringify(e.data)).join('\n');out.scrollTop=out.scrollHeight}}
-function status(s,error=false){$('Status').textContent=s;$('Status').className=error?'callout error':'callout';if(error){$('Actual').classList.add('mdpi-stale');$('Setpoint').classList.add('mdpi-stale');$('ActualHint').textContent='Keine aktuelle bestätigte Messung';$('TargetHint').textContent='Keine aktuelle bestätigte Messung'}log(error?'error':'info',s)}
+function status(s,error=false){$('Status').textContent=s;$('Status').className=error?'callout error':'callout';if(error){for(const k of ['Actual','Setpoint'])$(k).classList.toggle('mdpi-stale',$(k).textContent!=='—');$('ActualHint').textContent='Keine aktuelle bestätigte Messung';$('TargetHint').textContent='Keine aktuelle bestätigte Messung'}log(error?'error':'info',s)}
 function stopLive(){live=false;clearTimeout(timer);timer=null;ui()}
 function ui(){
  if(!$('Root'))return;
@@ -66,12 +66,37 @@ async function connect(){
  if(!P()||!window.ELMOS_AUTO_CAL)throw Error('Drucktransport nicht geladen');
  const port=await navigator.serial.requestPort();window.ELMOS_AUTO_CAL.reservePressurePort(port);
  addressed=$('Mode').value==='addressed';if(addressed&&!window.ELMOS_DPI_ADDRESSED)throw Error('Adressiertes Lesemodul fehlt');
+ if(addressed){
+ identified=false;armed=false;mayPressure=false;fault=false;limit=null;fullScale=null;last=null;$('Safe').checked=false;$('Relieved').checked=false;
+ for(const id of ['Actual','Setpoint','Stable','State','StateSimple','Identity','Unit','Range','ActualHint','TargetHint'])shown(id,null);
+ let lastError;
+ for(let attempt=1;attempt<=3;attempt++){
+  status('DPI 520 verbinden · Versuch '+attempt+'/3');
+  const candidate=new (P().Transport)(port,settings(),log);io=candidate;
+  log('serial-settings',settings());log('connect-attempt',attempt);
+  try{
+   await candidate.open({addressedStartup:true});
+   try{log('modem-signals',await port.getSignals())}catch(e){log('modem-signals-unavailable',e.message)}
+   driver=new window.ELMOS_DPI_ADDRESSED.ReadOnly(io);
+   const id=await driver.identify();fullScale=P().gaugeRange(id);
+   shown('Identity',id+' · Adresse '+driver.address);shown('Range',fullScale+' bar rel.');identified=true;
+   const unit=await driver.notation(4);shown('Unit',unit);$('UnitLabel').textContent=/U\s*bar\s*$/i.test(unit)?'bar':'Geräteeinheit';$('TargetUnit').textContent=$('UnitLabel').textContent;
+   await readAll();live=true;log('connect-success',{attempt,address:driver.address});return;
+  }catch(e){
+   lastError=e;identified=false;log('connect-attempt-error',{attempt,message:e.message,name:e.name,partial:io.buffer,queue:io.queue});
+   if(driver?.cleanup&&!io.readError)try{await driver.cleanup()}catch(clean){log('address-cleanup-error',clean.message)}
+   try{await candidate.close();io=null;driver=null;log('connect-attempt-port-closed',attempt)}catch(closeError){throw Error('COM-Port konnte nicht geschlossen werden: '+closeError.message)}
+   if(attempt<3)await new Promise(r=>setTimeout(r,350));
+  }
+ }
+ throw Error('DPI 520 nicht erkannt nach 3 Versuchen: '+(lastError?.message||'Unbekannter Fehler')+' · JSON exportieren');
+ }
  const candidate=new (P().Transport)(port,settings(),log);log('serial-settings',settings());
  try{await candidate.open();io=candidate}catch(e){if(candidate.reader||candidate.writer)try{await candidate.close()}catch{}throw e}
  driver=new (P().Dpi)(io);identified=false;armed=false;mayPressure=false;fault=false;limit=null;fullScale=null;last=null;$('Safe').checked=false;$('Relieved').checked=false;
  for(const id of ['Actual','Setpoint','Stable','State','StateSimple','Identity','Unit','Range','ActualHint','TargetHint'])shown(id,null);
  try{log('modem-signals',await port.getSignals())}catch(e){log('modem-signals-unavailable',e.message)}
- let id;if(addressed){driver=new window.ELMOS_DPI_ADDRESSED.ReadOnly(io);id=await driver.identify();shown('Identity',id+' · Adresse '+driver.address);fullScale=P().gaugeRange(id);shown('Range',fullScale+' bar rel.');identified=true;const unit=await driver.notation(4);shown('Unit',unit);$('UnitLabel').textContent=/U\s*bar\s*$/i.test(unit)?'bar':'Geräteeinheit';$('TargetUnit').textContent=$('UnitLabel').textContent;await readAll();live=true;return}
+ let id;
  try{if($('Probe').value==='split'){await io.send('N5');await new Promise(r=>setTimeout(r,150));id=await io.query('\r',{identityEcho:true})}else{id=await io.query('N5\r',{identityEcho:true})}}catch(e){log('rx-partial',{text:io.buffer,hex:Array.from(io.buffer,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(' '),unsolicited:io.queue});try{log('modem-signals-after',await port.getSignals())}catch{}const rx=events.filter(e=>e.type==='rx-bytes');throw Error(e.message+' · RX siehe Logger, auch unvollständige Antwort.');}shown('Identity',id);if(io.identityEchoSeen){log('identity-with-echo',id);throw Error('Geräteantwort mit Befehlsecho empfangen. Vor weiterer Kommunikation STACKING=0 und PC/Direct Mode prüfen; Drucksteuerung bleibt gesperrt.')}
  if(!/^DPI\s*520/i.test(id))throw Error('DPI 520 nicht eindeutig erkannt: '+id);
  identified=true;fullScale=parse(P().gaugeRange,id);shown('Range',fullScale===null?'—':fullScale+' bar rel.');
