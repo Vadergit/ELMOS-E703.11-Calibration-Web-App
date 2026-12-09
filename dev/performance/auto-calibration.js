@@ -135,7 +135,7 @@ let lastGraphDraw=0;
 function pressureSample(s){if(!Number.isFinite(s?.bar))return;lastActual=s.bar;lastStable=!!s.inLimits;if(Number.isFinite(targetPressure)&&runStarted){pressureTrace.push({t:(Date.now()-runStarted)/1000,actual:s.bar,target:targetPressure});if(pressureTrace.length>1500)pressureTrace.shift()}if(Date.now()-lastGraphDraw>=250){lastGraphDraw=Date.now();drawProcess();drawGraphs()}}
 
 function startBlocker(){
- if(busy||connecting||sensorConnecting)return 'Verbindung oder Abgleich läuft';
+ if(busy||connecting||sensorConnecting||benchRestoreRunning)return 'Verbindung oder Abgleich läuft';
  const ss=api()?.autoSession?.(),s=api()?.state?.();
  if(!ss?.chip||!ss.uid||ss.demo||!s?.usbReady)return 'Sensoradapter verbinden';
  if(s.connectionBusy)return 'Sensorverbindung wird vorbereitet';
@@ -150,7 +150,7 @@ function startBlocker(){
 }
 function ui(){
  const ss=api()?.autoSession?.(),s=api()?.state?.(),sensorReady=!!(ss?.chip&&ss.uid&&!ss.demo&&s?.usbReady);
- const locked=busy||connecting||sensorConnecting;
+ const locked=busy||connecting||sensorConnecting||benchRestoreRunning;
  $('acSensor').textContent=sensorConnecting?'Sensorverbindung wird aufgebaut …':sensorReady?'Verbunden · UID '+ss.uid:s?.usbConnected?'Programmer verbunden · Sensor nicht erkannt':'Nicht verbunden';
  const regulatorReady=!!(selectedPort&&selectedProfile===serialProfile()&&(!addressedMode()||controllerReady(controllerInfo,preparationTolerance())));
  if($('acTopConnections')){$('acTopSensor').textContent=sensorReady?'Sensor verbunden · '+ss.uid:sensorConnecting?'Sensor wird verbunden':'Sensor nicht verbunden';$('acTopSensor').dataset.ready=String(sensorReady);$('acTopPressure').textContent=connecting?'Druckregler wird geprüft':!selectedPort?'Druckregler nicht verbunden':busy?'Druckregler · Abgleich läuft':regulatorReady?'Druckregler bereit (zugeordnet)':'Druckregler · Status prüfen';$('acTopPressure').dataset.ready=String(regulatorReady);$('acTopPressureAction').disabled=locked;$('acTopSensorAction').disabled=locked||sensorReady;}
@@ -294,13 +294,14 @@ async function inspectController(port,{stop=false}={}){
 }
 async function selectController(reuse=null){
  if(busy||connecting||sensorConnecting||window.ELMOS_BETA.otherBusy('cal'))return;
- connecting=true;disconnectController();ui();
+ connecting=true;ui();
  try{
   if(!navigator.serial||!window.isSecureContext)throw Error('Chrome oder Edge über HTTPS erforderlich');
   const port=reuse?.port||await navigator.serial.requestPort(),info=await inspectController(port);
+  if(reuse?.identity&&String(info.id).trim()!==String(reuse.identity).trim())throw Error('DPI-Identität stimmt nicht mit dem gespeicherten Gerät überein. Bitte Gerät manuell auswählen.');
   selectedPort=port;selectedProfile=serialProfile();
-  if(addressedMode()){window.ELMOS_AUTO_CAL.rememberDpi(port,{baudRate:number('acBaud'),dataBits:number('acBits'),parity:$('acParity').value,stopBits:number('acStop'),flowControl:$('acFlow').value});showController(info)}else{$('acConnection').textContent='Erkannt: '+info.id+' · bereit zum Start';status('Druckregler erkannt. Noch keine Druckvorgabe.')}
- }catch(e){disconnectController();status('Verbindung: '+e.message);showIssue(e.message,'Druckreglerverbindung')}finally{connecting=false;ui()}
+  if(addressedMode()){window.ELMOS_AUTO_CAL.rememberDpi(port,{baudRate:number('acBaud'),dataBits:number('acBits'),parity:$('acParity').value,stopBits:number('acStop'),flowControl:$('acFlow').value},info.id);showController(info)}else{$('acConnection').textContent='Erkannt: '+info.id+' · bereit zum Start';status('Druckregler erkannt. Noch keine Druckvorgabe.')}
+ }catch(e){if(reuse){selectedPort=null;selectedProfile=null;controllerInfo=null;$('acConnection').textContent='Gespeicherter DPI · nicht bestätigt';$('acLive').textContent='— bar'}status('Verbindung: '+e.message);showIssue(e.message,'Druckreglerverbindung')}finally{connecting=false;ui()}
 }
 async function prepareController(stop=false){
  if(busy||connecting||sensorConnecting||!selectedPort||!addressedMode()||window.ELMOS_BETA.otherBusy('cal'))return;
@@ -310,7 +311,7 @@ async function prepareController(stop=false){
  finally{connecting=false;ui()}
 }
 async function connectAndRun(){
- if(busy||!enabled||connecting||sensorConnecting||window.ELMOS_BETA.otherBusy('cal'))return;
+ if(busy||!enabled||connecting||sensorConnecting||benchRestoreRunning||window.ELMOS_BETA.otherBusy('cal'))return;
  const blocker=startBlocker();if(blocker){status(blocker);showIssue(blocker,'Startprüfung');return}
  let p,session;try{p=settings();if(!selectedPort||selectedProfile!==serialProfile())throw Error('Druckregler zuerst verbinden');if(p.addressed&&!controllerReady(controllerInfo,p.pressureTol))throw Error('Regler-Aus und Druck nahe null zuerst bestätigen');session=api()?.autoSession?.();if(!session?.chip||!session.uid||session.demo)throw Error('Realen Sensoradapter zuerst separat verbinden');const state=api().state();if(state.points.length||state.calStaged||state.nvmDone||state.connectionBusy)throw Error('Neuen freien Sensor anschliessen; bestehende Kalibrierung zuerst abschliessen');if(!$('acSafe').checked)throw Error('Druckgrenze und sicheren Prüfplatz bestätigen');if(!navigator.serial||!window.isSecureContext)throw Error('Web Serial benötigt Chrome/Edge über HTTPS')}catch(e){status(e.message);return}
  record={schema:'elmos-auto-calibration-beta5',mode:semiMode?'semi-guided':'automatic',startedAt:new Date().toISOString(),settings:p,session,trace:[],dropped:0,results:[],status:'running',nvmWritten:false};seq=0;aborted=false;busy=true;issue=null;drawIssue();phase='';phaseStates={};pressureTrace=[];adcTrace=[];trials=[];heldTarget=null;initialPassiveZero=false;targetPressure=lastActual=lastStable=null;runStarted=Date.now();setPhase('prepare','Geräte und Sicherung prüfen');drawGraphs();ui();let port=null;
@@ -402,14 +403,38 @@ function printReport(){
  const b=d.createElement('button');b.textContent='Drucken / als PDF speichern';b.onclick=()=>{b.style.display='none';w.print();b.style.display=''};d.body.append(b)
 }
 function openDialog(view){if(!enabled||window.ELMOS_BETA.otherBusy('cal')||semiHeld)return;semiMode=view==='semi';semiMounted=false;semiHandover=false;$('acSemiBar')?.remove();api()?.closeSettings?.();const d=$('acDialog');d.querySelector('h1').textContent=semiMode?'Semi-automatischer Sensorabgleich':'Automatischer Sensorabgleich';$('acStart').textContent=semiMode?'Geführten Autoabgleich starten':'Autoabgleich starten';d.hidden=false;d.setAttribute('open','');document.body.classList.add('ac-page-active');document.title=d.querySelector('h1').textContent;history.replaceState(history.state,'',location.pathname+location.search+'#auto-calibration');window.scrollTo(0,0);render();ui();
- const saved=window.ELMOS_AUTO_CAL?.rememberedDpi();
- if(saved&&$('acDevice').querySelector('option[value="dpi"]')&&!busy&&!connecting){
-  $('acDevice').value='dpi';$('acProtocol').value='addressed';
-  for(const [id,key] of Object.entries({acBaud:'baudRate',acBits:'dataBits',acParity:'parity',acStop:'stopBits',acFlow:'flowControl'}))$(id).value=String(saved.settings[key]);
-  void selectController(saved);
- }else if(addressedMode()&&selectedPort&&!saved){disconnectController()}
+ void restoreBenchConnections();
 }
-function closePage(){if(busy||connecting||sensorConnecting)return;if((record?.ventError||record?.closeError)&&!window.confirm('Druck extern sicher entlastet, Regler aus und Verbindung geklärt?'))return;const d=$('acDialog');d.hidden=true;d.removeAttribute('open');document.body.classList.remove('ac-page-active');if(location.hash==='#auto-calibration')history.replaceState(history.state,'',location.pathname+location.search);document.title='ELMOS E703.11 – Kalibrierassistent';window.scrollTo(0,0)}
+let benchRestoreRunning=false,benchRestoreAgain=false;
+async function restoreBenchConnections(){
+ if(benchRestoreRunning){benchRestoreAgain=true;return}
+ if(busy||connecting||sensorConnecting||semiHeld||$('acDialog')?.hidden||window.ELMOS_BETA.otherBusy('cal')||record?.ventError||record?.closeError||record?.nvmWritten==='pending-or-uncertain')return;
+ benchRestoreRunning=true;
+ try{
+  const s=api()?.state?.();if(s?.preferredTransport)$('acSensorTransport').value=s.preferredTransport;if(s?.iface)$('acSensorInterface').value=s.iface;if(s?.adapter)$('acSensorAdapter').value=s.adapterAuto?'auto':s.adapter;
+  const saved=await window.ELMOS_AUTO_CAL?.restoreDpi?.();
+  if($('acDialog').hidden||busy||semiHeld)return;
+  if(saved&&$('acDevice').querySelector('option[value="dpi"]')){
+   $('acDevice').value='dpi';$('acProtocol').value='addressed';
+   for(const [id,key] of Object.entries({acBaud:'baudRate',acBits:'dataBits',acParity:'parity',acStop:'stopBits',acFlow:'flowControl'}))if(saved.settings[key]!=null)$(id).value=String(saved.settings[key]);
+   // Same selected device: refresh read-only proof, without resetting assignment.
+   if(selectedPort===saved.port&&selectedProfile===serialProfile())await prepareController(false);
+   else await selectController(saved);
+  }else if(addressedMode()&&!selectedPort){$('acConnection').textContent='Kein eindeutig zugeordneter DPI-Port · einmal manuell verbinden';}
+  if($('acDialog').hidden||busy||semiHeld)return;
+  const ss=api()?.autoSession?.(),state=api()?.state?.();
+  if(ss?.chip&&ss.uid&&state?.usbReady){$('acSensorMessage').textContent='Bestehende Sensorverbindung übernommen';return;}
+  if(selectedPort&&addressedMode()&&!controllerReady(controllerInfo,preparationTolerance()))return;
+  // No picker or guessed COM port. Use only the confirmed shared sensor role.
+  sensorConnecting=true;ui();$('acSensorMessage').textContent='Bekannten Programmer automatisch verbinden …';
+  try{const result=await api().autoEnsureSensor();$('acSensorMessage').textContent='Sensor erkannt · '+result.uid;}
+  catch(e){$('acSensorMessage').textContent=e.message;}
+  finally{sensorConnecting=false;ui()}
+ }catch(e){status('Automatische Verbindungsprüfung: '+e.message)}
+ finally{benchRestoreRunning=false;ui();if(benchRestoreAgain){benchRestoreAgain=false;void restoreBenchConnections();}}
+}
+
+function closePage(){if(busy||connecting||sensorConnecting||benchRestoreRunning)return;if((record?.ventError||record?.closeError)&&!window.confirm('Druck extern sicher entlastet, Regler aus und Verbindung geklärt?'))return;const d=$('acDialog');d.hidden=true;d.removeAttribute('open');document.body.classList.remove('ac-page-active');if(location.hash==='#auto-calibration')history.replaceState(history.state,'',location.pathname+location.search);document.title='ELMOS E703.11 – Kalibrierassistent';window.scrollTo(0,0)}
 function mount(){
  const host=$('settingsPanel')?.querySelector('.settings-body');if(!host)return;
  const section=document.createElement('section');section.className='settings-group';section.innerHTML='<h3>Automatischer Sensorabgleich · Beta</h3><div class="settings-switch-row"><label class="toggle"><input type="checkbox" id="acEnabled"><span><strong>Automatischen Sensorabgleich aktivieren</strong><small>DPI 520 / PACE 5000 / 6000 · beaufsichtigter Autoabgleich</small></span></label></div><button type="button" id="acOpen" hidden>Autoabgleich öffnen</button>';host.append(section);
@@ -424,7 +449,7 @@ function mount(){
  style.textContent+='#acTopConnections{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;box-shadow:0 3px 12px #0002}#acTopConnections strong[data-ready=false]{color:var(--bad,#c23b38)}#acTopConnections strong[data-ready=true]{color:var(--good,#168461)}#acTopConnections p{flex-basis:100%;margin:0;font-weight:600}';
  const sections=Array.from(d.querySelectorAll(':scope > section')).filter(x=>x.id!=='acTopConnections');sections[0].insertAdjacentHTML('afterend',"<section id=\"acProcess\" class=\"ac-process\"><div class=\"ac-process-head\"><div><small>PROZESSSTATUS</small><h2 id=\"acRunState\">Bereit</h2><strong id=\"acPhaseName\">Vorbereitung</strong><p id=\"acPhaseDetail\"></p><p id=\"acProgress\" class=\"muted\"></p></div><div class=\"ac-process-count\"><small>Vergangene Zeit</small><strong id=\"acElapsed\">—</strong><small>Prüfpunkte</small><strong id=\"acPointCount\">0 / 5</strong></div></div><progress id=\"acStageProgress\" max=\"6\" value=\"0\"></progress><p id=\"acStageCount\" class=\"muted\"></p><ol id=\"acSteps\"></ol><div class=\"ac-metrics\"><div><small>Ist-Druck</small><strong id=\"acActualMetric\">—</strong></div><div><small>Soll-Druck</small><strong id=\"acTargetMetric\">—</strong></div><div><small>Regelstatus</small><strong id=\"acStableMetric\">—</strong></div></div></section><section id=\"acIssue\" class=\"ac-issue\" hidden role=\"alert\"><small id=\"acIssueWhere\"></small><h3 id=\"acIssueTitle\"></h3><p id=\"acIssueRaw\" class=\"ac-error-raw\"></p><strong>So behebst du das Problem</strong><p id=\"acIssueFix\"></p></section><section class=\"ac-charts\"><div class=\"ac-chart\"><h3>Druckverlauf</h3><p class=\"ac-legend\"><span>● Ist-Druck</span> <span>● Soll-Druck</span></p><svg id=\"acPressureGraph\" viewBox=\"0 0 620 215\" role=\"img\" aria-label=\"Gemessener Druckverlauf\"></svg></div><div class=\"ac-chart\"><h3>AFE · ADC_S</h3><p id=\"acAfeLive\"></p><p class=\"muted\" id=\"acAfeMeasured\"></p><svg id=\"acAfeGraph\" viewBox=\"0 0 620 215\" role=\"img\" aria-label=\"Gemessene ADC-Werte\"></svg></div><div class=\"ac-chart\"><h3>Nachmessung · Fehlerkurve</h3><p class=\"muted\">Grünes Band: eingestellte Toleranz</p><svg id=\"acErrorGraph\" viewBox=\"0 0 620 215\" role=\"img\" aria-label=\"Gemessene Abweichung in Prozent FS\"></svg></div></section>");sections[1].classList.add('ac-profile');sections[2].classList.add('ac-output');sections[3].classList.add('ac-run');sections[4].classList.add('ac-results');
  const reset=document.createElement('button');reset.type='button';reset.id='acPreset';reset.textContent='1-bar-Testprofil';reset.onclick=()=>{if(busy||connecting||sensorConnecting)return;for(const [id,value] of Object.entries({acMin:0,acMax:1,acTemp:25,acSamples:12,acCount:'5',acTol:0.5,acPressureTol:0.2,acHold:2,acTimeout:60,acLimit:28000,acOutput:'keep'}))$(id).value=String(value);$('acNvm').checked=false;$('acSafe').checked=false;render();ui()};sections[1].querySelector('h3').after(reset);
- navigator.serial?.addEventListener?.('disconnect',e=>{const port=e.port||e.target;if(port===selectedPort){if(busy){aborted=true;showIssue('Druckregler getrennt. Druck extern sicher entlasten.','Verbindung');$('acTopPressure').textContent='Druckregler getrennt';$('acTopPressure').dataset.ready='false'}else{window.ELMOS_AUTO_CAL?.forgetDpi(selectedPort);disconnectController();showIssue('Druckregler getrennt.','Verbindung')}}});tile();new MutationObserver(tile).observe(document.body,{childList:true,subtree:true});style.textContent+='#acSemiBar{position:sticky;top:0;z-index:12;background:var(--paper,#fff);color:var(--ink,#213348);padding:12px 16px;margin-bottom:12px;border:1px solid var(--line,#d5e0ec);border-radius:12px;box-shadow:0 4px 14px #0001}#acSemiBar h3{margin:2px 0 5px;font-size:18px}#acSemiBar .ac-semi-head,#acSemiBar .ac-semi-metrics,#acSemiBar .ac-semi-actions{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}#acSemiBar .ac-semi-head{justify-content:space-between}#acSemiBar .ac-semi-metrics{font-size:13px;font-weight:650;margin:9px 0}#acSemiBar [data-ok=false]{color:var(--bad,#a83132)}#acSemiBar [data-ok=true]{color:var(--good,#176a53)}#acSemiError{border-left:3px solid #b23c3c;padding:7px 12px;margin:8px 0;background:var(--paper,#fff)}#acSemiGraph{display:block;max-height:160px;width:100%;max-width:620px}#acSemiBar details p{margin:3px 0}#acSemiBar [hidden]{display:none!important}';render();ui();drawGraphs();if(location.hash==='#auto-calibration')openDialog();setInterval(()=>{if(semiMounted){drawSemi();}if(!d.hidden){if(!busy&&!connecting&&!sensorConnecting)ui();else{drawProcess();const ss=api()?.autoSession?.();if($('acTopSensor')&&(!ss?.chip||!ss.uid)){$('acTopSensor').textContent='Sensor nicht verbunden';$('acTopSensor').dataset.ready='false'}}}},500)
+ navigator.serial?.addEventListener?.('disconnect',e=>{const port=e.port||e.target;if(port===selectedPort){if(busy){aborted=true;showIssue('Druckregler getrennt. Druck extern sicher entlasten.','Verbindung');$('acTopPressure').textContent='Druckregler getrennt';$('acTopPressure').dataset.ready='false'}else{disconnectController();showIssue('Druckregler getrennt. Gespeicherte Zuordnung bleibt erhalten.','Verbindung')}}});navigator.serial?.addEventListener?.('connect',()=>{if(!$('acDialog').hidden&&!busy&&!semiHeld)setTimeout(()=>void restoreBenchConnections(),750)});tile();new MutationObserver(tile).observe(document.body,{childList:true,subtree:true});style.textContent+='#acSemiBar{position:sticky;top:0;z-index:12;background:var(--paper,#fff);color:var(--ink,#213348);padding:12px 16px;margin-bottom:12px;border:1px solid var(--line,#d5e0ec);border-radius:12px;box-shadow:0 4px 14px #0001}#acSemiBar h3{margin:2px 0 5px;font-size:18px}#acSemiBar .ac-semi-head,#acSemiBar .ac-semi-metrics,#acSemiBar .ac-semi-actions{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}#acSemiBar .ac-semi-head{justify-content:space-between}#acSemiBar .ac-semi-metrics{font-size:13px;font-weight:650;margin:9px 0}#acSemiBar [data-ok=false]{color:var(--bad,#a83132)}#acSemiBar [data-ok=true]{color:var(--good,#176a53)}#acSemiError{border-left:3px solid #b23c3c;padding:7px 12px;margin:8px 0;background:var(--paper,#fff)}#acSemiGraph{display:block;max-height:160px;width:100%;max-width:620px}#acSemiBar details p{margin:3px 0}#acSemiBar [hidden]{display:none!important}';render();ui();drawGraphs();if(location.hash==='#auto-calibration')openDialog();setInterval(()=>{if(semiMounted){drawSemi();}if(!d.hidden){if(!busy&&!connecting&&!sensorConnecting)ui();else{drawProcess();const ss=api()?.autoSession?.();if($('acTopSensor')&&(!ss?.chip||!ss.uid)){$('acTopSensor').textContent='Sensor nicht verbunden';$('acTopSensor').dataset.ready='false'}}}},500)
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
