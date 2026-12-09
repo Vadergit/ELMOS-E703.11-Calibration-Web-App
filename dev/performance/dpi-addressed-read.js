@@ -135,8 +135,8 @@ async function benchmark(d,{rounds=5,abort=()=>false,onProgress=()=>{},report={}
   {id:'current',label:'Aktuell: Druck + In-Limits + Reglerstatus'},
   ...[950,500,250,100,0].map(wait=>({id:'fresh-'+wait,label:'N1 neu wählen · '+wait+' ms',n:1,wait,fresh:true})),
   ...[500,250,100,0].map(wait=>({id:'persistent-'+wait,label:'N1 beibehalten · '+wait+' ms',n:1,wait,fresh:false})),
-  {id:'n0',label:'N0 kombiniert · 100 ms',n:0,wait:100,fresh:false},
-  {id:'n3',label:'N3 Stabilität · 0 ms',n:3,wait:0,fresh:false}
+  {id:'n3',label:'N3 Stabilität · 0 ms',n:3,wait:0,fresh:false},
+  {id:'n0',label:'N0 kombiniert · 100 ms',n:0,wait:100,fresh:false}
  ];
  Object.assign(report,{rounds,profiles:[],startedAt:new Date().toISOString(),notes:['Gültige Antwort ist nicht automatisch eine neue Konversion. EOC (Bit 5) wird separat erfasst.','Bei konstantem Nulldruck kann die Aktualität nicht allein am Zahlenwert nachgewiesen werden.','Kein Druck- oder Steuerbefehl. Keine automatische Übernahme eines Testprofils.']});
  let restoreError=null;
