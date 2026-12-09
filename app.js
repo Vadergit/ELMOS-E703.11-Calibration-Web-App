@@ -10862,7 +10862,8 @@ function createR5RecordVerifier(){
     }
     if(!reusedRam){
     const c=performanceBlankAccess;
-    if(c?.port===port&&c.session===session&&c.uid===priorUid&&blankFirmwareHandoff(c.attempt)){
+    if(c?.port===port&&c.session===session&&c.uid===priorUid&&c.attempt===st.bridgePlcAttempts?.at(-1)&&
+      st.afe===0&&!draft&&!st.nvmDone&&!st.calStaged&&!st.calfit&&!st.calpoints.length&&blankFirmwareHandoff(c.attempt)){
      throw Error('Erstabgleich: bereits bestätigter Firmware-Blank-Start, aber RAM-Schnellstart nicht freigegeben. Kein automatischer Neustart; Verbindungsdiagnose prüfen.');
     }
     logging('Schnellstart nicht möglich: AFE='+h(st.afe??0,2)+'; Kaltstartnachweis='+bridgeColdStartVerified()+'; vorhandener Blank-Start='+!!performanceBlankAccess+'; reguläre Neuinitialisierung nur für fehlenden Startnachweis oder geändertes RAM.');
