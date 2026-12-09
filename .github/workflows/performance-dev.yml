@@ -20,6 +20,7 @@ jobs:
           node --check dev/performance/app.js
           node --check dev/performance/expert.js
           node --check dev/performance/performance-core.js
+          node --check dev/performance/programmer-integrated-perf.js
           node --test dev/performance/tests/performance-core.test.js dev/performance/tests/performance-integration.test.cjs
       - name: Browser demo smoke test
         run: |
@@ -35,8 +36,12 @@ jobs:
             await page.goto('http://127.0.0.1:8765/dev/performance/?demo=1',{waitUntil:'load'});
             await page.waitForFunction(()=>window.ELMOS_PERFORMANCE?.snapshot().uid&&window.ELMOS_GUIDED_API,undefined,{timeout:45000});
             const p=await page.evaluate(()=>window.ELMOS_PERFORMANCE.snapshot());
-            if(p.version!=='0.7.470-perf.8'||!p.commands||errors.length)throw Error(JSON.stringify({p,errors}));
+            if(p.version!=='0.7.470-perf.9'||!p.commands||errors.length)throw Error(JSON.stringify({p,errors}));
             console.log(JSON.stringify(p));
+            const lab=page.locator('#programmerVersion option[value="0.41.10"]');
+            await lab.waitFor({state:'attached',timeout:10000});
+            if(await lab.count()!==1)throw Error('Missing native PLC firmware in actual browser dropdown');
+            console.log('Native PLC v0.41.10 present in actual browser DOM');
             // Verify installer content and actual package independently of external flashing libraries.
             const root='http://127.0.0.1:8765/dev/performance/';
             const installer=await page.request.get(root+'firmware-update.html');
@@ -48,6 +53,11 @@ jobs:
             if(manifest.version!=='0.41.9'||manifest.performance_protocol!=='usb-ram-afe-v1')throw Error('Manifest version/protocol');
             const sums=await (await page.request.get(dir+'SHA256SUMS.txt')).text();
             const {createHash}=await import('node:crypto');
+            const labDir=root+'firmware/releases/esp32-c3/v0.41.10-native-plc-lab/';
+            const labManifest=await (await page.request.get(labDir+'manifest.json')).json();
+            if(labManifest.version!=='0.41.10'||labManifest.native_plc_protocol!=='plcn-lab-v1')throw Error('Lab manifest');
+            const labSums=await (await page.request.get(labDir+'SHA256SUMS.txt')).text();
+            for(const name of ['manifest.json','bootloader.bin','partitions.bin','boot_app0.bin','application.bin']){const r=await page.request.get(labDir+name);if(!r.ok()||!labSums.includes(createHash('sha256').update(await r.body()).digest('hex')+'  '+name))throw Error('Lab SHA256 '+name);}
             for(const name of ['manifest.json','bootloader.bin','partitions.bin','boot_app0.bin','application.bin']){
               const r=await page.request.get(dir+name);
               if(!r.ok())throw Error('Missing '+name);
