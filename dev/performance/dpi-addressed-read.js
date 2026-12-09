@@ -50,12 +50,20 @@ class ReadOnly {
  }
  async pressure(source,fast=false){await this.cmd('D'+source);await this.exchange('N1');let r;const waits=pressureWaits(fast);for(let i=0;i<waits.length;i++){await pause(waits[i]);let raw;try{raw=await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}r={...reading(raw,this.reporting),raw,attempts:i+1};this.io.log?.('pressure-read',{source,attempt:i+1,...r});if(r.valid||r.flags!==4)break}return r}
  async requirePressure(source,fast=false){const r=await this.pressure(source,fast);if(!r.valid)throw Error('Druckmessung ungültig @'+(r.flags===null?'??':r.flags.toString(16).padStart(2,'0')));return r.value}
- async init(max,fullScale){
+ async init(max,fullScale,{probe=null}={}){
   if(!this.identified||!Number.isFinite(max)||max<=0||!Number.isFinite(fullScale)||max>fullScale)throw Error('Prüfplatzgrenze ungültig');
-  this.verified=false;await this.unit();await this.controllerState(0);
-  await this.exchange('R1');const s=await this.controllerState(0);if(!s.startsWith('REM'))throw Error('Remote-Modus nicht bestätigt: '+s);
-  await this.exchange('I0');await this.exchange('@1');await this.unit();
-  const actual=await this.requirePressure(0);if(Math.abs(actual)>0.005)throw Error('Vor Freigabe Anlage extern drucklos machen');
+  this.verified=false;
+  // In automatic mode probe has just checked unit and controller state on
+  // this same serial connection. Do not resend unchanged settings.
+  if(!probe)await this.unit();
+  let s=await this.controllerState(0);
+  if(!probe||!s.startsWith('REM')){await this.exchange('R1');s=await this.controllerState(0);}
+  if(!s.startsWith('REM'))throw Error('Remote-Modus nicht bestätigt: '+s);
+  if(!probe||!s.includes('I0F'))await this.exchange('I0');
+  if(!probe)await this.exchange('@1');
+  await this.unit();s=await this.controllerState(0);
+  if(!s.startsWith('REM')||!s.includes('I0F'))throw Error('Remote-/Reglerkonfiguration nicht bestätigt');
+  const actual=await this.requirePressure(0,!!probe);if(Math.abs(actual)>0.005)throw Error('Vor Freigabe Anlage extern drucklos machen');
   this.max=max;this.verified=true;return {max,status:s,actual};
  }
  async setpoint(p){
