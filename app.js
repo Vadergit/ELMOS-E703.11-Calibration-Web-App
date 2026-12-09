@@ -183,6 +183,41 @@ if(typeof document!=='undefined') (function UI(){
   perfUiAt=Date.now();const p=perf.snapshot(),ms=v=>v===null?'—':v+' ms';
   el.textContent='Verbindung: '+ms(p.connectMs)+' · NVM: '+ms(p.nvmMs)+' · Live: '+ms(p.liveMs)+'\nHost-Befehle: '+p.commands+' · Fehler: '+p.failed+' · RAM-Cache-Treffer: '+p.ramHits+' · RAM-Blöcke: '+p.ramBatches+'\nNVM-Wörter: '+p.nvmWords+' · NVM-Blöcke: '+p.nvmBlocks+' · wiederverwendete Abbilder: '+p.nvmReuse+' · vermiedene NVM-Wörter: '+p.nvmSavedWords+' · AFE-Reihen: '+p.afeBatches;
  }
+ // Explicit read-only native PLC benchmark: never used in calibration or NVM verification.
+ async function nativePlcBenchmark(){
+  if(!st.port||!st.chip||st.port.transport==='ble'||st.iface!=='plc'||st.adapterKind!=='bridge'||!st.programmerConfirmed||!st.plcAddressVerified||!debugTrace.bridgeInfo?.capabilities?.includes('PLC_NATIVE_READ_LAB_V1'))throw Error('Native PLC-Laborfirmware v0.41.10 und eine bestätigte USB-Sensorverbindung erforderlich.');
+  if(newCalibrationBusy||newCalibrationBlocker()||recoveryBlocked()||hasUnresolvedNvmJournal()||st.nvmArmUnsafePort===st.port)throw Error('Sensorvorgang zuerst abschliessen; kein Test gestartet.');
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex,slave=st.plcAddress;
+  const guard=()=>{if(!uid||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.plcAddress!==slave||!st.chip||!st.readerAlive||st.closing||st.sensorLost)throw Error('Sensoridentität oder Verbindung geändert.');};
+  const resume=st.live&&!st.manualLivePause;
+  st.diagRunning=true;stopLive();let success=false;
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});guard();
+   if(await readCalibrationUid()!==uid)throw Error('Physische UID nicht bestätigt.');
+   const results=[];
+   for(const [address,count] of [[4,2],[0x14,2],[0x14,4]]){
+    guard();const t=performance.now(),single=[];
+    for(let i=0;i<count;i++){guard();single.push(await readReg(address+2*i));}
+    const singleMs=performance.now()-t;guard();
+    const start=performance.now(),reply=await exchange('PLCN '+h(address)+' '+count,3500),blockMs=performance.now()-start;guard();
+    const m=reply.match(/^# PLCN START=([0-9A-F]{2}) COUNT=(\d+) DATA=([0-9A-F]{4}(?:,[0-9A-F]{4})*) CRC=([0-9A-F]{2})\r?$/m);
+    if(!m||parseInt(m[1],16)!==address||Number(m[2])!==count)throw Error('Native PLC: Antwortformat ungültig.');
+    const values=m[3].split(',').map(x=>parseInt(x,16)),length=(count-1)<<4,header=length|P.crc4([slave|1,address,length],20);
+    if(values.length!==count||P.crc8PLC([address,header,2,...values.flatMap(v=>[v>>>8,v&255])])!==parseInt(m[4],16))throw Error('Native PLC: Block-CRC8 ungültig.');
+    if(values.some((v,i)=>v!==single[i]))throw Error('Native PLC: Abweichung von unabhängiger Einzelregisterlesung.');
+    results.push({address:h(address),count,singleMs:+singleMs.toFixed(1),blockMs:+blockMs.toFixed(1),values:values.map(v=>h(v,2)),crc8:m[4]});
+   }
+   guard();if(await readCalibrationUid()!==uid)throw Error('Physische UID am Testende geändert.');guard();success=true;
+   const report={uid,session,results};debugAppend('events',{kind:'nativePlcBenchmark',...report});return report;
+  }finally{st.diagRunning=false;if(!success)st.manualLivePause=true;renderStatus();if(success&&resume&&st.port===port&&st.sessionIndex===session&&st.chip&&!st.closing)startLive();}
+ }
+ document.addEventListener('click',async e=>{
+  if(e.target?.id!=='perfNativeTest')return;
+  const button=e.target,status=$('perfNativeResult');button.disabled=true;status.textContent='Lesetest läuft (keine NVM-Änderung).';
+  try{const report=await nativePlcBenchmark();status.textContent=report.results.map(r=>r.count+' Wörter ab 0x'+r.address+': '+r.singleMs+' ms einzeln / '+r.blockMs+' ms nativ · CRC8 und Einzelwerte OK').join('\n');}
+  catch(error){status.textContent='Lesetest nicht bestätigt: '+String(error.message||error);}
+  finally{button.disabled=false;}
+ });
  window.ELMOS_PERFORMANCE=Object.freeze({snapshot:()=>({...perf.snapshot(),uid:st.uid?.hex??null,session:st.sessionIndex,version:document.body.dataset.appVersion})});
  document.addEventListener('click',e=>{if(e.target?.id==='performanceExport')download('ELMOS_PERFORMANCE_'+Date.now()+'.json',JSON.stringify(window.ELMOS_PERFORMANCE.snapshot(),null,2));});
  document.addEventListener('toggle',e=>{if(e.target?.id==='performanceDetails')perfRender(true);},true);
@@ -10677,8 +10712,8 @@ function createR5RecordVerifier(){
    logging('Schnellstart: RAM weicht vom Original-NVM ab; bewährter Sensorneustart erforderlich ('+(Date.now()-started)+' ms).');return null;
   }
   // Reset software calibration state only after confirming physical RAM.
-  resetNvmUserId();erasePoints();st.nvmDone=false;st.programmedSnapshot=null;st.restorePlan=null;st.profilePendingAFE=null;
   if(firstProof&&((ram[R_AFE]&0x0800)===0||(ram[4]&3)!==2))return null;
+  resetNvmUserId();erasePoints();st.nvmDone=false;st.programmedSnapshot=null;st.restorePlan=null;st.profilePendingAFE=null;
   st.afe=ram[R_AFE];st.staged={...decodeSafeAFE(st.afe)};st.filterWords=filterRegisters.map(a=>ram[a]);st.afe0=ram[0x1A];st.boot=Object.fromEntries(LOCKED.map(a=>[a,ram[a]]));
   renderFilterProfile();gainSummary();
   logging('Schnellstart: bestehender Kaltstartnachweis, UID, CRC8/CRC16 und RAM bestätigt; kein Sensorneustart ('+(Date.now()-started)+' ms).');
