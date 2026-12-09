@@ -8590,6 +8590,7 @@ if(typeof document!=='undefined') (function UI(){
     const adc=P.sign16(await readReg(0x2A)),dsp=P.sign16(await readReg(0x30)),status=await readReg(0x32);
     if(st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor gewechselt');
     let dspT=null;try{dspT=P.sign16(await readReg(0x2E))}catch(_){}
+    if(autoRunLease&&window.ELMOS_GUIDED?.isAutoPresentation?.())updateADC({s:adc,t:null,tc:null},'usb');
     return {at:new Date().toISOString(),adc,dsp,dspT,status,afe:{...st.staged}};
    }finally{if(resume&&st.chip&&!st.closing)startLive()}
   },
