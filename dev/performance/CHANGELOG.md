@@ -1,3 +1,7 @@
+## v0.7.470-perf.20 – 2026-12-09
+
+- Automatische DPI-520-RS232-Diagnose mit Baud-/Parity-/Handshake-Matrix, N5/CR, ASCII-Prüfsummen, adressierter Geräteabfrage, Rohbytes, Timings und JSON-Export. Nur drucklos und physisch getrennte Versorgung. Keine Drucksteuerung im Diagnoselauf.
+
 ## v0.7.470-perf.19 – 2026-12-09
 
 - DPI 520: RS232-Einstellungen und Logger immer sichtbar; TX/RX-Hex, unvollständige Antworten und Modem-Signale protokollieren. Alternative getrennte N5/CR-Abfrage auswählbar. Keine Druckvorgabe bei Diagnose.

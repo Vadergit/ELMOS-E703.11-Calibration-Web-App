@@ -6,7 +6,7 @@ const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
 let io=null,driver=null,busy=false,live=false,timer=null,identified=false,armed=false,mayPressure=false,fullScale=null,limit=null,events=[],last=null,fault=false;
 const snapshot=()=>({device:'DPI 520',version:3,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
-if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io,snapshot});
+if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io||!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy(),snapshot});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('Stop')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 function log(type,data){if(type==='rx-bytes'||type==='tx'){data={text:data,hex:Array.from(data,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(' ')}}events.push({at:new Date().toISOString(),type,data});if(events.length>4000)events.shift();const out=$('Log');if(out){out.value=events.slice(-200).map(e=>e.at+' '+e.type+' '+JSON.stringify(e.data)).join('\n');out.scrollTop=out.scrollHeight}}
 function status(s,error=false){$('Status').textContent=s;$('Status').className=error?'callout error':'callout';log(error?'error':'info',s)}
@@ -45,7 +45,7 @@ async function readAll(){
  log('sample',last);
 }
 async function connect(){
- if(B.otherBusy('manual'))throw Error('Zuerst andere automatische Vorgänge abschliessen');
+ if(window.ELMOS_DPI_DIAGNOSTIC?.isBusy()||B.otherBusy('manual'))throw Error('Zuerst andere automatische Vorgänge abschliessen');
  if(!navigator.serial||!window.isSecureContext)throw Error('Web Serial benötigt Chrome/Edge über HTTPS');
  if(!P()||!window.ELMOS_AUTO_CAL)throw Error('Drucktransport nicht geladen');
  const port=await navigator.serial.requestPort();window.ELMOS_AUTO_CAL.reservePressurePort(port);
