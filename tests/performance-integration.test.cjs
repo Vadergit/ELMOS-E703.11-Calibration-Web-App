@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const app=read('app.js'),html=read('index.html'),fw=read('firmware/esp32c3_performance_v0419/esp32c3_performance_v0419.ino');
-test('performance module loads before app and correct version is selected',()=>{assert.match(html,/data-app-version="0\.7\.470-perf\.13"/);assert.ok(html.indexOf('performance-core.js')<html.indexOf('app.js?v=0.7.470-perf.13'));});
+test('performance module loads before app and correct version is selected',()=>{assert.match(html,/data-app-version="0\.7\.470-perf\.14"/);assert.ok(html.indexOf('performance-core.js')<html.indexOf('app.js?v=0.7.470-perf.14'));});
 test('cache is limited to display and manual refresh uses live reads',()=>{assert.match(app,/displayOnly&&read===readReg/);assert.match(app,/perf\.generation\(\)!==epoch/);assert.match(app,/readBridgeCalculationRam\(true\)/);assert.match(read('expert.js'),/readOverviewRam\(true,true\)/);assert.match(app,/perf\.invalidate\(\);cancelIdleProfile\(\);st\.reinitRunning/);});
 test('USB fast paths have separate advertised capabilities and do not change program readback',()=>{assert.match(app,/perfUsbFeature\('RAM_READ_BATCH_USB_V1'/);assert.match(app,/perfUsbFeature\('AFE_SAMPLE_SERIES_USB_V1'/);assert.match(fw,/RAM_READ_BATCH_USB_V1/);assert.match(fw,/AFE_SAMPLE_SERIES_USB_V1/);assert.match(fw,/nvmReadTransportCurrent\(peer\)\|\|nvmArmed/);assert.match(app,/const readOriginal=\(\)=>readProgramNvmImage/);assert.match(app,/originalRead\.some\(\(v,i\)=>v!==initial\[i\]\)/);});
 test('NVM cache reuse has nine physical checks and subsequent full RAM comparison',()=>{assert.match(app,/for\(const i of \[0,1,15,16,17,18,19,20,63\]\)/);assert.match(app,/if\(!freshCalibrationRamMatches\(words,ram,pairs/);assert.match(app,/NVM DISARM/);assert.match(app,/CAL\.crc16\(words\)/);});
@@ -55,4 +55,46 @@ test('blank handoff skips diagnostic roundtrip but requires real CRC register an
  assert.match(prepare,/st\.afe===0&&!draft&&!st\.nvmDone&&!st\.calStaged&&!st\.calfit&&!st\.calpoints\.length&&blankFirmwareHandoff\(c\.attempt\)/);
  assert.match(prepare,/Kein automatischer Neustart; Verbindungsdiagnose prüfen/);
  assert.match(prepare,/await reinitializeSensor\(\{newCalibrationStart:path\}\)/);
+});
+
+test('series ID is opt-in, preserves existing IDs, reserves until verified boot and never wraps',()=>{
+ const start=app.indexOf(' function seriesIdState('),end=app.indexOf(' function resetNvmUserId(',start);
+ const storage=new Map(),api=new Function('lsGet','lsSet','logging',app.slice(start,end)+';return {seriesIdState,saveSeriesIdState,proposedSeriesId,reserveSeriesId,releaseSeriesId,completeSeriesId}')(
+  k=>storage.get(k), (k,v)=>storage.set(k,v),()=>{});
+ const uid='0020018A9778',other='002000FDBF96',image=Array(64).fill(0);image[30]=8;
+ assert.equal(api.proposedSeriesId(api.seriesIdState(),0,uid),undefined);
+ api.saveSeriesIdState({enabled:true,next:8,pending:null});
+ assert.equal(api.proposedSeriesId(api.seriesIdState(),0,uid),8);
+ assert.equal(api.proposedSeriesId(api.seriesIdState(),23,uid),23);
+ assert.equal(api.reserveSeriesId(uid,9),false);
+ assert.equal(api.reserveSeriesId(uid,8),true);
+ assert.equal(api.reserveSeriesId(uid,8),false);
+ assert.equal(api.proposedSeriesId(api.seriesIdState(),0,other),undefined);
+ assert.equal(api.completeSeriesId({id:other,calibration:true,words:image}),false);
+ assert.equal(api.completeSeriesId({id:uid,calibration:false,words:image}),false);
+ assert.equal(api.seriesIdState().next,8);
+ api.releaseSeriesId(uid);assert.equal(api.seriesIdState().pending,null);
+ assert.equal(api.reserveSeriesId(uid,8),true);
+ assert.equal(api.completeSeriesId({id:uid,calibration:true,words:image}),true);
+ assert.equal(api.seriesIdState().next,9);
+ assert.equal(api.completeSeriesId({id:uid,calibration:true,words:image}),false);
+ api.saveSeriesIdState({enabled:true,next:65535,pending:null});
+ image[30]=65535;api.reserveSeriesId(uid,65535);
+ assert.equal(api.completeSeriesId({id:uid,calibration:true,words:image}),true);
+ assert.equal(api.seriesIdState().next,65536);
+ assert.equal(api.proposedSeriesId(api.seriesIdState(),0,other),undefined);
+});
+test('serial counter changes only after final boot proof, not after an unsuccessful write',()=>{
+ const program=app.slice(app.indexOf(' async function nvmProgramOperation('),app.indexOf(' async function postBootCheck('));
+ assert.ok(program.indexOf('reserveSeriesId(id,modified[30])')<program.indexOf('const armCommand='));
+ assert.match(program,/if\(!tempOnly&&!restoring&&!outputOnly&&!alarmOnly\)seriesIdReserved=reserveSeriesId/);
+ assert.match(program,/if\(seriesIdReserved&&!chipProgrammingStarted\)/);
+ assert.doesNotMatch(program,/completeSeriesId\(expected\)/);
+ const boot=app.slice(app.indexOf(' async function postBootCheckOperation('),app.indexOf(' function syncPointNames('));
+ assert.ok(boot.indexOf('st.postBootProof={port:st.port,session:st.sessionIndex,uid:expected.id}')<boot.indexOf('completeSeriesId(expected)'));
+ assert.match(html,/id="seriesIdEnabled"/);assert.match(html,/id="seriesIdNext"/);
+ const guided=read('guided.js');
+ assert.match(guided,/moveId\('seriesIdControls','gwSeriesIdHost'\)/);
+ assert.match(guided,/saveCompletedSensorPreset\(\$\('gwCompletedPresetName'\).value,plan\)/);
+ assert.match(app,/entries\.some\(p=>p.label===name\)/);
 });
