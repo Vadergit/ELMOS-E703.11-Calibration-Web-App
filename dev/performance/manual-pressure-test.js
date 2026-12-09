@@ -169,10 +169,10 @@ async function connect(reuse=null){
    await candidate.open({addressedStartup:true});
    try{log('modem-signals',await port.getSignals())}catch(e){log('modem-signals-unavailable',e.message)}
    driver=new window.ELMOS_DPI_ADDRESSED.ReadOnly(io);
-   const id=await driver.identify();fullScale=P().gaugeRange(id);
+   const id=await driver.identify();if(reuse?.identity&&String(id).trim()!==String(reuse.identity).trim())throw Error('Gespeicherte DPI-Identität nicht bestätigt. Gerät manuell wählen.');fullScale=P().gaugeRange(id);
    shown('Identity',id+' · Adresse '+driver.address);shown('Range',limitText(fullScale));identified=true;
    const unit=await driver.notation(4);driver.reporting=/^@1/.test(unit);shown('Unit',unit);deviceIsBar=/U\s*bar\s*$/i.test(unit);updatePressureUnits();
-   await readAll();live=true;window.ELMOS_AUTO_CAL.rememberDpi(port,settings());log('connect-success',{attempt,address:driver.address});return;
+   await readAll();live=true;window.ELMOS_AUTO_CAL.rememberDpi(port,settings(),id);log('connect-success',{attempt,address:driver.address});return;
   }catch(e){
    lastError=e;identified=false;log('connect-attempt-error',{attempt,message:e.message,name:e.name,partial:io.buffer,queue:io.queue});
    if(driver?.cleanup&&!io.readError)try{await driver.cleanup()}catch(clean){log('address-cleanup-error',clean.message)}
@@ -318,7 +318,17 @@ function openPage(){
  $('Root').hidden=false;document.body.classList.add('mdpi-page-active');
  history.replaceState(history.state,'',location.pathname+location.search+'#dpi520');
  document.title='DPI 520 – Druckregler';window.scrollTo(0,0);ui();
- const saved=window.ELMOS_AUTO_CAL?.rememberedDpi();if(saved&&!io&&!busy&&!B.otherBusy('manual')){const cfg=saved.settings;$('Mode').value='addressed';for(const [id,key] of Object.entries({Baud:'baudRate',Bits:'dataBits',Parity:'parity',StopBits:'stopBits',Flow:'flowControl'}))$(id).value=String(cfg[key]);run(()=>connect(saved))}
+ void restoreKnownDpi();
+}
+async function restoreKnownDpi(){
+ if(io||busy||$('Root').hidden||B.otherBusy('manual'))return;
+ try{
+  const saved=await window.ELMOS_AUTO_CAL?.restoreDpi?.();
+  if(!saved||io||busy||$('Root').hidden||B.otherBusy('manual'))return;
+  const cfg=saved.settings;$('Mode').value='addressed';
+  for(const [id,key] of Object.entries({Baud:'baudRate',Bits:'dataBits',Parity:'parity',StopBits:'stopBits',Flow:'flowControl'}))if(cfg[key]!=null)$(id).value=String(cfg[key]);
+  await run(()=>connect(saved));
+ }catch(e){status('Automatische DPI-Verbindung: '+e.message,true);}
 }
 async function parkForNavigation(){
  if(!io){hidePage();return}
