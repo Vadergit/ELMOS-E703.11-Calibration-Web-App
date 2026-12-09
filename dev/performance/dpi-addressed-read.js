@@ -16,12 +16,12 @@ class ReadOnly {
  }
  async cmd(cmd){if(!this.identified||!['D0','D1'].includes(cmd))throw Error('Nur lesende Anzeigewahl erlaubt');return this.exchange(cmd)}
  async notation(n){if(!this.identified||![1,2,3,4].includes(n))throw Error('Nur lesende Notation erlaubt');await this.exchange('N'+n);await pause(n===1?800:150);try{return await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}}
- async stability(){
+ async stability(fast=false){
   if(!this.identified)throw Error('DPI nicht identifiziert');
   await this.exchange('N3');
   let raw;
   for(let i=0;i<4;i++){
-   await pause(i===0?300:300);
+   await pause((fast?[80,220,300,600]:[300,300,300,300])[i]);
    try{raw=await this.exchange('#T'+this.address,'frame')}
    finally{if(!this.io.readError)await this.exchange('#(UNT)')}
    const m=raw.trim().match(/^([01])(?:@([0-9A-F]{2}))?$/i);
@@ -33,7 +33,7 @@ class ReadOnly {
  }
  async unit(){const s=await this.notation(4);this.reporting=/^@1/.test(s);if(!this.reporting||!/U\s*bar\s*$/i.test(s))throw Error('DPI: bar und Fehlerausgabe @1 nicht bestätigt: '+s);return s}
  async controllerState(expected){const s=await this.notation(2);if(!/^(LOC|REM)R[01]S[0-3]D[0-2]C[01]I[0-7]F\d{2}$/i.test(s))throw Error('Reglerstatus nicht eindeutig: '+s);if(expected!==undefined&&!s.includes('C'+expected+'I'))throw Error('Reglerzustand nicht bestätigt: '+s);return s}
- async pressure(source){await this.cmd('D'+source);await this.exchange('N1');let r;for(let i=0;i<4;i++){await pause(i===0?800:300);let raw;try{raw=await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}r={...reading(raw,this.reporting),raw,attempts:i+1};this.io.log?.('pressure-read',{source,attempt:i+1,...r});if(r.valid||r.flags!==4)break}return r}
+ async pressure(source,fast=false){await this.cmd('D'+source);await this.exchange('N1');let r;for(let i=0;i<4;i++){await pause((fast?[80,220,500,1000]:[800,300,300,300])[i]);let raw;try{raw=await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}r={...reading(raw,this.reporting),raw,attempts:i+1};this.io.log?.('pressure-read',{source,attempt:i+1,...r});if(r.valid||r.flags!==4)break}return r}
  async requirePressure(source){const r=await this.pressure(source);if(!r.valid)throw Error('Druckmessung ungültig @'+(r.flags===null?'??':r.flags.toString(16).padStart(2,'0')));return r.value}
  async init(max,fullScale){
   if(!this.identified||!Number.isFinite(max)||max<=0||!Number.isFinite(fullScale)||max>fullScale)throw Error('Prüfplatzgrenze ungültig');
@@ -53,18 +53,18 @@ class ReadOnly {
  }
  async control(p){if(!(p>0))throw Error('Für 0 bar bitte VENTEN verwenden');await this.setpoint(p);await this.exchange('C1');return this.controllerState(1)}
  async stop(){if(!this.identified)throw Error('DPI nicht identifiziert');await this.exchange('C0');return this.controllerState(0)}
- async vent(){
+ async vent({onProgress=()=>{},shouldStop=()=>false}={}){
   if(!this.verified)throw Error('Venten nicht freigegeben; extern entlasten');
   await this.unit();const state=await this.controllerState();if(!state.startsWith('REM'))throw Error('Remote-Modus fehlt');
-  let zero=false,off=false,bar=null;
+  let zero=false,off=false,bar=null,interrupted=false;
   try{
    await this.exchange('P=0.000');const got=await this.requirePressure(1);await this.cmd('D0');if(Math.abs(got)>0.0005)throw Error('Null-Sollwert nicht bestätigt');
-   if(state.includes('C0I')){bar=await this.requirePressure(0);if(Math.abs(bar)<=0.005){zero=true;return {bar,zeroReached:true,ventComplete:false}}await this.exchange('C1');await this.controllerState(1)}
+   if(shouldStop()){interrupted=true;return {interrupted:true,zeroReached:false,ventComplete:false}}if(state.includes('C0I')){bar=await this.requirePressure(0);onProgress(bar);if(shouldStop()){interrupted=true;return {interrupted:true,zeroReached:false,ventComplete:false}}if(Math.abs(bar)<=0.005){zero=true;return {bar,zeroReached:true,ventComplete:false}}await this.exchange('C1');await this.controllerState(1)}
    const end=Date.now()+25000;
-   while(Date.now()<end){bar=await this.requirePressure(0);if(Math.abs(bar)<=0.005){zero=true;break}if(bar>this.max+0.005||bar< -0.005)throw Error('Druck ausserhalb Freigabe');await pause(200)}
-   if(!zero)throw Error('Venten: Nulldruck nicht erreicht; extern entlasten');
+   while(Date.now()<end){if(shouldStop()){interrupted=true;break}bar=await this.requirePressure(0);onProgress(bar);if(shouldStop()){interrupted=true;break}if(Math.abs(bar)<=0.005){zero=true;break}if(bar>this.max+0.005||bar< -0.005)throw Error('Druck ausserhalb Freigabe');await pause(200)}
+   if(!zero&&!interrupted)throw Error('Venten: Nulldruck nicht erreicht; extern entlasten');
   }finally{if(!this.io.readError){await this.stop();off=true}if(!off)throw Error('Regler-Aus nicht bestätigt; extern abschalten und entlasten')}
-  return {bar,zeroReached:zero,controllerOff:off,ventComplete:false};
+  return {bar,zeroReached:zero,controllerOff:off,ventComplete:false,interrupted};
  }
  async cleanup(){if(this.address===null||this.io.readError)return;await this.exchange('#(UNT)');await this.exchange('#(UNL)')}
 }

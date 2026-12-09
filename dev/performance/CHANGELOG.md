@@ -1,3 +1,7 @@
+## v0.7.470-perf.30 – 2026-12-09
+
+- DPI 520: schnelle Live-Abfrage (80 ms Startwartezeit und adaptive Wiederholungen, unveränderte Gesamtwartezeit), 80 ms statt 1200 ms Intervallpause, Ist-/Soll-Anzeige direkt nach Einzelabfrage. Logger nur sichtbar und maximal 4x/s aktualisieren. Bedienbefehle während Polling vormerken, STOP bevorzugen und an sicheren Abfragegrenzen ausführen, vorgemerkte Befehle nach Fehler verwerfen (STOP bei intakter Verbindung ausgenommen). Venten zeigt Zwischenwerte und kann per STOP unterbrochen werden. Vorprüfung, Sollwert-Rücklesung und Druckgrenzen unverändert. Hardwaretest ausstehend.
+
 ## v0.7.470-perf.29 – 2026-12-09
 
 - DPI 520: N3 In-Limits bei @04 erneut abfragen (max. vier Versuche, ohne erneute N3-Auswahl). Gültiges 0 (nicht stabil) bleibt von ungültiger Antwort getrennt. Bei gescheiterter Vorprüfung wegen In-Limits bleiben zuletzt gültige Druckwerte als historische Messwerte sichtbar. Druckfreigabe und Grenzprüfungen unverändert.
