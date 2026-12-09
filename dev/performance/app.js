@@ -5794,6 +5794,7 @@ function createR5RecordVerifier(){
   if(usbConnectBusy)throw Error('USB-Verbindungsaufbau läuft bereits.');
   if(!uiReady)throw Error('Softwareinitialisierung nicht abgeschlossen. Seite vollständig neu laden.');
   if(st.port)throw Error('Es ist bereits ein Port offen');
+  if(!demoEnabled&&window.ELMOS_AUTO_CAL?.isPressurePort?.(port))throw Error('Dieser USB-Port ist dem Druckregler zugeordnet. Bitte Sensor-Programmer auswählen.');
   if(!demoEnabled){
    const resolved=port.transport==='ble'?{adapter:'bridge',family:'esp'}:resolveProgrammer(port?.getInfo?.()||{},st.adapterAuto&&!owLabBusy,$('adapterType').value);
    if(resolved.adapter==='bridge'&&$('iface').value==='spi')throw Error('DIY-Programmer unterstützt kein SPI. Bitte 1-Wire oder I²C wählen.');
@@ -11113,6 +11114,7 @@ function createR5RecordVerifier(){
    try{port=await navigator.serial.requestPort()}
    catch(error){if(error?.name==='NotFoundError')throw Error('USB-Portauswahl abgebrochen.');throw error}
   }
+  if(window.ELMOS_AUTO_CAL?.isPressurePort?.(port))throw Error('DPI-/Druckregler-Port gewählt. Bitte Sensor-Programmer auswählen.');
   const archive=window.ELMOS_ARCHIVE;
   if(archive?.active){
    if(st.nvmDone&&st.chip&&['calibration','output'].includes(archive.current?.type)&&archive.current?.chipUID===st.uid?.hex)

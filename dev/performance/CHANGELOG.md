@@ -1,3 +1,7 @@
+## v0.7.470-perf.39 – 2026-12-09
+
+- Autoabgleich: Sensor-Programmer direkt auf der Arbeitsseite verbinden (USB/BLE, Adapterwahl, 1-Wire/I²C). Bestehende connectGuided-Routine, Schutz gegen reservierten Druckregler-Port vor Sensorbefehlen, automatische Statusaktualisierung ohne Hardwareabfrage. Startblocker als Klartext, reale bereite Sensorsession erforderlich. 1-bar-Preset und Druck-/NVM-Schutz unverändert. Hardwaretest offen.
+
 ## v0.7.470-perf.38 – 2026-12-09
 
 - Autoabgleich: DPI 520 auch bei C1 lesend erkennen, Ist-Druck und Reglerzustand vor Start anzeigen. Expliziter STOP und Statusprüfung auf derselben Seite; keine automatische Druckvorgabe beim Verbinden. Start nur bei bestätigtem C0 und Druck innerhalb des Nullfensters, erneute Initialisierungsprüfung bleibt bestehen. Version auf Arbeitsseite sichtbar. Hardwaretest offen.
