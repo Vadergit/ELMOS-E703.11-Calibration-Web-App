@@ -263,7 +263,7 @@ function addressedMode(){return $('acDevice').value==='dpi'&&$('acProtocol').val
 function makeDriver(io,device,term,addressed){if(device==='pace')return new (P().Pace)(io,term==='cr'?'\r':term==='crlf'?'\r\n':'\n');if(addressed){if(!window.ELMOS_DPI_AUTO||!window.ELMOS_DPI_ADDRESSED)throw Error('DPI Addressed Treiber fehlt');return new window.ELMOS_DPI_AUTO(io,window.ELMOS_DPI_ADDRESSED.ReadOnly,P())}return new (P().Dpi)(io)}
 function disconnectController(){selectedPort=null;selectedProfile=null;controllerInfo=null;$('acConnection').textContent='Nicht verbunden';$('acLive').textContent='— bar';ui()}
 function showController(info){
- controllerInfo=info;
+ controllerInfo=info;if(issue?.source==='Druckreglerverbindung'||issue?.source==='Druckreglerstatus'||(issue?.source==='Verbindung'&&!busy&&!record?.ventError)){issue=null;drawIssue()}
  const on=info.state.includes('C1I');
  $('acLive').textContent=fmt(info.bar,3)+' bar';
  $('acConnection').textContent='Erkannt: '+info.id+' · Regler '+(on?'ein':'aus');
@@ -307,7 +307,7 @@ async function selectController(reuse=null){
 async function prepareController(stop=false){
  if(busy||connecting||sensorConnecting||!selectedPort||!addressedMode()||window.ELMOS_BETA.otherBusy('cal'))return;
  connecting=true;ui();
- try{showController(await inspectController(selectedPort,{stop}))}
+ try{const info=await inspectController(selectedPort,{stop});const known=window.ELMOS_AUTO_CAL?.rememberedDpi?.();if(known?.port===selectedPort&&known.identity&&String(info.id).trim()!==String(known.identity).trim())throw Error('DPI-Identität geändert; Gerät manuell auswählen.');showController(info)}
  catch(e){controllerInfo=null;$('acLive').textContent='— bar';status('DPI Status nicht bestätigt: '+e.message+' · Druck extern prüfen.');showIssue(e.message,'Druckreglerstatus')}
  finally{connecting=false;ui()}
 }
@@ -424,7 +424,7 @@ async function restoreBenchConnections(){
   }else if(addressedMode()&&!selectedPort){$('acConnection').textContent='Kein eindeutig zugeordneter DPI-Port · einmal manuell verbinden';}
   if($('acDialog').hidden||busy||semiHeld)return;
   const ss=api()?.autoSession?.(),state=api()?.state?.();
-  if(ss?.chip&&ss.uid&&state?.usbReady){$('acSensorMessage').textContent='Bestehende Sensorverbindung übernommen';return;}
+  if(ss?.chip&&ss.uid&&state?.usbReady){$('acSensorMessage').textContent='Bestehende Sensorverbindung übernommen';if(issue?.source==='Sensorverbindung'){issue=null;drawIssue()}return;}
   if(selectedPort&&addressedMode()&&!controllerReady(controllerInfo,preparationTolerance()))return;
   // No picker or guessed COM port. Use only the confirmed shared sensor role.
   sensorConnecting=true;ui();$('acSensorMessage').textContent='Bekannten Programmer automatisch verbinden …';
