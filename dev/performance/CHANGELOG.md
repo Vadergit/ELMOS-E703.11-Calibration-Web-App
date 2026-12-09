@@ -1,3 +1,7 @@
+## v0.7.470-perf.37 – 2026-12-09
+
+- Automatischer Sensorabgleich: eigene Arbeitsseite statt Dialog, Sensor-/Druckreglerstatus, Fortschritt, Profil und Protokoll. 1-bar-Testpreset (0–1 bar rel., 25 °C Referenz, 12 Samples, 5 Nachmesspunkte, ±0.5 % FS, Druckfenster ±0.2 % FS, RAM-only, Ausgang unverändert). DPI 520 Addressed 9600 8O1 als Standard; gemeinsamer Treiber mit Sollwert-Rücklesung, Status und begrenzter VENT-Sequenz. Bestehende AFE/DSP/NVM-Logik unverändert; Hardwaretest offen.
+
 ## v0.7.470-perf.36 – 2026-12-09
 
 - DPI 520: engere adaptive @04-Abfragen (8 Druck-/6 In-Limits-Versuche bei gleichem aufsummiertem Wartebudget). Aktive Sollwertänderung nutzt schnelle, weiterhin vollständige Vorprüfung und Rücklesung; unmittelbare Auftrags-, Sende-, Rücklese- und Statusanzeige. Vollständige schnelle Nachprüfung statt konservativer langsamer Nachprüfung. Klick-zu-Senden/Rücklesung/Bestätigung im JSON. Druckgrenzen, Prüfsummen, Reglerstatus und STOP unverändert; keine Änderung an Geräteparametern. Hardwaremessung offen.

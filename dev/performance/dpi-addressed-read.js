@@ -86,15 +86,16 @@ class ReadOnly {
   return {target:got,state:confirmed};
  }
  async stop(){if(!this.identified)throw Error('DPI nicht identifiziert');await this.exchange('C0');return this.controllerState(0)}
- async vent({onProgress=()=>{},shouldStop=()=>false}={}){
+ async vent({onProgress=()=>{},shouldStop=()=>false,zeroTolerance=0.005,timeoutMs=25000}={}){
+  if(!Number.isFinite(zeroTolerance)||zeroTolerance<=0||zeroTolerance>0.005||!Number.isFinite(timeoutMs)||timeoutMs<=0||timeoutMs>25000)throw Error('Ungültiges Vent-Fenster');
   if(!this.verified)throw Error('Venten nicht freigegeben; extern entlasten');
   await this.unit();const state=await this.controllerState();if(!state.startsWith('REM'))throw Error('Remote-Modus fehlt');
   let zero=false,off=false,bar=null,interrupted=false;
   try{
    await this.exchange('P=0.000');const got=await this.requirePressure(1);await this.cmd('D0');if(Math.abs(got)>0.0005)throw Error('Null-Sollwert nicht bestätigt');
-   if(shouldStop()){interrupted=true;return {interrupted:true,zeroReached:false,ventComplete:false}}if(state.includes('C0I')){bar=await this.requirePressure(0);onProgress(bar);if(shouldStop()){interrupted=true;return {interrupted:true,zeroReached:false,ventComplete:false}}if(Math.abs(bar)<=0.005){zero=true;return {bar,zeroReached:true,ventComplete:false}}await this.exchange('C1');await this.controllerState(1)}
-   const end=Date.now()+25000;
-   while(Date.now()<end){if(shouldStop()){interrupted=true;break}bar=await this.requirePressure(0);onProgress(bar);if(shouldStop()){interrupted=true;break}if(Math.abs(bar)<=0.005){zero=true;break}if(bar>this.max+0.005||bar< -0.005)throw Error('Druck ausserhalb Freigabe');await pause(200)}
+   if(shouldStop()){interrupted=true;return {interrupted:true,zeroReached:false,ventComplete:false}}if(state.includes('C0I')){bar=await this.requirePressure(0);onProgress(bar);if(shouldStop()){interrupted=true;return {interrupted:true,zeroReached:false,ventComplete:false}}if(Math.abs(bar)<=zeroTolerance){zero=true;return {bar,zeroReached:true,ventComplete:false}}await this.exchange('C1');await this.controllerState(1)}
+   const end=Date.now()+timeoutMs;
+   while(Date.now()<end){if(shouldStop()){interrupted=true;break}bar=await this.requirePressure(0);onProgress(bar);if(shouldStop()){interrupted=true;break}if(Math.abs(bar)<=zeroTolerance){zero=true;break}if(bar>this.max+0.005||bar< -0.005)throw Error('Druck ausserhalb Freigabe');await pause(200)}
    if(!zero&&!interrupted)throw Error('Venten: Nulldruck nicht erreicht; extern entlasten');
   }finally{if(!this.io.readError){await this.stop();off=true}if(!off)throw Error('Regler-Aus nicht bestätigt; extern abschalten und entlasten')}
   return {bar,zeroReached:zero,controllerOff:off,ventComplete:false,interrupted};

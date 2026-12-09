@@ -17,7 +17,6 @@ function choose(axis){if(!window.ELMOS_BETA.task(task,axis))return;dialog.close(
 const installedDialogs=new WeakSet();
 const dialogSpecs=[
  ['autoTaskChooser','autoTaskClose',true],
- ['acDialog','acClose',true,()=>window.ELMOS_AUTO_RUN?.snapshot?.()],
  ['atDialog','atClose',true,()=>window.ELMOS_AUTO_TEST?.snapshot?.()],
  ['clDialog','clClose',true,()=>window.ELMOS_CLIMATE?.snapshot?.()],
  // Stable lab dialog remains untouched.
