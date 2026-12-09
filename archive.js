@@ -1063,12 +1063,15 @@ const ELMOS_ARCHIVE=(()=>{
   const live=bridge()?.digitalRange?.();
   return ['ram','profile'].includes(live?.kind)&&physicalRangeMatches(cfg,live);
  }
+ function characterizationMode(){return $('arPurpose')?.value==='characterization'}
  function addPressureUI(){
   const group=$('arPressurePathLabel').closest('.ar-grid');
   const range=el('div',null,'ar-grid');
   range.innerHTML='<label>Kalibrierter Druckbereich von<input id="arCalMin" type="number" step="any" value="0"></label>'+
    '<label>Kalibrierter Druckbereich bis<input id="arCalMax" type="number" step="any" value="10"></label>';
   group.before(range);
+  const purpose=el('div',null,'ar-wizard-card');purpose.style.margin='0 0 12px';purpose.innerHTML='<label>Messaufgabe<select id="arPurpose"><option value="verification">Nachmessung / Prüfung</option><option value="characterization">Charakterisierung (Roh-ADC)</option></select></label><p id="arPurposeHint" class="ar-inline-tip"></p><label id="arRawLimitLabel" hidden>Max. ADC-Schwankung pro Punkt (Digits)<input id="arRawLimit" type="number" min="1" step="1" value="30"></label>'; $('arMode').closest('label').before(purpose);
+  const syncPurpose=()=>{const raw=characterizationMode();$('arRawLimitLabel').hidden=!raw;$('arEnableTolerance').disabled=raw;if(raw)$('arEnableTolerance').checked=false;$('arEnableTolerance').dispatchEvent(new Event('change'));text('arPurposeHint',raw?'Unabgeglichene oder abgeglichene Sensoren · ADC_S / ADC_T erfassen, keine Toleranzbewertung.':'Ausgang prüfen, Toleranz optional. Rohdaten werden ebenfalls gespeichert.');text('arStart',raw?'Charakterisierung starten':'Nachmessung starten');range.querySelectorAll('label').forEach((l,i)=>{if(i<2)l.firstChild.textContent=(raw?'Produkt-Messbereich ':'Kalibrierter Druckbereich ')+(i===0?'von':'bis')});modeUI();preview()};$('arPurpose').addEventListener('change',syncPurpose);
   const unit=$('arPressureUnit'),label=unit.closest('label');
   label.firstChild.textContent='Druckeinheit';
   unit.querySelector('option[value="%"]')?.remove();
@@ -1120,6 +1123,7 @@ const ELMOS_ARCHIVE=(()=>{
   optional.replaceWith(fixed);
  }
  function scaleHint(){
+  if(characterizationMode()){text('arDigitalRangeHint','Produkt-Messspanne für % FS angeben. Kein bestehender Abgleich erforderlich. AFE und Temperaturquelle müssen bereits messbereit sein.');return;}
   try{
    const c=calRange();
    const ok=sensorRangeMatches({calibrationMin:c.min,calibrationMax:c.max,pressureUnit:c.unit,pressureSpan:c.span});
@@ -1169,13 +1173,13 @@ const ELMOS_ARCHIVE=(()=>{
  }
  function modeUI(){
   const mode=$('arMode').value;
-  const hasPressure=mode!=='temperature';
-  $('arPressurePathLabel').hidden=!hasPressure;
+  const hasPressure=mode!=='temperature'||characterizationMode();
+  $('arPressurePathLabel').hidden=mode==='temperature';
   $('arTempPathLabel').hidden=mode==='pressure';
   $('arFixedPressureLabel').hidden=mode!=='temperature';
   $('arFixedTempLabel').hidden=mode!=='pressure';
   $('arPressureReferenceSettings').hidden=!hasPressure;
-  $('arPressurePath').disabled=!hasPressure;
+  $('arPressurePath').disabled=mode==='temperature';
   $('arTempPath').disabled=mode==='pressure';
   $('arFixedPressure').disabled=mode!=='temperature';
   $('arFixedTemp').disabled=mode!=='pressure';
@@ -1191,7 +1195,7 @@ const ELMOS_ARCHIVE=(()=>{
  function effectivePressure(reference,mode){
   const sensorType=$('arSensorType')?.value||'gauge',referenceKind=$('arReferenceKind')?.value||'gauge';
   const pressureUnit=$('arPressureUnit')?.value||'bar';
-  const needAmbient=mode!=='temperature'&&sensorType!==referenceKind;
+  const needAmbient=(mode!=='temperature'||characterizationMode())&&sensorType!==referenceKind;
   const ambient=Number($('arAmbientPressure')?.value);
   if(needAmbient&&(!Number.isFinite(ambient)||ambient<=0||pressureUnit==='%'))throw Error(ui('Für diesen Sensortyp ist ein gültiger gemessener Umgebungsdruck in derselben Druckeinheit erforderlich.','A valid measured ambient pressure in the same pressure unit is required for this sensor type.'));
   const delta=needAmbient?(sensorType==='absolute'?ambient:-ambient):0;
@@ -1232,9 +1236,11 @@ const ELMOS_ARCHIVE=(()=>{
   const cycles=Number($('arCycles').value);
   if(!validNumber('arCycles')||!Number.isInteger(cycles)||cycles<1||cycles>30)
    add('arCycles',ui('Ganze Zahl zwischen 1 und 30 erforderlich.','Enter a whole number from 1 to 30.'));
-  if(mode!=='temperature'&&$('arSensorType').value!==$('arReferenceKind').value&&
+  if((mode!=='temperature'||characterizationMode())&&$('arSensorType').value!==$('arReferenceKind').value&&
     (!validNumber('arAmbientPressure')||Number($('arAmbientPressure').value)<=0))
    add('arAmbientPressure',ui('Gemessener Umgebungsdruck grösser als 0 erforderlich.','Measured ambient pressure greater than zero required.'));
+  if(characterizationMode()&&mode==='pressure'&&!validNumber('arFixedTemp'))add('arFixedTemp','Für die Charakterisierung ist die Referenztemperatur erforderlich.');
+  if(characterizationMode()&&(!validNumber('arRawLimit')||Number($('arRawLimit').value)<=0))add('arRawLimit','Positiven ADC-Schwankungsgrenzwert eingeben.');
   if($('arEnableTolerance').checked)
    for(const id of (mode==='pressure'?['arToleranceP']:mode==='temperature'?['arToleranceT']:['arToleranceP','arToleranceT']))
     if(!validNumber(id)||Number($(id).value)<0)
@@ -1244,7 +1250,7 @@ const ELMOS_ARCHIVE=(()=>{
    catch(error){add(mode==='temperature'?'arTempPath':'arPressurePath',error.message)}
   }
   for(const id of ['arCalMin','arCalMax','arPressurePath','arTempPath','arFixedPressure',
-   'arFixedTemp','arCycles','arAmbientPressure','arToleranceP','arToleranceT'])clearPlannerError(id);
+   'arFixedTemp','arCycles','arAmbientPressure','arToleranceP','arToleranceT','arRawLimit'])clearPlannerError(id);
   if(!errors.length)return;
   for(const {id,message} of errors){
    const field=$(id);if(!field)continue;
@@ -1330,6 +1336,7 @@ const ELMOS_ARCHIVE=(()=>{
  function capturedValue(item,mode){
   const sample=item?.sample;
   if(!sample)return ui('Noch keine Messung','No measurement yet');
+  if(item.characterization===true)return 'ADC_S '+shownNumber(sample.adcS,1)+' · ADC_T '+shownNumber(sample.adcT,1)+' Digits';
   if(mode==='temperature'){
    if(Number.isFinite(sample.sensorTempC))return shownNumber(sample.sensorTempC,3)+' °C';
    return Number.isFinite(sample.dspT)?'DSP_T '+shownNumber(sample.dspT,0)+' Digits':'–';
@@ -1350,7 +1357,7 @@ const ELMOS_ARCHIVE=(()=>{
    return;
   }
   const sample=entry.sample||{};
-  const raw=Number.isFinite(sample.sensorPercent)?
+  const raw=entry.characterization?'Rohdaten · keine Ausgangsbewertung':Number.isFinite(sample.sensorPercent)?
    (Number.isFinite(sample.sensorPressure)?shownNumber(sample.sensorPressure,5)+' '+(sample.pressureUnit||'')+' · ':'')+
    'DSP ±'+shownNumber(sample.dspReference?.limit,0)+' · '+(sample.dspReference?.source==='standard'?'AODO (10–90 % VDD)':sample.dspReference?.source==='ram'?'RAM':'Profil'):
    Number.isFinite(sample.sensorValue)?ui('Digitaler Sensorwert ','Digital sensor value ')+
@@ -1539,7 +1546,7 @@ const ELMOS_ARCHIVE=(()=>{
   const mode=record.plan.mode;
   const unit=record.verificationConfig?.pressureUnit||'';
   const status=C.displayStatus(record);
-  text('arFinishedTitle',ui('Nachmessung gespeichert','Verification saved')+(record.label?' · '+record.label:''));
+  text('arFinishedTitle',(record.verificationConfig?.characterization?'Charakterisierung gespeichert':ui('Nachmessung gespeichert','Verification saved'))+(record.label?' · '+record.label:''));
   text('arFinishedSubtitle',ui('Prüfung am ','Test for ')+(record.chipUID||'–')+
    ' · '+ui('Archivstatus: ','Archive status: ')+(statusWords[status]||status)+
    ' · '+summary.measured+' / '+summary.total+' '+ui('Prüfpunkte gemessen','points measured'));
@@ -1588,7 +1595,7 @@ const ELMOS_ARCHIVE=(()=>{
    row.dataset.point=String(data.index);
    const step=data.step,attempt=data.item;
    const refParts=[];
-   if(mode!=='temperature'){
+   if(mode!=='temperature'||record.verificationConfig?.characterization){
     const reference=Number.isFinite(attempt?.referencePressureInput)?attempt.referencePressureInput:
      Number.isFinite(attempt?.referencePressure)?attempt.referencePressure:step.pressure;
     const changed=attempt&&Number.isFinite(step.pressure)&&Number.isFinite(reference)&&
@@ -1596,7 +1603,7 @@ const ELMOS_ARCHIVE=(()=>{
     refParts.push(shownNumber(reference,5)+' '+unit+
      (changed?' ('+ui('Soll','Target')+' '+shownNumber(step.pressure,5)+' '+unit+')':''));
    }
-   if(mode!=='pressure'&&step.temperature!==null){
+   if((mode!=='pressure'||record.verificationConfig?.characterization)&&step.temperature!==null){
     const referenceTemp=Number.isFinite(attempt?.referenceTemperature)?attempt.referenceTemperature:step.temperature;
     refParts.push(shownNumber(referenceTemp,2)+' °C'+
      (attempt&&Number.isFinite(referenceTemp)&&Math.abs(referenceTemp-step.temperature)>1e-9?
@@ -1632,7 +1639,7 @@ const ELMOS_ARCHIVE=(()=>{
   const finished=S.view==='verification'&&!!S.finishedReview&&!r;
   $('arFinishedSummary').hidden=!finished;
   $('arPlanner').hidden=!!r||finished||S.finishing||S.view!=='verification';
-  if(finished)renderFinishedReview(S.finishedReview);
+  if(finished){renderFinishedReview(S.finishedReview);if($('arToOptimizer')){try{const data=C.optimizationRows(S.finishedReview);$('arToOptimizer').disabled=!data.rows.length;$('arToOptimizer').textContent='Rohdaten übernehmen ('+data.rows.length+')';}catch{$('arToOptimizer').disabled=true}}}
   $('arResults').hidden=S.view!=='archive';
   $('archiveStartCalibration').hidden=S.view!=='archive';
   $('arEndCalibration').hidden=!r||r.type==='verification';
@@ -1642,7 +1649,7 @@ const ELMOS_ARCHIVE=(()=>{
   $('arGuideProgress').hidden=!r||r.type!=='verification';
   if(r){
    text('arActiveState',r.type==='verification'?
-    ui('Prüfung · ','Verification · ')+(r.chipUID||'?'):
+    (r.verificationConfig?.characterization?'Charakterisierung · ':ui('Prüfung · ','Verification · '))+(r.chipUID||'?'):
     S.view==='verification'?ui('Es läuft noch ein Kalibrierprotokoll. Bitte zuerst abschliessen oder archivieren.','A calibration log is still active. Finish or archive it before starting verification.'):
     (typeWords[r.type]||r.type)+' · '+(r.chipUID||'?')+' · '+(statusWords[r.status]||r.status));
   }
@@ -1650,6 +1657,7 @@ const ELMOS_ARCHIVE=(()=>{
   else $('arMeasureControls').hidden=true;
  }
  function renderStep(){
+  if($('arSkipInline'))$('arSkipInline').hidden=true;
   const r=S.record;
   if(!r?.plan||r.type!=='verification')return;
   const total=r.plan.steps.length;
@@ -1671,9 +1679,10 @@ const ELMOS_ARCHIVE=(()=>{
    const d1=point.pressureDirection==='up'?ui('steigend','increasing'):point.pressureDirection==='down'?ui('fallend','decreasing'):ui('konstant','constant');
    const d2=point.temperatureDirection==='up'?ui('steigend','increasing'):point.temperatureDirection==='down'?ui('fallend','decreasing'):ui('konstant','constant');
    const mode=r.plan.mode;
-   const temperatureShown=mode!=='pressure'&&point.temperature!==null;
+   const raw=tolerance.characterization===true;
+   const temperatureShown=(mode!=='pressure'||raw)&&point.temperature!==null;
    $('arRefTempLabel').hidden=!temperatureShown;
-   $('arRefPressureLabel').hidden=mode==='temperature';
+   $('arRefPressureLabel').hidden=mode==='temperature'&&!raw;
    $('arTargetPressure').hidden=false;
    const unit=r.verificationConfig?.pressureUnit||$('arPressureUnit').value||'bar';
    $('arRefPressureLabel').firstChild.textContent=ui('Referenzdruck (','Reference pressure (')+unit+')';
@@ -1699,7 +1708,7 @@ const ELMOS_ARCHIVE=(()=>{
    text('arAttemptNote',attempts?
      attempts+' '+ui('Versuch(e) gespeichert. Du kannst wiederholen oder weitergehen.','attempt(s) saved. You can repeat or continue.'):
      ui('Noch keine Messung. Stelle die Sollwerte ein und starte die Aufnahme.','No measurement yet. Set the target values and start capture.'));
-   text('arEvaluationHint',status==='recorded'?
+   text('arEvaluationHint',raw?'ADC-Rohdaten erfassen. Keine Toleranzbewertung.':status==='recorded'?
     ui('Messwert erfasst. Es ist keine Toleranzbewertung aktiviert.','Reading recorded. Tolerance assessment is disabled.'):
     status==='fail'?
     ui('Ausserhalb der Toleranz: Bedingungen prüfen und bei Bedarf erneut messen.','Out of tolerance: check conditions and repeat if needed.'):
@@ -1728,6 +1737,7 @@ const ELMOS_ARCHIVE=(()=>{
   if(!r||r.type!=='verification'||S.measuring||!r.plan)return;
   if(r.status!=='running')return note('Unterbrochene Prüfung zuerst sicher speichern und wieder aufnehmen.',true);
   const step=r.plan.steps[S.step];if(!step)return;
+  const rawMode=r.verificationConfig?.characterization===true;
   const p=Number($('arRefPressure').value);
   const tValue=$('arRefTemp').value.trim();
   const t=tValue===''?null:Number(tValue);
@@ -1739,9 +1749,9 @@ const ELMOS_ARCHIVE=(()=>{
   // Pressure tolerance is expressed in % FS; a zero-pressure reference is valid.
   const toleranceP=mode==='temperature'||!toleranceEnabled?null:pressureSpan*tolerancePercent/100;
   let pressureReference;
-  try{pressureReference=effectivePressure(p,mode)}
+  try{const cfg=r.verificationConfig||{};pressureReference=rawMode?{value:p+(cfg.correctionApplied?(cfg.sensorType==='absolute'?1:-1)*cfg.ambientPressure:0),ambientPressure:cfg.ambientPressure,pressureUnit:cfg.pressureUnit,sensorType:cfg.sensorType,referenceKind:cfg.referenceKind,correctionApplied:cfg.correctionApplied,correction:cfg.correctionApplied?(cfg.sensorType==='absolute'?1:-1)*cfg.ambientPressure:0}:effectivePressure(p,mode)}
   catch(error){return note(error.message,true)}
-  if(!Number.isFinite(p)||(mode!=='pressure'&&!Number.isFinite(t))||
+  if(!$('arRefPressure').value.trim()||!Number.isFinite(p)||((mode!=='pressure'||rawMode)&&!Number.isFinite(t))||
    (toleranceEnabled&&((mode!=='temperature'&&(!Number.isFinite(tolerancePercent)||tolerancePercent<0))||
     (mode!=='pressure'&&(!Number.isFinite(toleranceT)||toleranceT<0))))||
    (mode!=='temperature'&&(!Number.isFinite(pressureSpan)||pressureSpan<=0))||
@@ -1752,9 +1762,10 @@ const ELMOS_ARCHIVE=(()=>{
   note('Messung '+(attempts+1)+' läuft …');
   try{
    if(bridge()?.meta?.()?.uid!==r.chipUID)throw Error('Anderer Sensor verbunden: Die Chip-UID stimmt nicht mit dem gestarteten Prüfprotokoll überein.');
-   const sample=await bridge().measure(count);
+   const sample=await bridge().measure(count,{rawCharacterization:rawMode});
    if(S.record!==r||r.status!=='running'||!bridge()?.meta?.()?.online||bridge()?.meta?.()?.uid!==r.chipUID)throw Error('Verbindung während Messung unterbrochen. Dieser Versuch wird nicht als gültiger Prüfpunkt übernommen.');
    const cfg=r.verificationConfig||{};
+   if(rawMode){C.rawCaptureQuality(sample,count,cfg.rawStabilityLimit);const profile=JSON.stringify({AFE:sample.AFE,ramAFE0:sample.ramAFE0,ramAFE1:sample.ramAFE1,nvmCrc:sample.currentNvmCrc});const old=r.events.find(e=>e.kind==='measurement')?.data?.sample;if(old&&profile!==JSON.stringify({AFE:old.AFE,ramAFE0:old.ramAFE0,ramAFE1:old.ramAFE1,nvmCrc:old.currentNvmCrc}))throw Error('AFE-/NVM-Profil verändert. Neue Messreihe starten.');}
    // The bridge supplies the same unrounded % as the live display.
    const value=sample.sensorPercent,sourceKind=sample.dspReference?.source;
    const knownRange=sample.dspReference?.physicalRange;
@@ -1771,7 +1782,7 @@ const ELMOS_ARCHIVE=(()=>{
    sample.pressureUnit=Number.isFinite(converted)?cfg.pressureUnit:null;
    sample.pressureValueSource='digital-sensor-percent';
    const matchingUnit=Number.isFinite(converted);
-   const pressureConfirmed=confirmed&&matchingUnit;
+   const pressureConfirmed=!rawMode&&confirmed&&matchingUnit;
    sample.pressureConversion=!compatible?'Prüfbereich widerspricht dem gespeicherten physikalischen Sensorbereich – keine Toleranzbewertung':
     matched?(sourceKind==='profile'?'Digitaler Prozentwert mit geprüftem Sensorprofil':'Digitaler Prozentwert mit passendem RAM-Abgleich'):
     reconstructed&&pressureConfirmed?'AODO-Rekonstruktion mit angegebenem kalibriertem Druckbereich':
@@ -1787,7 +1798,7 @@ const ELMOS_ARCHIVE=(()=>{
    const errP=mode!=='temperature'&&pressureConfirmed&&Number.isFinite(sample.sensorPressure)?
     sample.sensorPressure-pressureReference.value:null;
    // °C conversions require an operator-verified model. Always preserve DSP_T raw.
-   const tempConfirmed=mode!=='pressure'&&$('arTempConversionConfirmed').checked;
+   const tempConfirmed=!rawMode&&mode!=='pressure'&&$('arTempConversionConfirmed').checked;
    const tempScale=Number($('arTempScale').value),tempOffset=Number($('arTempOffset').value);
    if(tempConfirmed&&(!Number.isFinite(tempScale)||tempScale===0||!Number.isFinite(tempOffset)))
     throw Error('Temperatur-Umrechnung benötigt gültige Skalierung und Offset');
@@ -1802,14 +1813,14 @@ const ELMOS_ARCHIVE=(()=>{
    const pass=mode==='pressure'?pPass:mode==='temperature'?tPass:
     (pPass===false||tPass===false)?false:(pPass===null||tPass===null)?null:true;
    // Tolerances are fixed when the verification starts.
-   await event('measurement',{stepIndex:S.step,attempt:attempts+1,toleranceApplied:toleranceEnabled,
+   await event('measurement',{stepIndex:S.step,attempt:attempts+1,toleranceApplied:toleranceEnabled,characterization:rawMode,
     referencePressure:pressureReference.value,referencePressureInput:p,referenceTemperature:t,
     referenceSource:$('arReferenceSource').value||'Manuelle Eingabe',setpoint:step,
     pressureSensorType:pressureReference.sensorType,pressureReferenceKind:pressureReference.referenceKind,
     atmosphericPressure:pressureReference.ambientPressure,
     pressureUnit:pressureReference.pressureUnit,pressureCorrection:pressureReference.correction,
     pressureTolerance:toleranceP,pressureTolerancePercent:tolerancePercent,
-    pressureFullScaleSpan:mode==='temperature'?null:pressureSpan,
+    pressureFullScaleSpan:mode==='temperature'&&!rawMode?null:pressureSpan,
     temperatureTolerance:toleranceT,
     pressureError:errP,temperatureError:errT,pressureVerdict:pPass,temperatureVerdict:tPass,
     pass,sample});
@@ -1818,10 +1829,10 @@ const ELMOS_ARCHIVE=(()=>{
     (!toleranceEnabled?ui('Messung erfasst','Measurement recorded'):
      pass===true?ui('Bestanden','Passed'):pass===false?
      ui('Ausser Toleranz','Out of tolerance'):ui('Nicht bewertet','Not assessed'))+
-    (mode==='temperature'?' · '+ui('Temperaturabweichung ','Temperature deviation ')+(errT===null?'–':errT.toFixed(3)+' °C'):
+    (rawMode?' · ADC_S '+sample.adcS+' · ADC_T '+sample.adcT:mode==='temperature'?' · '+ui('Temperaturabweichung ','Temperature deviation ')+(errT===null?'–':errT.toFixed(3)+' °C'):
     ' · '+ui('Druckabweichung ','Pressure deviation ')+(errPercent===null?'–':errPercent.toFixed(4)+' % FS')+
       (toleranceEnabled?' / '+tolerancePercent+' % FS':''))+
-    (!matchingUnit&&mode!=='temperature'?' · '+ui('Einheiten nicht identisch: ','Units differ: ')+(sample.pressureUnit||'–')+' / '+expectedUnit:''),
+    (!matchingUnit&&mode!=='temperature'?' · '+ui('Einheiten nicht identisch: ','Units differ: ')+(sample.pressureUnit||'–')+' / '+(r.verificationConfig?.pressureUnit||'–'):''),
     pass===false);
    // Advance only after the measurement event was persisted successfully. Keep final save explicit.
    S.step=Math.min(S.step+1,r.plan.steps.length);
@@ -1839,7 +1850,7 @@ const ELMOS_ARCHIVE=(()=>{
    const prompt=current===total-1?
     ui('Den letzten Prüfpunkt ohne Messung abschliessen und als unvollständig speichern?','Finish without measuring the last point and save as incomplete?'):
     ui('Diesen Prüfpunkt ohne Messung überspringen? Er wird im Protokoll als offen markiert.','Skip this point without measuring? It will remain unassessed in the log.');
-   if(!window.confirm(prompt))return;
+   if(!S.skipConfirmed){const box=$('arSkipInline');text('arSkipText',prompt);box.hidden=false;return;}S.skipConfirmed=false;
    await event('point_skipped',{stepIndex:current,reason:'Manuell übersprungen'});
   }
   if(current>=total-1){
@@ -1856,11 +1867,12 @@ const ELMOS_ARCHIVE=(()=>{
   preview();
   if(!S.draft)throw Error(ui('Bitte den Prüfplan korrigieren.','Please correct the test plan.'));
   const calibrated=calRange(),span=calibrated.span;
-  if(S.draft.mode!=='temperature')effectivePressure(0,S.draft.mode);
+  if(S.draft.mode!=='temperature'||characterizationMode())effectivePressure(0,S.draft.mode);
   if(S.draft.mode!=='temperature'&&(!Number.isFinite(span)||span<=0))
    throw Error(ui('Eine positive Druck-Messspanne ist für die Prozenttoleranz erforderlich.','A positive full-scale pressure span is required for the percentage tolerance.'));
   refreshDetectedCalibrationTool();
-  const enabled=$('arEnableTolerance').checked;
+  const rawMode=characterizationMode();
+  const enabled=!rawMode&&$('arEnableTolerance').checked;
   const percent=enabled&&S.draft.mode!=='temperature'?Number($('arToleranceP').value):null;
   const temperatureTolerance=enabled&&S.draft.mode!=='pressure'?Number($('arToleranceT').value):null;
   if(enabled&&((S.draft.mode!=='temperature'&&(!Number.isFinite(percent)||percent<0))||
@@ -1876,11 +1888,11 @@ const ELMOS_ARCHIVE=(()=>{
   }
   S.record.verificationMetadata=optionalVerificationMetadata();
   S.record.calibrationTool=calibrationToolFromMeta(bridge()?.meta?.());
-  S.record.verificationConfig={samples:Number($('arSamples').value),referenceSource:$('arReferenceSource').value,tempScale:Number($('arTempScale').value),tempOffset:Number($('arTempOffset').value),tempConversionConfirmed:!!$('arTempConversionConfirmed').checked,
+  S.record.verificationConfig={characterization:rawMode,rawStabilityLimit:rawMode?Number($('arRawLimit').value):null,samples:Number($('arSamples').value),referenceSource:$('arReferenceSource').value,tempScale:Number($('arTempScale').value),tempOffset:Number($('arTempOffset').value),tempConversionConfirmed:!!$('arTempConversionConfirmed').checked,
    toleranceEnabled:enabled,pressureTolerancePercent:percent,pressureSpan:span,
    calibrationMin:calibrated.min,calibrationMax:calibrated.max,
    pressureEntryMode:S.draft.pressureEntryMode,inputPressurePath:S.draft.originalPressurePath,
-   digitalReadout:'Digitaler Sensorwert',
+   digitalReadout:rawMode?'ADC-Rohwerte (keine Ausgangsbewertung)':'Digitaler Sensorwert',
    digitalRangeAutoVerified:sensorRangeMatches({calibrationMin:calibrated.min,
     calibrationMax:calibrated.max,pressureSpan:span,pressureUnit:calibrated.unit}),
    toleranceBasis:'percent_full_scale',temperatureTolerance,
@@ -1934,6 +1946,14 @@ const ELMOS_ARCHIVE=(()=>{
   $('archiveWorkspace').innerHTML=UI();
   window.ELMOS_PERSONAL_PROFILE?.applyDefaults();
   addPressureUI();
+  $('arPurpose').dispatchEvent(new Event('change'));
+  const finishedActions=$('arExportCsv').parentElement;
+  const rawButton=el('button','Rohdaten zur Abgleichoptimierung');rawButton.type='button';rawButton.id='arToOptimizer';finishedActions.append(rawButton);
+  const jsonButton=el('button','JSON mit Rohdaten');jsonButton.type='button';finishedActions.append(jsonButton);
+  const nextButton=el('button','Weiteren Sensor messen');nextButton.type='button';finishedActions.append(nextButton);
+  jsonButton.addEventListener('click',()=>download(S.finishedReview,'json').catch(e=>note(e.message,true)));
+  rawButton.addEventListener('click',()=>{try{const record=S.finishedReview;if(!record)throw Error('Kein Prüfprotokoll');const api=window.ELMOS_ABGLEICHOPTIMIERUNG;if(!api?.acceptVerification)throw Error('Abgleichoptimierung nicht geladen');const outcome=api.acceptVerification(record);note(outcome)}catch(e){note(e.message,true)}});
+  nextButton.addEventListener('click',()=>{S.finishedReview=null;$('arPointKey').value='-1';$('arVerificationDutNumber').value='';renderActive();note('Nächsten Sensor verbinden. Messplan bleibt erhalten; Druckbereich und Referenzen prüfen.');});
   if(window.ELMOS_ARCHIVE_PHOTOS?.mount){
    const mount=window.ELMOS_ARCHIVE_PHOTOS.mount;
    const setup=el('div');$('arVerificationDocumentation').append(setup);
@@ -1991,6 +2011,7 @@ const ELMOS_ARCHIVE=(()=>{
   $('arEnableTolerance').addEventListener('change',()=>{
    if(S.record?.type==='verification')renderStep();
   });
+  const skip=el('div',null,'ar-inline-tip');skip.id='arSkipInline';skip.hidden=true;skip.innerHTML='<p id="arSkipText"></p><button type="button" id="arSkipYes">Überspringen</button> <button type="button" id="arSkipNo">Abbrechen</button>';$('arNext').parentElement.after(skip);$('arSkipYes').addEventListener('click',()=>{skip.hidden=true;S.skipConfirmed=true;advance().catch(e=>note(e.message,true)).finally(()=>S.skipConfirmed=false)});$('arSkipNo').addEventListener('click',()=>{skip.hidden=true;S.skipConfirmed=false});
   $('arNext').addEventListener('click',()=>advance().catch(e=>note(e.message,true)));
   $('arPrevious').addEventListener('click',previous);
   $('arEndVerification').addEventListener('click',()=>endVerification().catch(e=>note(e.message,true)));
@@ -2053,7 +2074,7 @@ const ELMOS_ARCHIVE=(()=>{
   }
   $('archiveWorkspace').classList.toggle('ar-guided-verification',S.view==='verification');
   if(S.view==='verification'){if(!S.record)window.ELMOS_PERSONAL_PROFILE?.applyDefaults();refreshDetectedCalibrationTool();autoCalibrationRange();}
-  text('arViewTitle',S.view==='verification'?'Nachmessung':'Kalibrierarchiv');
+  text('arViewTitle',S.view==='verification'?'Nachmessung & Charakterisierung':'Kalibrierarchiv');
   text('arViewSubtitle',S.view==='verification'?
    'Druck- und Temperaturprüfpläne mit Hysterese und vollständigem lokalen Protokoll':
    'Abgleiche, Tests und Prüfergebnisse lokal durchsuchen, vergleichen und exportieren');
