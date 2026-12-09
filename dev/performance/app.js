@@ -4676,9 +4676,11 @@ function createR5RecordVerifier(){
    sameConnection();
    return exchange(P.plcHostCommand(P.plcWrite(register,value,address),st.plcHostFormat));
   };
-  const readWord=async i=>{
+  const readWord=async(i,fast=false)=>{
    await send(0x4E,0x4C00|i*2);
-   await nvmWaitIdle(1200,12,15,read);
+   // Read only: match the existing firmware FIRST verification cadence.
+   // Retain two consecutive idle-status reads; do not change programming waits.
+   await nvmWaitIdle(1200,fast?0:12,fast?3:15,read);
    return read(0x48);
   };
   const changed=[];
@@ -4695,16 +4697,30 @@ function createR5RecordVerifier(){
    }
    const afeBefore=await read(R_AFE);
    if(afeBefore!==0)decodeSafeAFE(afeBefore);
-   const words=[];const originalStarted=Date.now();
-   onPhase?.('Original-NVM lesen',0,64);
-   for(let i=0;i<64;i++){words.push(await readWord(i));onPhase?.('Original-NVM lesen',i+1,64);}
-   logging('RAM-Initialisierung: physische NVM-Lesung 64 Wörter '+(Date.now()-originalStarted)+' ms.');
-   if(h(words[1],2)+h(words[0],2)!==uid.slice(4)||
-      CAL.crc16(words)!==words[63]||CAL.crc8(words)!==(words[15]>>>8))
-    throw Error('EEPROM-UID oder CRC8/CRC16 ungültig. Keine RAM-Übernahme.');
-   onPhase?.('Original-NVM und Wiederholungslesung prüfen');
-   for(const i of [0,1,15,16,17,18,19,20,21,22,CAL.SVDD_INDEX,28,63])
-    if(await readWord(i)!==words[i])throw Error('EEPROM-Wiederholungslesung unstabil');
+   const fastRead=esp32Blank&&port.transport!=='ble'&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_NATIVE_READ_LAB_V1')&&new URLSearchParams(location.search).get('perfNvmTiming')!=='0';
+   const readCheckedOriginal=async fast=>{
+    const words=[],originalStarted=Date.now();
+    await assertUid();
+    onPhase?.(fast?'Original-NVM lesen · schnelle Statusprüfung':'Original-NVM lesen',0,64);
+    for(let i=0;i<64;i++){words.push(await readWord(i,fast));onPhase?.(fast?'Original-NVM lesen · schnelle Statusprüfung':'Original-NVM lesen',i+1,64);}
+    logging('RAM-Initialisierung: physische NVM-Lesung 64 Wörter '+(Date.now()-originalStarted)+' ms · '+(fast?'kurze Statusintervalle':'Standardintervalle')+'.');
+    if(h(words[1],2)+h(words[0],2)!==uid.slice(4))throw Error('EEPROM-UID ungültig. Keine RAM-Übernahme.');
+    if(CAL.crc16(words)!==words[63]||CAL.crc8(words)!==(words[15]>>>8))throw Object.assign(Error('EEPROM CRC8/CRC16 ungültig. Keine RAM-Übernahme.'),{code:'NVM_READ_VERIFY'});
+    onPhase?.('Original-NVM und Wiederholungslesung prüfen');
+    // Repeat with conservative timing, independent of the fast initial read.
+    for(const i of [0,1,15,16,17,18,19,20,21,22,CAL.SVDD_INDEX,28,63])
+     if(await readWord(i,false)!==words[i])throw Object.assign(Error('EEPROM-Wiederholungslesung unstabil'),{code:'NVM_READ_VERIFY'});
+    await assertUid();return words;
+   };
+   let words;
+   try{words=await readCheckedOriginal(fastRead);}
+   catch(error){
+    // Only a fully completed read with a verification mismatch can be
+    // retried. No fallback after a missing prompt, disconnect or UID change.
+    if(!fastRead||error.code!=='NVM_READ_VERIFY')throw error;
+    logging('Schnelle NVM-Lesung nicht bestätigt: '+error.message+'; vollständige Standardlesung vor RAM-Änderung.');
+    words=await readCheckedOriginal(false);
+   }
    onPhase?.('AFE und Messprofil im RAM initialisieren');
    firstCalibration=CAL.uncalibratedPressureBlank(words);
    if(esp32Blank&&!firstCalibration)
