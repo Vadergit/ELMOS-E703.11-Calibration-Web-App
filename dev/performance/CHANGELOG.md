@@ -1,3 +1,7 @@
+## v0.7.470-perf.23 – 2026-12-09
+
+- Manueller DPI 520: adressierter, nur lesender Modus als Standard (9600 8O1). Checksummed Frames, Listener/Talker und Live-Abfragen. @04 und andere Fehlerflags als ungültig markieren; Drucksteuerung im adressierten Modus gesperrt. Automatik unverändert.
+
 ## v0.7.470-perf.22 – 2026-12-09
 
 - DPI 520: geprüfte Antwort {ADD16|04} korrekt erkennen; ungültige Adressprüfsummen ablehnen. Kurzdiagnose 9600 8O1 mit/ohne RTS/CTS als Standard. Adressierte Identifikation und anschliessende lesende Druck-/Statusabfragen; keine Druckfreigabe.

@@ -4,8 +4,8 @@
 const B=window.ELMOS_BETA;if(!B)return;const dpiEnabled=B.device('dpi');
 const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
-let io=null,driver=null,busy=false,live=false,timer=null,identified=false,armed=false,mayPressure=false,fullScale=null,limit=null,events=[],last=null,fault=false;
-const snapshot=()=>({device:'DPI 520',version:3,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
+let io=null,driver=null,addressed=false,busy=false,live=false,timer=null,identified=false,armed=false,mayPressure=false,fullScale=null,limit=null,events=[],last=null,fault=false;
+const snapshot=()=>({device:'DPI 520',version:4,addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
 if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io||!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy(),snapshot});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('Stop')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 function log(type,data){if(type==='rx-bytes'||type==='tx'){data={text:data,hex:Array.from(data,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(' ')}}events.push({at:new Date().toISOString(),type,data});if(events.length>4000)events.shift();const out=$('Log');if(out){out.value=events.slice(-200).map(e=>e.at+' '+e.type+' '+JSON.stringify(e.data)).join('\n');out.scrollTop=out.scrollHeight}}
@@ -17,13 +17,13 @@ function ui(){
  $('Connect').disabled=busy||connected;
  $('Disconnect').disabled=busy||!connected||(mayPressure&&!$('Relieved').checked);
  $('Read').disabled=!ready;$('Live').disabled=!ready;$('Live').textContent=live?'Live-Abfrage stoppen':'Live-Abfrage starten';
- $('Arm').disabled=!ready||armed||!$('Safe').checked;
- $('Apply').disabled=!ready||!armed||!$('Safe').checked;
- $('Zero').disabled=!ready||!armed;
+ $('Arm').disabled=addressed||!ready||armed||!$('Safe').checked;
+ $('Apply').disabled=addressed||!ready||!armed||!$('Safe').checked;
+ $('Zero').disabled=addressed||!ready||!armed;
  $('Max').disabled=busy||armed||mayPressure;$('Target').disabled=busy||!armed;
- $('Safe').disabled=busy;$('Relieved').disabled=busy||!mayPressure;
+ $('Safe').disabled=busy||addressed;$('Relieved').disabled=busy||!mayPressure;
  $('ReleaseHint').hidden=!mayPressure;
- for(const id of ['Baud','Bits','Stop','Parity','Flow','Probe'])$(id).disabled=busy||connected;
+ for(const id of ['Baud','Bits','Stop','Parity','Flow','Probe','Mode'])$(id).disabled=busy||connected;
  $('Export').disabled=!events.length;
 }
 function schedule(){clearTimeout(timer);if(live&&!busy&&io&&identified&&!fault)timer=setTimeout(()=>run(readAll,true),1200)}
@@ -37,6 +37,15 @@ async function readAll(){
  const actual=await driver.notation(1);const stability=await driver.notation(3);const state=await driver.notation(2);
  let target;
  try{await driver.cmd('D1');target=await driver.notation(1)}finally{await driver.cmd('D0')}
+ if(addressed){
+  const decode=window.ELMOS_DPI_ADDRESSED.reading,a=decode(actual),t=decode(target),s=parse(P().dpiStatus,stability);
+  last={at:new Date().toISOString(),actual:a.valid?a.value:null,target:t.valid?t.value:null,actualReading:a,targetReading:t,inLimits:s?.inLimits??null,raw:{actual,target,stability,state}};
+  shown('Actual',a.value.toFixed(3)+(a.valid?'':' · ungültig @'+(a.flags===null?'??':a.flags.toString(16).padStart(2,'0'))));
+  shown('Setpoint',t.value.toFixed(3)+(t.valid?'':' · ungültig @'+(t.flags===null?'??':t.flags.toString(16).padStart(2,'0'))));
+  shown('Stable',s===null?stability:s.inLimits?'Ja':'Nein');shown('State',state);log('sample',last);
+  status('Adressiert verbunden · nur Lesen'+(!a.valid||!t.valid?' · Druckdaten als ungültig markiert.':''));
+  return;
+ }
  const a=parse(P().dpiReading,actual),t=parse(P().dpiReading,target),s=parse(P().dpiStatus,stability);
  last={at:new Date().toISOString(),actual:a,target:t,inLimits:s?.inLimits??null,raw:{actual,target,stability,state}};
  shown('Actual',a===null?actual:a);shown('Setpoint',t===null?target:t);shown('Stable',s===null?stability:s.inLimits?'Ja':'Nein');shown('State',state);
@@ -49,18 +58,21 @@ async function connect(){
  if(!navigator.serial||!window.isSecureContext)throw Error('Web Serial benötigt Chrome/Edge über HTTPS');
  if(!P()||!window.ELMOS_AUTO_CAL)throw Error('Drucktransport nicht geladen');
  const port=await navigator.serial.requestPort();window.ELMOS_AUTO_CAL.reservePressurePort(port);
+ addressed=$('Mode').value==='addressed';if(addressed&&!window.ELMOS_DPI_ADDRESSED)throw Error('Adressiertes Lesemodul fehlt');
  const candidate=new (P().Transport)(port,settings(),log);log('serial-settings',settings());
  try{await candidate.open();io=candidate}catch(e){if(candidate.reader||candidate.writer)try{await candidate.close()}catch{}throw e}
  driver=new (P().Dpi)(io);identified=false;armed=false;mayPressure=false;fault=false;limit=null;fullScale=null;last=null;$('Safe').checked=false;$('Relieved').checked=false;
  for(const id of ['Actual','Setpoint','Stable','State','Identity','Unit'])shown(id,null);
  try{log('modem-signals',await port.getSignals())}catch(e){log('modem-signals-unavailable',e.message)}
- let id;try{if($('Probe').value==='split'){await io.send('N5');await new Promise(r=>setTimeout(r,150));id=await io.query('\r',{identityEcho:true})}else{id=await io.query('N5\r',{identityEcho:true})}}catch(e){log('rx-partial',{text:io.buffer,hex:Array.from(io.buffer,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(' '),unsolicited:io.queue});try{log('modem-signals-after',await port.getSignals())}catch{}const rx=events.filter(e=>e.type==='rx-bytes');throw Error(e.message+' · RX siehe Logger, auch unvollständige Antwort.');}shown('Identity',id);if(io.identityEchoSeen){log('identity-with-echo',id);throw Error('Geräteantwort mit Befehlsecho empfangen. Vor weiterer Kommunikation STACKING=0 und PC/Direct Mode prüfen; Drucksteuerung bleibt gesperrt.')}
+ let id;if(addressed){driver=new window.ELMOS_DPI_ADDRESSED.ReadOnly(io);id=await driver.identify();shown('Identity',id+' · Adresse '+driver.address);fullScale=P().gaugeRange(id);identified=true;const unit=await driver.notation(4);shown('Unit',unit);await readAll();live=true;return}
+ try{if($('Probe').value==='split'){await io.send('N5');await new Promise(r=>setTimeout(r,150));id=await io.query('\r',{identityEcho:true})}else{id=await io.query('N5\r',{identityEcho:true})}}catch(e){log('rx-partial',{text:io.buffer,hex:Array.from(io.buffer,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(' '),unsolicited:io.queue});try{log('modem-signals-after',await port.getSignals())}catch{}const rx=events.filter(e=>e.type==='rx-bytes');throw Error(e.message+' · RX siehe Logger, auch unvollständige Antwort.');}shown('Identity',id);if(io.identityEchoSeen){log('identity-with-echo',id);throw Error('Geräteantwort mit Befehlsecho empfangen. Vor weiterer Kommunikation STACKING=0 und PC/Direct Mode prüfen; Drucksteuerung bleibt gesperrt.')}
  if(!/^DPI\s*520/i.test(id))throw Error('DPI 520 nicht eindeutig erkannt: '+id);
  identified=true;fullScale=parse(P().gaugeRange,id);
  const unit=await driver.notation(4);shown('Unit',unit);log('identity',{id,unit,fullScale});
  await readAll();status('DPI 520 erkannt. Nur Diagnose; kein Drucksollwert gesendet.');live=true;
 }
 async function arm(){
+ if(addressed)throw Error('Adressierter Modus ist nur lesend freigegeben');
  if(!identified||fault||!$('Safe').checked)throw Error('Prüfplatz und Druckgrenze bestätigen');
  const max=Number($('Max').value);if(!$('Max').value||!Number.isFinite(max)||max<=0||!Number.isFinite(fullScale)||max>fullScale)throw Error('Positive Prüfplatzgrenze in bar rel. eingeben; maximal bestätigter Gerätebereich: '+(fullScale??'unbekannt'));
  const state=await driver.notation(2);if(!/C0/i.test(state))throw Error('Regler am Gerät zuerst ausschalten: '+state);
@@ -70,12 +82,14 @@ async function arm(){
  const info=await driver.init(max);limit=max;armed=true;mayPressure=false;log('control-enabled',info);status('Drucksteuerung freigegeben bis '+max+' bar rel. Noch keine Druckvorgabe.');
 }
 async function apply(){
+ if(addressed)throw Error('Adressierter Modus ist nur lesend freigegeben');
  if(!armed||!$('Safe').checked)throw Error('Drucksteuerung nicht freigegeben');
  if(!$('Target').value.trim())throw Error('Sollwert eingeben');
  const target=Number($('Target').value);P().checkTarget(target,limit);
  mayPressure=true;$('Relieved').checked=false;await driver.setPressure(target);status('Sollwert '+target+' bar rel. gesendet; Ist-Druck beobachten.');await readAll();
 }
 async function zero(){
+ if(addressed)throw Error('Adressierter Modus ist nur lesend freigegeben');
  if(!armed)throw Error('Steuerung nicht freigegeben; extern entlasten');
  mayPressure=true;$('Relieved').checked=false;status('0 bar anfahren und Regler ausschalten. Druck extern überwachen.');
  const result=await driver.vent(60000,0.001);log('zero-result',result);armed=false;driver.verified=false;mayPressure=false;$('Safe').checked=false;
@@ -83,7 +97,7 @@ async function zero(){
 }
 async function disconnect(){
  if(mayPressure&&!$('Relieved').checked)throw Error('Druck zuerst auf 0 bringen bzw. externe Entlastung bestätigen');
- stopLive();await io.close();io=null;driver=null;identified=armed=mayPressure=fault=false;limit=null;$('Safe').checked=false;$('Relieved').checked=false;status('COM-Port geschlossen. Keine automatische Druckänderung beim Trennen.');
+ stopLive();if(addressed&&driver?.cleanup)try{await driver.cleanup()}catch(e){log('address-cleanup-error',e.message)}await io.close();io=null;driver=null;identified=armed=mayPressure=fault=false;limit=null;$('Safe').checked=false;$('Relieved').checked=false;status('COM-Port geschlossen. Keine automatische Druckänderung beim Trennen.');
 }
 function exportLog(){const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ELMOS_DPI520_Manual_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function mountHomeTile(){
@@ -105,12 +119,12 @@ function mount(){
  if(!dpiEnabled)return;
  const host=document.querySelector('#settingsPanel .settings-body');if(!host||$('Root'))return;
  const s=document.createElement('section');s.id='mdpiRoot';s.className='settings-group';
- s.innerHTML='<h3>DPI 520 · Manueller Druckregler-Test (Beta)</h3><p class="muted small">Unabhängig vom Sensor. Verbindung und Live-Abfrage ändern keinen Drucksollwert. Drucksteuerung nur am beaufsichtigten, mechanisch begrenzten Prüfplatz. Bei Gefahr extern entlasten.</p><div class="flex"><button class="primary" id="mdpiConnect">COM-Port verbinden</button><button id="mdpiDisconnect">Trennen</button><button id="mdpiRead">Einmal lesen</button><button id="mdpiLive">Live-Abfrage starten</button></div><p id="mdpiStatus" role="status" aria-live="polite" class="callout">Nicht verbunden</p><div class="fieldrow"><div class="stat"><small>Ist-Druck · Geräteeinheit</small><strong id="mdpiActual">—</strong></div><div class="stat"><small>Soll-Druck · Geräteeinheit</small><strong id="mdpiSetpoint">—</strong></div><div class="stat"><small>In-Limits</small><strong id="mdpiStable">—</strong></div><div class="stat"><small>Reglerstatus (roh)</small><span class="mono" id="mdpiState">—</span></div></div><p class="small">Gerätekennung: <span class="mono" id="mdpiIdentity">—</span><br>Einheit / Regelparameter: <span class="mono" id="mdpiUnit">—</span></p><div style="margin-top:12px"><h3>RS232-Einstellungen</h3><div class="fieldrow"><label>Baudrate<select id="mdpiBaud"><option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option></select></label><label>Datenbits<select id="mdpiBits"><option>7</option><option selected>8</option></select></label><label>Parität<select id="mdpiParity"><option value="none">Keine</option><option value="even">Gerade</option><option value="odd">Ungerade</option></select></label><label>Stopbits<select id="mdpiStop"><option>1</option><option>2</option></select></label><label>Flusskontrolle<select id="mdpiFlow"><option value="none">Keine</option><option value="hardware">RTS/CTS</option></select></label><label>Identifikationsabfrage<select id="mdpiProbe"><option value="combined">N5 + CR zusammen</option><option value="split">N5, 150 ms Pause, CR</option></select></label></div><p class="small">DPI: PC-Profil, Direct Mode, Computer-Ausgabe, CR/LF-Antwort, STACKING am Gerät auf 0, bar rel. für Steuerung. Bei N5-Echo Verkabelung und Adressmodus prüfen.</p></div><h3 style="margin-top:16px">Manuelle Drucksteuerung</h3><div class="fieldrow"><label>Max. sicherer Prüfdruck [bar rel.]<input id="mdpiMax" type="number" min="0" step="any" placeholder="Prüfplatzgrenze"></label><label>Sollwert [bar rel.]<input id="mdpiTarget" type="number" min="0" step="any" placeholder="Sollwert"></label></div><label class="toggle"><input id="mdpiSafe" type="checkbox"> Prüfplatz, Prüfling, Druckgrenze und unabhängige mechanische Begrenzung / Entlastung geprüft.</label><div class="flex"><button id="mdpiArm">Steuerung freigeben</button><button class="primary" id="mdpiApply">Sollwert anfahren</button><button id="mdpiZero">0 bar / Regler aus</button></div><div class="callout warn" id="mdpiReleaseHint" hidden><label class="toggle"><input id="mdpiRelieved" type="checkbox"> Druck extern sicher entlastet und Regler aus (manuell geprüft).</label>Nur nach tatsächlicher Prüfung trennen; 0 bar / Regler aus ist kein Not-Aus.</div><div style="margin-top:12px"><h3>RS232-Kommunikationslogger · TX/RX HEX</h3><textarea id="mdpiLog" class="mono" readonly rows="8" style="width:100%;margin-top:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px"></textarea><div class="flex"><button id="mdpiExport">JSON-Diagnose exportieren</button><button id="mdpiClear">Log leeren</button></div></div>';
+ s.innerHTML='<h3>DPI 520 · Manueller Druckregler-Test (Beta)</h3><p class="muted small">Unabhängig vom Sensor. Verbindung und Live-Abfrage ändern keinen Drucksollwert. Drucksteuerung nur am beaufsichtigten, mechanisch begrenzten Prüfplatz. Bei Gefahr extern entlasten.</p><div class="flex"><button class="primary" id="mdpiConnect">COM-Port verbinden</button><button id="mdpiDisconnect">Trennen</button><button id="mdpiRead">Einmal lesen</button><button id="mdpiLive">Live-Abfrage starten</button></div><p id="mdpiStatus" role="status" aria-live="polite" class="callout">Nicht verbunden</p><div class="fieldrow"><div class="stat"><small>Ist-Druck · Geräteeinheit</small><strong id="mdpiActual">—</strong></div><div class="stat"><small>Soll-Druck · Geräteeinheit</small><strong id="mdpiSetpoint">—</strong></div><div class="stat"><small>In-Limits</small><strong id="mdpiStable">—</strong></div><div class="stat"><small>Reglerstatus (roh)</small><span class="mono" id="mdpiState">—</span></div></div><p class="small">Gerätekennung: <span class="mono" id="mdpiIdentity">—</span><br>Einheit / Regelparameter: <span class="mono" id="mdpiUnit">—</span></p><div style="margin-top:12px"><h3>RS232-Einstellungen</h3><div class="fieldrow"><label>Protokoll<select id="mdpiMode"><option value="addressed" selected>Addressed · nur Lesen</option><option value="direct">Direct · Beta</option></select></label><label>Baudrate<select id="mdpiBaud"><option>1200</option><option>2400</option><option>4800</option><option selected>9600</option><option>19200</option></select></label><label>Datenbits<select id="mdpiBits"><option>7</option><option selected>8</option></select></label><label>Parität<select id="mdpiParity"><option value="none">Keine</option><option value="even">Gerade</option><option value="odd" selected>Ungerade</option></select></label><label>Stopbits<select id="mdpiStop"><option>1</option><option>2</option></select></label><label>Flusskontrolle<select id="mdpiFlow"><option value="none">Keine</option><option value="hardware">RTS/CTS</option></select></label><label>Identifikationsabfrage<select id="mdpiProbe"><option value="combined">N5 + CR zusammen</option><option value="split">N5, 150 ms Pause, CR</option></select></label></div><p class="small">Adressiert: 9600 8O1, keine Flusskontrolle, Adresse automatisch, Prüfsumme aktiv. Nur Lesen; ungültige Druckwerte werden markiert. Direct Mode separat.</p></div><h3 style="margin-top:16px">Manuelle Drucksteuerung</h3><div class="fieldrow"><label>Max. sicherer Prüfdruck [bar rel.]<input id="mdpiMax" type="number" min="0" step="any" placeholder="Prüfplatzgrenze"></label><label>Sollwert [bar rel.]<input id="mdpiTarget" type="number" min="0" step="any" placeholder="Sollwert"></label></div><label class="toggle"><input id="mdpiSafe" type="checkbox"> Prüfplatz, Prüfling, Druckgrenze und unabhängige mechanische Begrenzung / Entlastung geprüft.</label><div class="flex"><button id="mdpiArm">Steuerung freigeben</button><button class="primary" id="mdpiApply">Sollwert anfahren</button><button id="mdpiZero">0 bar / Regler aus</button></div><div class="callout warn" id="mdpiReleaseHint" hidden><label class="toggle"><input id="mdpiRelieved" type="checkbox"> Druck extern sicher entlastet und Regler aus (manuell geprüft).</label>Nur nach tatsächlicher Prüfung trennen; 0 bar / Regler aus ist kein Not-Aus.</div><div style="margin-top:12px"><h3>RS232-Kommunikationslogger · TX/RX HEX</h3><textarea id="mdpiLog" class="mono" readonly rows="8" style="width:100%;margin-top:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px"></textarea><div class="flex"><button id="mdpiExport">JSON-Diagnose exportieren</button><button id="mdpiClear">Log leeren</button></div></div>';
  host.insertBefore(s,host.querySelector('.settings-resources')||null);
  $('Connect').onclick=()=>run(connect);$('Disconnect').onclick=()=>run(disconnect);$('Read').onclick=()=>run(readAll);
  $('Live').onclick=()=>{if(live)stopLive();else{live=true;ui();run(readAll,true)}};
  $('Arm').onclick=()=>run(arm);$('Apply').onclick=()=>run(apply);$('Zero').onclick=()=>run(zero);
- $('Safe').onchange=ui;$('Relieved').onchange=ui;$('Export').onclick=exportLog;$('Clear').onclick=()=>{events=[];$('Log').value='';ui()};
+ $('Mode').onchange=()=>{addressed=$('Mode').value==='addressed';$('Parity').value=addressed?'odd':'none';ui()};addressed=$('Mode').value==='addressed';$('Safe').onchange=ui;$('Relieved').onchange=ui;$('Export').onclick=exportLog;$('Clear').onclick=()=>{events=[];$('Log').value='';ui()};
  ui();
 }
 window.addEventListener('beforeunload',e=>{if(io&&(armed||mayPressure)){e.preventDefault();e.returnValue=''}});
