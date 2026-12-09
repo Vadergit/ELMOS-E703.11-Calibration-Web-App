@@ -594,7 +594,7 @@ static void electricalScan(bool cold,bool cancellable=false){
       // Observe the off transition while GPIO4 remains an input.
       plc::powerOffMs=0;plc::powerOffBeforeStart();
       electricalPassive("off_early",10000);
-      delay(off-10);electricalPassive("off_late",10000);
+      delay(off-20);electricalPassive("off_late",10000);
       gpio_set_level(plc::Power,1);
       plc::lastPowerCommandUs=micros();
       electricalPassive("on_early",4000);
