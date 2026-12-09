@@ -1,3 +1,7 @@
+## v0.7.470-perf.27 – 2026-12-09
+
+- DPI 520: Live-Polling von Eingabesperren getrennt; Sollwert kann vor Freigabe eingegeben werden, Fokus und Eingabewert bleiben erhalten. Prüfplatzgrenze bleibt bei aktiver Freigabe bzw. unklarem Druckzustand gesperrt. Identische Status-/Anzeigetexte nicht erneut in DOM schreiben. Versionsanzeige auf DPI-Seite. Druckbefehle und Freigabekriterien unverändert.
+
 ## v0.7.470-perf.26 – 2026-12-09
 
 - DPI 520: manuelle Sollwertübernahme, CONTROL, VENT (0 bar mit zeitlich begrenzter Regelung und C0) und STOP im adressierten Beta-Modus. Explizite Prüfplatzfreigabe, Remote-Status, Einheit, gültige Messwerte und Sollwert-Rücklesung erforderlich. Kein direktes Ventilkommando. N1 erhält Konversionszeit. Hardwaretest ausstehend; Automatik unverändert.
