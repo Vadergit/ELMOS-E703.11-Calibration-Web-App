@@ -1,3 +1,8 @@
+## v0.7.470-perf.18 – 2026-12-09
+
+- Manueller DPI-520-Test: N5 mit CR als zusammenhängende Anfrage; exaktes Befehlsecho während der Identifikation erkennen und protokollieren, auf echte Gerätekennung warten. Bei Echo bleibt Steuerung gesperrt; Hinweise auf STACKING 0 / PC Direct.
+- Keine Änderung des automatischen DPI-Abfragepfads oder der Sensor-Firmware. Hardwarevalidierung ausstehend.
+
 ## v0.7.470-perf.17 – 2026-12-09
 
 - DPI 520: manueller Druckregler-Test mit eigener Kachel unter Diagnose & Service, auch bei deaktivierter Geräteoption als Einstieg in die Beta-Einstellungen sichtbar.
