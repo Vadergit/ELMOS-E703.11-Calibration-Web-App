@@ -5,6 +5,8 @@ const checksum=s=>s+'|'+String([...s].reduce((n,c)=>n+c.charCodeAt(0),0)%100).pa
 function payload(raw){const m=raw.match(/^\{([^{}|]+)\|(\d{2})\}$/);if(!m||checksum(m[1])!==m[1]+'|'+m[2])throw Error('Adressierte Antwort / Prüfsumme ungültig: '+raw);return m[1]}
 function reading(raw,reporting=false){const m=raw.trim().match(/^([+-]?\d+(?:\.\d+)?)(?:@([0-9A-F]{2}))?$/i);if(!m)throw Error('Druckformat ungültig: '+raw);const flags=m[2]?parseInt(m[2],16):null;return {value:Number(m[1]),flags,valid:(flags!==null||reporting)&&!((flags||0)&0xd7)}}
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
+const pressureWaits=fast=>fast?[100,150,150,200,200,250,350,400]:[800,300,300,300];
+const stabilityWaits=fast=>fast?[100,150,150,200,250,350]:[300,300,300,300];
 class ReadOnly {
  constructor(io){this.io=io;this.address=null;this.identified=false;this.reporting=false;this.verified=false;this.max=null}
  async exchange(cmd,kind='echo',withChecksum=true){const text=withChecksum?checksum(cmd):cmd;const line=await this.io.query(text+'\r',{addressed:kind});if(kind==='echo'&&line!==text)throw Error('Befehlsecho abweichend');return kind==='frame'?payload(line):line}
@@ -20,8 +22,9 @@ class ReadOnly {
   if(!this.identified)throw Error('DPI nicht identifiziert');
   await this.exchange('N3');
   let raw;
-  for(let i=0;i<4;i++){
-   await pause((fast?[80,220,300,600]:[300,300,300,300])[i]);
+  const waits=stabilityWaits(fast);
+  for(let i=0;i<waits.length;i++){
+   await pause(waits[i]);
    try{raw=await this.exchange('#T'+this.address,'frame')}
    finally{if(!this.io.readError)await this.exchange('#(UNT)')}
    const m=raw.trim().match(/^([01])(?:@([0-9A-F]{2}))?$/i);
@@ -43,8 +46,8 @@ class ReadOnly {
   }
   const e=Error('Reglerzustand C'+expected+' nach 6 Abfragen nicht bestätigt: '+s);e.controllerState=s;throw e
  }
- async pressure(source,fast=false){await this.cmd('D'+source);await this.exchange('N1');let r;for(let i=0;i<4;i++){await pause((fast?[80,220,500,1000]:[800,300,300,300])[i]);let raw;try{raw=await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}r={...reading(raw,this.reporting),raw,attempts:i+1};this.io.log?.('pressure-read',{source,attempt:i+1,...r});if(r.valid||r.flags!==4)break}return r}
- async requirePressure(source){const r=await this.pressure(source);if(!r.valid)throw Error('Druckmessung ungültig @'+(r.flags===null?'??':r.flags.toString(16).padStart(2,'0')));return r.value}
+ async pressure(source,fast=false){await this.cmd('D'+source);await this.exchange('N1');let r;const waits=pressureWaits(fast);for(let i=0;i<waits.length;i++){await pause(waits[i]);let raw;try{raw=await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}r={...reading(raw,this.reporting),raw,attempts:i+1};this.io.log?.('pressure-read',{source,attempt:i+1,...r});if(r.valid||r.flags!==4)break}return r}
+ async requirePressure(source,fast=false){const r=await this.pressure(source,fast);if(!r.valid)throw Error('Druckmessung ungültig @'+(r.flags===null?'??':r.flags.toString(16).padStart(2,'0')));return r.value}
  async init(max,fullScale){
   if(!this.identified||!Number.isFinite(max)||max<=0||!Number.isFinite(fullScale)||max>fullScale)throw Error('Prüfplatzgrenze ungültig');
   this.verified=false;await this.unit();await this.controllerState(0);
@@ -62,7 +65,7 @@ class ReadOnly {
   if(Math.abs(got-value)>0.0005)throw Error('Sollwert-Rücklesefehler: '+got);return got;
  }
  async control(p,{shouldStop=()=>false}={}){if(!(p>0))throw Error('Für 0 bar bitte VENTEN verwenden');if(shouldStop())return {interrupted:true};await this.setpoint(p);if(shouldStop())return {interrupted:true};await this.exchange('C1');return this.controllerState(1)}
- async updateSetpoint(p,{shouldStop=()=>false}={}){
+ async updateSetpoint(p,{shouldStop=()=>false,onSent=()=>{},onReadback=()=>{}}={}){
   if(!this.identified||!this.verified||!Number.isFinite(this.max)||!Number.isFinite(p)||p<=0||p>this.max)throw Error('Sollwert ausserhalb Freigabe');
   const value=Math.round(p*1000)/1000;
   if(value<=0||value>this.max||Math.abs(value-p)>1e-8)throw Error('Sollwert muss in 0.001-bar-Schritten innerhalb der Grenze liegen');
@@ -70,12 +73,13 @@ class ReadOnly {
   await this.unit();
   const state=await this.controllerState(1);
   if(!state.startsWith('REM'))throw Error('Remote-Modus fehlt');
-  const actual=await this.requirePressure(0);
+  const actual=await this.requirePressure(0,true);
   if(actual>this.max||actual< -0.005)throw Error('Ist-Druck ausserhalb Freigabe');
   if(shouldStop())return {interrupted:true};
-  await this.exchange('P='+value.toFixed(3));
-  const got=await this.requirePressure(1);await this.cmd('D0');
+  await this.exchange('P='+value.toFixed(3));onSent(value);
+  const got=await this.requirePressure(1,true);await this.cmd('D0');
   if(Math.abs(got-value)>0.0005)throw Error('Sollwert-Rücklesefehler: '+got);
+  onReadback(got);
   if(shouldStop())return {interrupted:true};
   const confirmed=await this.controllerState(1);
   if(!confirmed.startsWith('REM'))throw Error('Remote-Modus nicht bestätigt');

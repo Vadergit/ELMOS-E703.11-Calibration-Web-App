@@ -5,8 +5,8 @@ const B=window.ELMOS_BETA;if(!B)return;const dpiEnabled=B.device('dpi');
 const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
 let displayUnit='bar',deviceIsBar=false,displayValues={Actual:null,Setpoint:null};
-let io=null,driver=null,addressed=false,busy=false,polling=false,live=false,timer=null,pendingAction=null,venting=false,logRenderedAt=0,identified=false,armed=false,mayPressure=false,reliefRequired=false,disconnectRequested=false,fullScale=null,limit=null,events=[],last=null,fault=false;
-const snapshot=()=>({device:'DPI 520',version:15,displayUnit,pressureValueUnit:'bar (when device confirms bar)',addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,reliefRequired,disconnectRequested,last,events});
+let io=null,driver=null,addressed=false,busy=false,polling=false,live=false,timer=null,pendingAction=null,venting=false,commandPhase='',logRenderedAt=0,identified=false,armed=false,mayPressure=false,reliefRequired=false,disconnectRequested=false,fullScale=null,limit=null,events=[],last=null,fault=false;
+const snapshot=()=>({device:'DPI 520',version:16,displayUnit,pressureValueUnit:'bar (when device confirms bar)',addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,reliefRequired,disconnectRequested,last,events});
 if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io||!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy(),snapshot,refreshUI:ui});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('StopBits')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 
@@ -64,7 +64,7 @@ function ui(){
  shown('Control',activeAdjust?'CONTROL · Sollwert ändern':'CONTROL');
  setDisabled('Zero',!(addressed?actionReady:ready)||!armed);
  setDisabled('Stop',!addressed||!connected||!identified||fault||diagnosing||pendingAction?.priority===true);
- shown('ActionStatus',pendingAction?pendingAction.label+' · wartet auf laufende RS232-Abfrage':venting?'Venten läuft · STOP möglich':busy&&!polling?'Befehl wird ausgeführt':'');
+ shown('ActionStatus',pendingAction?pendingAction.label+' · wartet auf laufende RS232-Abfrage':venting?'Venten läuft · STOP möglich':commandPhase|| (busy&&!polling?'Befehl wird ausgeführt':''));
  if(addressed&&(armed||mayPressure)&&live)$('Live').disabled=true;
  // Polling must never disable an editable input or steal its focus.
  // Staging a target is independent of permission to transmit a command.
@@ -232,27 +232,31 @@ function validatedTarget(){
  return target;
 }
 function requestControl(){
- // Invalid user input must not interrupt a running, valid regulation.
- try{validatedTarget()}catch(e){shown('ActionStatus',e.message);log('target-input-rejected',e.message);return}
- requestAction(control,'CONTROL');
+ // Capture the actual requested value at the click, not a later display edit.
+ let target;try{target=validatedTarget()}catch(e){shown('ActionStatus',e.message);log('target-input-rejected',e.message);return}
+ const requestedAt=Date.now();
+ log('control-request',{target,requestedAt});
+ requestAction(()=>control(target,requestedAt),'CONTROL '+limitText(target));
 }
-async function control(){
+async function control(target=validatedTarget(),requestedAt=Date.now()){
  if(!addressed||!$('Safe').checked||disconnectRequested)throw Error('Prüfplatz bestätigen');
- const target=validatedTarget();
+ if(target!==validatedTarget())throw Error('Sollwert wurde zwischenzeitlich geändert');
  if(mayPressure){
   if(!armed||!driver?.verified||!last?.actualReading?.valid||!last?.targetReading?.valid||last?.inLimits===null||!/^REM.*C1I/.test(last?.raw?.state||''))throw Error('Aktive Regelung nicht eindeutig bestätigt');
   if(stopWaiting())return;
   try{
+   commandPhase='Sollwert '+limitText(target)+' · Vorprüfung';ui();
    status('Sollwert ändern · '+limitText(target));
-   const result=await driver.updateSetpoint(target,{shouldStop:stopWaiting});
+   const result=await driver.updateSetpoint(target,{shouldStop:stopWaiting,onSent:p=>{commandPhase='Sollwert '+limitText(p)+' gesendet · Rücklesung läuft';ui();log('control-sent',{target:p,ms:Date.now()-requestedAt})},onReadback:p=>{showPressure('Setpoint',p);$('Setpoint').classList.remove('mdpi-stale');shown('TargetHint','Sollwert rückgelesen · Reglerstatus wird geprüft');commandPhase='Sollwert rückgelesen · Statusprüfung';ui();log('control-readback',{target:p,ms:Date.now()-requestedAt})}});
    if(result?.interrupted||stopWaiting())return;
-   log('active-setpoint-verified',result);showPressure('Setpoint',result.target);shown('TargetHint','Rücklesung bestätigt · '+new Date().toLocaleTimeString());live=true;
-   await readAll();
+   log('active-setpoint-verified',{...result,msFromClick:Date.now()-requestedAt});showPressure('Setpoint',result.target);shown('TargetHint','Rücklesung bestätigt · '+new Date().toLocaleTimeString());live=true;
+   commandPhase='Sollwert bestätigt · Live-Abfrage';ui();
+   await readAll({fast:true});
   }catch(e){
    armed=false;driver.verified=false;$('Safe').checked=false;reliefRequired=true;
    if(!io.readError&&!stopWaiting())try{await driver.stop();log('active-change-protective-stop','C0 bestätigt')}catch(stopError){log('protective-stop-error',stopError.message)}
    throw e;
-  }
+  }finally{commandPhase='';ui()}
   return;
  }
  if(!armed)await arm();

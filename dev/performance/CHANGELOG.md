@@ -1,3 +1,7 @@
+## v0.7.470-perf.36 – 2026-12-09
+
+- DPI 520: engere adaptive @04-Abfragen (8 Druck-/6 In-Limits-Versuche bei gleichem aufsummiertem Wartebudget). Aktive Sollwertänderung nutzt schnelle, weiterhin vollständige Vorprüfung und Rücklesung; unmittelbare Auftrags-, Sende-, Rücklese- und Statusanzeige. Vollständige schnelle Nachprüfung statt konservativer langsamer Nachprüfung. Klick-zu-Senden/Rücklesung/Bestätigung im JSON. Druckgrenzen, Prüfsummen, Reglerstatus und STOP unverändert; keine Änderung an Geräteparametern. Hardwaremessung offen.
+
 ## v0.7.470-perf.35 – 2026-12-09
 
 - DPI 520: gelben Bestätigungsblock durch kompakte, bedarfsabhängige Zeile für Trennung nach Druckbetrieb bzw. Fehler ersetzt, Trennung abbrechbar. STOP erhält bestehende Prüfplatzfreigabe nur nach frischer gültiger C0/Remote-, Einheiten-, Druck- und Grenzprüfung. Bei Restdruck bleibt VENT verfügbar, kein neuer positiver Sollwert bis bestätigtem Null-Druck. Keine Änderung an Prüfplatzgrenze, Protokoll, Druckvalidierung oder externer Druckfreiheitsbestätigung in Ausnahmefällen. Hardwaretest offen.
