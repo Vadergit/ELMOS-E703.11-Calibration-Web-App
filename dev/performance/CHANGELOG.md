@@ -1,3 +1,8 @@
+## v0.7.470-perf.53 – 2026-12-09
+
+- DPI Performance-Test: 34 Kurztest-/66 Volltestprofile, D0/N1 einzeln und kombiniert, TALK ohne neue Selektoren, N0/N3, Quellen-/Formatwechsel und N7/N8-Konfigurationsabfrage. Drei schnellste fehlerfreie N1-Profile im Dauertest (30/100 Wiederholungen) prüfen.
+- Export: Einzelbefehlszeiten, Rohwerte, Statusflags, EOC-Flanken, gültige Antworten pro Sekunde und Dauertestresultate. Keine automatische Freigabe der Abfrageoptimierung, keine Sollwert-/Regler-/Baudratenänderung.
+
 ## v0.7.470-perf.50 – 2026-12-09
 
 - Automatik: DPI In-Limits und gültiger Istdruck als Standard, keine zusätzliche Haltezeit. Frischer Druck vor/nach Messung; optionale Haltezeit bleibt verfügbar. PACE und Direct Mode behalten bisherige Stabilitätsprüfung.
