@@ -5,7 +5,9 @@ const checksum=s=>s+'|'+String([...s].reduce((n,c)=>n+c.charCodeAt(0),0)%100).pa
 function payload(raw){const m=raw.match(/^\{([^{}|]+)\|(\d{2})\}$/);if(!m||checksum(m[1])!==m[1]+'|'+m[2])throw Error('Adressierte Antwort / Prüfsumme ungültig: '+raw);return m[1]}
 function reading(raw,reporting=false){const m=raw.trim().match(/^([+-]?\d+(?:\.\d+)?)(?:@([0-9A-F]{2}))?$/i);if(!m)throw Error('Druckformat ungültig: '+raw);const flags=m[2]?parseInt(m[2],16):null;return {value:Number(m[1]),flags,valid:(flags!==null||reporting)&&!((flags||0)&0xd7)}}
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
-const pressureWaits=fast=>fast?[100,150,150,200,200,250,350,400]:[800,300,300,300];
+// Bench trace: most N1 replies are flagged 04 until about 0.9–1.45 s.
+// Avoid premature polls; never accept a flagged/invalid reading.
+const pressureWaits=fast=>fast?[950,200,250,350,400]:[800,300,300,300];
 const stabilityWaits=fast=>fast?[100,150,150,200,250,350]:[300,300,300,300];
 class ReadOnly {
  constructor(io){this.io=io;this.address=null;this.identified=false;this.reporting=false;this.verified=false;this.max=null}
