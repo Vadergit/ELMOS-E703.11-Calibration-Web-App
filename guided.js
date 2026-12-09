@@ -115,7 +115,7 @@ const ELMOS_GUIDED=(()=>{
      '<button type="button" class="gw-choice" data-gw-task="alarms"><span class="gw-choice-icon">⚑</span><strong>Alarme und Fehler ändern</strong><small>Fehlerreaktionen und Alarme einstellen.</small></button>'+
     '</div></section>'+
     '<section class="gw-task-group gw-task-verification" aria-labelledby="gwTaskHeading-verification"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">↗</span><div><h3 id="gwTaskHeading-verification">Prüfung &amp; Dokumentation</h3><p>Sensoren vermessen, überprüfen und Ergebnisse dokumentieren.</p></div></div><div class="gw-columns gw-six gw-task-grid">'+
-     '<button type="button" class="gw-choice" data-gw-task="verification"><span class="gw-choice-icon">↕</span><strong>Nachmessung</strong><small>Druck- und Temperaturprüfungen.</small></button>'+
+     '<button type="button" class="gw-choice" data-gw-task="verification"><span class="gw-choice-icon">↕</span><strong>Nachmessung &amp; Charakterisierung</strong><small>Prüfen, Rohdaten erfassen und Messreihen dokumentieren.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="testlog"><span class="gw-choice-icon">◷</span><strong>Test / Logging</strong><small>Messwerte erfassen und speichern.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="archive"><span class="gw-choice-icon">▥</span><strong>Archiv</strong><small>Frühere Abgleiche und Tests öffnen.</small></button>'+
     '</div></section>'+
