@@ -248,7 +248,7 @@ if(typeof document!=='undefined') (function UI(){
   return (!st.port||st.programmerConfirmed)&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
-  return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
+  return !!window.ELMOS_AUTO_RUN?.isBusy?.()||!!window.ELMOS_BETA?.otherBusy?.('sensor')||!!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
    st.powerCycleRunning||st.diagRunning||st.writing||st.nvmWorking||
    st.nvmAttempting||st.calTask||st.afeWriteActive||st.ramMeasurementStarting||
    st.bridgeReadBusy||usbConnectBusy||window.ELMOS_TEST_LOGGER?.isBusy();
@@ -8514,6 +8514,24 @@ if(typeof document!=='undefined') (function UI(){
   runGuidedFixedFit,
   isSensorPort:port=>!!port&&st.port===port,
   exportFullDebug,
+  autoEnsureSensor:async()=>{
+   if(st.chip&&st.uid?.hex&&st.readerAlive&&!st.closing)return {uid:st.uid.hex,reused:true};
+   if(demoEnabled||!uiReady||autoRunLease||usbConnectBusy||autoReconnectBusy||bleRetryBusy||st.closing||st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.diagRunning||st.readOnlySensor||st.calpoints.length||st.calStaged||st.nvmDone||window.ELMOS_ARCHIVE?.active)throw Error('Sensorverbindung nicht frei für automatische Wiederverbindung');
+   cancelAutoReconnect();cancelBleRetry();
+   if(st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply){
+    await reinitializeSensor();
+   }else{
+    const ble=preferredTransport()==='ble';
+    let port=ble?await window.ELMOS_BLE?.known?.(lsGet(bleRememberKey)):null;
+    if(!ble&&webSerialAvailable()){const ports=await (window.ELMOS_AUTO_CAL?.sensorPorts?.()??Promise.resolve([]));if(ports.length===1)port=ports[0];}
+    if(!port)throw Error('Kein eindeutig zugeordneter, freigegebener Programmer. Einmal manuell verbinden.');
+    if(st.port&&!await disconnect())throw Error('Alter Programmer-Port konnte nicht geschlossen werden');
+    if(st.port||usbConnectBusy)throw Error('Anderer Verbindungsaufbau läuft');
+    await connect(port,{background:true});
+   }
+   if(!st.chip||!st.uid?.hex||!st.readerAlive)throw Error($('connMsg')?.textContent||'Sensor nicht erkannt');
+   return {uid:st.uid.hex,reused:false};
+  },
   autoBeginRun:async(expected)=>{
    if(autoRunLease||demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor nicht frei für exklusiven Autoabgleich');
    const lease={port:st.port,uid:expected.uid,session:expected.session,resume:st.live&&!st.manualLivePause};
