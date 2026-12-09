@@ -3104,6 +3104,17 @@ if(typeof document!=='undefined') (function UI(){
   offset:(w>>>2)&31,pga2:(w>>>7)&15,reservedHigh:(w>>>12)&15
  });
  async function readReg(addr,timeoutMs=2500){
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  try{return await readRegOnce(addr,timeoutMs)}catch(e){
+   // Retry only an identical, side-effect-free register read. Never repeat a write.
+   if(!autoRunLease||st.iface!=='plc'||![4,6,8,10,12,16,0x1C,0x38,0x50,0x52].includes(addr)||!/antwortet nicht auf/.test(e.message)||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip||!st.readerAlive||st.closing||st.sensorLost)throw e;
+   logging('Autoabgleich: einmaliger Lese-Retry 0x'+h(addr)+' nach '+e.message);
+   await sleep(200);
+   if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||st.sensorLost)throw Error('Sensorverbindung vor Lese-Retry geändert');
+   return readRegOnce(addr,timeoutMs);
+  }
+ }
+ async function readRegOnce(addr,timeoutMs=2500){
   if(!st.port)throw Error('SSP3-Port nicht verbunden');
   if(!Number.isInteger(addr)||addr<0||addr>0xFE||addr%2)throw Error('Ungültige Registeradresse');
   let result;
@@ -4665,8 +4676,9 @@ if(typeof document!=='undefined') (function UI(){
   }
   return s;
  }
+ let autoRunLease=null;
  function startLive(){
-  if(window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
+  if(autoRunLease||window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
   st.live=true;st.consecutiveErrors=0;const generation=++liveLoopGeneration;
   livePacing?.reset();
   logging('Live-Messung gestartet: ADC_S zyklisch, ADC_T/ADC_TC/DSP_S/DSP_T verteilt; kein NVM-Schreiben.');
@@ -8502,6 +8514,19 @@ if(typeof document!=='undefined') (function UI(){
   runGuidedFixedFit,
   isSensorPort:port=>!!port&&st.port===port,
   exportFullDebug,
+  autoBeginRun:async(expected)=>{
+   if(autoRunLease||demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor nicht frei für exklusiven Autoabgleich');
+   const lease={port:st.port,uid:expected.uid,session:expected.session,resume:st.live&&!st.manualLivePause};
+   autoRunLease=lease;stopLive();
+   try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==lease.port||st.sessionIndex!==lease.session||await readCalibrationUid()!==lease.uid)throw Error('Sensoridentität vor Autoabgleich geändert');logging('Autoabgleich: Live-Polling pausiert');return true}
+   catch(e){autoRunLease=null;if(lease.resume&&st.port===lease.port&&st.chip&&!st.closing)startLive();throw e}
+  },
+  autoEndRun:()=>{
+   const lease=autoRunLease;autoRunLease=null;if(!lease)return;
+   logging('Autoabgleich: exklusiver Messbetrieb beendet');
+   if(lease.resume&&st.port===lease.port&&st.uid?.hex===lease.uid&&st.chip&&!st.closing&&!st.sensorLost&&!st.manualLivePause)startLive();
+  },
+  autoCommunicationDebug:()=>debugValue({usb:debugTrace.usb,events:debugTrace.events,errors:debugTrace.errors,dropped:debugTrace.dropped,firmware:st.firmware,adapter:st.adapterKind,iface:st.iface,lastPlcReply:st.lastPlcReply,livePaused:!!autoRunLease}),
   autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
   autoSetSupply:async(expected,code)=>{
    if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!hasCurrentNvmBackup()||st.calTask||st.writing||st.nvmWorking||st.calpoints.length||st.calStaged)throw Error('Auto-AFE: freie, gesicherte Sensorsession erforderlich.');
@@ -8570,14 +8595,34 @@ if(typeof document!=='undefined') (function UI(){
   },
   autoBackup:async(expected)=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   // Reuse only a session-bound, CRC-verified image after independent NVM control reads.
+   // Final NVM programming still reads and compares the entire original image.
+   if(autoRunLease&&hasCurrentNvmBackup()&&!st.calTask&&!st.writing&&!st.nvmWorking&&CAL.crc16(st.nvmBackup)===st.nvmBackup[63]&&CAL.crc8(st.nvmBackup)===(st.nvmBackup[15]>>>8)){
+    const port=st.port,words=st.nvmBackup,indices=[0,1,15,16,17,18,19,20,22,CAL.SVDD_INDEX,28,63];
+    let reuse=false;st.calTask=true;st.writing=true;st.ramWriteScope='backup';
+    try{
+     if(await readCalibrationUid()!==expected.uid)throw Error('Sensoridentität vor NVM-Kontrolllesung geändert');
+     const before=await bootSnapshot();await ramGrant();
+     reuse=true;for(const i of indices){if(await nvmReadWord(i*2)!==words[i]){reuse=false;break}}
+     if(!sameBoot(before,await bootSnapshot())||await readCalibrationUid()!==expected.uid||st.port!==port||st.sessionIndex!==expected.session||!hasCurrentNvmBackup())throw Error('Sensor oder Bootregister während NVM-Kontrolle geändert');
+    }finally{await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus()}
+    if(reuse){logging('Autoabgleich: bestehendes NVM-Backup mit 12 Kontrollworten bestätigt');return {uid:expected.uid,words:[...words],verified:true,reused:true,checkedIndices:indices}}
+    logging('Autoabgleich: NVM-Kontrollwort abweichend; vollständiges Backup erforderlich');
+   }
    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM nicht vollständig verifiziert');
    if(await readCalibrationUid()!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
-   return {uid:expected.uid,words:[...st.nvmBackup],verified:true};
+   return {uid:expected.uid,words:[...st.nvmBackup],verified:true,reused:false};
   },
   autoSetGain:async(expected,target)=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
    const port=st.port;
    if(await readCalibrationUid(readReg,true)!==expected.uid||st.port!==port||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   if(autoRunLease){
+    if(!P.goodG(target))throw Error('Ungültiger AFE-Stufencode');
+    const word=await readReg(R_AFE),actual=decodeSafeAFE(word);
+    if(st.port!==port||st.sessionIndex!==expected.session||st.uid?.hex!==expected.uid)throw Error('Sensor geändert');
+    if(P.encAFE(word,target)===word){st.afe=word;st.staged={...actual};logging('Autoabgleich: vorhandene AFE per RAM-Lesung bestätigt, kein Schreibzugriff');return {...actual}}
+   }
    if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
    return {...st.staged};
   },
