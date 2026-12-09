@@ -132,6 +132,36 @@ const ELMOS_ARCHIVE_CORE=(()=>{
  }
  // Completion describes the measurement workflow, not a tolerance verdict.
  // With tolerance disabled a captured point is complete even though pass is null.
+ // Raw measurement transfer uses actual reference values, never silently snaps
+ // to nominal plan levels. Repeated cycles are retained; only the last attempt
+ // at each individual plan step is selected.
+ function optimizationRows(record,kind='raw'){
+  if(record?.type!=='verification'||!record.chipUID||!['raw','output'].includes(kind))throw Error('Kein gültiges Sensor-Prüfprotokoll');
+  const cfg=record.verificationConfig||{},lo=cfg.calibrationMin,span=cfg.pressureSpan;
+  if(!Number.isFinite(lo)||!Number.isFinite(span)||span<=0)throw Error('Druckmessspanne fehlt');
+  const out=[],latest=new Map();let skipped=0;
+  for(const [i,ev] of (record.events||[]).entries())if(ev.kind==='measurement'){const e=ev.data||ev;latest.set(e.stepIndex??i,{e,i})}
+  for(const {e,i} of latest.values()){
+   const s=e.sample||{},t=e.referenceTemperature,p=e.referencePressure,y=kind==='raw'?s.adcS:s.sensorPercent;
+   if(![t,p,y].every(Number.isFinite)||(kind==='raw'&&!Number.isFinite(s.adcT))||(kind==='output'&&(cfg.characterization||s.sensorValueMapping?.confirmed===false))){skipped++;continue}
+   if(kind==='raw'&&[s.adcS,s.adcT].some(v=>v<=-32768||v>=32767)){skipped++;continue}
+   out.push({id:record.chipUID,p:(p-lo)/span*100,t,y,a:Number.isFinite(s.adcT)?s.adcT:null,kind,
+    profile:JSON.stringify({AFE:s.AFE,ramAFE0:s.ramAFE0,ramAFE1:s.ramAFE1,nvmCrc:s.currentNvmCrc}),
+    samples:s.samples,dspS:s.dspS,dspT:s.dspT,sensorPercent:s.sensorPercent,measuredAt:s.at,sourceKey:record.id+':'+i+':'+kind,sourceRecord:record.id});
+  }
+  return {rows:out,skipped};
+ }
+ function rawCaptureQuality(sample,count,limit){
+  if(!Number.isFinite(limit)||limit<=0||!Number.isInteger(count)||count<1)throw Error('Ungültige Messparameter');
+  const a=sample?.samples||[];
+  if(a.length!==count||!Number.isFinite(sample.adcS)||!Number.isFinite(sample.adcT))throw Error('Roh-ADC-Messung unvollständig');
+  for(const k of ['adcS','adcT']){
+   const v=a.map(s=>s[k]);
+   if(v.some(x=>!Number.isFinite(x)||x<=-32768||x>=32767))throw Error(k+' fehlt oder übersteuert');
+   if(Math.max(...v)-Math.min(...v)>limit)throw Error(k+' schwankt zu stark. Referenzen stabilisieren und erneut messen.');
+  }
+  return true;
+ }
  function verificationCompletion(record){
   const steps=record?.plan?.steps;
   if(record?.type!=='verification'||!Array.isArray(steps)||steps.length===0)return 'incomplete';
@@ -217,7 +247,7 @@ const ELMOS_ARCHIVE_CORE=(()=>{
   }
   return (fields[field]||[]).filter(x=>x!=null).some(x=>String(x).toLowerCase().includes(term));
  }
- return {FORMAT,VERSION,parseUserId,archiveUserIds,matchesArchiveSearch,points,direction,makePlan,valid,filename,safeFilenameLabel,lastAttempt,hysteresis,hasMeaningfulData,verificationCompletion,displayStatus,outcomes};
+ return {optimizationRows,rawCaptureQuality,FORMAT,VERSION,parseUserId,archiveUserIds,matchesArchiveSearch,points,direction,makePlan,valid,filename,safeFilenameLabel,lastAttempt,hysteresis,hasMeaningfulData,verificationCompletion,displayStatus,outcomes};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_ARCHIVE_CORE;
 if(typeof window!=='undefined')window.ELMOS_ARCHIVE_CORE=ELMOS_ARCHIVE_CORE;
