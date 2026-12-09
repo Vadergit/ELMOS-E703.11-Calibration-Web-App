@@ -10612,7 +10612,7 @@ function createR5RecordVerifier(){
  }
  // Restore live acquisition only after a verified calibration start; keep failure pauses.
  function calibrationLivePauseAfterStart(priorPause,restartStarted,calibrationReady){return calibrationReady?false:restartStarted?true:priorPause;}
- function freshCalibrationRamMatches(words,ram,pairs,bootMatches,blank=false){
+ function freshCalibrationRamMatches(words,ram,pairs,bootMatches,blank=false,firstProof=false){
  if(!Array.isArray(words)||words.length!==64)return false;
  return pairs.every(([address,index])=>{
   const actual=ram[address],original=words[index];
@@ -10623,15 +10623,19 @@ function createR5RecordVerifier(){
   // temperature, AFE, coefficient, filter, alarm or output modification.
   if(blank&&address===4&&(original&3)===0&&actual===(original|2))return true;
   if(blank&&address===14&&original===0&&actual===1)return true;
+  // The verified first-calibration startup only enables the mandatory AFE bit.
+  if(blank&&firstProof&&address===0x1C&&actual===(original|0x0800))return true;
   return false;
  });
 }
  async function tryReuseCalibrationStart({port,session,uid,onPhase,draft}){
   // A connected sensor is not by itself a cold-start proof. Never create
   // or promote a proof here; the firmware independently gates NVM writes.
+  const firstProof=bridgeColdStartVerified()&&st.bridgeColdStart?.first===true&&hasCurrentNvmBackup()&&
+   st.nvmBackupProof?.source==='ram-initialization'&&CAL.uncalibratedPressureBlank(st.nvmBackup);
   if(st.adapterKind!=='bridge'||st.bridgeBoard!=='ESP32-C3 SuperMini'||st.iface!=='plc'||!st.sensorPowerEnabled||
-     !st.programmerConfirmed||!st.plcAddressVerified||!bridgeColdStartVerified()||st.bridgeColdStart?.first||
-     st.coldStartAfeRestored||st.readOnlySensor||st.nvmDone||st.calStaged||st.calfit||st.calpoints.length||draft||
+     !st.programmerConfirmed||!st.plcAddressVerified||!bridgeColdStartVerified()||(st.bridgeColdStart?.first&&!firstProof)||
+     (st.coldStartAfeRestored&&!firstProof)||st.readOnlySensor||st.nvmDone||st.calStaged||st.calfit||st.calpoints.length||draft||
      st.calibrationRamWorkspace||st.calibrationPreflight||st.temperatureBaseline||st.restorePlan||st.outputOnlyPlan||st.alarmOnlyPlan)return null;
   const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&bridgeColdStartVerified();
   const started=Date.now();
@@ -10670,11 +10674,12 @@ function createR5RecordVerifier(){
   const addresses=[...new Set(pairs.map(([a])=>a))],values=await readRegisterList(addresses),ram=Object.fromEntries(addresses.map((a,i)=>[a,values[i]]));
   if(!current()||await readCalibrationUid()!==uid||!current()||st.nvmBackup!==words||!hasCurrentNvmBackup())throw Error('Sensor oder Original-NVM während Schnellstart geändert.');
   const bootMatches=(a,v)=>CAL.oneWireBootRegisterMatches(words,v,a,{startupAccess:true,psscRecovery:st.psscRamRecovery,r5Handoff:!!st.bridgeR5Access});
-  if(!freshCalibrationRamMatches(words,ram,pairs,bootMatches,CAL.uncalibratedPressureBlank(words))){
+  if(!freshCalibrationRamMatches(words,ram,pairs,bootMatches,CAL.uncalibratedPressureBlank(words),firstProof)){
    logging('Schnellstart: RAM weicht vom Original-NVM ab; bewährter Sensorneustart erforderlich ('+(Date.now()-started)+' ms).');return null;
   }
   // Reset software calibration state only after confirming physical RAM.
   resetNvmUserId();erasePoints();st.nvmDone=false;st.programmedSnapshot=null;st.restorePlan=null;st.profilePendingAFE=null;
+  if(firstProof&&((ram[R_AFE]&0x0800)===0||(ram[4]&3)!==2))return null;
   st.afe=ram[R_AFE];st.staged={...decodeSafeAFE(st.afe)};st.filterWords=filterRegisters.map(a=>ram[a]);st.afe0=ram[0x1A];st.boot=Object.fromEntries(LOCKED.map(a=>[a,ram[a]]));
   renderFilterProfile();gainSummary();
   logging('Schnellstart: bestehender Kaltstartnachweis, UID, CRC8/CRC16 und RAM bestätigt; kein Sensorneustart ('+(Date.now()-started)+' ms).');
@@ -10726,10 +10731,10 @@ function createR5RecordVerifier(){
    const startTimer=Date.now();
    let reusedRam=null,blankRamOnly=false;
    if(path==='bridge-power'){
-    restartStarted=true;
     if(archive?.active)await finishSensorArchive(priorUid);
     reusedRam=await tryReuseCalibrationStart({port,session,uid:priorUid,onPhase,draft});
    }
+   if(isCancelled?.())throw Error('Abgleichstart abgebrochen. Kein zusätzlicher Sensorneustart.');
    if(!reusedRam){
    let manualConfirmed=false;
    if(path==='manual'){
