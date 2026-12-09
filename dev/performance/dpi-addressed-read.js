@@ -127,44 +127,59 @@ function statistics(rows){
 async function benchmark(d,{rounds=5,abort=()=>false,onProgress=()=>{},report={}}={}){
  if(!d.identified||!Number.isInteger(rounds)||rounds<3||rounds>20)throw Error('DPI nicht bereit / ungültige Wiederholungszahl');
  const check=()=>{if(abort())throw Error('Performance-Test abgebrochen')};
- const safe=async()=>{const state=await d.controllerState(0);const bar=await d.requirePressure(0,true);if(!state.includes('C0I')||Math.abs(bar)>0.005)throw Error('Test nur bei Regler aus und Druck nahe null');return {state,bar}};
+ const safe=async()=>{const state=await d.controllerState(0),bar=await d.requirePressure(0,true);if(!state.includes('C0I')||Math.abs(bar)>0.005)throw Error('Test nur bei Regler aus und Druck nahe null');return {state,bar}};
  const talk=async()=>{check();try{return await d.exchange('#T'+d.address,'frame')}finally{if(!d.io.readError)await d.exchange('#(UNT)')}};
- const pressureResult=(raw,n)=>{const x=n===0?combinedReading(raw,d.reporting):reading(raw,d.reporting);if(n===0&&x.source!==0)throw Error('N0 meldet nicht Ist-Druck');if(!Number.isFinite(x.value))throw Error('Druckwert nicht endlich');if(x.valid&&Math.abs(x.value)>0.005)throw Error('Druckfreiheit verloren');if(x.flags!==null&&(x.flags&0xd3))throw Error('DPI Fehler @'+x.flags.toString(16));return {...x,raw}};
- const statusResult=raw=>{const m=raw.trim().match(/^([01])(?:@([0-9A-F]{2}))?$/i);if(!m)throw Error('N3 Format nicht erkannt: '+raw);const flags=m[2]?parseInt(m[2],16):null;if(flags!==null&&(flags&0xd3))throw Error('DPI Fehler @'+flags.toString(16));return {raw,flags,valid:!(flags&4),inLimits:m[1]==='1'}};
- const profiles=[
-  {id:'current',label:'Aktuell: Druck + In-Limits + Reglerstatus'},
-  ...[950,500,250,100,0].map(wait=>({id:'fresh-'+wait,label:'N1 neu wählen · '+wait+' ms',n:1,wait,fresh:true})),
-  ...[500,250,100,0].map(wait=>({id:'persistent-'+wait,label:'N1 beibehalten · '+wait+' ms',n:1,wait,fresh:false})),
-  {id:'n3',label:'N3 Stabilität · 0 ms',n:3,wait:0,fresh:false},
-  {id:'n0',label:'N0 kombiniert · 100 ms',n:0,wait:100,fresh:false}
+ const flagsCheck=x=>{if(x.flags!==null&&(x.flags&0xd3))throw Error('DPI Fehler @'+x.flags.toString(16));return x};
+ const pressureResult=(raw,n)=>{const x=flagsCheck(n===0?combinedReading(raw,d.reporting):reading(raw,d.reporting));if(n===0&&x.source!==0)throw Error('N0 meldet nicht Ist-Druck');if(!Number.isFinite(x.value))throw Error('Druckwert nicht endlich');if(x.valid&&Math.abs(x.value)>0.005)throw Error('Druckfreiheit verloren');return {...x,raw}};
+ const statusResult=raw=>{const m=raw.trim().match(/^([01])(?:@([0-9A-F]{2}))?$/i);if(!m)throw Error('N3 Format nicht erkannt: '+raw);const flags=m[2]?parseInt(m[2],16):null;return flagsCheck({raw,flags,valid:!(flags&4),inLimits:m[1]==='1'})};
+ const waits=rounds>=20?[0,25,50,100,150,200,300,400,500,650,800,950,1200]:[0,100,250,500,950];
+ const profiles=[{id:'current',label:'Referenz: Druck + In-Limits + Reglerstatus'},
+  ...['both','d0','n1','none'].flatMap(selector=>waits.map(wait=>({id:selector+'-'+wait,label:({both:'D0 + N1',d0:'Nur D0',n1:'Nur N1',none:'Nur TALK'})[selector]+' · '+wait+' ms',selector,n:1,wait}))),
+  ...[0,100,250].flatMap(wait=>[0,3].map(n=>({id:'notation-'+n+'-'+wait,label:'N'+n+' beibehalten · '+wait+' ms',selector:'none',n,wait}))),
+  ...[0,100,250,500].map(wait=>({id:'switch-'+wait,label:'N1 ↔ N3 · '+wait+' ms',selector:'switch',n:1,wait})),
+  ...[0,100,250].map(wait=>({id:'source-'+wait,label:'D1 → D0 · '+wait+' ms',selector:'source',n:1,wait}))
  ];
- Object.assign(report,{rounds,profiles:[],startedAt:new Date().toISOString(),notes:['Gültige Antwort ist nicht automatisch eine neue Konversion. EOC (Bit 5) wird separat erfasst.','Bei konstantem Nulldruck kann die Aktualität nicht allein am Zahlenwert nachgewiesen werden.','Kein Druck- oder Steuerbefehl. Keine automatische Übernahme eines Testprofils.']});
- let restoreError=null;
+ Object.assign(report,{schema:'elmos-dpi520-performance-v2',rounds,profiles:[],commandTimings:[],startedAt:new Date().toISOString(),notes:['Keine Sollwert- oder Reglerbefehle. D0/D1 und N0–N8 wählen nur die Ausgabe.','EOC markiert neue Daten laut K163; mehrfach gesetztes Bit ist kein Beweis für mehrere Konversionen.','Keine automatische Freigabe für Druckbetrieb; physischer Druckwechsel und In-Limits müssen separat validiert werden.']});
+ const original=d.exchange;let active='setup',restoreError=null;
+ d.exchange=async function(cmd,...args){const t=performance.now();let ok=false;try{const result=await original.call(this,cmd,...args);ok=true;return result}finally{report.commandTimings.push({profile:active,cmd,ms:performance.now()-t,ok})}};
+ function summarize(stage){stage.stats=statistics(stage.rows);stage.stats.flagCounts={};let prev=false,edges=0;for(const r of stage.rows){const key=r.flags==null?'omitted':r.flags.toString(16).padStart(2,'0');stage.stats.flagCounts[key]=(stage.stats.flagCounts[key]||0)+1;const e=r.valid&&r.flags!==null&&!!(r.flags&32);if(e&&!prev)edges++;prev=e}stage.stats.eocRisingEdges=edges;}
+ async function runProfile(p,index,count,total){
+  check();active=p.id;const stage={...p,expected:count,rows:[]};report.profiles.push(stage);await safe();
+  if(p.id!=='current'){await d.cmd('D0');await d.exchange('N'+p.n);await pause(950)}
+  for(let k=0;k<count;k++){
+   check();onProgress({i:index,j:k,total,rounds:count,profile:p,report});
+   const t=performance.now();let x;
+   if(p.id==='current'){const a=flagsCheck(await d.pressure(0,true)),s=statusResult(await d.stability(true)),state=await d.controllerState(0);if(a.valid&&Math.abs(a.value)>0.005)throw Error('Druckfreiheit verloren');x={...a,valid:a.valid&&s.valid,stability:s,state}}
+   else {
+    if(p.selector==='both'||p.selector==='d0')await d.cmd('D0');
+    if(p.selector==='both'||p.selector==='n1')await d.exchange('N1');
+    if(p.selector==='switch'){await d.exchange('N3');if(p.wait)await pause(p.wait);statusResult(await talk());await d.exchange('N1')}
+    if(p.selector==='source'){await d.cmd('D1');if(p.wait)await pause(p.wait);const set=flagsCheck(reading(await talk(),d.reporting));if(!Number.isFinite(set.value))throw Error('Sollwertformat');await d.cmd('D0')}
+    if(p.wait)await pause(p.wait);const raw=await talk();
+    try{x=p.n===3?statusResult(raw):pressureResult(raw,p.n)}catch(e){if(p.n===0&&e.message.startsWith('N0 Format')){stage.rows.push({raw,valid:false,flags:null,ms:performance.now()-t,error:e.message});stage.unsupportedFormat=true;break}throw e}
+   }
+   stage.rows.push({...x,ms:performance.now()-t,tMs:performance.now()});check();
+  }
+  summarize(stage);onProgress({i:index,j:count,total,rounds:count,profile:p,report});await safe();return stage;
+ }
  try{
   await d.unit();report.before=await safe();report.unit='bar';report.address=d.address;
-  for(let i=0;i<profiles.length;i++){
-   check();const p=profiles[i],stage={...p,rows:[]};report.profiles.push(stage);await safe();
-   if(p.id!=='current'&&!p.fresh){await d.cmd('D0');await d.exchange('N'+p.n);await pause(950);}
-   for(let j=0;j<rounds;j++){
-    check();onProgress({i,j,total:profiles.length,rounds,profile:p,report});
-    const t=performance.now();let x;
-    if(p.id==='current'){
-     const a=await d.pressure(0,true),raw=await d.stability(true),s=statusResult(raw),state=await d.controllerState(0);if(a.valid&&Math.abs(a.value)>0.005)throw Error('Druckfreiheit verloren');if(a.flags!==null&&(a.flags&0xd3))throw Error('DPI Fehler @'+a.flags.toString(16));x={...a,valid:a.valid&&s.valid,stability:s,state};
-    }else{
-     if(p.fresh){await d.cmd('D0');await d.exchange('N'+p.n);}
-     if(p.wait)await pause(p.wait);
-     const raw=await talk();x=p.n===3?statusResult(raw):pressureResult(raw,p.n);
-    }
-    stage.rows.push({...x,ms:performance.now()-t});check();
-   }
-   stage.stats=statistics(stage.rows);onProgress({i,j:rounds,total:profiles.length,rounds,profile:p,report});await safe();
-  }
+  // Read configured wait/rate and notation, without changing them.
+  report.configuration={};for(const n of [7,8]){check();await d.exchange('N'+n);await pause(150);report.configuration['N'+n]=await talk()}
+  const total=profiles.length+3;
+  for(let i=0;i<profiles.length;i++)await runProfile(profiles[i],i,rounds,total);
+  const candidates=report.profiles.filter(p=>p.n===1&&['both','d0','n1','none'].includes(p.selector)&&p.stats?.valid===rounds).sort((a,b)=>b.stats.validHz-a.stats.validHz).slice(0,3);
+  report.candidates=candidates.map(p=>p.id);report.validation=[];
+  for(const [k,p] of candidates.entries()){const count=rounds>=20?100:30;const result=await runProfile({id:'stress-'+p.id,label:'Dauertest · '+p.label,selector:p.selector,n:1,wait:p.wait},profiles.length+k,count,total);report.validation.push({candidate:p.id,count,valid:result.stats.valid,p95Ms:result.stats.p95Ms,validHz:result.stats.validHz,passed:result.stats.valid===count})}
   report.after=await safe();report.completed=true;
  }catch(e){report.error=e.message;throw e}
  finally{
-  if(!d.io.readError)try{await d.cmd('D0');await d.exchange('N1');await d.controllerState(0);await d.exchange('N1')}catch(e){restoreError=e.message}
+  active='restore';
+  if(!d.io.readError)try{await d.cmd('D0');await d.controllerState(0);await d.exchange('N1')}catch(e){restoreError=e.message}
+  else restoreError='Transportfehler – Zustand am Gerät prüfen';
+  d.exchange=original;
   if(restoreError){report.restoreError=restoreError;report.completed=false}
-  for(const p of report.profiles)if(!p.stats)p.stats=statistics(p.rows);
+  for(const p of report.profiles)if(!p.stats)summarize(p);
   report.finishedAt=new Date().toISOString();
  }
  return report;
