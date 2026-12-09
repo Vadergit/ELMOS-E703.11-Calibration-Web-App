@@ -62,7 +62,7 @@ function prioritizeAutomationCards(){
  });
 }
 function markAutomation(id){
- const el=$(id);if(!el||el.classList.contains('automation-marked'))return;
+ const el=$(id);if(!el||el.closest('#gwPage0')||el.classList.contains('automation-marked'))return;
  el.classList.add('automation-marked');
  const tag=document.createElement('span');tag.className='automation-tag';tag.textContent='AUTOMATISIERT · BETA';
  el.prepend(tag);
@@ -82,7 +82,7 @@ function mount(){
 `;document.head.append(style);
  function homeCard(id,mode,anchor){
   if(!anchor||$(id)||!window.ELMOS_BETA.taskAvailable(mode))return;
-  const b=document.createElement('button');b.type='button';b.id=id;b.className='gw-choice';b.innerHTML='<span class="gw-choice-icon">'+(mode==='logging'?'◷':'↕')+'</span><strong>'+(mode==='logging'?'Automatisches Test / Logging':'Automatische Nachmessung')+'</strong><small>Druck · Temperatur · kombiniert</small>';b.onclick=()=>launch(mode);anchor.after(b)
+  const b=document.createElement('button');b.type='button';b.id=id;b.className='gw-choice';b.innerHTML='<span class="gw-choice-icon">'+(mode==='logging'?'◷':'↕')+'</span><strong>'+(mode==='logging'?'Automatisches Test / Logging':'Automatische Nachmessung')+'</strong><small>Druck, Temperatur oder kombiniert.</small>';b.onclick=()=>launch(mode);anchor.after(b)
  }
  function entry(id,mode,anchor){
   if(!anchor||$(id)||!window.ELMOS_BETA.taskAvailable(mode))return;
