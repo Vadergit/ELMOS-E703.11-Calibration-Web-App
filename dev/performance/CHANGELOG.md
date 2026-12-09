@@ -1,3 +1,7 @@
+## v0.7.470-perf.41 – 2026-12-09
+
+- Autoabgleich: Prozessstatus mit echten Phasen, Fortschritt, Laufzeit, Messpunktzähler, Druckverlauf, ADC_S und Fehlerkurve; Fehlerkarten mit Ursache, Originalmeldung, Handlungshinweis; JSON auch vor Laufstart exportierbar. Keine simulierten Messdaten. Fehlende Sensor-API bleibt Startblocker. DPI-Portzuordnung aus perf.40 übernommen.
+
 ## v0.7.470-perf.40 – 2026-12-09
 
 - DPI: bestätigte Portzuordnung und RS232-Profil während der App-Sitzung merken; bei drucklosem, ausgeschaltetem Regler Transport intern für Navigation freigeben und ohne Portauswahl wieder öffnen. Keine automatische Druckvorgabe. Explizites Trennen verwirft Zuordnung.
