@@ -1,3 +1,7 @@
+## v0.7.470-perf.26 – 2026-12-09
+
+- DPI 520: manuelle Sollwertübernahme, CONTROL, VENT (0 bar mit zeitlich begrenzter Regelung und C0) und STOP im adressierten Beta-Modus. Explizite Prüfplatzfreigabe, Remote-Status, Einheit, gültige Messwerte und Sollwert-Rücklesung erforderlich. Kein direktes Ventilkommando. N1 erhält Konversionszeit. Hardwaretest ausstehend; Automatik unverändert.
+
 ## v0.7.470-perf.25 – 2026-12-09
 
 - Adressierter DPI 520: 300 ms Startphase, begrenzte Wiederherstellung des Readers bei Parity-/Framing-/Break-Fehlern vor dem ersten Befehl, Protokollierung der Startdaten. Bis zu drei getrennte Verbindungsversuche mit Port-Cleanup. Kein automatischer Wechsel der seriellen Parameter. Drucksteuerung unverändert gesperrt.
