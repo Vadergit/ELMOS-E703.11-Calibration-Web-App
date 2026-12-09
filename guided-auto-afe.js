@@ -4,26 +4,37 @@
 const ELMOS_AUTO_AFE_MODEL=(()=>{
  const g1=[3.5,6,8.5,11],g2=[2,2.22,2.5,2.86,3.33,4,5,6.67,10];
  const valid=v=>Number.isFinite(v)&&v>-32768&&v<32767;
+ const num=v=>Number.isFinite(v)?Number(v.toFixed(2)).toLocaleString('de-CH'):'nicht verfügbar';
+ const endpoints=(lo,hi)=>'ADC_S unten '+num(lo)+' / oben '+num(hi)+' Digits; Differenz '+num(Math.abs(hi-lo))+' Digits.';
  const peak=(a,b)=>Math.max(Math.abs(a),Math.abs(b));
  const same=(a,b)=>!!a&&!!b&&['pga1','pga2','offset','bridgeInvert'].every(k=>a[k]===b[k]);
  function candidates({lo,hi,offsetSlope,base,limit=32000}){
-  if(!valid(lo)||!valid(hi)||Math.abs(hi-lo)<10||!Number.isFinite(offsetSlope)||Math.abs(offsetSlope)<10||!Number.isInteger(limit)||limit<4000||limit>32000)throw Error('AFE-Modell nicht ausreichend bestätigt.');
+  const problems=[];
+  if(!valid(lo)||!valid(hi))problems.push('AFE-01: Mindestens ein Referenzpunkt fehlt oder liegt an der digitalen ADC-Grenze (−32’768 / +32’767).');
+  if(valid(lo)&&valid(hi)&&Math.abs(hi-lo)<10)problems.push('AFE-02: Druckreaktion zu klein: '+num(Math.abs(hi-lo))+' von mindestens 10 Digits bei der Basisverstärkung.');
+  if(!Number.isFinite(offsetSlope)||Math.abs(offsetSlope)<10)problems.push('AFE-03: Offset-Modell nicht plausibel: '+num(offsetSlope)+' Digits pro Offset-Schritt vor PGA2; Betrag mindestens 10.');
+  if(!Number.isInteger(limit)||limit<4000||limit>32000)problems.push('AFE-04: ADC-Ziel '+num(limit)+' Digits ungültig; zulässig 4’000 bis 32’000.');
+  if(problems.length)throw Error(problems.join(' ')+' '+endpoints(lo,hi)+' Druckreferenzen, Brückensignal und mechanische Vorspannung/Verkippung prüfen; Ursache nicht eindeutig nachgewiesen.');
   const scale=g2[base.pga2],a=(lo/scale-base.offset*offsetSlope)/g1[base.pga1],b=(hi/scale-base.offset*offsetSlope)/g1[base.pga1];
   const invert=hi>lo?base.bridgeInvert:1-base.bridgeInvert,sign=invert===base.bridgeInvert?1:-1;
-  const result=[];
+  const result=[];let maxHubInTarget=0,minPeakWithHub=Infinity;
   for(let i=0;i<g1.length;i++)for(let j=0;j<g2.length;j++)for(let o=-8;o<=8;o++){
    const x=(a*sign*g1[i]+o*offsetSlope)*g2[j],y=(b*sign*g1[i]+o*offsetSlope)*g2[j];
+   if(y>x&&peak(x,y)<=limit)maxHubInTarget=Math.max(maxHubInTarget,y-x);
+   if(y-x>=4000)minPeakWithHub=Math.min(minPeakWithHub,peak(x,y));
    if(y>x&&peak(x,y)<=limit&&y-x>=4000)result.push({gain:{pga1:i,pga2:j,offset:o,bridgeInvert:invert},lo:x,hi:y,hub:y-x,peak:peak(x,y)});
   }
+  if(!result.length)throw Error('AFE-05: Keine passende PGA-/Offset-Kombination. '+endpoints(lo,hi)+' Bei ADC-Ziel ±'+num(limit)+' Digits ist der maximal berechnete Hub '+num(maxHubInTarget)+' Digits (gefordert ≥ 4’000). '+(Number.isFinite(minPeakWithHub)?'Kleinste berechnete Spitzenaussteuerung für ausreichenden Hub: '+num(minPeakWithHub)+' Digits. ':'Kein modellierter Hub von 4’000 Digits erreichbar. ')+'Mögliche Ursachen: zu grosser Brückenoffset, mechanische Verkippung/Vorspannung oder zu geringe Druckreaktion. Sensor und Referenzdruck prüfen.');
   return result.sort((a,b)=>b.hub-a.hub||a.peak-b.peak||b.gain.pga1-a.gain.pga1);
  }
  function verify(lo,hi,plan,limit=32000){
   const hub=hi-lo,reserve=Math.min(lo+32768,32767-hi);
   const predicted=plan?.hub??hub;
   const deviation=Math.max(Math.abs(lo-(plan?.lo??lo)),Math.abs(hi-(plan?.hi??hi)));
-  return {ok:valid(lo)&&valid(hi)&&hub>=4000&&peak(lo,hi)<=limit&&deviation<=Math.max(500,predicted*0.05),lo,hi,hub,reserve,deviation};
+  const tolerance=Math.max(500,predicted*0.05);
+  return {ok:valid(lo)&&valid(hi)&&hub>=4000&&peak(lo,hi)<=limit&&deviation<=tolerance,lo,hi,hub,reserve,deviation,tolerance};
  }
- return {g1,g2,valid,peak,same,candidates,verify};
+ return {g1,g2,valid,peak,same,candidates,verify,endpoints,num};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_AUTO_AFE_MODEL;
 if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
@@ -101,8 +112,8 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
  }
  async function read({allowClip=false}={}){
   current();const r=await api().autoAfeSample(run.session,run.gain,supply,run.filter);current();
-  if(!allowClip&&!M.valid(r.adc))throw Error('ADC_S gesättigt. Kleinere Aussteuerung erforderlich.');
-  if(!r.stable)throw Error('Drucksignal noch instabil (Streuung '+fmt(r.spread)+' Digits). Druck stabilisieren und Messpunkt erneut aufnehmen.');
+  if(!allowClip&&!M.valid(r.adc))throw Error('AFE-06: ADC_S an der digitalen Grenze: '+fmt(r.adc)+' Digits (−32’768 / +32’767). PGA, Brückenoffset und mechanische Vorspannung prüfen; gegebenenfalls geringere Verstärkung wählen.');
+  if(!r.stable)throw Error('AFE-07: Drucksignal instabil. ADC_S '+fmt(r.adc)+' Digits; Messwertstreuung '+fmt(r.spread)+' Digits, zulässig aktuell '+M.num(Math.max(35,Math.abs(r.adc)*0.002))+' Digits. Druck stabilisieren, Rauschen/Verbindung prüfen und Messpunkt erneut aufnehmen.');
   return r.adc;
  }
  async function initial(){
@@ -116,14 +127,14 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
   const base={...s.afe,pga1:0,pga2:0};
   // Probe the existing offset first; if clipped, scan bounded valid offsets at Pmin.
   const offsets=Array.from({length:17},(_,i)=>i-8).sort((a,b)=>Math.abs(a-base.offset)-Math.abs(b-base.offset));
-  let lo=null;
-  for(const offset of offsets){await setGain({...base,offset});const value=await read({allowClip:true});if(M.valid(value)&&Math.abs(value)<30000){lo=value;break;}}
-  if(lo===null)throw Error('Bei minimaler Verstärkung kein gültiger unterer Referenzpunkt gefunden. Sensor/Offset prüfen.');
+  let lo=null;const probes=[];
+  for(const offset of offsets){await setGain({...base,offset});const value=await read({allowClip:true});probes.push({offset,value});if(M.valid(value)&&Math.abs(value)<30000){lo=value;break;}}
+  if(lo===null){const finite=probes.filter(p=>Number.isFinite(p.value)).sort((a,b)=>Math.abs(a.value)-Math.abs(b.value));const best=finite[0];throw Error('AFE-08: Unterer Referenzpunkt bei minimaler Verstärkung (PGA1 3,5×, PGA2 2×) nicht einstellbar. '+probes.length+' Offset-Stufen geprüft; '+(best?'bester ADC_S '+fmt(best.value)+' Digits bei Offset-Code '+best.offset:'kein gültiger ADC_S verfügbar')+'; erforderlich Betrag < 30’000 Digits. Mögliche Ursachen: Brückenoffset ausserhalb des Korrekturbereichs, mechanische Verkippung oder Verdrahtung.');}
   const g={...run.gain};
   let slope=null;
   for(const d of [1,-1]){if(g.offset+d<-8||g.offset+d>8)continue;await setGain({...g,offset:g.offset+d});const v=await read({allowClip:true});if(M.valid(v)&&Math.abs(v-lo)>=10){slope=(v-lo)/(d*M.g2[g.pga2]);break;}}
   await setGain(g);const confirmed=await read();
-  if(slope===null||Math.abs(confirmed-lo)>Math.max(100,Math.abs(lo)*0.01))throw Error('Offset-Schritt bzw. unterer Referenzpunkt nicht reproduzierbar. Druck stabilisieren und neu starten.');
+  if(slope===null||Math.abs(confirmed-lo)>Math.max(100,Math.abs(lo)*0.01)){const reasons=[];if(slope===null)reasons.push('Offset-Schritt nicht messbar: kein gültiger Testschritt mit mindestens 10 Digits Änderung.');if(Math.abs(confirmed-lo)>Math.max(100,Math.abs(lo)*0.01))reasons.push('Unterer Referenzpunkt nicht reproduzierbar: Abweichung '+fmt(Math.abs(confirmed-lo))+' Digits, zulässig '+M.num(Math.max(100,Math.abs(lo)*0.01))+' Digits.');throw Error('AFE-09: '+reasons.join(' ')+' ADC_S vorher '+fmt(lo)+', nachher '+fmt(confirmed)+' Digits. Druck, Offset-Reaktion und Sensor prüfen; Auto-AFE neu starten.');}
   run.base=g;run.lo=confirmed;run.offsetSlope=slope;phase=1;
  }
  async function optimize(){
@@ -131,13 +142,15 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
   await setGain(run.base);const hi=await read();run.hi=hi;
   const all=M.candidates({lo:run.lo,hi,offsetSlope:run.offsetSlope,base:run.base,limit});
   if(!all.length)throw Error('Keine geeignete AFE-Kombination. Signalhub, Sensor und Offset prüfen.');
-  let accepted=null,measuredHi=null;
+  let accepted=null,measuredHi=null;const attempts=[];
   run.verified=null;run.verifyHi=null;
   for(const c of all.slice(0,12)){
    await setGain(c.gain);const v=await read({allowClip:true});
-   if(M.valid(v)&&Math.abs(v)<=limit&&Math.abs(v-c.hi)<=Math.max(500,c.hub*0.05)){accepted=c;measuredHi=v;break;}
+   const allowed=Math.max(500,c.hub*0.05),deviation=Math.abs(v-c.hi);
+   attempts.push({c,v,allowed,deviation});
+   if(M.valid(v)&&Math.abs(v)<=limit&&deviation<=allowed){accepted=c;measuredHi=v;break;}
   }
-  if(!accepted){await setGain(run.base);throw Error('Prognose konnte am realen Endpunkt nicht bestätigt werden. AFE manuell prüfen.');}
+  if(!accepted){await setGain(run.base);const a=attempts.slice().sort((x,y)=>x.deviation-y.deviation)[0];const why=a?[!M.valid(a.v)?'ADC-Grenze erreicht':'',Math.abs(a.v)>limit?'ADC-Ziel überschritten':'',a.deviation>a.allowed?'Modellabweichung zu gross':''].filter(Boolean).join(', '):'';throw Error('AFE-10: Oberer Referenzpunkt bestätigt das AFE-Modell nicht. '+attempts.length+' Kombinationen geprüft. '+(a?'Kleinste Modellabweichung: erwartet '+fmt(a.c.hi)+', gemessen '+fmt(a.v)+' Digits; Abweichung '+fmt(a.deviation)+' / zulässig '+M.num(a.allowed)+' Digits. '+why+'. ':'')+'Druckreferenz, Offset, mechanische Belastung und analogen Linearbereich prüfen. Basis-AFE wiederhergestellt.');}
   run.candidate=accepted;run.verifyHi=measuredHi;run.verified=null;phase=2;
  }
  async function capture(){
@@ -148,13 +161,13 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
     const s=current();if(!profileMatches(s))throw Error('AFE, SVDD oder Filter verändert. Auto-AFE neu starten.');
     if(phase===1)await optimize();
     else if(phase===2){const lo=await read();if(!profileMatches(identity()))throw Error('AFE-Profil während Endpunktprüfung geändert.');const v=M.verify(lo,run.verifyHi,run.candidate,limit);run.verified=v;
-     if(!v.ok){phase=1;error='Prüfung nicht bestanden. Aktueller Hub '+fmt(v.hub)+' Digits. Zielbereich reduzieren oder neu starten; keine Freigabe.';return;}
+     if(!v.ok){phase=1;const reasons=[];if(!M.valid(v.lo)||!M.valid(v.hi))reasons.push('ADC-Grenze erreicht');if(v.hub<4000)reasons.push('Drucksignalhub '+fmt(v.hub)+' Digits, gefordert ≥ 4’000 (Polarität beachten)');if(M.peak(v.lo,v.hi)>limit)reasons.push('Spitzenaussteuerung '+fmt(M.peak(v.lo,v.hi))+' Digits, zulässig ±'+fmt(limit));if(v.deviation>v.tolerance)reasons.push('Modellabweichung '+fmt(v.deviation)+' Digits, zulässig '+M.num(v.tolerance));error='AFE-11: Endpunktprüfung nicht bestanden: '+reasons.join('; ')+'. '+M.endpoints(v.lo,v.hi)+' Erwartet unten '+fmt(run.candidate.lo)+' / oben '+fmt(run.candidate.hi)+' Digits. Druckreferenzen, Sensor und AFE prüfen. Keine Freigabe.';return;}
      await window.ELMOS_ARCHIVE?.event('guided_auto_afe_verified',{uid:run.session.uid,settings:run.gain,svddCode:supply,limit,reference:{...run.reference},...v});phase=3;
      const guided=window.ELMOS_GUIDED?.recoveryState?.();
      if(guided?.plan&&guided.stage===3&&window.ELMOS_ARCHIVE?.current?.type==='calibration')await api().saveGuidedAfeCheckpoint(guided);
     }
    }
-  }catch(e){error=String(e?.message||e);if(phase===0){run=null;}else if(!profileMatches(identity())){phase=0;run=null;}}
+   }catch(e){error='Schritt '+(phase+1)+' von 3 ('+label(reference(),phase===1)+'): '+String(e?.message||e);if(phase===0){run=null;}else if(!profileMatches(identity())){phase=0;run=null;}}
   finally{busy=false;render();}
  }
  function sync(){
