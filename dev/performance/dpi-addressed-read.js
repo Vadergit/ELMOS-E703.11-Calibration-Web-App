@@ -32,7 +32,17 @@ class ReadOnly {
   return raw;
  }
  async unit(){const s=await this.notation(4);this.reporting=/^@1/.test(s);if(!this.reporting||!/U\s*bar\s*$/i.test(s))throw Error('DPI: bar und Fehlerausgabe @1 nicht bestätigt: '+s);return s}
- async controllerState(expected){const s=await this.notation(2);if(!/^(LOC|REM)R[01]S[0-3]D[0-2]C[01]I[0-7]F\d{2}$/i.test(s))throw Error('Reglerstatus nicht eindeutig: '+s);if(expected!==undefined&&!s.includes('C'+expected+'I'))throw Error('Reglerzustand nicht bestätigt: '+s);return s}
+ async controllerState(expected){
+  let s;
+  for(let attempt=1;attempt<=(expected===undefined?1:6);attempt++){
+   if(attempt>1)await pause(200);
+   s=await this.notation(2);
+   if(!/^(LOC|REM)R[01]S[0-3]D[0-2]C[01]I[0-7]F\d{2}$/i.test(s))throw Error('Reglerstatus nicht eindeutig: '+s);
+   this.io.log?.('controller-state-check',{expected,attempt,raw:s});
+   if(expected===undefined||s.includes('C'+expected+'I'))return s;
+  }
+  const e=Error('Reglerzustand C'+expected+' nach 6 Abfragen nicht bestätigt: '+s);e.controllerState=s;throw e
+ }
  async pressure(source,fast=false){await this.cmd('D'+source);await this.exchange('N1');let r;for(let i=0;i<4;i++){await pause((fast?[80,220,500,1000]:[800,300,300,300])[i]);let raw;try{raw=await this.exchange('#T'+this.address,'frame')}finally{if(!this.io.readError)await this.exchange('#(UNT)')}r={...reading(raw,this.reporting),raw,attempts:i+1};this.io.log?.('pressure-read',{source,attempt:i+1,...r});if(r.valid||r.flags!==4)break}return r}
  async requirePressure(source){const r=await this.pressure(source);if(!r.valid)throw Error('Druckmessung ungültig @'+(r.flags===null?'??':r.flags.toString(16).padStart(2,'0')));return r.value}
  async init(max,fullScale){

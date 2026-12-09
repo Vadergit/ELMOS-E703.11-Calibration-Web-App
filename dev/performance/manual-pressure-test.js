@@ -6,7 +6,7 @@ const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
 let displayUnit='bar',deviceIsBar=false,displayValues={Actual:null,Setpoint:null};
 let io=null,driver=null,addressed=false,busy=false,polling=false,live=false,timer=null,pendingAction=null,venting=false,logRenderedAt=0,identified=false,armed=false,mayPressure=false,reliefRequired=false,disconnectRequested=false,fullScale=null,limit=null,events=[],last=null,fault=false;
-const snapshot=()=>({device:'DPI 520',version:12,displayUnit,pressureValueUnit:'bar (when device confirms bar)',addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,reliefRequired,disconnectRequested,last,events});
+const snapshot=()=>({device:'DPI 520',version:13,displayUnit,pressureValueUnit:'bar (when device confirms bar)',addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,reliefRequired,disconnectRequested,last,events});
 if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io||!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy(),snapshot,refreshUI:ui});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('StopBits')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 
@@ -63,7 +63,7 @@ function ui(){
  setDisabled('Zero',!(addressed?actionReady:ready)||!armed);
  setDisabled('Stop',!addressed||!connected||!identified||fault||diagnosing||pendingAction?.priority===true);
  shown('ActionStatus',pendingAction?pendingAction.label+' · wartet auf laufende RS232-Abfrage':venting?'Venten läuft · STOP möglich':busy&&!polling?'Befehl wird ausgeführt':'');
- if(addressed&&(armed||mayPressure))$('Live').disabled=true;
+ if(addressed&&(armed||mayPressure)&&live)$('Live').disabled=true;
  // Polling must never disable an editable input or steal its focus.
  // Staging a target is independent of permission to transmit a command.
  const editingLocked=(busy&&!polling)||!!pendingAction;
@@ -71,7 +71,7 @@ function ui(){
  setDisabled('Target',editingLocked||diagnosing);
  setDisabled('DisplayUnit',editingLocked||diagnosing);
  setDisabled('Safe',editingLocked||armed||mayPressure||diagnosing);
- setDisabled('Relieved',editingLocked||(!mayPressure&&!reliefRequired)||diagnosing);
+ setDisabled('Relieved',editingLocked||(!mayPressure&&!reliefRequired)||diagnosing||(addressed&&!fault&&(!last?.raw?.state?.includes('C0I')||$('StateSimple').textContent!=='Aus')));
  $('ReleaseHint').hidden=addressed?!(disconnectRequested||mayPressure&&!armed&&!venting):!mayPressure;
  $('Arm').hidden=addressed;
  $('Apply').hidden=addressed;
@@ -83,7 +83,7 @@ function ui(){
  $('Export').disabled=!events.length;
  $('ControlNotice').hidden=!addressed;
  $('ControlFields').hidden=false;
- shown('ControlNotice',addressed?(armed?'Bereit · max. '+limitText(limit):mayPressure?'Druckzustand prüfen':'Einmal Prüfplatz bestätigen, dann CONTROL drücken.'):'Direct Mode · Beta');
+ shown('ControlNotice',addressed?(armed?'Bereit · max. '+limitText(limit):mayPressure?($('StateSimple').textContent==='Ein'?'Regler noch ein · STOP drücken':'Regler aus · externe Druckfreiheit bestätigen'):'Einmal Prüfplatz bestätigen, dann CONTROL drücken.'):'Direct Mode · Beta');
  $('ProbeRow').hidden=addressed;
 }
 function schedule(){clearTimeout(timer);if(live&&!busy&&io&&identified&&!fault)timer=setTimeout(()=>run(()=>readAll({fast:addressed}),true),addressed?80:1200)}
@@ -96,7 +96,7 @@ function requestAction(fn,label,priority=false){
 }
 function stopWaiting(){return pendingAction?.priority===true}
 function pollStopCheckpoint(){return polling&&stopWaiting()}
-async function run(fn,fromLive=false){if(busy)return;if(!fromLive)clearTimeout(timer);busy=true;polling=fromLive;let failed=false;ui();try{await fn()}catch(e){failed=true;fault=!!io?.readError;if(addressed&&armed&&mayPressure){armed=false;reliefRequired=true;$('Safe').checked=false;if(driver)driver.verified=false;}stopLive();status(e.message+(mayPressure?' · Druckzustand nicht als sicher bestätigt. Bei Gefahr extern entlasten.':''),true,!!e.completedSample&&!fault&&!mayPressure)}finally{
+async function run(fn,fromLive=false){if(busy)return;if(!fromLive)clearTimeout(timer);busy=true;polling=fromLive;let failed=false;ui();try{await fn()}catch(e){failed=true;fault=!!io?.readError;if(addressed&&armed&&mayPressure){armed=false;reliefRequired=true;$('Safe').checked=false;if(driver)driver.verified=false;}stopLive();if(addressed&&mayPressure&&identified&&!fault){live=true;log('recovery-monitoring',{reason:e.message});}if(e.controllerState){shown('State',e.controllerState);shown('StateSimple',e.controllerState.includes('C1I')?'Ein':'Aus')}status(e.message+(mayPressure?' · Druckzustand nicht als sicher bestätigt. Bei Gefahr extern entlasten.':''),true,!!e.completedSample&&!fault&&!mayPressure)}finally{
  busy=false;polling=false;const next=pendingAction;pendingAction=null;
  if(next&&io&&identified&&!fault&&(!failed||next.priority)){
   log('action-dispatch',{label:next.label,waitMs:Date.now()-next.queuedAt});ui();await run(next.fn);return
@@ -132,7 +132,7 @@ async function readAll({fast=false}={}){
    if(wasRisk){mayPressure=true;reliefRequired=true;try{await driver.stop()}catch(e){log('protective-stop-error',e.message)}}
    throw Error(why+' · Freigabe zurückgenommen'+(wasRisk?' · Druck extern prüfen':' · Regler war bereits aus'));
   }
-  status('Adressiert verbunden · '+(armed?'Steuerung freigegeben':'Lesebetrieb')+(!a.valid||!t.valid?' · Druckdaten als ungültig markiert.':''));
+  if(mayPressure&&!armed){status(state.includes('C1I')?'Regler noch ein · STOP drücken; bei Gefahr extern abschalten und entlasten.':'Regler aus · Druck extern sicher entlasten und bestätigen.',true,true)}else status('Adressiert verbunden · '+(armed?'Steuerung freigegeben':'Lesebetrieb')+(!a.valid||!t.valid?' · Druckdaten als ungültig markiert.':''));
   return;
  }
  await driver.cmd('D0');
@@ -234,8 +234,7 @@ async function control(){
 }
 async function stopControl(){
  if(!addressed||!identified)throw Error('DPI nicht identifiziert');
- mayPressure=true;reliefRequired=true;$('Relieved').checked=false;const state=await driver.stop();log('stop-verified',state);
- armed=false;driver.verified=false;$('Safe').checked=false;live=true;await readAll();
+ mayPressure=true;reliefRequired=true;$('Relieved').checked=false;armed=false;driver.verified=false;$('Safe').checked=false;live=true;ui();status('STOP · Regler-Aus wird überprüft');const state=await driver.stop();log('stop-verified',state);shown('State',state);shown('StateSimple','Aus');await readAll();
  status('Regler aus bestätigt. Restdruck möglich; extern entlasten und prüfen.');
 }
 async function zero(){
@@ -315,7 +314,7 @@ function mount(){
    log('external-relief-confirmed',{state});
    mayPressure=false;reliefRequired=false;armed=false;driver.verified=false;$('Safe').checked=false;
    if(disconnectRequested){await disconnect();return}
-   $('Relieved').checked=false;$('Setup').open=true;status('Regler aus · externe Druckfreiheit bestätigt');await readAll()
+   $('Relieved').checked=false;$('Setup').open=true;await readAll();status(mayPressure?'Druckzustand weiterhin unklar · extern prüfen':'Regler aus · Prüfplatz bestätigen und CONTROL drücken',mayPressure,true)
   }catch(e){$('Relieved').checked=false;throw e}
  },'Druckfreiheit prüfen')
 };$('Export').onclick=exportLog;$('Clear').onclick=()=>{events=[];$('Log').value='';ui()};

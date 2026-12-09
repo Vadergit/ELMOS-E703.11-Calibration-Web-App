@@ -1,3 +1,7 @@
+## v0.7.470-perf.33 – 2026-12-09
+
+- DPI 520: bis zu sechs Statusabfragen bei erwartetem C0/C1. Nach Steuerfehler bei intakter Verbindung Live-Monitoring fortsetzen, STOP verfügbar. Externe Druckfreiheit nach C0 bestätigen, danach Prüfplatz neu freigeben. Keine Druckfreigabe aus unbekanntem Zustand. Performance-Integrationstest prüft Release-Konsistenz statt fest codierter perf.16.
+
 ## v0.7.470-perf.32 – 2026-12-09
 
 - DPI 520: bar/mbar-Auswahl für Sollwert, Prüfplatzgrenze, Druckanzeige und Messbereich. Vorhandene Eingaben exakt umrechnen; keine Änderung an internen bar-Grenzen, Protokoll oder Freigabe. Anzeige nur umrechnen, wenn Geräte-Einheit bar bestätigt. Doppelte DOM-ID für STOP und Stopbits korrigiert (STOP wurde dadurch bei bestehender Verbindung fälschlich deaktiviert). Hardwaretest offen.
