@@ -16,7 +16,7 @@
  const hardware=pressureTasks||climateTasks;
  const active=hardware;
  const device=id=>(id==='dpi'||id==='pace')&&raw(id);
- const otherBusy=owner=>!!((owner!=='cal'&&window.ELMOS_AUTO_RUN?.isBusy?.())||(owner!=='test'&&window.ELMOS_AUTO_TEST?.isBusy?.())||(owner!=='climate'&&window.ELMOS_CLIMATE?.isBusy?.())||(owner!=='afe'&&window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())||window.ELMOS_TEST_LOGGER?.isBusy?.());
+ const otherBusy=owner=>!!((owner!=='manual'&&window.ELMOS_MANUAL_PRESSURE?.isBusy?.())||(owner!=='cal'&&window.ELMOS_AUTO_RUN?.isBusy?.())||(owner!=='test'&&window.ELMOS_AUTO_TEST?.isBusy?.())||(owner!=='climate'&&window.ELMOS_CLIMATE?.isBusy?.())||(owner!=='afe'&&window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())||window.ELMOS_TEST_LOGGER?.isBusy?.());
  function fail(){if(!active)return;try{sessionStorage.setItem(fallbackKey,'1')}catch{return}location.reload()}
  function filterDevices(select){if(!select)return;for(const o of Array.from(select.options))if(!device(o.value))o.remove()}
  function emit(src,beta=false){document.write('<script src="'+src+'"'+(beta?' onerror="window.ELMOS_BETA.fail()"':'')+'><'+'/script>')}
