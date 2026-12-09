@@ -1,3 +1,7 @@
+## v0.7.470-perf.19 – 2026-12-09
+
+- DPI 520: RS232-Einstellungen und Logger immer sichtbar; TX/RX-Hex, unvollständige Antworten und Modem-Signale protokollieren. Alternative getrennte N5/CR-Abfrage auswählbar. Keine Druckvorgabe bei Diagnose.
+
 ## v0.7.470-perf.18 – 2026-12-09
 
 - Manueller DPI-520-Test: N5 mit CR als zusammenhängende Anfrage; exaktes Befehlsecho während der Identifikation erkennen und protokollieren, auf echte Gerätekennung warten. Bei Echo bleibt Steuerung gesperrt; Hinweise auf STACKING 0 / PC Direct.
