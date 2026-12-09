@@ -51,7 +51,7 @@ class ReadOnly {
   await this.exchange('P='+value.toFixed(3));const got=await this.requirePressure(1);await this.cmd('D0');
   if(Math.abs(got-value)>0.0005)throw Error('Sollwert-Rücklesefehler: '+got);return got;
  }
- async control(p){if(!(p>0))throw Error('Für 0 bar bitte VENTEN verwenden');await this.setpoint(p);await this.exchange('C1');return this.controllerState(1)}
+ async control(p,{shouldStop=()=>false}={}){if(!(p>0))throw Error('Für 0 bar bitte VENTEN verwenden');if(shouldStop())return {interrupted:true};await this.setpoint(p);if(shouldStop())return {interrupted:true};await this.exchange('C1');return this.controllerState(1)}
  async stop(){if(!this.identified)throw Error('DPI nicht identifiziert');await this.exchange('C0');return this.controllerState(0)}
  async vent({onProgress=()=>{},shouldStop=()=>false}={}){
   if(!this.verified)throw Error('Venten nicht freigegeben; extern entlasten');

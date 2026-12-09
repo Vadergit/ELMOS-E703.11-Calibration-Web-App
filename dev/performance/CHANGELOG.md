@@ -1,3 +1,7 @@
+## v0.7.470-perf.31 – 2026-12-09
+
+- DPI 520: kompakte CONTROL/VENT/STOP-Bedienung, Freigabe beim ersten CONTROL nach einmaliger Prüfplatzbestätigung. Prüfplatzdetails nach Freigabe eingeklappt. Nach VENT nur bei frisch bestätigtem gültigem Null-Druck, Null-Sollwert, C0 und Remote-Status innerhalb derselben Freigabe bereit für nächsten Druckpunkt. Externe Entlastungsbestätigung bei Trennung nach Druckbetrieb oder unklarem Druckzustand weiterhin erforderlich; Druckgrenzen, Checksummen und Rücklesung bleiben erhalten. STOP kann vorgemerkt werden und verhindert noch nicht gesendetes C1. Keine Sollwertänderung während laufender Regelung. Hardwarevalidierung offen.
+
 ## v0.7.470-perf.30 – 2026-12-09
 
 - DPI 520: schnelle Live-Abfrage (80 ms Startwartezeit und adaptive Wiederholungen, unveränderte Gesamtwartezeit), 80 ms statt 1200 ms Intervallpause, Ist-/Soll-Anzeige direkt nach Einzelabfrage. Logger nur sichtbar und maximal 4x/s aktualisieren. Bedienbefehle während Polling vormerken, STOP bevorzugen und an sicheren Abfragegrenzen ausführen, vorgemerkte Befehle nach Fehler verwerfen (STOP bei intakter Verbindung ausgenommen). Venten zeigt Zwischenwerte und kann per STOP unterbrochen werden. Vorprüfung, Sollwert-Rücklesung und Druckgrenzen unverändert. Hardwaretest ausstehend.
