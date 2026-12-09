@@ -19,6 +19,7 @@ const ELMOS_GUIDED=(()=>{
   ['Fertig','Abschlussprüfung','NVM-Verifikation kontrollieren. Den elektrischen Ausgang vor der Freigabe messen.']
  ];
  let stage=0,task='calibration',root=null,original=[],mode=false,plan=null,signature=null,taskOpening=false;
+ let autoPresentation=false;
  let startWaitCancelled=false,startRecoveryMode=null,startPreparation=null,temperaturePlanning=false;
  let captureHighFirst=false,selectedPoint=0,visited=new Set([0]),poll=null,pendingCapture=null,afeStatsStart=0,afeGainSignature='';
  let latestCapture=null,lastCaptureRenderKey=null,nextSensorBusy=false,nextSensorPending=null,seriesPointFields=null;
@@ -1270,6 +1271,7 @@ const ELMOS_GUIDED=(()=>{
  }
  let recoveryProgressKey=null;
  function persistGuidedProgress(s){
+  if(autoPresentation)return;
   if(plan?.fitMode==='fixed-tke'){try{if(readTkeControls('cal').tkePercentPerK!==plan.tkePercentPerK)return;}catch(_){return;}}
   if($('guidedRecoveryOffer')?.open||task!=='calibration'||stage<5||stage>9||!plan||!s.chip||!s.points.length||s.nvmDone||s.connectionBusy)return;
   const target=Math.max(stage,s.calVerified?7:s.calStaged?6:5);
@@ -1429,7 +1431,7 @@ const ELMOS_GUIDED=(()=>{
  }
  function wantsCombinedNvm(){return task==='calibration'&&wantsAutomaticPostBoot();}
  function wantsAutomaticPostBoot(){
-  return !!(mode&&stage===9&&!connectionOpen&&!nextSensorPending&&!calculatorOrigin);
+  return !!(!autoPresentation&&mode&&stage===9&&!connectionOpen&&!nextSensorPending&&!calculatorOrigin);
  }
  function onNvmProgrammed(result){
   if(!result?.verified||!wantsAutomaticPostBoot())return false;
@@ -1606,6 +1608,7 @@ const ELMOS_GUIDED=(()=>{
   goto(targets[kind]);msg('Gezielte Fehlerbehebung: bisher gültige Messpunkte bleiben erhalten. Nur betroffene Prüfungen wiederholen.','warn');return true;
  }
  function goto(n){
+  if(autoPresentation)return;
   if(window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
   if(n===0)window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
   if(stage===11&&window.ELMOS_TEST_LOGGER?.isBusy()){
@@ -1696,6 +1699,7 @@ const ELMOS_GUIDED=(()=>{
   }
  }
  async function next(seriesSettings=null,seriesRetryArchiveId=null,preserveTemperatureSelection=false){
+  if(autoPresentation)return;
   if(fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return;
   if(stage===0&&(task==='archive'||task==='verification')){
    if(window.ELMOS_TEST_LOGGER?.isBusy()){
@@ -1954,6 +1958,7 @@ const ELMOS_GUIDED=(()=>{
   window.scrollTo({top:0,behavior:'auto'});
  }
  function close({preservePreference=false}={}){
+  if(autoPresentation)return;
   if(!mode){
    // Explicit switch to classic while a guided shared tool is open.
    if(toolMode&&!preservePreference){toolMode=false;saveView('classic');syncTopMode();}
@@ -1985,6 +1990,7 @@ const ELMOS_GUIDED=(()=>{
  // Only called after the central home navigation has safely stopped and archived
  // an unfinished task. Pure navigation: no sensor writes or USB changes.
  function resetForHome(){
+  if(autoPresentation)return false;
   if(!mode||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())return false;
   window.ELMOS_TEMPERATURE_ONLY?.detach?.();temperaturePlanning=false;startPreparation=null;showStartRecovery(null);msg('');
   window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
@@ -2004,9 +2010,10 @@ const ELMOS_GUIDED=(()=>{
   return !s.nvmBusy&&!s.connectionBusy&&ELMOS_GUIDED_PLAN.finishPresentation(s).verified;
  }
  function hasUnfinishedTask(){if(window.ELMOS_TEMPERATURE_ONLY?.active?.())return false;return !!(mode&&((stage>0&&(stage!==10||!hasVerifiedCompletion()))||nextSensorPending))}
- function hasPendingOperation(){return !!(mode&&((window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())||taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
+ function hasPendingOperation(){return !!(mode&&(autoPresentation||(window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.())||taskOpening||nextSensorBusy||connectionBusy||fixedFitBusy||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.()))}
  function onSensorReset({portDisconnected=false,preserveView=false}={}){
   if(!mode||nextSensorPending)return;
+  if(autoPresentation){updateUI();return;}
   if(taskOpening&&stage===0&&!portDisconnected){chipResetPending=true;updateUI();return;}
   if(window.ELMOS_TEMPERATURE_ONLY?.active?.()){window.ELMOS_TEMPERATURE_ONLY.sync();return;}
   if(pendingCapture){window.clearInterval(pendingCapture);pendingCapture=null}
@@ -2035,6 +2042,7 @@ const ELMOS_GUIDED=(()=>{
   msg('USB-/COM-Port getrennt. Adapter erneut anschliessen oder USB-Port auswählen.','warn');
  }
  function onConnected(){
+  if(autoPresentation){updateUI();return;}
   // Reconnecting a sensor is not a navigation command. When a classic
   // EEPROM/NVM tool was opened from guided, leave that tool visible.
   // The separate "Geführte Startseite" action returns to the task chooser.
@@ -2104,7 +2112,30 @@ const ELMOS_GUIDED=(()=>{
      $('calUnit').value!==plan.unit)return null;
   return {pCount:plan.pCount,tCount:plan.tCount,fitMode:plan.fitMode,...(plan.fitMode==='fixed-tke'?{tkePercentPerK:plan.tkePercentPerK,tkeUnit:plan.tkeUnit}:{})};
  }
- return {init,open,close,goToRecoveryStep,recoveryState,onProductTkeChanged,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
+ // Presentation bridge: the pressure automation owns hardware operations;
+ // the actual guided pages keep their original DOM, fields and safety gates.
+ function beginAutoPresentation(p){
+  if(!mode)open();
+  if(!mode||stage!==0||nextSensorPending||connectionOpen||taskOpening||fixedFitBusy||autoPresentation)throw Error('Geführte Startseite für Semi-Automatik nicht verfügbar');
+  const shell=root.querySelector('.gw-shell');if(!shell)throw Error('Geführte Oberfläche fehlt');
+  autoPresentation=true;shell.inert=true;task='calibration';visited=new Set([0]);signature=null;plan=null;selectedPoint=0;captureHighFirst=false;latestCapture=null;lastCaptureRenderKey=null;temperaturePlanning=false;
+  window.ELMOS_GUIDED_AUTO_AFE?.reset?.();
+  try{
+   for(const [id,val] of Object.entries({gwPressureCount:2,gwTemperatureCount:1,gwComplexity:'simple',gwThermalFit:'full',gwSOrder:1,gwTOrder:0,pmin:p.min,pmax:p.max,calUnit:'bar',calSampleCount:p.samples,calDspLimit:p.limit}))if($(id))$(id).value=String(val);
+   setTemperatureInputs(1,[p.temp]);autoShowStage(1);return root;
+  }catch(e){autoPresentation=false;shell.inert=false;stage=0;render();throw e}
+ }
+ function autoShowStage(n,{syncPlan=false,point=null}={}){
+  if(!autoPresentation||!mode)throw Error('Semi-Automatik-Ansicht nicht aktiv');
+  if(syncPlan){plan=makePlan();signature=JSON.stringify(plan);if(!appliedPlanForConfig())throw Error('Geführte Messmatrix stimmt nicht mit Autoabgleichplan überein')}
+  if(point!==null&&plan){const idx=capturePoints().findIndex(p=>p.slot===point);if(idx>=0){selectedPoint=idx;lastCaptureRenderKey=null}}
+  stage=Math.max(1,Math.min(10,n));visited.add(stage);render();
+ }
+ function endAutoPresentation(){
+  autoPresentation=false;const shell=root?.querySelector('.gw-shell');if(shell)shell.inert=false;
+  if(mode)updateUI();
+ }
+ return {beginAutoPresentation,autoShowStage,endAutoPresentation,init,open,close,goToRecoveryStep,recoveryState,onProductTkeChanged,canRetryDspLimit,retryDspLimit,openNvmCalculator,closeNvmCalculator,temperatureCompensationEnabled,temperatureSourceChanged,onNvmProgrammed,wantsAutomaticPostBoot,wantsCombinedNvm,preferredView:()=>rememberedView()==='classic'?'classic':'guided',goToStart:()=>{if(mode&&!nextSensorPending)goto(0)},goToCoefficients:()=>{if(mode&&task==='calibration'&&!nextSensorPending)goto(5)},resetForHome,hasVerifiedCompletion,returnToTasks,hasUnfinishedTask,hasPendingOperation,onConnected,onSensorReset,makePlan,planForPreset:()=>mode&&stage>=1&&stage<=2?makePlan():plan,isOpen:()=>mode,appliedPlanForConfig};
 })();
 if(typeof window!=='undefined')window.ELMOS_GUIDED=ELMOS_GUIDED;
 if(typeof document!=='undefined'){
