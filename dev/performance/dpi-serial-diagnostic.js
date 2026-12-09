@@ -35,21 +35,37 @@ async function open(port,options){
  const s={port,options,reader:null,writer:null,loop:null,rx:[],dead:false,broken:false,opened:false};active=s;
  try{
  await port.open(options);s.opened=true;event('port-open',options);s.reader=port.readable.getReader();s.writer=port.writable.getWriter();
- s.loop=(async()=>{try{while(!s.dead){const {value,done}=await s.reader.read();if(done)break;if(value){const bytes=Array.from(value);s.rx.push(...bytes);event('rx',{hex:hex(bytes),ascii:ascii(bytes)});if(s.rx.length>262144)throw Error('RX-Limit erreicht')}}}catch(e){if(!s.dead){s.broken=true;event('read-error',e.message)}}})();
+ s.loop=(async()=>{try{while(!s.dead){const {value,done}=await s.reader.read();if(done)break;if(value){const bytes=Array.from(value);s.rx.push(...bytes);event('rx',{hex:hex(bytes),ascii:ascii(bytes)});if(s.rx.length>262144)throw Error('RX-Limit erreicht')}}}catch(e){if(!s.dead){s.broken=true;event('read-error',{name:e.name,message:e.message,profile:s.options})}}})();
  try{event('signals',await port.getSignals())}catch(e){event('signals-error',e.message)}
  return s;
  }catch(e){await close(s);throw e}
 }
 async function close(s){
  if(!s)return;s.dead=true;
- try{if(s.reader){await deadline(s.reader.cancel(),2000,'Reader-Cancel-Timeout');await deadline(s.loop,2000,'Reader-Timeout');s.reader.releaseLock()}
- if(s.writer){if(s.broken)await deadline(s.writer.abort(),2000,'Writer-Abort-Timeout');s.writer.releaseLock()}
- if(s.opened)await deadline(s.port.close(),2500,'Port-Close-Timeout');event('port-close',s.options);active=null;
- }catch(e){event('close-error',e.message);throw Error('COM-Port konnte nicht sicher geschlossen werden: '+e.message)}
+ // A rejected cancel on an already errored stream must not skip releasing its lock.
+ const errors=[];
+ const step=async(label,fn)=>{try{await fn()}catch(e){errors.push({step:label,name:e.name,message:e.message});event('cleanup-warning',errors[errors.length-1])}};
+ if(s.reader){
+  await step('reader-cancel',()=>deadline(s.reader.cancel(),2000,'Reader-Cancel-Timeout'));
+  await step('reader-loop',()=>deadline(s.loop,2000,'Reader-Timeout'));
+  await step('reader-release',()=>s.reader.releaseLock());
+  s.reader=null;
+ }
+ if(s.writer){
+  if(s.writeFailed)await step('writer-abort',()=>deadline(s.writer.abort(),2000,'Writer-Abort-Timeout'));
+  await step('writer-release',()=>s.writer.releaseLock());
+  s.writer=null;
+ }
+ if(s.opened){
+  try{await deadline(s.port.close(),2500,'Port-Close-Timeout')}
+  catch(e){event('close-error',e.message);throw Error('COM-Port konnte nicht sicher geschlossen werden: '+e.message)}
+  s.opened=false;
+ }
+ event('port-close',{profile:s.options,cleanupWarnings:errors});active=null;
 }
 async function send(s,text){
  assert();const bytes=new TextEncoder().encode(text);event('tx',{hex:hex(bytes),ascii:text});
- try{await deadline(s.writer.write(bytes),Math.max(1600,Math.ceil(bytes.length*10000/s.options.baudRate)+800),'Sende-Timeout (Handshake?)')}catch(e){s.broken=true;throw e}
+ try{await deadline(s.writer.write(bytes),Math.max(1600,Math.ceil(bytes.length*10000/s.options.baudRate)+800),'Sende-Timeout (Handshake?)')}catch(e){s.broken=true;s.writeFailed=true;throw e}
 }
 async function probe(s,label,commands,wait=650){
  assert();if(s.broken)throw Error('Transportfehler');const start=s.rx.length,t0=performance.now();
@@ -64,7 +80,7 @@ async function run(){
  if(running)return;if(!$('Safe').checked){status('Druckversorgung physisch trennen, Anlage drucklos machen und bestätigen.');return}
  if(!navigator.serial||!window.isSecureContext){status('Chrome/Edge mit Web Serial erforderlich.');return}
  if(window.ELMOS_MANUAL_PRESSURE?.isBusy()||window.ELMOS_BETA.otherBusy('diagnostic')){status('Manuellen COM-Port und andere Vorgänge zuerst trennen/beenden.');return}
- running=true;stop=false;report={schema:'elmos-dpi520-serial-diagnostic',version:1,appVersion:document.body.dataset.appVersion,startedAt:new Date().toISOString(),clock:performance.now(),full:$('Full').checked,tests:[],events:[],findings:[]};ui();
+ running=true;stop=false;report={schema:'elmos-dpi520-serial-diagnostic',version:2,appVersion:document.body.dataset.appVersion,startedAt:new Date().toISOString(),clock:performance.now(),full:$('Full').checked,tests:[],events:[],findings:[]};ui();
  let port;try{
  port=await navigator.serial.requestPort();window.ELMOS_AUTO_CAL.reservePressurePort(port);event('adapter',port.getInfo());const list=profiles(report.full);
  $('Progress').max=list.length;
@@ -90,7 +106,7 @@ async function run(){
   }}
  }
  if(report.findings.some(f=>f.identity)){event('identity-candidate-found',report.findings);break}
- }catch(e){event('profile-error',{profile:p,message:e.message});if(stop)throw e}
+ }catch(e){event('profile-error',{profile:p,message:e.message});report.tests.push({profile:p,label:'Profil abgebrochen',error:e.message,hex:s?hex(s.rx):'',raw:s?ascii(s.rx):''});if(stop)throw e}
  finally{if(s)await close(s)}
  }
  report.completed=true;status(report.findings.some(f=>f.identity)?'Gerätekennung gefunden – keine Druckfreigabe. JSON exportieren.':'Diagnoselauf beendet – keine eindeutige Gerätekennung. JSON exportieren.');
