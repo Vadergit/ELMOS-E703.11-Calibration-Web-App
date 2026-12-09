@@ -29,7 +29,7 @@
   saved.dpi={fingerprint:fingerprint(port),settings:{...settings},identity:id};persist();
  },
  forgetDpi:port=>{if(!port||dpi?.port===port){dpi=null;delete saved.dpi;persist()}},
- isPressurePort:p=>!!p&&(reserved.has(p)||p===dpi?.port||!!(saved.dpi?.fingerprint&&saved.dpi.fingerprint!==saved.sensor?.fingerprint&&fingerprint(p)===saved.dpi.fingerprint)),
+ isPressurePort:p=>!!p&&(reserved.has(p)||p===dpi?.port||!!(!dpi&&saved.dpi?.fingerprint&&saved.dpi.fingerprint!==saved.sensor?.fingerprint&&fingerprint(p)===saved.dpi.fingerprint)),
  reservePressurePort:p=>{if(!p||p===sensorPort||window.ELMOS_GUIDED_API?.isSensorPort?.(p)||p.readable||p.writable)throw Error('Sensorport oder bereits belegter Port gewählt');reserved.add(p);return p},
  markSensorPort:p=>{if(p&&!reserved.has(p)&&p.transport!=='ble'){sensorPort=p;saved.sensor={fingerprint:fingerprint(p)};persist()}},
  sensorPorts:async()=>{const ports=await navigator.serial.getPorts();if(sensorPort&&ports.includes(sensorPort)&&!reserved.has(sensorPort))return [sensorPort];const p=match(ports,'sensor');return p&&!reserved.has(p)&&p!==dpi?.port?[p]:[]},
