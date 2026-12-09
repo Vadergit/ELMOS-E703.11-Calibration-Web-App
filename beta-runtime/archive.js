@@ -1726,6 +1726,7 @@ const ELMOS_ARCHIVE=(()=>{
    sample.temperatureConversion=tempConfirmed?{operatorConfirmed:true,dspTScaleDigitsPerC:tempScale,
     dspTOffsetDigits:tempOffset,source:'Manuelle Bestätigung, nicht vom System validiert'}:
     {operatorConfirmed:false,source:'Rohdaten ohne kalibrierte °C-Umrechnung'};
+   if(rawMode){sample.unverifiedOutput={sensorPercent:sample.sensorPercent,sensorValue:sample.sensorValue,sensorUnit:sample.sensorUnit,sensorPressure:sample.sensorPressure,pressureUnit:sample.pressureUnit};sample.sensorPercent=null;sample.sensorValue=null;sample.sensorPressure=null;sample.sensorUnit=null;sample.pressureUnit=null;sample.pressureConversion='Charakterisierung: keine bestätigte Ausgangsgenauigkeit';}
    const errT=mode!=='pressure'&&Number.isFinite(sample.sensorTempC)&&Number.isFinite(t)?sample.sensorTempC-t:null;
    const pPass=!toleranceEnabled||errP===null?null:Math.abs(errP)<=toleranceP+1e-12;
    const tPass=!toleranceEnabled||errT===null?null:Math.abs(errT)<=toleranceT+1e-12;
@@ -1819,7 +1820,7 @@ const ELMOS_ARCHIVE=(()=>{
    correctionApplied:correction.correctionApplied,ambientTemperature:S.draft.mode==='pressure'?(S.draft.temperature[0]??null):null};
   await flush();
   renderActive();
-  note(ui('Nachmessung gestartet. Referenzwerte manuell am Prüfstand einstellen.','Verification started. Apply the reference values manually at the test bench.'));
+  note(rawMode?'Charakterisierung gestartet. Druck und Temperatur stabilisieren, dann Rohdaten aufnehmen.':ui('Nachmessung gestartet. Referenzwerte manuell am Prüfstand einstellen.','Verification started. Apply the reference values manually at the test bench.'));
  }
  async function endVerification(){
   if(!S.record?.plan||S.record.type!=='verification'||S.finishing||S.measuring)return;
@@ -1866,7 +1867,7 @@ const ELMOS_ARCHIVE=(()=>{
   addPressureUI();
   $('arPurpose').dispatchEvent(new Event('change'));
   const finishedActions=$('arExportCsv').parentElement;
-  const rawButton=el('button','Rohdaten zur Abgleichoptimierung');rawButton.type='button';rawButton.id='arToOptimizer';finishedActions.append(rawButton);
+  const rawButton=el('button','Rohdaten zur Abgleichoptimierung');rawButton.type='button';rawButton.id='arToOptimizer';finishedActions.append(rawButton);const optimizerButton=el('button','Abgleichoptimierung öffnen');optimizerButton.type='button';finishedActions.append(optimizerButton);optimizerButton.addEventListener('click',()=>{if(!window.ELMOS_ABGLEICHOPTIMIERUNG?.open)return note('Abgleichoptimierung nicht geladen',true);const home=window.ELMOS_HOME_NAVIGATION;if(home?.requestHome?.()===true){window.ELMOS_ABGLEICHOPTIMIERUNG.open(false)}else note('Zuerst zur Hauptseite zurückkehren.',true)});
   const jsonButton=el('button','JSON mit Rohdaten');jsonButton.type='button';finishedActions.append(jsonButton);
   const nextButton=el('button','Weiteren Sensor messen');nextButton.type='button';finishedActions.append(nextButton);
   jsonButton.addEventListener('click',()=>download(S.finishedReview,'json').catch(e=>note(e.message,true)));
