@@ -1,3 +1,11 @@
+## v0.7.470-perf.50 – 2026-12-09
+
+- Automatik: DPI In-Limits und gültiger Istdruck als Standard, keine zusätzliche Haltezeit. Frischer Druck vor/nach Messung; optionale Haltezeit bleibt verfügbar. PACE und Direct Mode behalten bisherige Stabilitätsprüfung.
+- Sensor/NVM und DPI parallel initialisieren; ersten Prüfpunkt während DSP-Übernahme vorbereiten; Ausgangsvormerkung und Druckentlastung parallel. Beide Aufgaben werden bei Fehlern vollständig abgewartet.
+- RAM-Test: bereits verifiziertes sitzungsgebundenes NVM-Abbild wiederverwenden. Vollständige NVM-Schreib- und Neustartprüfungen unverändert.
+- AFE direkt an beiden Endpunkten prüfen, bei ungeeigneter Aussteuerung vollständige Suche. DSP-Nachmessung nutzt denselben bestätigten Konversionsstatus statt zweiter Konversion.
+- Kompakte Einstellseite mit ausgeblendeten Leerlaufgraphen, erweiterten Einstellungen und separatem Startbereich.
+
 ## v0.7.470-perf.45 – 2026-12-09
 
 - Neue Kachel Semi-automatischer Sensorabgleich: Druckprofil und Regler konfigurieren, danach automatische Navigation durch die echten geführten Abgleichseiten. Bestehende Automatik bleibt separat verfügbar.
