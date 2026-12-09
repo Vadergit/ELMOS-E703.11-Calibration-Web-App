@@ -1,0 +1,10 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=n=>fs.readFileSync(path.join(__dirname,'..',n),'utf8');
+const g=read('guided.js'),h=read('firmware-update.html');
+const wait=new Function(g.slice(g.indexOf(' async function waitForTaskConnection('),g.indexOf(' async function openTask('))+';return waitForTaskConnection')();
+const base={connectionSession:7,uid:'ABC',chip:true,usbConnected:true,connectionBusy:true};
+test('one click waits for same sensor without initiating a restart',async()=>{let n=0;const result=await wait(base,{pause:async()=>{n++},readState:()=>({...base,connectionBusy:n<2}),cancelled:()=>false});assert.equal(n,2);assert.equal(result.uid,'ABC');});
+test('rejects UID change, disconnect and cancellation',async()=>{for(const update of [{uid:'DEF',connectionBusy:false},{connectionSession:8,connectionBusy:false},{chip:false,connectionBusy:false}])await assert.rejects(wait(base,{pause:async()=>{},readState:()=>({...base,...update}),cancelled:()=>false}),/Sensor/);await assert.rejects(wait(base,{cancelled:()=>true}),/abgebrochen/);});
+test('reconnect leaves an active preparation in control; errors retain inline retry',()=>{assert.match(g,/if\(taskOpening&&stage===0\)\{chipResetPending=false;updateUI\(\);return;\}/);assert.match(g,/startPreparation=\{label:'Abgleichvorbereitung nicht abgeschlossen'\}/);assert.match(g,/startPreparation=null;showStartRecovery\(null\);msg\(''\);render\(\)/);});
+test('firmware installer requires correct manifest and all files',()=>{assert.match(h,/esp419Installer/);assert.match(h,/v0\.41\.9-performance-dev\/manifest\.json/);assert.match(h,/performance_protocol!=='usb-ram-afe-v1'/);assert.match(h,/checks.every\(response=>response.ok\)/);});
