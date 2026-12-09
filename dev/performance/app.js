@@ -2741,7 +2741,9 @@ if(typeof document!=='undefined') (function UI(){
   return st.iface==='i2c'&&st.adapterKind==='bridge'&&st.bridgeI2cNvm;
  }
  function nvmTransportSupported(){
-  if(debugTrace.bridgeInfo?.capabilities?.includes('PLC_NATIVE_READ_LAB_V1'))return false; // Lab firmware is not released for NVM writes.
+  // Native PLC is an additional read capability, not a read-only firmware.
+  // Retain actual advertised write capability and all normal NVM safety gates.
+  if(st.adapterKind==='bridge'&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_NATIVE_READ_LAB_V1')&&(!st.bridgeGenericRam||!st.bridgeUserNvm||!st.bridgeCalibrationNvm||st.bridgeReadOnly))return false;
   return st.iface==='plc'||i2cNvmSupported();
  }
  function i2cNvmStartupBlock(words){
