@@ -1,3 +1,10 @@
+## v0.7.470-perf.44 – 2026-12-09
+
+- Autoabgleich: Live-Polling während des gesamten Laufs pausieren; vorhandene AFE per RAM-Lesung bestätigen; einmaliger identischer PLC-Lese-Retry bei Timeout, keine automatischen Schreib-Retries.
+- DPI: bestätigten drucklosen Zustand mit ausgeschaltetem Regler für erste Stabilitätsmessung nutzen. Druckfenster und Haltezeit bleiben aktiv.
+- Sitzungsgebundenes NVM-Backup nur nach CRC- und Kontrollwortprüfung wiederverwenden; vollständiger Originalvergleich vor NVM-Programmierung unverändert.
+- Diagnose enthält SSC/Programmer- und DPI-Kommunikation sowie AFE-Kandidaten vor Zugriff. Kommunikationsfehler separat anzeigen.
+
 ## v0.7.470-perf.41 – 2026-12-09
 
 - Autoabgleich: Prozessstatus mit echten Phasen, Fortschritt, Laufzeit, Messpunktzähler, Druckverlauf, ADC_S und Fehlerkurve; Fehlerkarten mit Ursache, Originalmeldung, Handlungshinweis; JSON auch vor Laufstart exportierbar. Keine simulierten Messdaten. Fehlende Sensor-API bleibt Startblocker. DPI-Portzuordnung aus perf.40 übernommen.
