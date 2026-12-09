@@ -1,3 +1,7 @@
+## v0.7.470-perf.35 – 2026-12-09
+
+- DPI 520: gelben Bestätigungsblock durch kompakte, bedarfsabhängige Zeile für Trennung nach Druckbetrieb bzw. Fehler ersetzt, Trennung abbrechbar. STOP erhält bestehende Prüfplatzfreigabe nur nach frischer gültiger C0/Remote-, Einheiten-, Druck- und Grenzprüfung. Bei Restdruck bleibt VENT verfügbar, kein neuer positiver Sollwert bis bestätigtem Null-Druck. Keine Änderung an Prüfplatzgrenze, Protokoll, Druckvalidierung oder externer Druckfreiheitsbestätigung in Ausnahmefällen. Hardwaretest offen.
+
 ## v0.7.470-perf.34 – 2026-12-09
 
 - DPI 520: CONTROL kann bei bestätigter laufender Remote-Regelung innerhalb der bestehenden Freigabe den Sollwert ändern. Frische Einheit-, C1- und Ist-Druck-Prüfung, Sollwert-Rücklesung und abschliessende C1-Prüfung. Kein erneutes C1, kein VENT erforderlich. STOP bleibt priorisiert; fehlerhafte Eingaben werden vor Befehlsstart abgewiesen, ohne laufende Regelung zu sperren. Bei Fehler während der Übertragung Schutzstopp versuchen. Hardwarevalidierung offen.
