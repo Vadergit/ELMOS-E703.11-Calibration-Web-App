@@ -95,7 +95,7 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
   const r=run?.verified,c=run?.candidate;
   renderSummary(r);
   $('gwAutoAfeResult').hidden=phase===3;
-  $('gwAutoAfeResult').textContent=r&&phase===3?'ADC_S: '+fmt(r.lo)+' / '+fmt(r.hi)+' Digits · Hub '+fmt(r.hub)+' · kleinste digitale Reserve '+fmt(r.reserve)+' Digits':c?'Vorschlag: '+fmt(c.lo)+' / '+fmt(c.hi)+' Digits · jetzt real überprüfen.':'Ziel: möglichst grosser Hub bis ±'+fmt(limit)+' Digits.';
+  $('gwAutoAfeResult').textContent=r&&phase===3?'ADC_S: '+fmt(r.lo)+' / '+fmt(r.hi)+' Digits · Hub '+fmt(r.hub)+' · kleinste digitale Reserve '+fmt(r.reserve)+' Digits':c?(c.source==='measured'?'Real gemessen: ':'Modellvorschlag: ')+fmt(c.lo)+' / '+fmt(c.hi)+' Digits · unteren Endpunkt erneut bestätigen.':'Ziel: möglichst grosser Hub bis ±'+fmt(limit)+' Digits.';
  }
  function renderSummary(r){
   const host=$('gwAutoAfeSummary');host.hidden=!(r?.ok&&phase===3);if(host.hidden){host.replaceChildren();return}
@@ -152,7 +152,7 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
     }
    }
   }
-  if(!run.lowCandidates.length)throw Error('AFE-12: Erweiterte reale Suche: kein stabiler unterer Referenzpunkt innerhalb ±'+fmt(limit)+' Digits. 136 Offset-/PGA1-/Polaritätskombinationen bei minimalem PGA2 geprüft. Sensor, Druck, Offset und Rauschen prüfen.');
+  if(!run.lowCandidates.length){await setGain(seed);throw Error('AFE-12: Erweiterte reale Suche: kein stabiler unterer Referenzpunkt innerhalb ±'+fmt(limit)+' Digits. 136 Offset-/PGA1-/Polaritätskombinationen bei minimalem PGA2 geprüft. Sensor, Druck, Offset und Rauschen prüfen.');}
   run.lowCandidates.sort((a,b)=>M.g1[b.gain.pga1]*M.g2[b.gain.pga2]-M.g1[a.gain.pga1]*M.g2[a.gain.pga2]||Math.abs(a.lo)-Math.abs(b.lo));
   await setGain(run.lowCandidates[0].gain);run.base={...run.gain};phase=1;
  }
@@ -224,12 +224,12 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
   let accepted=null,measuredHi=null;const attempts=[];
   run.verified=null;run.verifyHi=null;
   for(const c of all.slice(0,12)){
-   await setGain(c.gain);const v=await read({allowClip:true});
-   const allowed=Math.max(500,c.hub*0.05),deviation=Math.abs(v-c.hi);
+   const v=await probe(c.gain);
+   const allowed=Math.max(500,c.hub*0.05),deviation=Number.isFinite(v)?Math.abs(v-c.hi):Infinity;
    attempts.push({c,v,allowed,deviation});
    if(M.valid(v)&&Math.abs(v)<=limit&&deviation<=allowed){accepted=c;measuredHi=v;break;}
   }
-  if(!accepted){await setGain(run.base);const a=attempts.slice().sort((x,y)=>x.deviation-y.deviation)[0];const why=a?[!M.valid(a.v)?'ADC-Grenze erreicht':'',Math.abs(a.v)>limit?'ADC-Ziel überschritten':'',a.deviation>a.allowed?'Modellabweichung zu gross':''].filter(Boolean).join(', '):'';throw Error('AFE-10: Oberer Referenzpunkt bestätigt das AFE-Modell nicht. '+attempts.length+' Kombinationen geprüft. '+(a?'Kleinste Modellabweichung: erwartet '+fmt(a.c.hi)+', gemessen '+fmt(a.v)+' Digits; Abweichung '+fmt(a.deviation)+' / zulässig '+M.num(a.allowed)+' Digits. '+why+'. ':'')+'Druckreferenz, Offset, mechanische Belastung und analogen Linearbereich prüfen. Basis-AFE wiederhergestellt.');}
+  if(!accepted){await setGain(run.base);const a=attempts.filter(x=>Number.isFinite(x.v)).sort((x,y)=>x.deviation-y.deviation)[0];const why=a?[!M.valid(a.v)?'ADC-Grenze erreicht':'',Math.abs(a.v)>limit?'ADC-Ziel überschritten':'',a.deviation>a.allowed?'Modellabweichung zu gross':''].filter(Boolean).join(', '):'';throw Error('AFE-10: Oberer Referenzpunkt bestätigt das AFE-Modell nicht. '+attempts.length+' Kombinationen geprüft. '+(a?'Kleinste Modellabweichung: erwartet '+fmt(a.c.hi)+', gemessen '+fmt(a.v)+' Digits; Abweichung '+fmt(a.deviation)+' / zulässig '+M.num(a.allowed)+' Digits. '+why+'. ':'Kein stabiler, ungesättigter Kandidat messbar. ')+'Druckreferenz, Offset, mechanische Belastung und analogen Linearbereich prüfen. Basis-AFE wiederhergestellt.');}
   if(original&&original.hub>measuredHi-accepted.lo){
    await setGain(original.gain);const hi=await read();
    if(actualCandidate(original.gain,original.lo,hi)&&Math.abs(hi-original.hi)<=Math.max(500,original.hub*0.05)){run.candidate=original;run.verifyHi=hi;run.verified=null;phase=2;return;}
