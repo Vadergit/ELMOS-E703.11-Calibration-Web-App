@@ -2740,6 +2740,7 @@ if(typeof document!=='undefined') (function UI(){
   return st.iface==='i2c'&&st.adapterKind==='bridge'&&st.bridgeI2cNvm;
  }
  function nvmTransportSupported(){
+  if(debugTrace.bridgeInfo?.capabilities?.includes('PLC_NATIVE_READ_LAB_V1'))return false; // Lab firmware is not released for NVM writes.
   return st.iface==='plc'||i2cNvmSupported();
  }
  function i2cNvmStartupBlock(words){
