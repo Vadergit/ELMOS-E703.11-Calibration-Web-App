@@ -11,7 +11,7 @@ function nextId(id,success){return success&&Number.isInteger(id)&&id>=0&&id<6553
 function pressureAtPercent(min,max,percent){return min+(max-min)*percent/100}
 if(typeof module!=='undefined'&&module.exports){module.exports={buildPlan,verificationPath,nextId,pressureAtPercent};return}
 let enabled=true,busy=false,aborted=false,record=null,transport=null,driver=null,seq=0,selectedPort=null,selectedProfile=null,connecting=false,controllerInfo=null,sensorConnecting=false;
-window.ELMOS_AUTO_RUN=Object.freeze({snapshot:()=>record,isBusy:()=>busy||connecting||sensorConnecting||semiHeld});
+window.ELMOS_AUTO_RUN=Object.freeze({snapshot:()=>record,isBusy:()=>busy||connecting||sensorConnecting||semiHeld||semiSwapBusy,canNextSemi:()=>semiMounted&&!semiHandover&&!semiHeld&&!busy&&record?.status==='nvm-and-postboot-verified'&&semiSafe(),nextSemi:()=>prepareSemiSwap()});
 const $=id=>document.getElementById(id),api=()=>window.ELMOS_GUIDED_API,P=()=>window.ELMOS_PRESSURE;
 function log(kind,data){if(!record)return;const e={seq:++seq,at:new Date().toISOString(),kind,data};if(record.trace.length>=20000){record.trace.shift();record.dropped++}record.trace.push(e)}
 function status(s){$('acStatus').textContent=s;log('step',s);if($('acProgress')){$('acProgress').textContent=s;phaseDetail=s;drawProcess()}}
@@ -46,7 +46,7 @@ function showIssue(message,source='Fehler'){
  const [title,fix]=diagnosis(message);issue={title,fix,message:String(message),source,phase};drawIssue();
 }
 function drawIssue(){if(!$('acIssue'))return;$('acIssue').hidden=!issue;if(!issue)return;$('acIssueTitle').textContent=issue.title;$('acIssueRaw').textContent=issue.message;$('acIssueFix').textContent=issue.fix;$('acIssueWhere').textContent=issue.source+(issue.phase?' · '+(phases.find(x=>x[0]===issue.phase)?.[1]||issue.phase):'')}
-let semiMode=false,semiMounted=false,semiHeld=false,semiStage=1,semiHandover=false;
+let semiMode=false,semiMounted=false,semiHeld=false,semiStage=1,semiHandover=false,semiSwap=null,semiSwapBusy=false;
 function semiStep(n,options={}){
  if(!semiMounted)return;
  window.ELMOS_GUIDED.autoShowStage(n,options);semiStage=n;log('guided-tab',{stage:n,...options});drawSemi();
@@ -56,7 +56,7 @@ function startSemi(p){
  semiMounted=true;semiHeld=true;semiHandover=false;semiStage=1;
  const old=$('acSemiBar');if(old)old.remove();
  const bar=document.createElement('section');bar.id='acSemiBar';bar.className='gw-tile ac-semi-bar';
- bar.innerHTML='<div class="ac-semi-head"><div><small>SEMI-AUTOMATISCHER SENSORABGLEICH</small><h3 id="acSemiTitle">Abgleich läuft</h3><span id="acSemiStatus" role="status"></span></div><div class="ac-semi-actions"><button type="button" id="acSemiAbort">Automatik stoppen / entlasten</button><button type="button" id="acSemiExport">Diagnose exportieren</button><button type="button" id="acSemiDismiss" hidden>Anzeige schliessen</button></div></div><div class="ac-semi-metrics"><span id="acSemiSensor"></span><span id="acSemiRegulator"></span><span id="acSemiPressure"></span><span id="acSemiElapsed"></span></div><div id="acSemiError" hidden role="alert"></div><div id="acSemiManual" hidden><p id="acSemiManualHint"></p><label id="acSemiSafetyLabel" hidden><input type="checkbox" id="acSemiSafety"> Anlage unabhängig drucklos, Regler aus und sicher für manuelle Bedienung bestätigt.</label> <button type="button" id="acSemiTakeover">Manuell übernehmen</button></div><details id="acSemiGraphBox"><summary>Messverlauf der Automatik</summary><svg id="acSemiGraph" viewBox="0 0 620 215" role="img" aria-label="Messverlauf"></svg><p id="acSemiGraphNote"></p></details>';
+ bar.innerHTML='<div class="ac-semi-head"><div><small>SEMI-AUTOMATISCHER SENSORABGLEICH</small><h3 id="acSemiTitle">Abgleich läuft</h3><span id="acSemiStatus" role="status"></span></div><div class="ac-semi-actions"><button type="button" id="acSemiAbort">Automatik stoppen / entlasten</button><button type="button" id="acSemiExport">Diagnose exportieren</button><button type="button" id="acSemiDismiss" hidden>Anzeige schliessen</button></div></div><div class="ac-semi-metrics"><span id="acSemiSensor"></span><span id="acSemiRegulator"></span><span id="acSemiPressure"></span><span id="acSemiElapsed"></span></div><div id="acSemiError" hidden role="alert"></div><div id="acSemiManual" hidden><p id="acSemiManualHint"></p><label id="acSemiSafetyLabel" hidden><input type="checkbox" id="acSemiSafety"> Anlage unabhängig drucklos, Regler aus und sicher für manuelle Bedienung bestätigt.</label> <button type="button" id="acSemiTakeover">Manuell übernehmen</button></div><progress id="acSemiProgress" max="7" value="0" aria-label="Abgleichfortschritt"></progress>';
  root.prepend(bar);
  $('acSemiAbort').onclick=()=>{if(busy){aborted=true;status('Abbruch angefordert · Druck wird sicher abgebaut.')}};
  $('acSemiExport').onclick=exportDebug;
@@ -92,16 +92,15 @@ function drawSemi(){
  const e=$('acSemiError');e.hidden=!issue;e.textContent=issue?issue.title+' · '+issue.message+' · '+issue.fix:'';
  const m=$('acSemiManual');m.hidden=busy||!semiHeld;
  if(!m.hidden){$('acSemiSafetyLabel').hidden=semiSafe();$('acSemiTakeover').textContent=record?.nvmWritten==='pending-or-uncertain'?'Diagnose öffnen': 'Manuell übernehmen';$('acSemiManualHint').textContent=(semiSafe()?'Druckabbau bestätigt. Originalen Tab zur Fehlerbehebung freigeben.':'Druckzustand nicht bestätigt. Vor Freigabe Anlage extern sicher entlasten und Regler ausschalten.')+(record?.nvmWritten==='pending-or-uncertain'?' NVM-Schreibzustand unklar: nicht erneut programmieren, zuerst NVM diagnostizieren.':'')+(record?.afeRestoreError?' Ursprüngliches AFE nicht bestätigt; vor Messung erneut prüfen.':'');}
- const box=$('acSemiGraphBox');if(box.dataset.stage!==String(semiStage)){box.dataset.stage=String(semiStage);box.open=semiStage===3||semiStage===6;}
- if(box.open){if(semiStage===3){plot('acSemiGraph',[{color:'#2875a8',data:adcTrace}],-32768,32767,'Digits','AFE-Messung',[-25000,25000]);const last=trials.at(-1);$('acSemiGraphNote').textContent=last?'PGA1 '+last.pga1+' · PGA2 '+last.pga2+' · Offset '+last.offset:'Noch keine AFE-Messung';}
- else if(semiStage===6){const t=record?.settings?.tolPct||.5;plot('acSemiGraph',[{color:'#2875a8',data:(record?.results||[]).map((v,i)=>({x:i+1,y:v.errorFs}))}],-t,t,'% FS','Prüfpunkt',[-t,t]);$('acSemiGraphNote').textContent='Unabhängige Druckprüfung';}
- else{plot('acSemiGraph',[{color:'#2875a8',data:pressureTrace.map(v=>({x:v.t,y:v.actual}))},{color:'#b5792a',data:pressureTrace.map(v=>({x:v.t,y:v.target}))}],0,record?.settings?.max||1,'bar','Zeit [s]');$('acSemiGraphNote').textContent='Ist- und Solldruck';}}
+ const stages=phases.filter(x=>x[0]!=='nvm'||record?.settings?.programNvm),done=stages.filter(x=>phaseStates[x[0]]==='done').length;
+ $('acSemiProgress').max=stages.length;$('acSemiProgress').value=success&&!busy&&!semiHeld?stages.length:done;
+ $('acSemiProgress').setAttribute('aria-valuetext',done+' von '+stages.length+' Schritten abgeschlossen');
 }
 function setPhase(next,detail=''){
  if(phase&&phase!==next&&phaseStates[phase]==='active')phaseStates[phase]='done';phase=next;phaseDetail=detail;phaseStates[next]='active';log('process-phase',{phase,detail});if(semiMounted&&next!=='finish'){const stage={prepare:2,afe:3,capture:4,fit:5,verify:6,nvm:9}[next];if(stage)semiStep(stage,{syncPlan:next==='capture'});}drawProcess();
 }
 function drawProcess(){
- drawSemi();if(!$('acSteps'))return;const success=record?.status==='ram-verified'||record?.status==='nvm-and-postboot-verified';
+ drawSemi();if(!$('acSteps')||$('acDialog').hidden)return;const success=record?.status==='ram-verified'||record?.status==='nvm-and-postboot-verified';
  const mode=busy?(aborted?'Abbruch läuft':phase==='finish'?'Abschluss läuft':'Abgleich läuft'):connecting||sensorConnecting?'Verbindung läuft':record?.finishedAt?(success?'Erfolgreich':record.status==='aborted'?'Abgebrochen':'Nicht bestanden'):issue?'Prüfung erforderlich':'Bereit';
  $('acProcess').dataset.mode=busy?'running':record?.finishedAt?(success?'success':'failed'):issue?'failed':'idle';
  $('acRunState').textContent=mode;$('acPhaseName').textContent=phases.find(x=>x[0]===phase)?.[1]||'Vorbereitung';$('acPhaseDetail').textContent=phaseDetail||'Sensor und Druckregler verbinden';
@@ -123,6 +122,7 @@ function plot(id,series,min,max,unit,xLabel,band=null){
  if(!all.length)svg.append(svgEl('text',{x:(L+W-R)/2,y:H/2,'text-anchor':'middle',fill:'currentColor',opacity:.6,'font-size':13},'Noch keine Messdaten'));
 }
 function drawGraphs(){
+ if($('acDialog')?.hidden)return;
  const p=record?.settings,range=(p?.max??number('acMax'));
  plot('acPressureGraph',[{color:'#2875a8',data:pressureTrace.map(v=>({x:v.t,y:v.actual}))},{color:'#b5792a',data:pressureTrace.map(v=>({x:v.t,y:v.target}))}],0,Number.isFinite(range)&&range>0?range:1,'bar','Zeit [s]');
  plot('acAfeGraph',[{color:'#2875a8',data:adcTrace}],-32768,32767,'Digits','Messung',[-25000,25000]);
@@ -135,7 +135,8 @@ let lastGraphDraw=0;
 function pressureSample(s){if(!Number.isFinite(s?.bar))return;lastActual=s.bar;lastStable=!!s.inLimits;if(Number.isFinite(targetPressure)&&runStarted){pressureTrace.push({t:(Date.now()-runStarted)/1000,actual:s.bar,target:targetPressure});if(pressureTrace.length>1500)pressureTrace.shift()}if(Date.now()-lastGraphDraw>=250){lastGraphDraw=Date.now();drawProcess();drawGraphs()}}
 
 function startBlocker(){
- if(busy||connecting||sensorConnecting||benchRestoreRunning)return 'Verbindung oder Abgleich läuft';
+ if(busy||connecting||sensorConnecting||benchRestoreRunning||semiSwapBusy)return 'Verbindung oder Abgleich läuft';
+ if(semiSwap)return 'Nächsten Sensor anschliessen und bestätigen';
  const ss=api()?.autoSession?.(),s=api()?.state?.();
  if(!ss?.chip||!ss.uid||ss.demo||!s?.usbReady)return 'Sensoradapter verbinden';
  if(s.connectionBusy)return 'Sensorverbindung wird vorbereitet';
@@ -150,10 +151,11 @@ function startBlocker(){
 }
 function ui(){
  const ss=api()?.autoSession?.(),s=api()?.state?.(),sensorReady=!!(ss?.chip&&ss.uid&&!ss.demo&&s?.usbReady);
- const locked=busy||connecting||sensorConnecting||benchRestoreRunning;
+ const locked=busy||connecting||sensorConnecting||benchRestoreRunning||semiSwapBusy;
  $('acSensor').textContent=sensorConnecting?'Sensorverbindung wird aufgebaut …':sensorReady?'Verbunden · UID '+ss.uid:s?.usbConnected?'Programmer verbunden · Sensor nicht erkannt':'Nicht verbunden';
  const regulatorReady=!!(selectedPort&&selectedProfile===serialProfile()&&(!addressedMode()||controllerReady(controllerInfo,preparationTolerance())));
  if($('acTopConnections')){$('acTopSensor').textContent=sensorReady?'Sensor verbunden · '+ss.uid:sensorConnecting?'Sensor wird verbunden':'Sensor nicht verbunden';$('acTopSensor').dataset.ready=String(sensorReady);$('acTopPressure').textContent=connecting?'Druckregler wird geprüft':!selectedPort?'Druckregler nicht verbunden':busy?'Druckregler · Abgleich läuft':regulatorReady?'Druckregler bereit (zugeordnet)':'Druckregler · Status prüfen';$('acTopPressure').dataset.ready=String(regulatorReady);$('acTopPressureAction').disabled=locked;$('acTopSensorAction').disabled=locked||sensorReady;}
+ if($('acSemiSwap')){$('acSemiSwap').hidden=!semiSwap;$('acSemiSwapConnect').disabled=locked;$('acSemiSwapMessage').textContent=semiSwap?.message||'';}
  $('acPresetSummary').textContent=number('acMin')+'–'+number('acMax')+' bar rel. · '+($('acNvm').checked?'NVM nach Prüfung':'RAM-Test');
  $('acEnabled').checked=enabled;$('acOpen').hidden=!enabled;if($('acTile'))$('acTile').hidden=!enabled;
  for(const el of $('acDialog').querySelectorAll('input,select,button'))if(!['acAbort','acExport','acPrint'].includes(el.id))el.disabled=locked;
@@ -200,11 +202,11 @@ async function stableAt(p,target){
  if(target===0&&initialPassiveZero&&typeof driver.preparePassiveZero==='function'){
   initialPassiveZero=false;status('0 bar bestätigen · Regler bleibt aus');const zero=await driver.preparePassiveZero(p.pressureTol);log('passive-zero',zero);
  }else{initialPassiveZero=false;status('Druck anfahren: '+fmt(target)+' bar');await driver.setPressure(target);}
- const result=await P().stable(driver,target,{tolerance:p.pressureTol,holdMs:p.hold*1000,timeoutMs:p.timeout*1000,maximum:p.max,abort:()=>{check();return false},onRead:s=>{log('pressure',s);$('acLive').textContent=fmt(s.bar,6)+' bar · '+(s.inLimits?'In-Limits':'Regelt');pressureSample(s)}});heldTarget=target;log('stable',{target,...result});return result
+ const result=await P().stable(driver,target,{tolerance:p.pressureTol,holdMs:p.hold*1000,timeoutMs:p.timeout*1000,maximum:p.max,abort:()=>{check();return false},interval:p.addressed?0:750,onRead:s=>{log('pressure',s);$('acLive').textContent=fmt(s.bar,6)+' bar · '+(s.inLimits?'In-Limits':'Regelt');pressureSample(s)}});heldTarget=target;log('stable',{target,...result});return result
 }
 async function readSensor(session){check();const s=await api().autoFreshSample(session);log('ssc-sample',s);if(Number.isFinite(s.adc)){adcTrace.push({x:adcTrace.length+1,y:s.adc});drawGraphs()}return s}
 async function bracket(p,session,target,action){
- const a=await stableAt(p,target);check();const value=await action();check();const b=await driver.read();log('pressure-after-ssc',b);
+ const a=await stableAt(p,target);check();const value=await action();check();const b=await driver.read();pressureSample(b);log('pressure-after-ssc',b);
  if(!b.inLimits||Math.abs(b.bar-target)>p.pressureTol||Math.abs(b.bar-a.bar)>p.pressureTol)throw Error('Druck während SSC-Aufnahme instabil');
  return {reference:(a.bar+b.bar)/2,stabilizationMs:a.stabilizationMs,value,before:a,after:b}
 }
@@ -324,7 +326,7 @@ async function connectAndRun(){
   transport=new (P().Transport)(port,{baudRate:p.baudRate,dataBits:p.dataBits,parity:p.parity,stopBits:p.stopBits,flowControl:p.flowControl},log);await transport.open({addressedStartup:p.addressed});
   driver=makeDriver(transport,p.device,p.term,p.addressed);
   status('Druckregler identifizieren');record.controller=await driver.init(p.max);log('controller',record.controller);
-  check();status('Druck entlasten');record.initialVent=await driver.vent(p.timeout*1000,p.pressureTol);
+  check();status('Druckfreiheit prüfen');record.initialVent=typeof driver.confirmOffZero==='function'?await driver.confirmOffZero(p.pressureTol):null;if(!record.initialVent)record.initialVent=await driver.vent(p.timeout*1000,p.pressureTol);
   if(Math.abs(record.initialVent.bar)>p.pressureTol)throw Error('Druckfreiheit nicht bestätigt');
   initialPassiveZero=!!(p.addressed&&record.initialVent.controllerOff&&record.initialVent.zeroReached&&typeof driver.preparePassiveZero==='function');
   check();status('Original-NVM sichern');record.backup=await api().autoBackup(session);log('nvm-backup',{reused:!!record.backup.reused,checkedIndices:record.backup.checkedIndices});
@@ -362,14 +364,15 @@ async function connectAndRun(){
   record.status=record.results.every(x=>x.pass)?'ram-verified':'verification-failed';
   if(record.status==='ram-verified'&&p.programNvm){
    if(semiMounted)semiStep(7);status('Ausgang und Skalierung vormerken');check();await api().autoStageOutput(session,p.output);
-   if(semiMounted){semiStep(8);log('guided-alarms-skipped','Bestehende Alarme bleiben unverändert');}
+   if(semiMounted){log('guided-alarms-skipped','Bestehende Alarme bleiben unverändert');}
    setPhase('nvm','NVM speichern und Neustart prüfen');
    check();heldTarget=null;initialPassiveZero=false;status('Druck vor NVM-Schreiben entlasten');record.preWriteVent=await driver.vent(p.timeout*1000,p.pressureTol);if(Math.abs(record.preWriteVent.bar)>p.pressureTol)throw Error('Druckfreiheit vor NVM nicht bestätigt');check();
    status('NVM mit bestehenden Schutzprüfungen programmieren');record.nvmWritten='pending-or-uncertain';record.nvm=await api().autoProgramNvm(session);record.nvmWritten=true;record.status='nvm-verified';
    if(aborted)throw Error('Abbruch nach NVM-Schreiben; Neustartprüfung offen');
    status('Sensor neu starten und NVM rücklesen');record.postBoot=await api().autoPostBoot(session);const bootSession=api().autoSession();if(bootSession.uid!==session.uid)throw Error('Andere UID nach Neustart');record.initialSession=record.session;record.session=bootSession;session=bootSession;
    record.ramResults=record.results.slice();record.results=[];
-   for(const percent of points){const target=pressureAtPercent(p.min,p.max,percent);const measured=await bracket(p,session,target,()=>readSensor(session));const raw=measured.value,dsp=raw.dsp,limit=record.fit.outputLimit;const indicated=lo+(dsp+limit)/(2*limit)*(hi-lo),errorBar=indicated-measured.reference,errorFs=100*errorBar/p.span;const row={percent,target,reference:measured.reference,indicated,errorBar,errorFs,stabilizationMs:measured.stabilizationMs,dsp,adc:raw.adc,status:raw.status,pass:!!(raw.status&0x0008)&&!(raw.status&0x0400)&&Math.abs(errorBar)<=p.tol,phase:'post-boot'};record.results.push(row);resultTable()}
+   initialPassiveZero=!!(p.addressed&&record.preWriteVent?.controllerOff&&record.preWriteVent?.zeroReached);if(semiMounted){semiStep(6);window.ELMOS_GUIDED?.autoPostBootResults?.([],p.tol,points.length);}
+   for(const percent of points){status('Nach Neustart · Prüfpunkt '+(record.results.length+1)+' / '+points.length+' · '+percent+' %');const target=pressureAtPercent(p.min,p.max,percent);const measured=await bracket(p,session,target,()=>readSensor(session));const raw=measured.value,dsp=raw.dsp,limit=record.fit.outputLimit;const indicated=lo+(dsp+limit)/(2*limit)*(hi-lo),errorBar=indicated-measured.reference,errorFs=100*errorBar/p.span;const row={percent,target,reference:measured.reference,indicated,errorBar,errorFs,stabilizationMs:measured.stabilizationMs,dsp,adc:raw.adc,status:raw.status,pass:!!(raw.status&0x0008)&&!(raw.status&0x0400)&&Math.abs(errorBar)<=p.tol,phase:'post-boot'};record.results.push(row);if(semiMounted)window.ELMOS_GUIDED?.autoPostBootResults?.(record.results,p.tol,points.length);resultTable()}
    record.status=record.results.every(x=>x.pass)?'nvm-and-postboot-verified':'postboot-verification-failed';
    if(p.autoId&&p.userId!==null&&record.status==='nvm-and-postboot-verified'){const next=nextId(p.userId,true);if(next!==null){$('acUserId').value=String(next);try{localStorage.setItem('elmos-auto-next-id-v1',String(next))}catch(_){}record.nextSensorId=next}else{ $('acUserId').value='';try{localStorage.removeItem('elmos-auto-next-id-v1')}catch(_){}record.idExhausted=true}}
   }
@@ -403,13 +406,27 @@ function printReport(){
  add('p','Endstatus: '+(record.ventError||record.error||record.status)+' · Druckfreiheit unabhängig prüfen. NVM: '+String(record.nvmWritten)+' · Neustartprüfung: '+(record.postBoot?.verified?'bestätigt':'nicht bestätigt')+'.');
  const b=d.createElement('button');b.textContent='Drucken / als PDF speichern';b.onclick=()=>{b.style.display='none';w.print();b.style.display=''};d.body.append(b)
 }
+async function prepareSemiSwap(){
+ if(semiSwapBusy||!window.ELMOS_AUTO_RUN.canNextSemi())return;
+ semiSwapBusy=true;const previousUid=record.session.uid;try{
+  await api().prepareNextSensor(window.ELMOS_GUIDED?.planForPreset?.());
+  if(!window.ELMOS_GUIDED.resetForHome())throw Error('Geführte Ansicht konnte nicht zurückgesetzt werden');
+  semiSwap={previousUid,message:'Fertigen Sensor abstecken, nächsten Sensor anschliessen und bestätigen. Profil und DPI-Zuordnung bleiben erhalten.'};
+  $('acSafe').checked=false;openDialog('semi');
+ }catch(e){showIssue(e.message,'Sensorwechsel');drawSemi();}finally{semiSwapBusy=false;ui();}
+}
+async function connectSemiSwap(){
+ if(!semiSwap||semiSwapBusy||busy)return;semiSwapBusy=true;ui();const swap=semiSwap;
+ try{await api().connectNextSensor(false);const s=api().autoSession();if(!s?.chip||!s.uid)throw Error('Neuer Sensor nicht erkannt');if(s.uid===swap.previousUid&&!window.confirm('Gleiche UID wie zuvor. Diesen Sensor erneut abgleichen?'))throw Error('Bitte nächsten Sensor anschliessen');semiSwap=null;$('acSafe').checked=false;issue=null;drawIssue();status('Sensor '+s.uid+' bereit · Profil bestätigen und Automatik starten');}
+ catch(e){swap.message=e.message;semiSwap=swap;}finally{semiSwapBusy=false;ui();if(!semiSwap)void restoreBenchConnections();}
+}
 function openDialog(view){if(!enabled||window.ELMOS_BETA.otherBusy('cal')||semiHeld)return;benchRetryCount=0;benchRetryAt=0;benchManualDisconnect=false;semiMode=view==='semi';semiMounted=false;semiHandover=false;$('acSemiBar')?.remove();api()?.closeSettings?.();const d=$('acDialog');d.querySelector('h1').textContent=semiMode?'Semi-automatischer Sensorabgleich':'Automatischer Sensorabgleich';$('acStart').textContent=semiMode?'Geführten Autoabgleich starten':'Autoabgleich starten';d.hidden=false;d.setAttribute('open','');document.body.classList.add('ac-page-active');document.title=d.querySelector('h1').textContent;history.replaceState(history.state,'',location.pathname+location.search+'#auto-calibration');window.scrollTo(0,0);render();ui();
  void restoreBenchConnections();
 }
 let benchRestoreRunning=false,benchRestoreAgain=false,benchRetryAt=0,benchRetryCount=0,benchManualDisconnect=false;
 async function restoreBenchConnections(){
  if(benchRestoreRunning){benchRestoreAgain=true;return}
- if(busy||connecting||sensorConnecting||semiHeld||$('acDialog')?.hidden||window.ELMOS_BETA.otherBusy('cal')||record?.ventError||record?.closeError||record?.nvmWritten==='pending-or-uncertain')return;
+ if(busy||connecting||sensorConnecting||semiHeld||semiSwap||$('acDialog')?.hidden||window.ELMOS_BETA.otherBusy('cal')||record?.ventError||record?.closeError||record?.nvmWritten==='pending-or-uncertain')return;
  benchRestoreRunning=true;ui();
  try{
   const s=api()?.state?.();if(s?.preferredTransport)$('acSensorTransport').value=s.preferredTransport;if(s?.iface)$('acSensorInterface').value=s.iface;if(s?.adapter)$('acSensorAdapter').value=s.adapterAuto?'auto':s.adapter;
@@ -435,7 +452,7 @@ async function restoreBenchConnections(){
  finally{benchRestoreRunning=false;benchRetryAt=Date.now()+Math.min(30000,3000*++benchRetryCount);ui();if(benchRestoreAgain){benchRestoreAgain=false;void restoreBenchConnections();}}
 }
 
-function closePage(){if(busy||connecting||sensorConnecting||benchRestoreRunning)return;if((record?.ventError||record?.closeError)&&!window.confirm('Druck extern sicher entlastet, Regler aus und Verbindung geklärt?'))return;const d=$('acDialog');d.hidden=true;d.removeAttribute('open');document.body.classList.remove('ac-page-active');if(location.hash==='#auto-calibration')history.replaceState(history.state,'',location.pathname+location.search);document.title='ELMOS E703.11 – Kalibrierassistent';window.scrollTo(0,0)}
+function closePage(){if(busy||connecting||sensorConnecting||benchRestoreRunning||semiSwapBusy)return;if(semiSwap){semiSwap=null;}if((record?.ventError||record?.closeError)&&!window.confirm('Druck extern sicher entlastet, Regler aus und Verbindung geklärt?'))return;const d=$('acDialog');d.hidden=true;d.removeAttribute('open');document.body.classList.remove('ac-page-active');if(location.hash==='#auto-calibration')history.replaceState(history.state,'',location.pathname+location.search);document.title='ELMOS E703.11 – Kalibrierassistent';window.scrollTo(0,0)}
 function mount(){
  const host=$('settingsPanel')?.querySelector('.settings-body');if(!host)return;
  const section=document.createElement('section');section.className='settings-group';section.innerHTML='<h3>Automatischer Sensorabgleich · Beta</h3><div class="settings-switch-row"><label class="toggle"><input type="checkbox" id="acEnabled"><span><strong>Automatischen Sensorabgleich aktivieren</strong><small>DPI 520 / PACE 5000 / 6000 · beaufsichtigter Autoabgleich</small></span></label></div><button type="button" id="acOpen" hidden>Autoabgleich öffnen</button>';host.append(section);
@@ -445,12 +462,13 @@ function mount(){
  $('acSensorConnect').onclick=connectSensor;$('acConnect').onclick=()=>selectController();$('acDisconnect').onclick=()=>{benchManualDisconnect=true;window.ELMOS_AUTO_CAL.forgetDpi();disconnectController()};$('acCheckController').onclick=()=>prepareController(false);$('acStopController').onclick=()=>prepareController(true);try{const id=localStorage.getItem('elmos-auto-next-id-v1');if(id!==null)$('acUserId').value=id}catch(_){};
  for(const el of d.querySelectorAll('input,select'))el.addEventListener('input',()=>{if(!busy&&!connecting&&!sensorConnecting){if(selectedProfile&&serialProfile()!==selectedProfile)disconnectController();ui();render()}});
  function tile(){const grid=document.querySelector('#gwPage0 .gw-task-configuration .gw-columns')||document.querySelector('#gwPage0 .gw-columns');if(!grid)return;if(!$('acSemiTile')){const s=document.createElement('button');s.type='button';s.id='acSemiTile';s.className='gw-choice';s.innerHTML='<span class="gw-choice-icon">⇥</span><strong>Semi-automatischer Sensorabgleich</strong><small>Geführte Tabs automatisch durchlaufen · bei Fehler manuell übernehmen.</small>';s.hidden=!enabled;s.onclick=()=>openDialog('semi');grid.append(s);}if($('acTile'))return;const b=document.createElement('button');b.type='button';b.id='acTile';b.className='gw-choice';b.innerHTML='<span class="gw-choice-icon">⚙</span><strong>Automatischer Sensorabgleich</strong><small>DPI / PACE · beaufsichtigter Autoabgleich</small>';b.hidden=!enabled;b.addEventListener('click',openDialog);if(grid.closest('.gw-task-group'))grid.append(b);else grid.prepend(b)}
+ d.querySelector('.ac-head').insertAdjacentHTML('afterend','<section id="acSemiSwap" hidden><strong>Nächster Sensor · Semi-Automatik</strong><p id="acSemiSwapMessage" role="status"></p><button id="acSemiSwapConnect" type="button" class="primary">Neuen Sensor verbinden</button></section>');$('acSemiSwapConnect').onclick=connectSemiSwap;
  d.querySelector('.ac-head').insertAdjacentHTML('afterend','<section id="acTopConnections" class="ac-top-connections" aria-label="Verbindungsstatus"><div><strong id="acTopSensor" role="status"></strong> <button id="acTopSensorAction" type="button">Sensor verbinden</button></div><div><strong id="acTopPressure" role="status"></strong> <button id="acTopPressureAction" type="button">Druckregler verbinden / prüfen</button></div><p id="acTopBlocker" role="status"></p></section>');
  $('acTopSensorAction').onclick=()=>connectSensor();$('acTopPressureAction').onclick=()=>selectedPort&&addressedMode()?prepareController(false):selectController();
  style.textContent+='#acTopConnections{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;box-shadow:0 3px 12px #0002}#acTopConnections strong[data-ready=false]{color:var(--bad,#c23b38)}#acTopConnections strong[data-ready=true]{color:var(--good,#168461)}#acTopConnections p{flex-basis:100%;margin:0;font-weight:600}';
  const sections=Array.from(d.querySelectorAll(':scope > section')).filter(x=>x.id!=='acTopConnections');sections[0].insertAdjacentHTML('afterend',"<section id=\"acProcess\" class=\"ac-process\"><div class=\"ac-process-head\"><div><small>PROZESSSTATUS</small><h2 id=\"acRunState\">Bereit</h2><strong id=\"acPhaseName\">Vorbereitung</strong><p id=\"acPhaseDetail\"></p><p id=\"acProgress\" class=\"muted\"></p></div><div class=\"ac-process-count\"><small>Vergangene Zeit</small><strong id=\"acElapsed\">—</strong><small>Prüfpunkte</small><strong id=\"acPointCount\">0 / 5</strong></div></div><progress id=\"acStageProgress\" max=\"6\" value=\"0\"></progress><p id=\"acStageCount\" class=\"muted\"></p><ol id=\"acSteps\"></ol><div class=\"ac-metrics\"><div><small>Ist-Druck</small><strong id=\"acActualMetric\">—</strong></div><div><small>Soll-Druck</small><strong id=\"acTargetMetric\">—</strong></div><div><small>Regelstatus</small><strong id=\"acStableMetric\">—</strong></div></div></section><section id=\"acIssue\" class=\"ac-issue\" hidden role=\"alert\"><small id=\"acIssueWhere\"></small><h3 id=\"acIssueTitle\"></h3><p id=\"acIssueRaw\" class=\"ac-error-raw\"></p><strong>So behebst du das Problem</strong><p id=\"acIssueFix\"></p></section><section class=\"ac-charts\"><div class=\"ac-chart\"><h3>Druckverlauf</h3><p class=\"ac-legend\"><span>● Ist-Druck</span> <span>● Soll-Druck</span></p><svg id=\"acPressureGraph\" viewBox=\"0 0 620 215\" role=\"img\" aria-label=\"Gemessener Druckverlauf\"></svg></div><div class=\"ac-chart\"><h3>AFE · ADC_S</h3><p id=\"acAfeLive\"></p><p class=\"muted\" id=\"acAfeMeasured\"></p><svg id=\"acAfeGraph\" viewBox=\"0 0 620 215\" role=\"img\" aria-label=\"Gemessene ADC-Werte\"></svg></div><div class=\"ac-chart\"><h3>Nachmessung · Fehlerkurve</h3><p class=\"muted\">Grünes Band: eingestellte Toleranz</p><svg id=\"acErrorGraph\" viewBox=\"0 0 620 215\" role=\"img\" aria-label=\"Gemessene Abweichung in Prozent FS\"></svg></div></section>");sections[1].classList.add('ac-profile');sections[2].classList.add('ac-output');sections[3].classList.add('ac-run');sections[4].classList.add('ac-results');
  const reset=document.createElement('button');reset.type='button';reset.id='acPreset';reset.textContent='1-bar-Testprofil';reset.onclick=()=>{if(busy||connecting||sensorConnecting)return;for(const [id,value] of Object.entries({acMin:0,acMax:1,acTemp:25,acSamples:12,acCount:'5',acTol:0.5,acPressureTol:0.2,acHold:2,acTimeout:60,acLimit:28000,acOutput:'keep'}))$(id).value=String(value);$('acNvm').checked=false;$('acSafe').checked=false;render();ui()};sections[1].querySelector('h3').after(reset);
- navigator.serial?.addEventListener?.('disconnect',e=>{const port=e.port||e.target;if(port===selectedPort){if(busy){aborted=true;showIssue('Druckregler getrennt. Druck extern sicher entlasten.','Verbindung');$('acTopPressure').textContent='Druckregler getrennt';$('acTopPressure').dataset.ready='false'}else{disconnectController();showIssue('Druckregler getrennt. Gespeicherte Zuordnung bleibt erhalten.','Verbindung')}}});navigator.serial?.addEventListener?.('connect',()=>{if(!$('acDialog').hidden&&!busy&&!semiHeld)setTimeout(()=>void restoreBenchConnections(),750)});tile();new MutationObserver(tile).observe(document.body,{childList:true,subtree:true});style.textContent+='#acSemiBar{position:sticky;top:0;z-index:12;background:var(--paper,#fff);color:var(--ink,#213348);padding:12px 16px;margin-bottom:12px;border:1px solid var(--line,#d5e0ec);border-radius:12px;box-shadow:0 4px 14px #0001}#acSemiBar h3{margin:2px 0 5px;font-size:18px}#acSemiBar .ac-semi-head,#acSemiBar .ac-semi-metrics,#acSemiBar .ac-semi-actions{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}#acSemiBar .ac-semi-head{justify-content:space-between}#acSemiBar .ac-semi-metrics{font-size:13px;font-weight:650;margin:9px 0}#acSemiBar [data-ok=false]{color:var(--bad,#a83132)}#acSemiBar [data-ok=true]{color:var(--good,#176a53)}#acSemiError{border-left:3px solid #b23c3c;padding:7px 12px;margin:8px 0;background:var(--paper,#fff)}#acSemiGraph{display:block;max-height:160px;width:100%;max-width:620px}#acSemiBar details p{margin:3px 0}#acSemiBar [hidden]{display:none!important}';render();ui();drawGraphs();if(location.hash==='#auto-calibration')openDialog();setInterval(()=>{if(semiMounted){drawSemi();}if(!d.hidden){if(!busy&&!connecting&&!sensorConnecting){ui();const roles=window.ELMOS_AUTO_CAL?.roleStatus?.(),s=api()?.state?.();if(!benchRestoreRunning&&Date.now()>=benchRetryAt&&benchRetryCount<5&&!semiHeld&&((roles?.dpiRemembered&&!selectedPort&&!benchManualDisconnect)||(roles?.sensorRemembered||s?.preferredTransport==='ble')&&!s?.chip&&!s?.connectionBusy))void restoreBenchConnections();}else{drawProcess();const ss=api()?.autoSession?.();if($('acTopSensor')&&(!ss?.chip||!ss.uid)){$('acTopSensor').textContent='Sensor nicht verbunden';$('acTopSensor').dataset.ready='false'}}}},500)
+ navigator.serial?.addEventListener?.('disconnect',e=>{const port=e.port||e.target;if(port===selectedPort){if(busy){aborted=true;showIssue('Druckregler getrennt. Druck extern sicher entlasten.','Verbindung');$('acTopPressure').textContent='Druckregler getrennt';$('acTopPressure').dataset.ready='false'}else{disconnectController();showIssue('Druckregler getrennt. Gespeicherte Zuordnung bleibt erhalten.','Verbindung')}}});navigator.serial?.addEventListener?.('connect',()=>{if(!$('acDialog').hidden&&!busy&&!semiHeld)setTimeout(()=>void restoreBenchConnections(),750)});tile();new MutationObserver(tile).observe(document.body,{childList:true,subtree:true});style.textContent+='#acSemiBar{position:sticky;top:0;z-index:12;background:var(--paper,#fff);color:var(--ink,#213348);padding:7px 12px;margin-bottom:8px;border:1px solid var(--line,#d5e0ec);border-radius:12px;box-shadow:0 4px 14px #0001}#acSemiBar h3{margin:0;font-size:14px}#acSemiBar progress{width:100%;height:6px;display:block;margin:4px 0 0}#acSemiBar .ac-semi-head small{display:none}#acSemiBar #acSemiStatus{font-size:12px}#acSemiBar button{padding:4px 8px;font-size:12px}#acSemiBar .ac-semi-head,#acSemiBar .ac-semi-metrics,#acSemiBar .ac-semi-actions{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}#acSemiBar .ac-semi-head{justify-content:space-between}#acSemiBar .ac-semi-metrics{font-size:11px;font-weight:600;margin:4px 0}#acSemiBar [data-ok=false]{color:var(--bad,#a83132)}#acSemiBar [data-ok=true]{color:var(--good,#176a53)}#acSemiError{border-left:3px solid #b23c3c;padding:7px 12px;margin:8px 0;background:var(--paper,#fff)}#acSemiGraph{display:block;max-height:160px;width:100%;max-width:620px}#acSemiBar details p{margin:3px 0}#acSemiBar [hidden]{display:none!important}';render();ui();drawGraphs();if(location.hash==='#auto-calibration')openDialog();setInterval(()=>{if(semiMounted){drawSemi();}if(!d.hidden){if(!busy&&!connecting&&!sensorConnecting){ui();const roles=window.ELMOS_AUTO_CAL?.roleStatus?.(),s=api()?.state?.();if(!semiSwap&&!semiSwapBusy&&!benchRestoreRunning&&Date.now()>=benchRetryAt&&benchRetryCount<5&&!semiHeld&&((roles?.dpiRemembered&&!selectedPort&&!benchManualDisconnect)||(roles?.sensorRemembered||s?.preferredTransport==='ble')&&!s?.chip&&!s?.connectionBusy))void restoreBenchConnections();}else{drawProcess();const ss=api()?.autoSession?.();if($('acTopSensor')&&(!ss?.chip||!ss.uid)){$('acTopSensor').textContent='Sensor nicht verbunden';$('acTopSensor').dataset.ready='false'}}}},500)
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
