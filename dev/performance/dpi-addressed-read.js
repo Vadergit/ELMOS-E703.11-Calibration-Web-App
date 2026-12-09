@@ -148,17 +148,17 @@ async function benchmark(d,{rounds=5,abort=()=>false,onProgress=()=>{},report={}
   if(p.id!=='current'){await d.cmd('D0');await d.exchange('N'+p.n);await pause(950)}
   for(let k=0;k<count;k++){
    check();onProgress({i:index,j:k,total,rounds:count,profile:p,report});
-   const t=performance.now();let x;
+   const t=performance.now();let x,intermediate=null;
    if(p.id==='current'){const a=flagsCheck(await d.pressure(0,true)),s=statusResult(await d.stability(true)),state=await d.controllerState(0);if(a.valid&&Math.abs(a.value)>0.005)throw Error('Druckfreiheit verloren');x={...a,valid:a.valid&&s.valid,stability:s,state}}
    else {
     if(p.selector==='both'||p.selector==='d0')await d.cmd('D0');
     if(p.selector==='both'||p.selector==='n1')await d.exchange('N1');
-    if(p.selector==='switch'){await d.exchange('N3');if(p.wait)await pause(p.wait);statusResult(await talk());await d.exchange('N1')}
-    if(p.selector==='source'){await d.cmd('D1');if(p.wait)await pause(p.wait);const set=flagsCheck(reading(await talk(),d.reporting));if(!Number.isFinite(set.value))throw Error('Sollwertformat');await d.cmd('D0')}
+    if(p.selector==='switch'){await d.exchange('N3');if(p.wait)await pause(p.wait);intermediate=statusResult(await talk());await d.exchange('N1')}
+    if(p.selector==='source'){await d.cmd('D1');if(p.wait)await pause(p.wait);const set=flagsCheck(reading(await talk(),d.reporting));if(!Number.isFinite(set.value))throw Error('Sollwertformat');intermediate=set;await d.cmd('D0')}
     if(p.wait)await pause(p.wait);const raw=await talk();
     try{x=p.n===3?statusResult(raw):pressureResult(raw,p.n)}catch(e){if(p.n===0&&e.message.startsWith('N0 Format')){stage.rows.push({raw,valid:false,flags:null,ms:performance.now()-t,error:e.message});stage.unsupportedFormat=true;break}throw e}
    }
-   stage.rows.push({...x,ms:performance.now()-t,tMs:performance.now()});check();
+   stage.rows.push({...x,valid:x.valid&&(!intermediate||intermediate.valid),intermediate,ms:performance.now()-t,tMs:performance.now()});check();
   }
   summarize(stage);onProgress({i:index,j:count,total,rounds:count,profile:p,report});await safe();return stage;
  }
@@ -171,7 +171,7 @@ async function benchmark(d,{rounds=5,abort=()=>false,onProgress=()=>{},report={}
   const candidates=report.profiles.filter(p=>p.n===1&&['both','d0','n1','none'].includes(p.selector)&&p.stats?.valid===rounds).sort((a,b)=>b.stats.validHz-a.stats.validHz).slice(0,3);
   report.candidates=candidates.map(p=>p.id);report.validation=[];
   for(const [k,p] of candidates.entries()){const count=rounds>=20?100:30;const result=await runProfile({id:'stress-'+p.id,label:'Dauertest · '+p.label,selector:p.selector,n:1,wait:p.wait},profiles.length+k,count,total);report.validation.push({candidate:p.id,count,valid:result.stats.valid,p95Ms:result.stats.p95Ms,validHz:result.stats.validHz,passed:result.stats.valid===count})}
-  report.after=await safe();report.completed=true;
+  report.after=await safe();report.completed=true;report.commandSummary={};for(const cmd of new Set(report.commandTimings.map(x=>x.cmd))){const rows=report.commandTimings.filter(x=>x.cmd===cmd).map(x=>({ms:x.ms,valid:x.ok,flags:null}));report.commandSummary[cmd]=statistics(rows)}
  }catch(e){report.error=e.message;throw e}
  finally{
   active='restore';
