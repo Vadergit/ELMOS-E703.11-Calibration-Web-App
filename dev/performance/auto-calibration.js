@@ -137,9 +137,12 @@ function render(){
 }
 function fmt(v,n=4){return Number.isFinite(v)?v.toFixed(n):'—'}
 function resultTable(){const body=$('acResults');body.replaceChildren();for(const r of record?.results||[]){const tr=document.createElement('tr');for(const v of [r.percent+' %',fmt(r.target),fmt(r.reference),fmt(r.indicated),fmt(r.errorBar,6),fmt(r.errorFs,4),fmt(r.stabilizationMs/1000,1),r.pass?'OK':'FEHLER']){const td=document.createElement('td');td.textContent=v;tr.append(td)}body.append(tr)}const a=record?.afe;if(a)$('acSummary').textContent='AFE: PGA1 '+a.pga1Gain+'× · PGA2 '+a.pga2Gain+'× · Offset '+a.offsetMvV+' mV/V'+' · Polarität '+(a.settings.bridgeInvert?'invertiert':'normal')+' · ADC min/max '+a.min+' / '+a.max+' · Hub '+a.hub+' Digits';else $('acSummary').textContent='';drawGraphs();ui()}
+let heldTarget=null;
 async function stableAt(p,target){
- check();targetPressure=target;lastStable=null;drawProcess();status('Druck anfahren: '+fmt(target)+' bar');await driver.setPressure(target);
- const result=await P().stable(driver,target,{tolerance:p.pressureTol,holdMs:p.hold*1000,timeoutMs:p.timeout*1000,maximum:p.max,abort:()=>{check();return false},onRead:s=>{log('pressure',s);$('acLive').textContent=fmt(s.bar,6)+' bar · '+(s.inLimits?'In-Limits':'Regelt');pressureSample(s)}});log('stable',{target,...result});return result
+ check();
+ if(heldTarget===target&&targetPressure===target){const fresh=await driver.read();pressureSample(fresh);check();if(fresh.inLimits&&Math.abs(fresh.bar-target)<=p.pressureTol){const r={...fresh,stabilizationMs:0,reused:true};log('stable-reused',{target,...r});return r}}
+ heldTarget=null;targetPressure=target;lastStable=null;drawProcess();status('Druck anfahren: '+fmt(target)+' bar');await driver.setPressure(target);
+ const result=await P().stable(driver,target,{tolerance:p.pressureTol,holdMs:p.hold*1000,timeoutMs:p.timeout*1000,maximum:p.max,abort:()=>{check();return false},onRead:s=>{log('pressure',s);$('acLive').textContent=fmt(s.bar,6)+' bar · '+(s.inLimits?'In-Limits':'Regelt');pressureSample(s)}});heldTarget=target;log('stable',{target,...result});return result
 }
 async function readSensor(session){check();const s=await api().autoFreshSample(session);log('ssc-sample',s);if(Number.isFinite(s.adc)){adcTrace.push({x:adcTrace.length+1,y:s.adc});drawGraphs()}return s}
 async function bracket(p,session,target,action){
@@ -150,34 +153,52 @@ async function bracket(p,session,target,action){
 async function endpoint(p,s,target){return bracket(p,s,target,()=>readSensor(s))}
 async function setGain(s,g){check();const result=await api().autoSetGain(s,g);log('afe-applied',result);trials.push(result);drawGraphs();return result}
 async function optimize(p,s){
- status('AFE: konservative Verstärkung und Nullpunkt');
- const initial=api().autoSession().afe;
- let g={...initial,pga1:0,pga2:0};
- await stableAt(p,p.min);g=await setGain(s,g);
- let z=await endpoint(p,s,p.min),h=await endpoint(p,s,p.max);
- const valid=(a,b)=>Math.abs(a)<31500&&Math.abs(b)<31500&&Math.abs(a-b)>=10;
- if(!valid(z.value.adc,h.value.adc))throw Error('ADC bereits bei minimaler Verstärkung gesättigt oder kein Hub; Brücke/Offset prüfen');
- let span=h.value.adc-z.value.adc;
- if(span<0){await stableAt(p,p.min);g=await setGain(s,{...g,bridgeInvert:g.bridgeInvert?0:1});z=await endpoint(p,s,p.min);h=await endpoint(p,s,p.max);span=h.value.adc-z.value.adc;if(!valid(z.value.adc,h.value.adc)||span<=0)throw Error('Brückenpolarität konnte nicht bestätigt werden');}
- // Find offset at low gain using neighbouring codes; actual measurements, not an assumed transfer function.
- await stableAt(p,p.min);let best={g:{...g},zero:z.value.adc,score:Math.max(Math.abs(z.value.adc),Math.abs(z.value.adc+span))};
- for(const offset of [-1,1].map(d=>g.offset+d).filter(v=>v>=-8&&v<=8)){
-  check();const test=await setGain(s,{...g,offset});const reading=await readSensor(s);
-  const score=Math.max(Math.abs(reading.adc),Math.abs(reading.adc+span));
-  if(Math.abs(reading.adc)<31500&&score<best.score)best={g:test,zero:reading.adc,score};
- }
- g=await setGain(s,best.g);z=await endpoint(p,s,p.min);h=await endpoint(p,s,p.max);
- if(!valid(z.value.adc,h.value.adc))throw Error('Offset-Optimierung ungültig');
- const baseGain=3.5*2,peak=Math.max(Math.abs(z.value.adc),Math.abs(h.value.adc)),g1=[3.5,6,8.5,11],g2=[2,2.22,2.5,2.86,3.33,4,5,6.67,10],candidates=[];
- for(let i=0;i<g1.length;i++)for(let j=0;j<g2.length;j++){const gain=g1[i]*g2[j];if(peak*gain/baseGain<=25000)candidates.push({pga1:i,pga2:j,gain})}
- candidates.sort((a,b)=>b.gain-a.gain||b.pga1-a.pga1);if(!candidates.length)candidates.push({pga1:0,pga2:0});
- let chosen=null;
- for(const c of candidates.slice(0,6)){
-  check();await stableAt(p,p.min);const cfg=await setGain(s,{...g,pga1:c.pga1,pga2:c.pga2});
-  const a=await endpoint(p,s,p.min),b=await endpoint(p,s,p.max);
-  if(valid(a.value.adc,b.value.adc)&&Math.max(Math.abs(a.value.adc),Math.abs(b.value.adc))<=28000){chosen={settings:cfg,pga1Gain:g1[cfg.pga1],pga2Gain:g2[cfg.pga2],offsetMvV:cfg.offset*50,svddCode:api().autoSession().svdd,min:Math.min(a.value.adc,b.value.adc),max:Math.max(a.value.adc,b.value.adc),hub:Math.abs(b.value.adc-a.value.adc),low:a,high:b};break}
- }
- if(!chosen||chosen.hub<4000)throw Error('Keine geeignete ADC-Aussteuerung mit ausreichendem Hub gefunden');record.afe=chosen;resultTable();return chosen
+ const M=typeof ELMOS_AUTO_AFE_MODEL!=='undefined'?ELMOS_AUTO_AFE_MODEL:null;
+ if(!M)throw Error('AFE-Modell aus guided-auto-afe.js fehlt');
+ const initial={...api().autoSession().afe},limit=28000,valid=v=>Number.isFinite(v)&&Math.abs(v)<31500;
+ const trace=record.afeSearch={original:initial,attempts:[],modelError:null};
+ const measure=async(g,stage)=>{check();const cfg=await setGain(s,g),value=await readSensor(s);const row={stage,gain:cfg,adc:value.adc};trace.attempts.push(row);log('afe-candidate',row);return {cfg,value}};
+ let base,zero,slope,originalLow,originalHigh,plans=[];
+ status('AFE: bestehende Einstellung und Offset am unteren Druckpunkt');
+ await bracket(p,s,p.min,async()=>{
+  originalLow=await measure(initial,'original-low');
+  const offsets=Array.from({length:17},(_,i)=>i-8).sort((a,b)=>Math.abs(a-initial.offset)-Math.abs(b-initial.offset));
+  for(const offset of offsets){const t=await measure({...initial,pga1:0,pga2:0,offset},'base-low');if(valid(t.value.adc)&&Math.abs(t.value.adc)<30000){base=t.cfg;zero=t.value;break}}
+  if(!base)return;
+  for(const d of [-1,1]){if(base.offset+d< -8||base.offset+d>8)continue;const t=await measure({...base,offset:base.offset+d},'offset-slope');const v=(t.value.adc-zero.adc)/(d*M.g2[base.pga2]);if(valid(t.value.adc)&&Math.abs(v)>=10){slope=v;break}}
+  const t=await measure(base,'base-low-confirm');
+  if(!valid(t.value.adc)||Math.abs(t.value.adc-zero.adc)>Math.max(100,Math.abs(zero.adc)*.01)){trace.modelError='Basis-ADC nicht reproduzierbar';slope=null}else zero=t.value;
+ });
+ status('AFE: Brückenhub und Kandidaten am oberen Druckpunkt');
+ const high=await bracket(p,s,p.max,async()=>{
+  originalHigh=await measure(initial,'original-high');
+  if(base&&Number.isFinite(slope)){const t=await measure(base,'base-high');try{plans=M.candidates({lo:zero.adc,hi:t.value.adc,offsetSlope:slope,base,limit:25000,explainEmpty:true})}catch(e){trace.modelError=e.message;try{plans=M.candidates({lo:zero.adc,hi:t.value.adc,offsetSlope:slope,base,limit,explainEmpty:true})}catch(e2){trace.modelError=e2.message}}}else trace.modelError=trace.modelError||'Kein plausibles Offset-Modell';
+  trace.modelCandidates=plans.length;log('afe-model',{count:plans.length,offsetSlope:slope,error:trace.modelError});
+  const hub=originalHigh.value.adc-originalLow.value.adc,original=valid(originalLow.value.adc)&&valid(originalHigh.value.adc)&&hub>=4000&&M.peak(originalLow.value.adc,originalHigh.value.adc)<=limit;
+  const fallback=original?{gain:initial,lo:originalLow.value.adc,hi:originalHigh.value.adc,hub,original:true}:null;
+  const accepted=[];let n=0;
+  for(const plan of plans.slice(0,12)){
+   if(fallback&&M.same(plan.gain,initial))continue;
+   status('AFE: Kandidat '+(++n)+' · PGA '+plan.gain.pga1+'/'+plan.gain.pga2+' · Offset '+plan.gain.offset);
+   const t=await measure(plan.gain,'candidate-high'),ok=valid(t.value.adc)&&Math.abs(t.value.adc)<=limit&&Math.abs(t.value.adc-plan.hi)<=Math.max(500,plan.hub*.05);
+   log('afe-candidate-high-result',{plan,actual:t.value.adc,ok});if(ok)accepted.push({plan,t});if(accepted.length>=3)break;
+  }
+  if(fallback)accepted.push({plan:fallback,t:originalHigh});return accepted;
+ });
+ if(!high.value.length)throw Error('AFE: kein geeigneter oberer Endpunkt. '+(trace.modelError||'Modellkandidaten nicht bestätigt')+' · '+trace.attempts.length+' Messungen.');
+ status('AFE: unteren Endpunkt real bestätigen');
+ const low=await bracket(p,s,p.min,async()=>{
+  for(const x of high.value.sort((a,b)=>b.plan.hub-a.plan.hub)){
+   const t=await measure(x.plan.gain,'candidate-low-confirm'),lo=t.value.adc,hi=x.t.value.adc,hub=hi-lo;
+   const ok=valid(lo)&&valid(hi)&&hub>=4000&&M.peak(lo,hi)<=limit&&Math.abs(lo-x.plan.lo)<=Math.max(500,x.plan.hub*.05);
+   log('afe-candidate-result',{gain:t.cfg,lo,hi,hub,ok,reason:ok?'bestätigt':'Hub, ADC-Grenze oder Modellabweichung'});
+   if(ok)return {cfg:t.cfg,low:t.value,high:x.t.value};
+  }
+  throw Error('AFE: kein real bestätigter Kandidat mit positivem Hub ≥ 4’000 Digits innerhalb ±28’000. Druck und Brücke prüfen.');
+ });
+ const q=low.value,lo=q.low.adc,hi=q.high.adc,cfg=q.cfg;
+ const chosen={settings:cfg,pga1Gain:M.g1[cfg.pga1],pga2Gain:M.g2[cfg.pga2],offsetMvV:cfg.offset*50,svddCode:api().autoSession().svdd,min:lo,max:hi,hub:hi-lo,low:{...low,value:q.low},high:{...high,value:q.high}};
+ trace.selected=cfg;record.afe=chosen;resultTable();return chosen;
 }
 function serialProfile(){return JSON.stringify(['acDevice','acProtocol','acBaud','acBits','acParity','acStop','acFlow','acTerm'].map(id=>$(id).value))}
 function addressedMode(){return $('acDevice').value==='dpi'&&$('acProtocol').value==='addressed'}
@@ -234,7 +255,7 @@ async function connectAndRun(){
  if(busy||!enabled||connecting||sensorConnecting||window.ELMOS_BETA.otherBusy('cal'))return;
  const blocker=startBlocker();if(blocker){status(blocker);showIssue(blocker,'Startprüfung');return}
  let p,session;try{p=settings();if(!selectedPort||selectedProfile!==serialProfile())throw Error('Druckregler zuerst verbinden');if(p.addressed&&!controllerReady(controllerInfo,p.pressureTol))throw Error('Regler-Aus und Druck nahe null zuerst bestätigen');session=api()?.autoSession?.();if(!session?.chip||!session.uid||session.demo)throw Error('Realen Sensoradapter zuerst separat verbinden');const state=api().state();if(state.points.length||state.calStaged||state.nvmDone||state.connectionBusy)throw Error('Neuen freien Sensor anschliessen; bestehende Kalibrierung zuerst abschliessen');if(!$('acSafe').checked)throw Error('Druckgrenze und sicheren Prüfplatz bestätigen');if(!navigator.serial||!window.isSecureContext)throw Error('Web Serial benötigt Chrome/Edge über HTTPS')}catch(e){status(e.message);return}
- record={schema:'elmos-auto-calibration-beta5',startedAt:new Date().toISOString(),settings:p,session,trace:[],dropped:0,results:[],status:'running',nvmWritten:false};seq=0;aborted=false;busy=true;issue=null;drawIssue();phase='';phaseStates={};pressureTrace=[];adcTrace=[];trials=[];targetPressure=lastActual=lastStable=null;runStarted=Date.now();setPhase('prepare','Geräte und Sicherung prüfen');drawGraphs();ui();let port=null;
+ record={schema:'elmos-auto-calibration-beta5',startedAt:new Date().toISOString(),settings:p,session,trace:[],dropped:0,results:[],status:'running',nvmWritten:false};seq=0;aborted=false;busy=true;issue=null;drawIssue();phase='';phaseStates={};pressureTrace=[];adcTrace=[];trials=[];heldTarget=null;targetPressure=lastActual=lastStable=null;runStarted=Date.now();setPhase('prepare','Geräte und Sicherung prüfen');drawGraphs();ui();let port=null;
  try{
   port=selectedPort;if(api()?.isSensorPort(port)||port.readable||port.writable)throw Error('Sensorport oder belegter Port gewählt');
   window.ELMOS_AUTO_CAL.reservePressurePort(port);
@@ -290,9 +311,14 @@ async function connectAndRun(){
  }catch(e){record.status=aborted?'aborted':'failed';record.error=e.message;if(phase)phaseStates[phase]='failed';showIssue(e.message,'Abgleich');log('error',{message:e.message,stack:e.stack})}
  finally{
   if(record.status==='verification-failed'||record.status==='postboot-verification-failed'){phaseStates[phase]='failed';showIssue('Nachmessung ausserhalb Toleranz','Abgleich')}
-  setPhase('finish','Druckabbau und Abschluss');
+  const restoreAfe=phase==='afe'&&!record.afe&&record.nvmWritten===false&&record.afeSearch?.original;
+   setPhase('finish','Druckabbau und Abschluss');heldTarget=null;
   if(driver?.verified){try{status('Druck entlasten');record.finalVent=await driver.vent(p.timeout*1000,p.pressureTol);if(Math.abs(record.finalVent.bar)>p.pressureTol)throw Error('Restdruck ausserhalb Toleranz')}catch(e){record.ventError=e.message;record.status='pressure-unknown';log('vent-error',e.message)}}
-  if(driver?.cleanup&&!record.ventError){try{await driver.cleanup()}catch(e){log('controller-cleanup-error',e.message)}}
+  if(restoreAfe&&record.finalVent&&!record.ventError){
+    try{const now=api()?.autoSession?.();if(!now?.chip||now.uid!==session.uid||now.session!==session.session)throw Error('Sensorverbindung geändert');const restored=await api().autoSetGain(session,restoreAfe);if(!ELMOS_AUTO_AFE_MODEL.same(restored,restoreAfe))throw Error('AFE-Rücklesung abweichend');record.afeRestored=true;log('afe-restored',restored)}
+    catch(e){record.afeRestored=false;record.afeRestoreError=e.message;log('afe-restore-error',e.message);showIssue('Ursprüngliche AFE nicht bestätigt: '+e.message,'Abschluss')}
+   }
+   if(driver?.cleanup&&!record.ventError){try{await driver.cleanup()}catch(e){log('controller-cleanup-error',e.message)}}
   if(transport){try{await transport.close()}catch(e){record.closeError=e.message;log('close-error',e.message)}}
   if(p.addressed){controllerInfo=null;if(record.finalVent?.controllerOff&&Number.isFinite(record.finalVent.bar)&&!record.ventError&&!record.closeError){controllerInfo={id:record.controller.id,state:record.finalVent.state,bar:record.finalVent.bar};$('acConnection').textContent='Erkannt: '+controllerInfo.id+' · Regler aus';$('acLive').textContent=fmt(controllerInfo.bar,3)+' bar'}}driver=null;transport=null;record.finishedAt=new Date().toISOString();try{if(window.ELMOS_ARCHIVE?.active)await window.ELMOS_ARCHIVE.event('automatic_calibration_summary',{status:record.status,nvmWritten:record.nvmWritten,controller:record.controller,settings:record.settings,calibratedRange:record.calibratedRange,afe:record.afe,results:record.results,ramResults:record.ramResults,postBoot:record.postBoot,error:record.error,ventError:record.ventError});}catch(e){record.archiveError=e.message;log('archive-error',e.message)}if(record.ventError||record.closeError){phaseStates.finish='failed';showIssue(record.ventError||record.closeError,'Abschluss')}else phaseStates.finish='done';busy=false;resultTable();drawGraphs();status('Ergebnis: '+record.status+(record.error?' · '+record.error:'')+(record.ventError?' · DRUCKZUSTAND NICHT BESTÄTIGT: '+record.ventError:'')+' · NVM: '+(record.nvmWritten===true?'geschrieben und rückgelesen':record.nvmWritten?'Schreibzustand unklar – nicht erneut programmieren':'unverändert')+'. Druckfreiheit vor Sensorwechsel unabhängig prüfen.');
  }
