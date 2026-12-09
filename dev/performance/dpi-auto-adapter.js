@@ -4,7 +4,7 @@
 class AddressedAuto{
  constructor(io,Core,P){this.io=io;this.core=new Core(io);this.P=P;this.verified=false;this.max=null;this.passiveZeroTolerance=null}
  async probe(){const id=await this.core.identify();const fullScale=this.P.gaugeRange(id);const unit=await this.core.unit();const state=await this.core.controllerState();return {id,fullScale,unit,state,address:this.core.address}}
- async init(max){const info=await this.probe();this.P.checkTarget(max,info.fullScale);await this.core.init(max,info.fullScale);this.max=max;this.verified=true;return info}
+ async init(max){const info=await this.probe();this.P.checkTarget(max,info.fullScale);const ready=await this.core.init(max,info.fullScale,{probe:info});this.max=max;this.verified=true;return {...info,state:ready.status,initialActual:ready.actual}}
  async confirmOffZero(tol){
   if(!this.verified||!Number.isFinite(tol)||tol<=0)throw Error('DPI nicht freigegeben');
   const state=await this.core.controllerState();
