@@ -112,5 +112,62 @@ class ReadOnly {
  }
  async cleanup(){if(this.address===null||this.io.readError)return;await this.exchange('#(UNT)');await this.exchange('#(UNL)')}
 }
-const api={ReadOnly,checksum,payload,reading};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ELMOS_DPI_ADDRESSED=Object.freeze(api);
+// Read-only performance benchmark. Never changes pressure, controller mode,
+// units, interrupt selection, baud rate or persistent settings.
+function combinedReading(raw,reporting){
+ const m=raw.trim().match(/^([+-]?\d+(?:\.\d+)?)(LOC|REM)R([01])S([0-3])D([0-2])(?:@([0-9A-F]{2}))?$/i);
+ if(!m)throw Error('N0 Format nicht erkannt: '+raw);
+ return {...reading(m[1]+(m[6]?'@'+m[6]:''),reporting),mode:m[2],range:m[3],scale:m[4],source:Number(m[5])};
+}
+function statistics(rows){
+ const valid=rows.filter(r=>r.valid),sorted=valid.map(r=>r.ms).sort((a,b)=>a-b),percentile=p=>sorted.length?sorted[Math.ceil(p*sorted.length)-1]:null;
+ const total=rows.reduce((s,r)=>s+r.ms,0);
+ return {count:rows.length,valid:valid.length,invalid:rows.length-valid.length,validPct:rows.length?100*valid.length/rows.length:0,medianMs:percentile(.5),p95Ms:percentile(.95),minMs:sorted[0]??null,maxMs:sorted.at(-1)??null,validHz:total?valid.length*1000/total:0,eoc:valid.filter(r=>r.flags!==null&&(r.flags&32)).length,inLimitsFlags:valid.filter(r=>r.flags!==null&&(r.flags&8)).length};
+}
+async function benchmark(d,{rounds=5,abort=()=>false,onProgress=()=>{},report={}}={}){
+ if(!d.identified||!Number.isInteger(rounds)||rounds<3||rounds>20)throw Error('DPI nicht bereit / ungültige Wiederholungszahl');
+ const check=()=>{if(abort())throw Error('Performance-Test abgebrochen')};
+ const safe=async()=>{const state=await d.controllerState(0);const bar=await d.requirePressure(0,true);if(!state.includes('C0I')||Math.abs(bar)>0.005)throw Error('Test nur bei Regler aus und Druck nahe null');return {state,bar}};
+ const talk=async()=>{check();try{return await d.exchange('#T'+d.address,'frame')}finally{if(!d.io.readError)await d.exchange('#(UNT)')}};
+ const pressureResult=(raw,n)=>{const x=n===0?combinedReading(raw,d.reporting):reading(raw,d.reporting);if(n===0&&x.source!==0)throw Error('N0 meldet nicht Ist-Druck');if(!Number.isFinite(x.value))throw Error('Druckwert nicht endlich');if(x.valid&&Math.abs(x.value)>0.005)throw Error('Druckfreiheit verloren');if(x.flags!==null&&(x.flags&0xd3))throw Error('DPI Fehler @'+x.flags.toString(16));return {...x,raw}};
+ const statusResult=raw=>{const m=raw.trim().match(/^([01])(?:@([0-9A-F]{2}))?$/i);if(!m)throw Error('N3 Format nicht erkannt: '+raw);const flags=m[2]?parseInt(m[2],16):null;if(flags!==null&&(flags&0xd3))throw Error('DPI Fehler @'+flags.toString(16));return {raw,flags,valid:!(flags&4),inLimits:m[1]==='1'}};
+ const profiles=[
+  {id:'current',label:'Aktuell: Druck + In-Limits + Reglerstatus'},
+  ...[950,500,250,100,0].map(wait=>({id:'fresh-'+wait,label:'N1 neu wählen · '+wait+' ms',n:1,wait,fresh:true})),
+  ...[500,250,100,0].map(wait=>({id:'persistent-'+wait,label:'N1 beibehalten · '+wait+' ms',n:1,wait,fresh:false})),
+  {id:'n0',label:'N0 kombiniert · 100 ms',n:0,wait:100,fresh:false},
+  {id:'n3',label:'N3 Stabilität · 0 ms',n:3,wait:0,fresh:false}
+ ];
+ Object.assign(report,{rounds,profiles:[],startedAt:new Date().toISOString(),notes:['Gültige Antwort ist nicht automatisch eine neue Konversion. EOC (Bit 5) wird separat erfasst.','Bei konstantem Nulldruck kann die Aktualität nicht allein am Zahlenwert nachgewiesen werden.','Kein Druck- oder Steuerbefehl. Keine automatische Übernahme eines Testprofils.']});
+ let restoreError=null;
+ try{
+  await d.unit();report.before=await safe();report.unit='bar';report.address=d.address;
+  for(let i=0;i<profiles.length;i++){
+   check();const p=profiles[i],stage={...p,rows:[]};report.profiles.push(stage);await safe();
+   if(p.id!=='current'&&!p.fresh){await d.cmd('D0');await d.exchange('N'+p.n);await pause(950);}
+   for(let j=0;j<rounds;j++){
+    check();onProgress({i,j,total:profiles.length,rounds,profile:p,report});
+    const t=performance.now();let x;
+    if(p.id==='current'){
+     const a=await d.pressure(0,true),raw=await d.stability(true),s=statusResult(raw),state=await d.controllerState(0);if(a.valid&&Math.abs(a.value)>0.005)throw Error('Druckfreiheit verloren');if(a.flags!==null&&(a.flags&0xd3))throw Error('DPI Fehler @'+a.flags.toString(16));x={...a,valid:a.valid&&s.valid,stability:s,state};
+    }else{
+     if(p.fresh){await d.cmd('D0');await d.exchange('N'+p.n);}
+     if(p.wait)await pause(p.wait);
+     const raw=await talk();x=p.n===3?statusResult(raw):pressureResult(raw,p.n);
+    }
+    stage.rows.push({...x,ms:performance.now()-t});check();
+   }
+   stage.stats=statistics(stage.rows);onProgress({i,j:rounds,total:profiles.length,rounds,profile:p,report});await safe();
+  }
+  report.after=await safe();report.completed=true;
+ }catch(e){report.error=e.message;throw e}
+ finally{
+  if(!d.io.readError)try{await d.cmd('D0');await d.exchange('N1');await d.controllerState(0);await d.exchange('N1')}catch(e){restoreError=e.message}
+  if(restoreError){report.restoreError=restoreError;report.completed=false}
+  for(const p of report.profiles)if(!p.stats)p.stats=statistics(p.rows);
+  report.finishedAt=new Date().toISOString();
+ }
+ return report;
+}
+const api={ReadOnly,checksum,payload,reading,combinedReading,statistics,benchmark};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ELMOS_DPI_ADDRESSED=Object.freeze(api);
 })(typeof window==='undefined'?globalThis:window);
