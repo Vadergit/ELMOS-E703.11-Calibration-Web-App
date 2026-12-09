@@ -51,7 +51,7 @@ function setDisabled(id,value){const el=$(id);const next=!!value;if(el.disabled!
 function ui(){
  if(!$('Root'))return;
  const diagnosing=!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy();const connected=!!io,ready=connected&&identified&&!busy&&!fault,actionReady=connected&&identified&&(!busy||polling)&&!fault&&!diagnosing&&!pendingAction;
- $('HomeBack').disabled=busy||connected||diagnosing;
+ $('HomeBack').disabled=(busy&&!polling)||diagnosing||!!pendingAction||(connected&&(!addressed||fault||mayPressure||!last?.actualReading?.valid||!last?.raw?.state?.includes('C0I')));
  $('Connection').textContent=identified&&!fault?'Verbunden':connected?'COM-Port offen':'Nicht verbunden';
  $('Connection').dataset.state=identified&&!fault?'connected':'offline';
  $('Connect').disabled=busy||connected||diagnosing;
@@ -150,11 +150,11 @@ async function readAll({fast=false}={}){
  if(!armed&&(/C1/i.test(state)||a===null||Math.abs(a)>0.001))mayPressure=true;
  log('sample',last);
 }
-async function connect(){
+async function connect(reuse=null){
  if(window.ELMOS_DPI_DIAGNOSTIC?.isBusy()||B.otherBusy('manual'))throw Error('Zuerst andere automatische Vorgänge abschliessen');
  if(!navigator.serial||!window.isSecureContext)throw Error('Web Serial benötigt Chrome/Edge über HTTPS');
  if(!P()||!window.ELMOS_AUTO_CAL)throw Error('Drucktransport nicht geladen');
- const port=await navigator.serial.requestPort();window.ELMOS_AUTO_CAL.reservePressurePort(port);
+ const port=reuse?.port||await navigator.serial.requestPort();window.ELMOS_AUTO_CAL.reservePressurePort(port);
  addressed=$('Mode').value==='addressed';if(addressed&&!window.ELMOS_DPI_ADDRESSED)throw Error('Adressiertes Lesemodul fehlt');
  if(addressed){
  identified=false;armed=false;mayPressure=false;reliefRequired=false;disconnectRequested=false;fault=false;limit=null;fullScale=null;last=null;$('Safe').checked=false;$('Relieved').checked=false;
@@ -172,7 +172,7 @@ async function connect(){
    const id=await driver.identify();fullScale=P().gaugeRange(id);
    shown('Identity',id+' · Adresse '+driver.address);shown('Range',limitText(fullScale));identified=true;
    const unit=await driver.notation(4);driver.reporting=/^@1/.test(unit);shown('Unit',unit);deviceIsBar=/U\s*bar\s*$/i.test(unit);updatePressureUnits();
-   await readAll();live=true;log('connect-success',{attempt,address:driver.address});return;
+   await readAll();live=true;window.ELMOS_AUTO_CAL.rememberDpi(port,settings());log('connect-success',{attempt,address:driver.address});return;
   }catch(e){
    lastError=e;identified=false;log('connect-attempt-error',{attempt,message:e.message,name:e.name,partial:io.buffer,queue:io.queue});
    if(driver?.cleanup&&!io.readError)try{await driver.cleanup()}catch(clean){log('address-cleanup-error',clean.message)}
@@ -307,8 +307,9 @@ async function zero(){
  status('0 bar gemessen, Regler aus bestätigt. Keine bestätigte physische Entlüftung; extern prüfen.');await readAll();
 }
 async function disconnect(){
+ const previousPort=io?.port;
  if((mayPressure||reliefRequired)&&!$('Relieved').checked)throw Error('Druck zuerst auf 0 bringen bzw. externe Entlastung bestätigen');
- stopLive();if(addressed&&driver?.cleanup)try{await driver.cleanup()}catch(e){log('address-cleanup-error',e.message)}await io.close();io=null;driver=null;identified=armed=mayPressure=reliefRequired=disconnectRequested=fault=false;limit=null;$('Setup').open=true;$('Safe').checked=false;$('Relieved').checked=false;$('Actual').classList.add('mdpi-stale');$('Setpoint').classList.add('mdpi-stale');shown('ActualHint','Letzter Wert · getrennt');shown('TargetHint','Letzter Wert · getrennt');status('COM-Port geschlossen. Keine automatische Druckänderung beim Trennen.');
+ stopLive();if(addressed&&driver?.cleanup)try{await driver.cleanup()}catch(e){log('address-cleanup-error',e.message)}await io.close();window.ELMOS_AUTO_CAL.forgetDpi(previousPort);io=null;driver=null;identified=armed=mayPressure=reliefRequired=disconnectRequested=fault=false;limit=null;$('Setup').open=true;$('Safe').checked=false;$('Relieved').checked=false;$('Actual').classList.add('mdpi-stale');$('Setpoint').classList.add('mdpi-stale');shown('ActualHint','Letzter Wert · getrennt');shown('TargetHint','Letzter Wert · getrennt');status('COM-Port geschlossen. Keine automatische Druckänderung beim Trennen.');
 }
 function exportLog(){const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ELMOS_DPI520_Manual_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function openPage(){
@@ -317,9 +318,23 @@ function openPage(){
  $('Root').hidden=false;document.body.classList.add('mdpi-page-active');
  history.replaceState(history.state,'',location.pathname+location.search+'#dpi520');
  document.title='DPI 520 – Druckregler';window.scrollTo(0,0);ui();
+ const saved=window.ELMOS_AUTO_CAL?.rememberedDpi();if(saved&&!io&&!busy&&!B.otherBusy('manual')){const cfg=saved.settings;$('Mode').value='addressed';for(const [id,key] of Object.entries({Baud:'baudRate',Bits:'dataBits',Parity:'parity',StopBits:'stopBits',Flow:'flowControl'}))$(id).value=String(cfg[key]);run(()=>connect(saved))}
+}
+async function parkForNavigation(){
+ if(!io){hidePage();return}
+ if(!addressed||fault||mayPressure||pendingAction)throw Error('Vor dem Wechsel Regler ausschalten und Druck abbauen.');
+ stopLive();
+ await driver.unit();const state=await driver.controllerState(0),actual=await driver.requirePressure(0,true);
+ if(!state.includes('C0I')||Math.abs(actual)>0.005)throw Error('Vor dem Wechsel Regler ausschalten und Anlage entlasten.');
+ await driver.cleanup();await io.close();io=null;driver=null;identified=armed=mayPressure=reliefRequired=disconnectRequested=fault=false;limit=null;$('Safe').checked=false;$('Relieved').checked=false;
+ log('navigation-port-parked',{actual,state});status('DPI-Port bleibt für die App gespeichert.');hidePage();
 }
 function closePage(){
- if(busy||io||window.ELMOS_DPI_DIAGNOSTIC?.isBusy()){status('Zuerst Diagnose beenden bzw. COM-Port trennen.',true);return}
+ if(window.ELMOS_DPI_DIAGNOSTIC?.isBusy()||busy&&!polling||pendingAction)return;
+ if(io){requestAction(parkForNavigation,'Seitenwechsel');return}
+ hidePage()
+}
+function hidePage(){
  $('Root').hidden=true;document.body.classList.remove('mdpi-page-active');
  if(location.hash==='#dpi520')history.replaceState(history.state,'',location.pathname+location.search);
  document.title='ELMOS E703.11 – Kalibrierassistent';window.scrollTo(0,0);

@@ -1,3 +1,8 @@
+## v0.7.470-perf.40 – 2026-12-09
+
+- DPI: bestätigte Portzuordnung und RS232-Profil während der App-Sitzung merken; bei drucklosem, ausgeschaltetem Regler Transport intern für Navigation freigeben und ohne Portauswahl wieder öffnen. Keine automatische Druckvorgabe. Explizites Trennen verwirft Zuordnung.
+- Autoabgleich: Vorprüfung auf fehlende Sensor-API-Funktionen verhindert Druckstart bei unvollständiger Integration. Sensor-API-Methoden müssen noch ergänzt werden.
+
 ## v0.7.470-perf.39 – 2026-12-09
 
 - Autoabgleich: Sensor-Programmer direkt auf der Arbeitsseite verbinden (USB/BLE, Adapterwahl, 1-Wire/I²C). Bestehende connectGuided-Routine, Schutz gegen reservierten Druckregler-Port vor Sensorbefehlen, automatische Statusaktualisierung ohne Hardwareabfrage. Startblocker als Klartext, reale bereite Sensorsession erforderlich. 1-bar-Preset und Druck-/NVM-Schutz unverändert. Hardwaretest offen.
