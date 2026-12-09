@@ -11,7 +11,7 @@ function nextId(id,success){return success&&Number.isInteger(id)&&id>=0&&id<6553
 function pressureAtPercent(min,max,percent){return min+(max-min)*percent/100}
 if(typeof module!=='undefined'&&module.exports){module.exports={buildPlan,verificationPath,nextId,pressureAtPercent};return}
 let enabled=true,busy=false,aborted=false,record=null,transport=null,driver=null,seq=0,selectedPort=null,selectedProfile=null,connecting=false,controllerInfo=null,sensorConnecting=false;
-window.ELMOS_AUTO_RUN=Object.freeze({snapshot:()=>record,isBusy:()=>busy||connecting||sensorConnecting});
+window.ELMOS_AUTO_RUN=Object.freeze({snapshot:()=>record,isBusy:()=>busy||connecting||sensorConnecting||semiHeld});
 const $=id=>document.getElementById(id),api=()=>window.ELMOS_GUIDED_API,P=()=>window.ELMOS_PRESSURE;
 function log(kind,data){if(!record)return;const e={seq:++seq,at:new Date().toISOString(),kind,data};if(record.trace.length>=20000){record.trace.shift();record.dropped++}record.trace.push(e)}
 function status(s){$('acStatus').textContent=s;log('step',s);if($('acProgress')){$('acProgress').textContent=s;phaseDetail=s;drawProcess()}}
@@ -49,7 +49,7 @@ function drawIssue(){if(!$('acIssue'))return;$('acIssue').hidden=!issue;if(!issu
 let semiMode=false,semiMounted=false,semiHeld=false,semiStage=1,semiHandover=false;
 function semiStep(n,options={}){
  if(!semiMounted)return;
- window.ELMOS_GUIDED.autoShowStage(n,options);semiStage=n;drawSemi();
+ window.ELMOS_GUIDED.autoShowStage(n,options);semiStage=n;log('guided-tab',{stage:n,...options});drawSemi();
 }
 function startSemi(p){
  const root=window.ELMOS_GUIDED?.beginAutoPresentation?.(p);if(!root)throw Error('Geführte Semi-Automatik nicht geladen');
@@ -60,8 +60,8 @@ function startSemi(p){
  root.prepend(bar);
  $('acSemiAbort').onclick=()=>{if(busy){aborted=true;status('Abbruch angefordert · Druck wird sicher abgebaut.')}};
  $('acSemiExport').onclick=exportDebug;
- $('acSemiDismiss').onclick=()=>{if(!busy&&!semiHeld){bar.remove();semiMounted=false;}};
- $('acSemiTakeover').onclick=()=>{if(busy||!semiHeld)return;const confirmed=semiSafe();if(!confirmed&&!$('acSemiSafety').checked)return;semiHeld=false;semiHandover=true;window.ELMOS_GUIDED.endAutoPresentation();drawSemi();};
+ $('acSemiDismiss').onclick=()=>{if(!busy&&!semiHeld){bar.remove();semiMounted=false;if(location.hash==='#semi-auto-calibration')history.replaceState(history.state,'',location.pathname+location.search);document.title='ELMOS E703.11 – Kalibrierassistent';}};
+ $('acSemiTakeover').onclick=()=>{if(busy||!semiHeld)return;const confirmed=semiSafe();if(!confirmed&&!$('acSemiSafety').checked)return;semiHeld=false;semiHandover=true;log('manual-takeover',{stage:semiStage,pressureConfirmed:confirmed,externalConfirmation:!confirmed,nvmWritten:record?.nvmWritten});window.ELMOS_GUIDED.endAutoPresentation({resetAfe:semiStage===3&&!record?.afe,diagnostic:record?.nvmWritten==='pending-or-uncertain'||!api()?.autoSession?.()?.chip});drawSemi();};
  $('acDialog').hidden=true;$('acDialog').removeAttribute('open');document.body.classList.remove('ac-page-active');
  document.title='Semi-automatischer Sensorabgleich';history.replaceState(history.state,'',location.pathname+location.search+'#semi-auto-calibration');
  drawSemi();
@@ -74,14 +74,14 @@ function finishSemi(){
  if(!semiMounted)return;
  const full=record.status==='nvm-and-postboot-verified',ram=record.status==='ram-verified';
  if((full||ram)&&semiSafe()){
-  semiStep(full?10:6);semiHeld=false;window.ELMOS_GUIDED.endAutoPresentation();
+  try{semiStep(full?10:6);semiHeld=false;window.ELMOS_GUIDED.endAutoPresentation();}catch(e){log('guided-presentation-error',e.message);semiHeld=true;showIssue('Abschlussanzeige: '+e.message,'Geführte Ansicht');}
  }
  drawSemi();
 }
 function drawSemi(){
  if(!semiMounted||!$('acSemiBar'))return;
  const ss=api()?.autoSession?.(),success=record?.status==='ram-verified'||record?.status==='nvm-and-postboot-verified';
- const title=busy?(aborted?'Abbruch / Druckabbau läuft':'Automatik läuft'):semiHandover?'Manuelle Bedienung aktiv':success?'Automatik abgeschlossen':'Automatik angehalten';
+ const title=busy?(aborted?'Abbruch / Druckabbau läuft':'Automatik läuft'):semiHandover?'Manuelle Bedienung aktiv':success&&!semiHeld?'Automatik abgeschlossen':'Automatik angehalten';
  $('acSemiTitle').textContent=title;$('acSemiStatus').textContent=busy?phaseDetail:semiHandover?'Originale Bedienelemente sind freigegeben. Keine automatische Fortsetzung.':record?.error||record?.ventError||(success?'Prüfergebnis siehe aktueller Tab.':'Manuelle Übernahme erforderlich.');
  $('acSemiSensor').textContent=ss?.chip&&ss.uid?'Sensor · '+ss.uid:'Sensor nicht verbunden';$('acSemiSensor').dataset.ok=String(!!(ss?.chip&&ss.uid));
  $('acSemiRegulator').textContent=busy?(driver?.verified?'Druckregler · aktiv':'Druckregler · Vorbereitung'):semiSafe()?'Druckregler · aus / drucklos':'Druckregler · Zustand prüfen';$('acSemiRegulator').dataset.ok=String(busy?!!driver?.verified:semiSafe());
@@ -91,7 +91,7 @@ function drawSemi(){
  $('acSemiAbort').disabled=!busy||aborted;$('acSemiDismiss').hidden=busy||semiHeld;
  const e=$('acSemiError');e.hidden=!issue;e.textContent=issue?issue.title+' · '+issue.message+' · '+issue.fix:'';
  const m=$('acSemiManual');m.hidden=busy||!semiHeld;
- if(!m.hidden){$('acSemiSafetyLabel').hidden=semiSafe();$('acSemiManualHint').textContent=(semiSafe()?'Druckabbau bestätigt. Originalen Tab zur Fehlerbehebung freigeben.':'Druckzustand nicht bestätigt. Vor Freigabe Anlage extern sicher entlasten und Regler ausschalten.')+(record?.nvmWritten==='pending-or-uncertain'?' NVM-Schreibzustand unklar: nicht erneut programmieren, zuerst NVM diagnostizieren.':'')+(record?.afeRestoreError?' Ursprüngliches AFE nicht bestätigt; vor Messung erneut prüfen.':'');}
+ if(!m.hidden){$('acSemiSafetyLabel').hidden=semiSafe();$('acSemiTakeover').textContent=record?.nvmWritten==='pending-or-uncertain'?'Diagnose öffnen': 'Manuell übernehmen';$('acSemiManualHint').textContent=(semiSafe()?'Druckabbau bestätigt. Originalen Tab zur Fehlerbehebung freigeben.':'Druckzustand nicht bestätigt. Vor Freigabe Anlage extern sicher entlasten und Regler ausschalten.')+(record?.nvmWritten==='pending-or-uncertain'?' NVM-Schreibzustand unklar: nicht erneut programmieren, zuerst NVM diagnostizieren.':'')+(record?.afeRestoreError?' Ursprüngliches AFE nicht bestätigt; vor Messung erneut prüfen.':'');}
  const box=$('acSemiGraphBox');if(box.dataset.stage!==String(semiStage)){box.dataset.stage=String(semiStage);box.open=semiStage===3||semiStage===6;}
  if(box.open){if(semiStage===3){plot('acSemiGraph',[{color:'#2875a8',data:adcTrace}],-32768,32767,'Digits','AFE-Messung',[-25000,25000]);const last=trials.at(-1);$('acSemiGraphNote').textContent=last?'PGA1 '+last.pga1+' · PGA2 '+last.pga2+' · Offset '+last.offset:'Noch keine AFE-Messung';}
  else if(semiStage===6){const t=record?.settings?.tolPct||.5;plot('acSemiGraph',[{color:'#2875a8',data:(record?.results||[]).map((v,i)=>({x:i+1,y:v.errorFs}))}],-t,t,'% FS','Prüfpunkt',[-t,t]);$('acSemiGraphNote').textContent='Unabhängige Druckprüfung';}
