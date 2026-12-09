@@ -8,7 +8,7 @@ const ELMOS_AUTO_AFE_MODEL=(()=>{
  const endpoints=(lo,hi)=>'ADC_S unten '+num(lo)+' / oben '+num(hi)+' Digits; Differenz '+num(Math.abs(hi-lo))+' Digits.';
  const peak=(a,b)=>Math.max(Math.abs(a),Math.abs(b));
  const same=(a,b)=>!!a&&!!b&&['pga1','pga2','offset','bridgeInvert'].every(k=>a[k]===b[k]);
- function candidates({lo,hi,offsetSlope,base,limit=32000}){
+ function candidates({lo,hi,offsetSlope,base,limit=32000,explainEmpty=false}){
   const problems=[];
   if(!valid(lo)||!valid(hi))problems.push('AFE-01: Mindestens ein Referenzpunkt fehlt oder liegt an der digitalen ADC-Grenze (−32’768 / +32’767).');
   if(valid(lo)&&valid(hi)&&Math.abs(hi-lo)<10)problems.push('AFE-02: Druckreaktion zu klein: '+num(Math.abs(hi-lo))+' von mindestens 10 Digits bei der Basisverstärkung.');
@@ -24,7 +24,7 @@ const ELMOS_AUTO_AFE_MODEL=(()=>{
    if(y-x>=4000)minPeakWithHub=Math.min(minPeakWithHub,peak(x,y));
    if(y>x&&peak(x,y)<=limit&&y-x>=4000)result.push({gain:{pga1:i,pga2:j,offset:o,bridgeInvert:invert},lo:x,hi:y,hub:y-x,peak:peak(x,y)});
   }
-  if(!result.length)throw Error('AFE-05: Keine passende PGA-/Offset-Kombination. '+endpoints(lo,hi)+' Bei ADC-Ziel ±'+num(limit)+' Digits ist der maximal berechnete Hub '+num(maxHubInTarget)+' Digits (gefordert ≥ 4’000). '+(Number.isFinite(minPeakWithHub)?'Kleinste berechnete Spitzenaussteuerung für ausreichenden Hub: '+num(minPeakWithHub)+' Digits. ':'Kein modellierter Hub von 4’000 Digits erreichbar. ')+'Mögliche Ursachen: zu grosser Brückenoffset, mechanische Verkippung/Vorspannung oder zu geringe Druckreaktion. Sensor und Referenzdruck prüfen.');
+  if(!result.length&&explainEmpty)throw Error('AFE-05: Keine passende PGA-/Offset-Kombination. '+endpoints(lo,hi)+' Bei ADC-Ziel ±'+num(limit)+' Digits ist der maximal berechnete Hub '+num(maxHubInTarget)+' Digits (gefordert ≥ 4’000). '+(Number.isFinite(minPeakWithHub)?'Kleinste berechnete Spitzenaussteuerung für ausreichenden Hub: '+num(minPeakWithHub)+' Digits. ':'Kein modellierter Hub von 4’000 Digits erreichbar. ')+'Mögliche Ursachen: zu grosser Brückenoffset, mechanische Verkippung/Vorspannung oder zu geringe Druckreaktion. Sensor und Referenzdruck prüfen.');
   return result.sort((a,b)=>b.hub-a.hub||a.peak-b.peak||b.gain.pga1-a.gain.pga1);
  }
  function verify(lo,hi,plan,limit=32000){
@@ -113,7 +113,7 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
  async function read({allowClip=false}={}){
   current();const r=await api().autoAfeSample(run.session,run.gain,supply,run.filter);current();
   if(!allowClip&&!M.valid(r.adc))throw Error('AFE-06: ADC_S an der digitalen Grenze: '+fmt(r.adc)+' Digits (−32’768 / +32’767). PGA, Brückenoffset und mechanische Vorspannung prüfen; gegebenenfalls geringere Verstärkung wählen.');
-  if(!r.stable)throw Error('AFE-07: Drucksignal instabil. ADC_S '+fmt(r.adc)+' Digits; Messwertstreuung '+fmt(r.spread)+' Digits, zulässig aktuell '+M.num(Math.max(35,Math.abs(r.adc)*0.002))+' Digits. Druck stabilisieren, Rauschen/Verbindung prüfen und Messpunkt erneut aufnehmen.');
+  if(!r.stable)throw Error('AFE-07: Drucksignal instabil. ADC_S '+fmt(r.adc)+' Digits; Messwertstreuung '+fmt(r.spread)+' Digits, zulässig aktuell '+M.num(Math.max(35,Math.abs(Array.isArray(r.values)&&r.values.length===7?r.values.slice().sort((a,b)=>a-b)[3]:r.adc)*0.002))+' Digits. Druck stabilisieren, Rauschen/Verbindung prüfen und Messpunkt erneut aufnehmen.');
   return r.adc;
  }
  async function initial(){
@@ -140,7 +140,7 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
  async function optimize(){
   // Re-applying a known base is necessary after a reduced-target request.
   await setGain(run.base);const hi=await read();run.hi=hi;
-  const all=M.candidates({lo:run.lo,hi,offsetSlope:run.offsetSlope,base:run.base,limit});
+  const all=M.candidates({lo:run.lo,hi,offsetSlope:run.offsetSlope,base:run.base,limit,explainEmpty:true});
   if(!all.length)throw Error('Keine geeignete AFE-Kombination. Signalhub, Sensor und Offset prüfen.');
   let accepted=null,measuredHi=null;const attempts=[];
   run.verified=null;run.verifyHi=null;
