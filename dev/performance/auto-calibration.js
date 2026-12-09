@@ -25,7 +25,7 @@ function settings(){
 }
 function controllerReady(info,tol){return !!(info&&typeof info.state==='string'&&info.state.includes('C0I')&&Number.isFinite(info.bar)&&Number.isFinite(tol)&&tol>0&&Math.abs(info.bar)<=Math.min(tol,0.005))}
 function preparationTolerance(){return (number('acMax')-number('acMin'))*number('acPressureTol')/100}
-function missingApi(a,nvm=false){return ['isSensorPort','autoBackup','autoCheckOutput','autoFreshSample','autoSetGain','autoSetPlan','autoCapture','autoFitRam','autoVerify',...(nvm?['autoStageOutput','autoProgramNvm','autoPostBoot']:[])].filter(k=>typeof a?.[k]!=='function')}
+function missingApi(a,nvm=false){return ['isSensorPort','autoBeginRun','autoEndRun','autoCommunicationDebug','autoBackup','autoCheckOutput','autoFreshSample','autoSetGain','autoSetPlan','autoCapture','autoFitRam','autoVerify',...(nvm?['autoStageOutput','autoProgramNvm','autoPostBoot']:[])].filter(k=>typeof a?.[k]!=='function')}
 
 const phases=[['prepare','Verbindung & Sicherung'],['afe','AFE optimieren'],['capture','Kalibrierpunkte'],['fit','DSP / RAM'],['verify','Nachmessung'],['nvm','NVM / Neustart'],['finish','Druckabbau & Abschluss']];
 let phase='',phaseDetail='',phaseStates={},runStarted=0,pressureTrace=[],adcTrace=[],trials=[],targetPressure=null,lastActual=null,lastStable=null,issue=null;
@@ -33,6 +33,7 @@ function diagnosis(message){
  const s=String(message);
  if(/API-Funktionen fehlen/.test(s))return ['Softwareintegration unvollständig','Die Sensor-Schnittstelle dieser Version enthält die aufgeführten Funktionen noch nicht. Kein Druckzyklus gestartet. Diagnose-JSON exportieren.'];
  if(/Restdruck|Druckzustand|Entlast|Druckfreiheit|Schreibzustand unklar/i.test(s))return ['Druckzustand prüfen','Anlage unabhängig sicher entlasten und Regler-Aus prüfen. Bei unklarem NVM-Schreibzustand nicht erneut programmieren.'];
+ if(/antwortet nicht auf PLC|ESP32 meldet Fehler|SSP3 antwortet nicht|CRC8-Prüfung fehlgeschlagen|Sensoridentität|AFE-Rücklesefehler/i.test(s))return ['SSC / Programmer-Kommunikation','Sensor-UID, Versorgung, One-Wire-Leitung und Programmer kontrollieren. Der Fehler ist ein Kommunikations- bzw. Rücklesefehler, kein Nachweis für ungeeigneten Signalhub. Diagnose mit beiden Kommunikationslogs exportieren. Keine NVM-Programmierung bei unklarem Zustand.'];
  if(/ADC|AFE|Offset|Brücke|Polarität|Hub|gesättigt/i.test(s))return ['AFE / Brückensignal prüfen','Rohsignal, Brückenversorgung, Polarität und Offset kontrollieren. Bei Sättigung oder zu geringem Hub nicht einfach Grenzwerte erhöhen.'];
  if(/Sensorverbindung|Sensoradapter|UID|Programmer|Chipantwort/i.test(s))return ['Sensorverbindung prüfen','Programmer statt DPI-Port auswählen. Sensorversorgung, Verkabelung und 1-Wire/I²C prüfen. Bei druckloser Anlage erneut verbinden.'];
  if(/Parity|Framing|Timeout|RS232|Prüfsumme|DPI|Druckregler|Port/i.test(s))return ['Druckregler / Kommunikation','Richtigen COM-Port, Addressed Mode, 9600 Baud, 8O1 und bar rel. prüfen. Bei druckloser Anlage Status erneut prüfen.'];
@@ -90,7 +91,7 @@ function startBlocker(){
  if(s.points?.length||s.calStaged||s.nvmDone)return 'Bestehenden Sensorabgleich zuerst abschliessen';
  if(!selectedPort||selectedProfile!==serialProfile())return 'Druckregler verbinden';
  if(addressedMode()&&!controllerReady(controllerInfo,preparationTolerance()))return 'Druckregler: Regler aus und Druck nahe null bestätigen';
- if(record?.ventError||record?.closeError)return 'Vorherigen Druck- oder Verbindungsfehler klären';
+ if(record?.ventError||record?.closeError||record?.afeRestoreError)return 'Vorherigen Druck-, AFE- oder Verbindungsfehler klären';
  if(!$('acSafe').checked)return 'Prüfplatz bestätigen';
  if(window.ELMOS_BETA.otherBusy('cal'))return 'Anderen laufenden Vorgang beenden';
  try{const p=settings(),missing=missingApi(api(),p.programNvm);if(missing.length)return 'Softwareintegration unvollständig: API-Funktionen fehlen: '+missing.join(', ')}catch(e){return e.message}
@@ -140,11 +141,14 @@ function render(){
 }
 function fmt(v,n=4){return Number.isFinite(v)?v.toFixed(n):'—'}
 function resultTable(){const body=$('acResults');body.replaceChildren();for(const r of record?.results||[]){const tr=document.createElement('tr');for(const v of [r.percent+' %',fmt(r.target),fmt(r.reference),fmt(r.indicated),fmt(r.errorBar,6),fmt(r.errorFs,4),fmt(r.stabilizationMs/1000,1),r.pass?'OK':'FEHLER']){const td=document.createElement('td');td.textContent=v;tr.append(td)}body.append(tr)}const a=record?.afe;if(a)$('acSummary').textContent='AFE: PGA1 '+a.pga1Gain+'× · PGA2 '+a.pga2Gain+'× · Offset '+a.offsetMvV+' mV/V'+' · Polarität '+(a.settings.bridgeInvert?'invertiert':'normal')+' · ADC min/max '+a.min+' / '+a.max+' · Hub '+a.hub+' Digits';else $('acSummary').textContent='';drawGraphs();ui()}
-let heldTarget=null;
+let heldTarget=null,initialPassiveZero=false;
 async function stableAt(p,target){
  check();
  if(heldTarget===target&&targetPressure===target){const fresh=await driver.read();pressureSample(fresh);check();if(fresh.inLimits&&Math.abs(fresh.bar-target)<=p.pressureTol){const r={...fresh,stabilizationMs:0,reused:true};log('stable-reused',{target,...r});return r}}
- heldTarget=null;targetPressure=target;lastStable=null;drawProcess();status('Druck anfahren: '+fmt(target)+' bar');await driver.setPressure(target);
+ heldTarget=null;targetPressure=target;lastStable=null;drawProcess();
+ if(target===0&&initialPassiveZero&&typeof driver.preparePassiveZero==='function'){
+  initialPassiveZero=false;status('0 bar bestätigen · Regler bleibt aus');const zero=await driver.preparePassiveZero(p.pressureTol);log('passive-zero',zero);
+ }else{initialPassiveZero=false;status('Druck anfahren: '+fmt(target)+' bar');await driver.setPressure(target);}
  const result=await P().stable(driver,target,{tolerance:p.pressureTol,holdMs:p.hold*1000,timeoutMs:p.timeout*1000,maximum:p.max,abort:()=>{check();return false},onRead:s=>{log('pressure',s);$('acLive').textContent=fmt(s.bar,6)+' bar · '+(s.inLimits?'In-Limits':'Regelt');pressureSample(s)}});heldTarget=target;log('stable',{target,...result});return result
 }
 async function readSensor(session){check();const s=await api().autoFreshSample(session);log('ssc-sample',s);if(Number.isFinite(s.adc)){adcTrace.push({x:adcTrace.length+1,y:s.adc});drawGraphs()}return s}
@@ -160,7 +164,7 @@ async function optimize(p,s){
  if(!M)throw Error('AFE-Modell aus guided-auto-afe.js fehlt');
  const initial={...api().autoSession().afe},limit=28000,valid=v=>Number.isFinite(v)&&Math.abs(v)<31500;
  const trace=record.afeSearch={original:initial,attempts:[],modelError:null};
- const measure=async(g,stage)=>{check();const cfg=await setGain(s,g),value=await readSensor(s);const row={stage,gain:cfg,adc:value.adc};trace.attempts.push(row);log('afe-candidate',row);return {cfg,value}};
+ const measure=async(g,stage)=>{check();log('afe-candidate-start',{stage,gain:g});const cfg=await setGain(s,g),value=await readSensor(s);const row={stage,gain:cfg,adc:value.adc};trace.attempts.push(row);log('afe-candidate',row);return {cfg,value}};
  let base,zero,slope,originalLow,originalHigh,plans=[];
  status('AFE: bestehende Einstellung und Offset am unteren Druckpunkt');
  await bracket(p,s,p.min,async()=>{
@@ -258,8 +262,9 @@ async function connectAndRun(){
  if(busy||!enabled||connecting||sensorConnecting||window.ELMOS_BETA.otherBusy('cal'))return;
  const blocker=startBlocker();if(blocker){status(blocker);showIssue(blocker,'Startprüfung');return}
  let p,session;try{p=settings();if(!selectedPort||selectedProfile!==serialProfile())throw Error('Druckregler zuerst verbinden');if(p.addressed&&!controllerReady(controllerInfo,p.pressureTol))throw Error('Regler-Aus und Druck nahe null zuerst bestätigen');session=api()?.autoSession?.();if(!session?.chip||!session.uid||session.demo)throw Error('Realen Sensoradapter zuerst separat verbinden');const state=api().state();if(state.points.length||state.calStaged||state.nvmDone||state.connectionBusy)throw Error('Neuen freien Sensor anschliessen; bestehende Kalibrierung zuerst abschliessen');if(!$('acSafe').checked)throw Error('Druckgrenze und sicheren Prüfplatz bestätigen');if(!navigator.serial||!window.isSecureContext)throw Error('Web Serial benötigt Chrome/Edge über HTTPS')}catch(e){status(e.message);return}
- record={schema:'elmos-auto-calibration-beta5',startedAt:new Date().toISOString(),settings:p,session,trace:[],dropped:0,results:[],status:'running',nvmWritten:false};seq=0;aborted=false;busy=true;issue=null;drawIssue();phase='';phaseStates={};pressureTrace=[];adcTrace=[];trials=[];heldTarget=null;targetPressure=lastActual=lastStable=null;runStarted=Date.now();setPhase('prepare','Geräte und Sicherung prüfen');drawGraphs();ui();let port=null;
+ record={schema:'elmos-auto-calibration-beta5',startedAt:new Date().toISOString(),settings:p,session,trace:[],dropped:0,results:[],status:'running',nvmWritten:false};seq=0;aborted=false;busy=true;issue=null;drawIssue();phase='';phaseStates={};pressureTrace=[];adcTrace=[];trials=[];heldTarget=null;initialPassiveZero=false;targetPressure=lastActual=lastStable=null;runStarted=Date.now();setPhase('prepare','Geräte und Sicherung prüfen');drawGraphs();ui();let port=null;
  try{
+  status('Sensorverbindung exklusiv prüfen und Live-Polling pausieren');await api().autoBeginRun(session);record.livePaused=true;check();
   port=selectedPort;if(api()?.isSensorPort(port)||port.readable||port.writable)throw Error('Sensorport oder belegter Port gewählt');
   window.ELMOS_AUTO_CAL.reservePressurePort(port);
   transport=new (P().Transport)(port,{baudRate:p.baudRate,dataBits:p.dataBits,parity:p.parity,stopBits:p.stopBits,flowControl:p.flowControl},log);await transport.open({addressedStartup:p.addressed});
@@ -267,7 +272,8 @@ async function connectAndRun(){
   status('Druckregler identifizieren');record.controller=await driver.init(p.max);log('controller',record.controller);
   check();status('Druck entlasten');record.initialVent=await driver.vent(p.timeout*1000,p.pressureTol);
   if(Math.abs(record.initialVent.bar)>p.pressureTol)throw Error('Druckfreiheit nicht bestätigt');
-  check();status('Original-NVM sichern');record.backup=await api().autoBackup(session);
+  initialPassiveZero=!!(p.addressed&&record.initialVent.controllerOff&&record.initialVent.zeroReached&&typeof driver.preparePassiveZero==='function');
+  check();status('Original-NVM sichern');record.backup=await api().autoBackup(session);log('nvm-backup',{reused:!!record.backup.reused,checkedIndices:record.backup.checkedIndices});
   const originalMode=(record.backup.words[16]>>9)&7;await api().autoCheckOutput(session,p.output,p.programNvm);if(p.programNvm&&p.output==='keep'&&[1,2,3].includes(originalMode))throw Error('Für dauerhaften Analogabgleich ratiometrischen Ausgang ausdrücklich wählen. Keine NVM-Änderung.');
   setPhase('afe','Brückenhub und Verstärkung ermitteln');const afe=await optimize(p,session);
   // Use measured endpoint references. The existing SSC fit uses endpoints as
@@ -302,7 +308,7 @@ async function connectAndRun(){
   if(record.status==='ram-verified'&&p.programNvm){
    setPhase('nvm','NVM speichern und Neustart prüfen');
    check();await api().autoStageOutput(session,p.output);
-   check();status('Druck vor NVM-Schreiben entlasten');record.preWriteVent=await driver.vent(p.timeout*1000,p.pressureTol);if(Math.abs(record.preWriteVent.bar)>p.pressureTol)throw Error('Druckfreiheit vor NVM nicht bestätigt');check();
+   check();heldTarget=null;initialPassiveZero=false;status('Druck vor NVM-Schreiben entlasten');record.preWriteVent=await driver.vent(p.timeout*1000,p.pressureTol);if(Math.abs(record.preWriteVent.bar)>p.pressureTol)throw Error('Druckfreiheit vor NVM nicht bestätigt');check();
    status('NVM mit bestehenden Schutzprüfungen programmieren');record.nvmWritten='pending-or-uncertain';record.nvm=await api().autoProgramNvm(session);record.nvmWritten=true;record.status='nvm-verified';
    if(aborted)throw Error('Abbruch nach NVM-Schreiben; Neustartprüfung offen');
    status('Sensor neu starten und NVM rücklesen');record.postBoot=await api().autoPostBoot(session);const bootSession=api().autoSession();if(bootSession.uid!==session.uid)throw Error('Andere UID nach Neustart');record.initialSession=record.session;record.session=bootSession;session=bootSession;
@@ -323,10 +329,11 @@ async function connectAndRun(){
    }
    if(driver?.cleanup&&!record.ventError){try{await driver.cleanup()}catch(e){log('controller-cleanup-error',e.message)}}
   if(transport){try{await transport.close()}catch(e){record.closeError=e.message;log('close-error',e.message)}}
+  if(record.livePaused){try{record.sensorCommunication=api().autoCommunicationDebug();api().autoEndRun()}catch(e){log('sensor-release-error',e.message);try{api().autoEndRun()}catch(_){}}}
   if(p.addressed){controllerInfo=null;if(record.finalVent?.controllerOff&&Number.isFinite(record.finalVent.bar)&&!record.ventError&&!record.closeError){controllerInfo={id:record.controller.id,state:record.finalVent.state,bar:record.finalVent.bar};$('acConnection').textContent='Erkannt: '+controllerInfo.id+' · Regler aus';$('acLive').textContent=fmt(controllerInfo.bar,3)+' bar'}}driver=null;transport=null;record.finishedAt=new Date().toISOString();try{if(window.ELMOS_ARCHIVE?.active)await window.ELMOS_ARCHIVE.event('automatic_calibration_summary',{status:record.status,nvmWritten:record.nvmWritten,controller:record.controller,settings:record.settings,calibratedRange:record.calibratedRange,afe:record.afe,results:record.results,ramResults:record.ramResults,postBoot:record.postBoot,error:record.error,ventError:record.ventError});}catch(e){record.archiveError=e.message;log('archive-error',e.message)}if(record.ventError||record.closeError){phaseStates.finish='failed';showIssue(record.ventError||record.closeError,'Abschluss')}else phaseStates.finish='done';busy=false;resultTable();drawGraphs();status('Ergebnis: '+record.status+(record.error?' · '+record.error:'')+(record.ventError?' · DRUCKZUSTAND NICHT BESTÄTIGT: '+record.ventError:'')+' · NVM: '+(record.nvmWritten===true?'geschrieben und rückgelesen':record.nvmWritten?'Schreibzustand unklar – nicht erneut programmieren':'unverändert')+'. Druckfreiheit vor Sensorwechsel unabhängig prüfen.');
  }
 }
-function exportDebug(){{const data={record,issue,phase,phaseStates,missingApi:missingApi(api(),$('acNvm').checked),sensor:api()?.autoSession?.(),controller:controllerInfo,pressureTrace,adcTrace,trials,version:document.body.dataset.appVersion};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='ELMOS_AUTO_DEBUG.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}
+function exportDebug(){{const data={record,issue,phase,phaseStates,sensorCommunication:api()?.autoCommunicationDebug?.(),missingApi:missingApi(api(),$('acNvm').checked),sensor:api()?.autoSession?.(),controller:controllerInfo,pressureTrace,adcTrace,trials,version:document.body.dataset.appVersion};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='ELMOS_AUTO_DEBUG.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}
 function printReport(){
  if(!record?.results?.length)return;const w=window.open('','_blank');if(!w){status('Druckfenster blockiert');return}
  const d=w.document;d.title='Automatisiertes Abgleichprotokoll';const css=d.createElement('style');css.textContent='body{font:13px system-ui;margin:32px;color:#183047}h1{font-size:23px}h2{font-size:16px;margin-top:24px}table{border-collapse:collapse;width:100%;font-size:11px}td,th{border-bottom:1px solid #bac8d2;padding:7px;text-align:right}td:first-child,th:first-child{text-align:left}p{line-height:1.5}';d.head.append(css);
