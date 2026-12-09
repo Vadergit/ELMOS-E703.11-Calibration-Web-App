@@ -1,3 +1,7 @@
+## v0.7.470-perf.32 – 2026-12-09
+
+- DPI 520: bar/mbar-Auswahl für Sollwert, Prüfplatzgrenze, Druckanzeige und Messbereich. Vorhandene Eingaben exakt umrechnen; keine Änderung an internen bar-Grenzen, Protokoll oder Freigabe. Anzeige nur umrechnen, wenn Geräte-Einheit bar bestätigt. Doppelte DOM-ID für STOP und Stopbits korrigiert (STOP wurde dadurch bei bestehender Verbindung fälschlich deaktiviert). Hardwaretest offen.
+
 ## v0.7.470-perf.31 – 2026-12-09
 
 - DPI 520: kompakte CONTROL/VENT/STOP-Bedienung, Freigabe beim ersten CONTROL nach einmaliger Prüfplatzbestätigung. Prüfplatzdetails nach Freigabe eingeklappt. Nach VENT nur bei frisch bestätigtem gültigem Null-Druck, Null-Sollwert, C0 und Remote-Status innerhalb derselben Freigabe bereit für nächsten Druckpunkt. Externe Entlastungsbestätigung bei Trennung nach Druckbetrieb oder unklarem Druckzustand weiterhin erforderlich; Druckgrenzen, Checksummen und Rücklesung bleiben erhalten. STOP kann vorgemerkt werden und verhindert noch nicht gesendetes C1. Keine Sollwertänderung während laufender Regelung. Hardwarevalidierung offen.

@@ -2,3 +2,5 @@ body.mdpi-page-active>.wrap>:not(#mdpiRoot){display:none!important}#mdpiRoot[hid
 #mdpiRoot .mdpi-operate{min-height:48px;font-weight:750;padding:10px 20px}#mdpiRoot #mdpiStop:not(:disabled){border-color:var(--red,#b23c45);color:var(--red,#b23c45)}
 
 #mdpiRoot .mdpi-setup{margin:10px 0 14px;padding:8px 12px;border:1px solid var(--line);border-radius:8px}#mdpiRoot .mdpi-limit,#mdpiRoot .mdpi-target{display:grid;gap:5px;max-width:390px;margin:8px 0 14px}#mdpiRoot .mdpi-target input{font-size:24px;font-weight:650;min-height:54px}#mdpiRoot #mdpiControl:not(:disabled){background:#176a4a;border-color:#176a4a;color:white}#mdpiRoot #mdpiZero:not(:disabled){background:#e8f1fa;border-color:#4784b7;color:#174e7a}#mdpiRoot #mdpiStop:not(:disabled){background:#a72d36;color:white;border-color:#a72d36}#mdpiRoot .mdpi-operate{min-width:112px}#mdpiActionStatus:empty{display:none}
+
+#mdpiRoot .mdpi-unit-choice{display:flex;align-items:center;gap:8px;font-weight:650}#mdpiRoot .mdpi-unit-choice select{min-width:90px}#mdpiRoot .mdpi-loghead{margin-bottom:10px}
