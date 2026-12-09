@@ -1,3 +1,7 @@
+## v0.7.470-perf.29 – 2026-12-09
+
+- DPI 520: N3 In-Limits bei @04 erneut abfragen (max. vier Versuche, ohne erneute N3-Auswahl). Gültiges 0 (nicht stabil) bleibt von ungültiger Antwort getrennt. Bei gescheiterter Vorprüfung wegen In-Limits bleiben zuletzt gültige Druckwerte als historische Messwerte sichtbar. Druckfreigabe und Grenzprüfungen unverändert.
+
 ## v0.7.470-perf.28 – 2026-12-09
 
 - DPI 520: bei @04 erneut abfragen ohne erneute D-/N-Auswahl, maximal vier Versuche, Rohwerte und Versuchsanzahl loggen. Freigabe erst nach vollständiger gültiger Vorprüfung; Fehlermeldung unterscheidet Ist/Soll/In-Limits/Grenze. Bei bereits ausgeschaltetem Regler ohne vorherigen Druckbefehl keine künstliche Drucksperre durch fehlgeschlagene Vorprüfung. Externe Entlastungsbestätigung prüft C0 erneut. Schutz bei aktivem oder unklarem Druck bleibt erhalten.

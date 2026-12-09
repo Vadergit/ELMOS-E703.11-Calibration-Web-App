@@ -5,11 +5,11 @@ const B=window.ELMOS_BETA;if(!B)return;const dpiEnabled=B.device('dpi');
 const P=()=>window.ELMOS_PRESSURE;
 const $=id=>document.getElementById('mdpi'+id);
 let io=null,driver=null,addressed=false,busy=false,polling=false,live=false,timer=null,identified=false,armed=false,mayPressure=false,fullScale=null,limit=null,events=[],last=null,fault=false;
-const snapshot=()=>({device:'DPI 520',version:8,addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
+const snapshot=()=>({device:'DPI 520',version:9,addressed,appVersion:document.body.dataset.appVersion,identityEcho:!!io?.identityEchoSeen,probe:$('Probe')?.value,settings:settings(),fullScale,limit,identified,armed,mayPressure,last,events});
 if(dpiEnabled)window.ELMOS_MANUAL_PRESSURE=Object.freeze({isBusy:()=>busy||!!io||!!window.ELMOS_DPI_DIAGNOSTIC?.isBusy(),snapshot,refreshUI:ui});
 function settings(){return {baudRate:Number($('Baud')?.value||9600),dataBits:Number($('Bits')?.value||8),stopBits:Number($('Stop')?.value||1),parity:$('Parity')?.value||'none',flowControl:$('Flow')?.value||'none'}}
 function log(type,data){if(type==='rx-bytes'||type==='tx'){data={text:data,hex:Array.from(data,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join(' ')}}events.push({at:new Date().toISOString(),type,data});if(events.length>4000)events.shift();const out=$('Log');if(out){out.value=events.slice(-200).map(e=>e.at+' '+e.type+' '+JSON.stringify(e.data)).join('\n');out.scrollTop=out.scrollHeight}}
-function status(s,error=false){shown('Status',s);const cls=error?'callout error':'callout';if($('Status').className!==cls)$('Status').className=cls;if(error){for(const k of ['Actual','Setpoint'])$(k).classList.toggle('mdpi-stale',$(k).textContent!=='—');$('ActualHint').textContent='Keine aktuelle bestätigte Messung';$('TargetHint').textContent='Keine aktuelle bestätigte Messung'}log(error?'error':'info',s)}
+function status(s,error=false,preserveSample=false){shown('Status',s);const cls=error?'callout error':'callout';if($('Status').className!==cls)$('Status').className=cls;if(error&&!preserveSample){for(const k of ['Actual','Setpoint'])$(k).classList.toggle('mdpi-stale',$(k).textContent!=='—');$('ActualHint').textContent='Keine aktuelle bestätigte Messung';$('TargetHint').textContent='Keine aktuelle bestätigte Messung'}log(error?'error':'info',s)}
 function stopLive(){live=false;clearTimeout(timer);timer=null;ui()}
 function setDisabled(id,value){const el=$(id);const next=!!value;if(el.disabled!==next)el.disabled=next}
 function ui(){
@@ -43,7 +43,7 @@ function ui(){
  $('ProbeRow').hidden=addressed;
 }
 function schedule(){clearTimeout(timer);if(live&&!busy&&io&&identified&&!fault)timer=setTimeout(()=>run(readAll,true),1200)}
-async function run(fn,fromLive=false){if(busy)return;if(!fromLive)clearTimeout(timer);busy=true;polling=fromLive;ui();try{await fn()}catch(e){fault=!!io?.readError;if(addressed&&armed&&mayPressure){armed=false;if(driver)driver.verified=false;}stopLive();status(e.message+(mayPressure?' · Druckzustand nicht als sicher bestätigt. Bei Gefahr extern entlasten.':''),true)}finally{busy=false;polling=false;ui();schedule()}}
+async function run(fn,fromLive=false){if(busy)return;if(!fromLive)clearTimeout(timer);busy=true;polling=fromLive;ui();try{await fn()}catch(e){fault=!!io?.readError;if(addressed&&armed&&mayPressure){armed=false;if(driver)driver.verified=false;}stopLive();status(e.message+(mayPressure?' · Druckzustand nicht als sicher bestätigt. Bei Gefahr extern entlasten.':''),true,!!e.completedSample&&!fault&&!mayPressure)}finally{busy=false;polling=false;ui();schedule()}}
 function shown(id,val){const el=$(id),next=val==null?'—':String(val);if(el.textContent!==next)el.textContent=next}
 function parse(fn,raw){try{return fn(raw)}catch(e){log('parse-warning',e.message);return null}}
 async function readAll(){
@@ -52,7 +52,7 @@ async function readAll(){
  if(addressed){
   const a=await driver.pressure(0);
   let t;try{t=await driver.pressure(1)}finally{if(!io.readError)await driver.cmd('D0')}
-  const stability=await driver.notation(3),state=await driver.controllerState(),s=parse(P().dpiStatus,stability);
+  const stability=await driver.stability(),state=await driver.controllerState(),s=parse(P().dpiStatus,stability);
   const actual=a.raw,target=t.raw;
   last={at:new Date().toISOString(),actual:a.valid?a.value:null,target:t.valid?t.value:null,actualReading:a,targetReading:t,inLimits:s?.inLimits??null,raw:{actual,target,stability,state}};
   shown('Actual',a.value.toFixed(3));shown('Setpoint',t.value.toFixed(3));
@@ -132,7 +132,7 @@ async function arm(){
   try{
    await readAll();
    if(mayPressure||!last?.raw?.state?.includes('C0I')||last.actual===null||last.target===null||last.inLimits===null||Math.abs(last.actual)>0.005||last.target<0||last.target>max){
-    throw Error('Freigabe nicht möglich: Ist '+last?.raw?.actual+'; Soll '+last?.raw?.target+'; In-Limits '+last?.raw?.stability+'; Status '+last?.raw?.state);
+    const e=Error('Freigabe nicht möglich: Ist '+last?.raw?.actual+'; Soll '+last?.raw?.target+'; In-Limits '+last?.raw?.stability+'; Status '+last?.raw?.state);e.completedSample=true;for(const [k,r] of [['ActualHint',last?.actualReading],['TargetHint',last?.targetReading]])if(r?.valid)shown(k,'Letzter gültiger Wert · Live-Abfrage gestoppt');throw e;
    }
    limit=max;armed=true;live=true;log('control-enabled',info);status('Steuerung freigegeben · Regler aus · kein Druckbefehl gesendet');
   }catch(e){armed=false;driver.verified=false;limit=null;$('Safe').checked=false;throw e}
