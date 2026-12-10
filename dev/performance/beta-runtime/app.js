@@ -8532,6 +8532,30 @@ if(typeof document!=='undefined') (function UI(){
    if(!st.chip||!st.uid?.hex||!st.readerAlive)throw Error($('connMsg')?.textContent||'Sensor nicht erkannt');
    return {uid:st.uid.hex,reused:false};
   },
+  autoDraftInfo:()=>{
+   const uid=st.uid?.hex;if(!uid)return null;
+   const token=lsGet(checkpointKey(uid));if(!token)return null;
+   const draft=storedCalibrationCheckpoint(uid);
+   return {uid,token,at:draft?.at||null,count:draft?.points?.length||0,valid:!!(draft&&draft.uid===uid&&Array.isArray(draft.points))};
+  },
+  autoArchiveDraft:async(expected,token)=>{
+   const lease=autoRunLease,uid=expected.uid;
+   if(!lease||lease.uid!==uid||lease.port!==st.port||lease.session!==st.sessionIndex||st.uid?.hex!==uid||!st.chip||st.calpoints.length||st.calStaged||st.nvmDone||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Entwurf: Sensor nicht frei oder Sitzung geändert');
+   const key=checkpointKey(uid),raw=lsGet(key);
+   if(!raw){if(token)throw Error('Entwurf seit Bestätigung geändert; erneut starten');return null}
+   if(!token||token!==raw)throw Error('Gesicherte Messpunkte vorhanden: neuen Abgleich zuerst ausdrücklich bestätigen');
+   if(await readCalibrationUid()!==uid||st.port!==lease.port||st.sessionIndex!==lease.session||lsGet(key)!==raw)throw Error('Entwurf oder Sensor während der Prüfung geändert');
+   // Preserve the original bytes even when the saved JSON is malformed.
+   const archiveKey='elmos-calibration-draft-archived-v1:'+uid+':'+new Date().toISOString();
+   if(localStorage.getItem(archiveKey)!==null)throw Error('Entwurfssicherung existiert bereits; erneut starten');
+   localStorage.setItem(archiveKey,raw);
+   if(localStorage.getItem(archiveKey)!==raw)throw Error('Entwurf konnte nicht gesichert werden; Original bleibt erhalten');
+   if(lsGet(key)!==raw)throw Error('Entwurf inzwischen geändert; Original bleibt erhalten');
+   localStorage.removeItem(key);
+   if(lsGet(key))throw Error('Aktiver Entwurf konnte nicht freigegeben werden');
+   st.calibrationPreflight=null;renderFlowState();
+   return {uid,archiveKey,raw,archivedAt:new Date().toISOString()};
+  },
   autoBeginRun:async(expected)=>{
    if(autoRunLease||demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor nicht frei für exklusiven Autoabgleich');
    const lease={port:st.port,uid:expected.uid,session:expected.session,resume:st.live&&!st.manualLivePause};
