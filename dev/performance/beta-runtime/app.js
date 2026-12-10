@@ -5002,7 +5002,7 @@ if(typeof document!=='undefined') (function UI(){
  // Never pop up in the 250 ms live loop. Keep existing visible warnings as well.
  function showDspRiskPopup({key,type,title,description,advice,suggestedLimit}){
   const dlg=$('dspRiskDialog');
-  if(!dlg||!key||shownDspRiskWarnings.has(key))return;
+  if(!dlg||!key||shownDspRiskWarnings.has(key)||autoRunLease)return; // Inline diagnostics remain visible; never interrupt active automatic pressure control with a modal.
   shownDspRiskWarnings.add(key);
   $('dspRiskType').textContent=type||'DSP-Warnung';
   $('dspRiskTitle').textContent=title;
@@ -5030,7 +5030,7 @@ if(typeof document!=='undefined') (function UI(){
   window.setTimeout(openWhenReady,0);
  }
  let guidedFitArchivePromise=null;
- function calcCoefficients(){
+ function calcCoefficients({returnDspProposal=false}={}){
   guidedFitArchivePromise=null;
   $('calDspProposal').hidden=true;
   $('calTempFallback').hidden=true;
@@ -5119,6 +5119,7 @@ if(typeof document!=='undefined') (function UI(){
       ' Digits ist numerisch möglich (mit Koeffizientenreserve). Die aufgenommenen Messpunkte bleiben erhalten. Anschliessend RAM und DSP prüfen.';
      $('calDspProposalApply').textContent='±'+fmt(proposal.outputLimit)+' Digits übernehmen und neu berechnen'+(guidedDspRetryAvailable()?' und ins RAM schreiben':'');
      $('calDspProposal').hidden=false;
+     if(returnDspProposal)return proposal;
      showDspRiskPopup({
       key:'coefficient-overflow:'+e.coefficient.name+':'+fitRequest.outputLimit,
       type:'Koeffizient ausserhalb des Bereichs',
@@ -8741,10 +8742,23 @@ if(typeof document!=='undefined') (function UI(){
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
    await captureCalPoint(slot);const point=st.calpoints.find(x=>x.kind==='extra'&&x.slot===slot);if(!point||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calPointsMsg').textContent||'Zusatzpunkt fehlt');return debugValue(point);
   },
-  autoFitRam:async(expected)=>{
-   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!calEndpointsReady())throw Error('Messplan oder Sensor nicht bestätigt');
-   calcCoefficients();if(guidedFitArchivePromise&&!await guidedFitArchivePromise)throw Error('Archivierung fehlgeschlagen');
+  autoFitRam:async(expected,{autoReduceDsp=false,check=null,onDspRetry=null}={})=>{
+   const sameSensor=()=>!!st.chip&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&calEndpointsReady();
+   if(!sameSensor())throw Error('Messplan oder Sensor nicht bestätigt');
+   const lease=autoRunLease,requested=Number($('calDspLimit').value),context=dspRiskContext();
+   const mayReduce=autoReduceDsp&&!!lease&&pressureOnlyCalibration();
+   const proposal=calcCoefficients({returnDspProposal:mayReduce});
+   if(mayReduce&&proposal){
+    check?.();
+    const limit=proposal.outputLimit;
+    if(!sameSensor()||autoRunLease!==lease||!dspRiskContextMatches(context)||!Number.isInteger(limit)||limit<1000||limit>=requested||!(proposal.maxCoefficient<=0.98))throw Error('Automatischer DSP-Korrekturvorschlag nicht bestätigt');
+    $('calDspLimit').value=String(limit);$('calDspLimit').dataset.userEdited='1';$('calDspLimit').dispatchEvent(new Event('change',{bubbles:true}));
+    onDspRetry?.({requested,limit,maxCoefficient:proposal.maxCoefficient});
+    check?.();calcCoefficients();
+   }
+   if(guidedFitArchivePromise&&!await guidedFitArchivePromise)throw Error('Archivierung fehlgeschlagen');
    if(!st.calfit||!coefficientSettingsCurrent()||$('calFitMsg').classList.contains('warn')||$('calFitMsg').classList.contains('error')||$('dspRiskDialog')?.open)throw Error($('calFitMsg').textContent||'DSP-Berechnung nicht freigegeben');
+   check?.();if(!sameSensor())throw Error('Sensor vor RAM-Übertragung geändert');
    await applyCalRam();if(!st.calStaged||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calRamStageMsg').textContent||'RAM nicht bestätigt');return debugValue(st.calfit);
   },
   autoVerify:async(expected,slot,reference,temp)=>{
