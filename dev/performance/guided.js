@@ -2122,7 +2122,18 @@ const ELMOS_GUIDED=(()=>{
  function beginAutoPresentation(p){
   autoPostBootData=null;
   if(!mode)open();
-  if(!mode||stage!==0||nextSensorPending||connectionOpen||taskOpening||fixedFitBusy||autoPresentation)throw Error('Geführte Startseite für Semi-Automatik nicht verfügbar');
+  const s=state(),blockers=[];
+  if(!mode)blockers.push('Ansicht konnte nicht geöffnet werden');
+  if(nextSensorPending||nextSensorBusy)blockers.push('Sensorwechsel läuft');
+  if(taskOpening||startPreparation)blockers.push('Anderer Abgleich wird vorbereitet');
+  if(connectionBusy||s.connectionBusy||s.nvmBusy||s.capturePending||fixedFitBusy||autoPresentation||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())blockers.push('Sensorvorgang läuft');
+  if(window.ELMOS_TEMPERATURE_ONLY?.active?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEST_LOGGER?.isBusy?.())blockers.push('Temperaturprofil oder Test aktiv');
+  if(!s.chip||s.points?.length||s.calStaged||s.nvmDone||s.activeArchive)blockers.push('Sensor nicht frei für neuen Abgleich');
+  if(blockers.length)throw Error('Semi-Automatik: '+blockers.join(' · '));
+  // A stale guided tab or diagnostic panel is navigation only. Reset it
+  // when the connected sensor is demonstrably free; never discard measurements.
+  if(stage!==0||connectionOpen){if(!resetForHome())throw Error('Geführte Ansicht konnte nicht zurückgesetzt werden');}
+  if(!mode||stage!==0||connectionOpen)throw Error('Geführte Startseite konnte nicht vorbereitet werden');
   const shell=root.querySelector('.gw-shell');if(!shell)throw Error('Geführte Oberfläche fehlt');
   autoPresentation=true;shell.inert=true;task='calibration';visited=new Set([0]);signature=null;plan=null;selectedPoint=0;captureHighFirst=false;latestCapture=null;lastCaptureRenderKey=null;temperaturePlanning=false;
   window.ELMOS_GUIDED_AUTO_AFE?.reset?.();window.ELMOS_GUIDED_AUTO_AFE?.useRestoredManual?.();
