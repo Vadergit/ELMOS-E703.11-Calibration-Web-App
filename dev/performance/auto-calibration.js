@@ -366,7 +366,7 @@ async function connectAndRun(){
   setPhase('fit','Koeffizienten berechnen und RAM prüfen');check();
   const points=p.fastDirection&&['3','5'].includes(p.curve)&&heldTarget===p.max?[...p.path].reverse():p.path;
   status('DSP berechnen · ersten Prüfpunkt parallel vorbereiten');const firstTarget=pressureAtPercent(p.min,p.max,points[0]);
-  const fitTasks=await Promise.allSettled([api().autoFitRam(session),(async()=>{const sample=await stableAt(p,firstTarget);return {sample,at:Date.now()}})()]);const fitError=fitTasks.find(x=>x.status==='rejected');if(fitError)throw fitError.reason;record.fit=fitTasks[0].value;const firstPrepared=fitTasks[1].value;check();
+  const fitTasks=await Promise.allSettled([api().autoFitRam(session,{autoReduceDsp:true,check,onDspRetry:({requested,limit,maxCoefficient})=>{record.dspCorrection={requested,limit,maxCoefficient};log('dsp-limit-auto-correction',record.dspCorrection);if(semiMounted)semiStep(5,{syncPlan:true});status('DSP-Endwert automatisch von ±'+fmt(requested)+' auf ±'+fmt(limit)+' Digits angepasst · neu berechnen und prüfen');}}),(async()=>{const sample=await stableAt(p,firstTarget);return {sample,at:Date.now()}})()]);const fitError=fitTasks.find(x=>x.status==='rejected');if(fitError)throw fitError.reason;record.fit=fitTasks[0].value;const firstPrepared=fitTasks[1].value;check();
   setPhase('verify','Unabhängige Nachmessung');record.ramVerificationPath=points.slice();log('ram-verification-plan',{points});const seen=new Map();
   for(let slot=0;slot<points.length;slot++){
    const percent=points[slot],target=pressureAtPercent(p.min,p.max,percent);phaseDetail='Prüfpunkt '+(slot+1)+' / '+points.length+' · '+percent+' %';drawProcess();
