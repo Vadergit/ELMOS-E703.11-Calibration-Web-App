@@ -620,11 +620,17 @@ if(typeof document!=='undefined') (function UI(){
  function sensorSearchCancellable(){return !demoEnabled&&!!st.port&&st.programmerConfirmed&&!sensorSearchStopped()&&!st.chip&&!st.readOnlySensor&&!st.writing&&!st.nvmWorking&&!st.nvmAttempting&&!st.calTask&&!st.afeWriteActive&&!hasUnresolvedNvmJournal()&&!recoveryBlocked()&&(sensorSearchActive()||(autoReconnectEnabled&&!autoReconnectSuppressed&&!stabilityReconnectHold));}
  async function signalSensorStartCancel(){const p=st.port,t=st.responseWait;if(!p||p.transport==='ble'||!t?.sensorStartCancelable||!p.writable||!sensorSearchStopped())return;try{for(let i=0;i<50&&p.writable.locked&&st.responseWait===t&&st.port===p;i++)await sleep(10);if(st.port!==p||st.responseWait!==t||p.writable.locked||!sensorSearchStopped())return;const w=p.writable.getWriter();try{await w.write(new Uint8Array([33]));logging('Sensor-Suche: Firmware-Abbruchsignal gesendet.');}finally{w.releaseLock();}}catch(e){logging('Sensor-Abbruchsignal nicht bestätigt: '+e.message);}}
  function requestSensorSearchStop(){if(!sensorSearchCancellable())return;sensorSearchStopSession=st.sessionIndex;stabilityReconnectHold=true;autoReconnectSuppressed=true;cancelAutoReconnect();cancelBleRetry();manualSensorReinitFailedSession=null;for(const item of runningOperations){if(item.sensorSearch)item.cancelled=true;}if(st.responseWait?.commandName)logging('Sensorsuche abgebrochen: '+st.responseWait.commandName+' · seit '+(Date.now()-st.responseWait.startedAt)+' ms · '+(st.responseWait.sensorStartCancelable?'Firmware-Abbruch möglich':'Antwort abwarten'));void signalSensorStartCancel();show('connMsg',sensorSearchDraining()?'Sensorsuche wird beendet. Laufender Programmer-Befehl wird sicher abgeschlossen.':'Sensorsuche beendet. Programmer bleibt verbunden.','warn');renderStatus();renderOperationProgress();}
- function renderSensorStopButton(parent,id,after){if(!parent)return;if(id==='operationSearchStopButton')parent=$('operationProgressActions')||parent;let b=$(id);if(!b){b=document.createElement('button');b.type='button';b.id=id;b.className='sensor-search-cancel';b.addEventListener('click',requestSensorSearchStop);if(after)after.after(b);else parent.append(b);}b.hidden=!sensorSearchCancellable()||(id==='operationSearchStopButton'&&!runningOperations.some(item=>item.sensorSearch&&!item.cancelled));b.disabled=b.hidden;b.textContent=id==='operationSearchStopButton'?'Abbrechen':'Sensorsuche abbrechen';if(id==='operationSearchStopButton'&&parent.id==='operationProgressActions')parent.hidden=b.hidden;}
+ function renderSensorStopButton(parent,id){
+  if(id!=='operationSearchStopButton'||!parent)return;
+  const panel=parent;parent=$('operationProgressActions')||parent;
+  const visibleOperations=runningOperations.filter(item=>!item.cancelled);
+  const operation=visibleOperations.filter(item=>item.blocking).at(-1)||visibleOperations.at(-1);
+  let b=$(id);if(!b){b=document.createElement('button');b.type='button';b.id=id;b.className='sensor-search-cancel';b.addEventListener('click',requestSensorSearchStop);parent.append(b);}
+  b.hidden=panel.hidden||!operation?.sensorSearch||!sensorSearchActive()||!sensorSearchCancellable();b.disabled=b.hidden;b.textContent='Abbrechen';if(parent.id==='operationProgressActions')parent.hidden=b.hidden;
+ }
  function renderSensorReconnect(){
   const banner=$('sensorReconnectBanner'),button=$('sensorReconnectButton'),message=$('sensorReconnectMessage');
   if(!banner||!button||!message)return;
-  renderSensorStopButton(button.parentElement,'sensorSearchStopButton',button);
   if($('operationProgress'))renderSensorStopButton($('operationProgress'),'operationSearchStopButton');
   const autoInfo=$('sensorAutoReconnectStatus');
   const ble=st.port?.transport==='ble',transport=activeTransportLabel();
@@ -701,8 +707,8 @@ if(typeof document!=='undefined') (function UI(){
    dialog.close();
    dock.append(panel);
   }
-  renderSensorStopButton(panel,'operationSearchStopButton');
   panel.hidden=!operation;
+  renderSensorStopButton(panel,'operationSearchStopButton');
   if(!operation)return;
   const {label,done,total}=operation;
   const spinner=$('operationProgressSpinner'),hint=$('operationProgressHint');

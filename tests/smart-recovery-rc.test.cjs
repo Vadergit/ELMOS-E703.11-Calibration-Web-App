@@ -66,3 +66,18 @@ test('RC2 USB cancel uses the actual route flag and checks each deep fallback pr
  const promote=lab.slice(lab.indexOf('static const char *labPromoteColdStart(){'),lab.indexOf('static void labDump('));
  assert.ok((promote.match(/if\(startCancelCheck\(\)\)break;/g)||[]).length>=2);
 });
+
+
+test('search cancel exists only in the visible active search progress',()=>{
+ for(const path of ['app.js','beta-runtime/app.js']){
+  const src=read(path);assert.doesNotMatch(src,/renderSensorStopButton\(button\.parentElement/);
+  const start=src.indexOf(' function renderSensorStopButton('),end=src.indexOf(' function renderSensorReconnect()',start);
+  const evaluate=new Function('ops','active','hidden',`const runningOperations=ops,sensorSearchActive=()=>active,sensorSearchCancellable=()=>true,requestSensorSearchStop=()=>{};const nodes={operationProgressActions:{id:'operationProgressActions',append(b){nodes[b.id]=b}}};const $=id=>nodes[id];const document={createElement:()=>({addEventListener(){}})};${src.slice(start,end)};renderSensorStopButton({hidden},'operationSearchStopButton');return nodes.operationSearchStopButton.hidden;`);
+  assert.equal(evaluate([],false,false),true);
+  assert.equal(evaluate([{sensorSearch:true}],false,false),true);
+  assert.equal(evaluate([{sensorSearch:true}],true,false),false);
+  assert.equal(evaluate([{sensorSearch:true}],true,true),true);
+  assert.equal(evaluate([{sensorSearch:true},{blocking:true,sensorSearch:false}],true,false),true);
+  assert.equal(evaluate([{sensorSearch:true,cancelled:true}],true,false),true);
+ }
+});

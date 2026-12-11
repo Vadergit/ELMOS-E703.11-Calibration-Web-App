@@ -1,5 +1,9 @@
 ## v0.7.501 – 2026-12-11
 
+## v0.7.502 – 11.12.2026
+
+- Sensorsuche: Abbrechen ausschliesslich in der sichtbaren, laufenden Suchanzeige; kein Abbruchbutton im allgemeinen Verbindungsbanner. Standard- und Beta-Runtime angepasst. Firmware unverändert.
+
 - Sensorsuche: animierter Lade-Ring statt unbestimmtem grauem Balken, kompakter Abbruchbutton und eindeutiger Verbindungstext. Messbare Fortschritte behalten den Fortschrittsbalken. Nach Abbruch bleiben keine weiteren Suchversuche aktiv; bei Legacy-Firmware wird der laufende Befehl sicher abgeschlossen. Status nach manuellem Abbruch vollständig aktualisiert; Diagnose protokolliert aktiven Befehl und Dauer. RC2-Compilerfehler beim BLE-Routing behoben und Abbruchprüfung zwischen den tiefen Lab-Fallback-Profilen ergänzt. Standard v0.42 unverändert. Simulationen für beide Web-Laufzeiten bestanden; Firmware-Build und Hardwaretest separat erforderlich.
 
 ## v0.7.500 – 2026-12-11
