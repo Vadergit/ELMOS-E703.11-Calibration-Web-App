@@ -71,7 +71,102 @@ function* refineSearch(gs,raw,engine,pBounds,tBounds,seeds,locks={p:[],t:[]},opt
 function theoreticalNodes(lo,hi,n){return Array.from({length:n},(_,i)=>n===1?(lo+hi)/2:(lo+hi)/2-(hi-lo)/2*Math.cos((2*i+1)*Math.PI/(2*n)))}
 function demo(){let rows=[];for(let s=0;s<10;s++)for(let t=-40;t<=120;t+=20)for(let p=0;p<=100;p+=25){let x=(t-40)/80;rows.push({id:'Demo '+(s+1),p,t,y:p+(.34+s*.015)*x*x+.17*x*x*x+(p/100)*(.26*x*x-.12*x)+.08*(p/100)**2,a:null,kind:'output'})}return rows}
 function runTests(){let r=[];const check=(name,ok)=>{if(!ok)throw Error('Selbsttest: '+name);r.push(name)};check('CSV quoted + decimal comma',csv('UID;T;P;Y\n"A;1";-20;0;1,25')[1][0]==='A;1'&&num('1,25')===1.25);const g=prepare([{id:'A',p:0,t:0,y:2},{id:'A',p:100,t:0,y:202},{id:'A',p:50,t:0,y:102}]);check('linear offset gain',evaluate(g,[0,100],[0],false).peak<1e-9);const d=prepare(demo());check('interpolation',Number.isFinite(interp(d[0],12,13).y));check('quadratic/cubic fit',evaluate(d,[0,100],[-40,0,80,120],false).peak<evaluate(d,[0,100],[-40,120],false).peak);check('rank rejection',(()=>{try{qr([[1,1],[1,1]],[1,2]);return false}catch{return true}})());return r}
-const core={csv,num,qr,fit,elmosModel,prepare,interp,evaluate,combinations,common,thin,methods,demo,runTests,refineSearch,theoreticalNodes,validPoints,axisGap};
+
+ // Series analysis is a read-only, mathematical model. Nominal labels are
+ // used ONLY to locate common calibration stages; actual references are targets.
+ const nominal=(v,f)=>Number.isFinite(v)?Math.round(v*1e6)/1e6:f;
+ function seriesData(input){
+  if(!input.length)throw Error('Keine Messdaten ausgewählt');
+  const raw=input[0].kind==='raw';
+  if(input.some(r=>(r.kind==='raw')!==raw||![r.p,r.t,r.y].every(Number.isFinite)||(raw&&!Number.isFinite(r.a))||r.evidence?.usable===false))throw Error('Ungültige oder gemischte Rohdaten');
+  const gs=groups(input).map(g=>{
+   if(new Set(g.rows.map(r=>r.profile).filter(Boolean)).size>1)throw Error('UID '+g.id+': unterschiedliche AFE-Profile. Pro Sensor eine konsistente Messreihe auswählen.');
+   const grid=new Map(),pressure=new Set(),temperature=new Set();
+   for(const r of g.rows){const p=nominal(r.nominalP,r.p),t=nominal(r.nominalT,r.t),k=key(p,t);pressure.add(p);temperature.add(t);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(r)}
+   return {...g,grid,ps:[...pressure].sort((a,b)=>a-b),ts:[...temperature].sort((a,b)=>a-b)}
+  }).sort((a,b)=>a.id.localeCompare(b.id));
+  const p=common(gs,'ps'),t=common(gs,'ts');if(p.length<2||t.length<2)throw Error('Mindestens zwei gemeinsame Druck- und Temperatur-Sollstufen erforderlich. Alte Daten ohne Sollstufen benötigen identische Referenzstufen.');
+  return {gs,p,t,raw};
+ }
+ function stageMean(g,p,t,raw){
+  const a=g.grid.get(key(p,t));if(!a?.length)throw Error('Messmatrix unvollständig: '+g.id+' / '+p+' % / '+t+' °C');
+  const mean=k=>a.reduce((s,r)=>s+r[k],0)/a.length;
+  return {p:mean('p'),t:mean('t'),y:mean('y'),a:raw?mean('a'):null};
+ }
+ const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+ function seriesUnit(g,ps,ts,raw){
+  const train=ts.flatMap(t=>ps.map(p=>stageMean(g,p,t,raw))),n=ts.length;
+  const sx=scale(train.map(r=>r.y)),st=scale(train.map(r=>raw?r.a:r.t));
+  const bases=r=>{let x=(r.y-sx.mid)/sx.half,z=((raw?r.a:r.t)-st.mid)/st.half,b=[],h=[];
+   for(let j=0;j<n;j++)b.push(z**j,x*z**j);
+   for(let j=n;j<=3;j++)h.push(z**j,x*z**j);
+   return {b,h}};
+  const ab=train.map(bases),A=ab.map(x=>x.b),bc=qr(A,train.map(r=>r.p)),hc=Array.from({length:2*(4-n)},(_,i)=>qr(A,ab.map(x=>x.h[i])));
+  const data=g.rows.map(r=>{const {b,h}=bases(r);return {r,e:dot(b,bc)-r.p,h:h.map((v,i)=>v-dot(b,hc[i])),anchor:ps.includes(nominal(r.nominalP,r.p))&&ts.includes(nominal(r.nominalT,r.t))}});
+  return {id:g.id,data,baseCoefficients:bc,pressureScale:sx,temperatureScale:st,anchorProjection:hc};
+ }
+ function typicalCoefficients(units){
+  const k=units[0]?.data[0]?.h.length||0;if(!k)return [];
+  const A=[],y=[];for(const u of units){const w=1/Math.sqrt(u.data.length);for(const d of u.data){A.push(d.h.map(v=>v*w));y.push(-d.e*w)}}
+  return qr(A,y);
+ }
+ function seriesScore(units,theta=[],detail=false,tolerance=.25){
+  let peak=0,sum=0,n=0,curves=[],sensors=[];
+  for(const u of units){let up=0,ss=0;for(const d of u.data){const e=d.e+(theta.length?dot(d.h,theta):0);if(!Number.isFinite(e))throw Error('Nicht endlicher Fit');up=Math.max(up,Math.abs(e));ss+=e*e;if(detail)curves.push({...d.r,e,anchor:d.anchor})}
+   peak=Math.max(peak,up);sum+=ss;n+=u.data.length;sensors.push({id:u.id,peak:up,rms:Math.sqrt(ss/u.data.length),points:u.data.length,pass:up<=tolerance});
+  }return {peak,rms:Math.sqrt(sum/n),sensors,curves,passed:sensors.filter(s=>s.pass).length,total:sensors.length,points:n};
+ }
+ function mergeScores(scores,tol){
+  const sensors=scores.flatMap(s=>s.sensors),points=scores.reduce((a,s)=>a+s.points,0);return {peak:Math.max(...scores.map(s=>s.peak)),rms:Math.sqrt(scores.reduce((a,s)=>a+s.rms*s.rms*s.points,0)/points),sensors,passed:sensors.filter(s=>s.peak<=tol).length,total:sensors.length,points};
+ }
+ const betterSeries=(a,b)=>!b||a.peak<b.peak-1e-10||(Math.abs(a.peak-b.peak)<=1e-10&&a.rms<b.rms);
+ function candidateTemps(t,n,cap=36){
+  const all=combinations(thin(t,12),n),std=Array.from({length:n},(_,i)=>t[Math.round(i*(t.length-1)/(n-1))]);
+  const choices=thin(all,cap);if(!choices.some(x=>x.join('|')===std.join('|')))choices.push(std);
+  return {choices,standard:std};
+ }
+ function* seriesSearch(input,options={}){
+  const d=seriesData(input),{gs,p,t,raw}=d,tol=options.tolerance??.25;
+  const ps=options.ps||[p.reduce((a,b)=>Math.abs(b-10)<Math.abs(a-10)?b:a),p.reduce((a,b)=>Math.abs(b-90)<Math.abs(a-90)?b:a)];
+  if(ps.length!==2||ps[0]>=ps[1]||ps.some(x=>!p.includes(x)))throw Error('Zwei unterschiedliche gemeinsame Druck-Sollpunkte wählen.');
+  const folds=gs.length>=2?Math.min(5,gs.length):0,foldOf=new Map(gs.map((g,i)=>[g.id,i%Math.max(1,folds)])),results=[],diagnostics=[];
+  for(const n of [2,3,4]){
+   if(t.length<n)continue;const {choices,standard}=candidateTemps(t,n,options.cap||36);
+   const modes=['individual',...(n<4?['typical']:[])],best=Object.fromEntries(modes.map(m=>[m,null])),foldBest=Object.fromEntries(modes.map(m=>[m,Array(folds).fill(null)]));let standardResult=null,valid=0;
+   for(const ts of choices){
+    let units;try{units=gs.map(g=>seriesUnit(g,ps,ts,raw));valid++}catch(e){diagnostics.push(n+' T / '+ts.join(', ')+': '+e.message);yield {n,ts};continue}
+    for(const mode of modes){
+     const shared=mode==='typical';
+     try{
+      const theta=shared?typicalCoefficients(units):[],score=seriesScore(units,theta,false,tol);
+      if(mode==='individual'&&ts.join('|')===standard.join('|'))standardResult={...score,ts:ts.slice(),ps:ps.slice(),mode:'standard',n};
+      if(betterSeries(score,best[mode]?.score))best[mode]={score,units,theta,ts:ts.slice()};
+     }catch(e){diagnostics.push(n+' T / '+mode+': '+e.message)}
+     for(let f=0;f<folds;f++)try{
+      const train=units.filter(u=>foldOf.get(u.id)!==f),test=units.filter(u=>foldOf.get(u.id)===f);
+      const theta=shared?typicalCoefficients(train):[],score=seriesScore(train,theta,false,tol);
+      if(betterSeries(score,foldBest[mode][f]?.train)){foldBest[mode][f]={train:score,test:seriesScore(test,theta,false,tol),ts:ts.slice(),coefficients:theta}}
+     }catch{}
+    }yield {n,ts,valid};
+   }
+   if(standardResult)results.push(standardResult);
+   for(const mode of modes){const b=best[mode];if(!b)continue;
+    const fv=foldBest[mode],cv=fv.length&&fv.every(Boolean)?mergeScores(fv.map(x=>x.test),tol):null;
+    results.push({...seriesScore(b.units,b.theta,true,tol),mode,n,ts:b.ts,ps:ps.slice(),typicalCoefficients:b.theta,cv,folds:fv.filter(Boolean).map(x=>({ts:x.ts,coefficients:x.coefficients,peak:x.test.peak,sensors:x.test.total})),candidateCount:choices.length,validCandidates:valid});
+   }
+  }
+  // One identical polynomial for all units: no individual adjustment.
+  const all=gs.flatMap(g=>g.rows);
+  for(const n of [2,3,4]){if(t.length<n)continue;
+   try{const model=fit(all,1,n-1,raw),make=(units,m)=>units.map(g=>({id:g.id,data:g.rows.map(r=>({r,e:m.predict(r)-r.p,h:[],anchor:false}))}));
+    const s=seriesScore(make(gs,model),[],true,tol),cv=[];
+    for(let f=0;f<folds;f++){const train=gs.filter(g=>foldOf.get(g.id)!==f),test=gs.filter(g=>foldOf.get(g.id)===f);const m=fit(train.flatMap(g=>g.rows),1,n-1,raw);cv.push(seriesScore(make(test,m),[],false,tol))}
+    results.push({...s,n,mode:'global',ps:[],ts:[],coefficients:model.c,signalScale:model.sx,temperatureScale:model.st,cv:cv.length?mergeScores(cv,tol):null});
+   }catch(e){diagnostics.push('Gemeinsame Koeffizienten '+n+' T: '+e.message)}yield {n,global:true};
+  }
+  return {results,diagnostics,ps,p,t,raw,folds,sensors:gs.length,tolerance:tol};
+ }
+const core={csv,num,qr,fit,elmosModel,prepare,interp,evaluate,combinations,common,thin,methods,demo,runTests,refineSearch,theoreticalNodes,validPoints,axisGap,seriesData,seriesSearch,seriesUnit,seriesScore,typicalCoefficients};
 if(typeof document==='undefined')return core;
 window.ELMOS_OPTIMIZER_CORE=core;
 const storage='elmos-abgleichoptimierung-v1', $=id=>document.getElementById('ao-'+id);
