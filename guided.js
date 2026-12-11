@@ -130,6 +130,7 @@ const ELMOS_GUIDED=(()=>{
      '<button type="button" class="gw-choice" data-sensor-compare><span class="gw-choice-icon">⇄</span><strong>Sensoren vergleichen</strong><small>Sensoren und gespeicherte Datensätze vergleichen.</small></button>'+
      '<button type="button" class="gw-choice" data-ssc-recovery><span class="gw-choice-icon">↻</span><strong>SSC Recovery</strong><small>One-Wire-Kommunikation wiederherstellen · ESP32-C3.</small></button>'+
     '</div></section>'+
+    '<section class="gw-task-group" aria-label="Neue Features"><div class="gw-task-group-head"><span class="gw-task-group-icon" aria-hidden="true">◇</span><div><h3>Neue Features · DEV / Beta</h3><p>Aktuelle Testzugänge, noch nicht als produktive Funktionen freigegeben. Vor externen Hardwaretests Abgleich sichern und USB/BLE bewusst freigeben.</p></div></div><div class="settings-resource-grid">'+(document.getElementById('newFeaturesLinks')?.innerHTML||'<span class="muted">Keine Testseiten registriert.</span>')+'</div></section>'+
     '</div>'+
     '<div class="gw-alert">Für den Sensorbrücken-Rechner und das Archiv ist keine Sensorverbindung erforderlich. Für den geführten Sensorabgleich muss zuerst der Chip über USB erkannt werden.</div></div>'+
     '<div id="gwPage1" class="gw-page" hidden><div class="gw-preset-grid">'+

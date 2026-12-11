@@ -1,5 +1,15 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+## Neue Features – verbindlicher zentraler Testeinstieg
+
+**[Main öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/)** → Home / Aufgabenauswahl → ganz unten **Neue Features · DEV / Beta**. Dieselben direkten Links sind in der klassischen Navigation ganz unten sowie unter Einstellungen → Neue Features erreichbar.
+
+- Jede neue eigenständige Testseite, DEV-Variante oder noch nicht freigegebene Funktion muss im selben Änderungspaket in der zentralen Liste `#newFeaturesLinks` in `index.html` des Main-Zugangs eingetragen werden. Keine nur im Chat genannten, versteckten oder schwer auffindbaren Test-URLs.
+- Eintrag: eindeutiger Name, kurzer Zweck, tatsächlicher Versions-/Teststatus, bei Bedarf Firmware und Sicherheitsvoraussetzungen. Nur existierende bzw. zusammen mit dem Eintrag veröffentlichte Zielpfade verlinken. Der öffentliche Main-Einstieg bleibt konstant; stabile Zielpfade bei Updates bevorzugen.
+- Experimentellen Code getrennt von der produktiven Laufzeit halten (DEV-Branch/isolierter Preview-Pfad, bei Bedarf eigenständige Testseite). Die Verlinkung aus Main ist keine Freigabe und kein Merge der experimentellen Funktion in die normale Kalibrierung. Keine automatische Hardwareverbindung, NVM-Programmierung oder Übernahme produktiver Browserdaten durch einen Testlink.
+- Vor Abschluss: Link und Zielpfad im Main prüfen, Version aktualisieren, Browser-/Softwaretests dokumentieren, Pages-Erreichbarkeit überprüfen; nicht geprüfte Hardware- oder Deployment-Tests als offen markieren.
+- Nach ausdrücklicher Freigabe die Funktion regulär integrieren und den Beta-Eintrag entfernen oder als freigegeben kennzeichnen; veraltete und doppelte Einträge bereinigen. Main-Navigation darf nicht auf einen unpassenden alten DEV-Stand umgeleitet werden.
+
 **Experimentelle ESP32 v0.41.6:** CRC16-CCITT-gesicherte Profil- und Abschlussdatensätze mit Sitzungsnummer, Profilnummer und Wiederholung bis zur passenden Bestätigung. R5-Diagnose ohne NVM-Reparatur; V41 bleibt Standard. Nur Profil- und Abschlussdaten sind CRC-gesichert, zusätzliche Rohdiagnosemeldungen nicht. Hardwarevalidierung ausstehend.
 
 **Experimentelle ESP32 v0.41.5:** zusätzliche USB-Drain-Aufrufe und wiederholte ACK-Anforderung alle 250 ms, ohne Wiederholung des Sensorprofils. V41 bleibt Standard. Hardwarevalidierung ausstehend.

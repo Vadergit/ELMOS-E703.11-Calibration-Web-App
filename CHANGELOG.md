@@ -1,3 +1,8 @@
+## v0.7.476 – 2026-12-11
+
+- Zentrale Navigation «Neue Features · DEV / Beta» am Ende der geführten Aufgabenauswahl, in der klassischen Navigation und in den Einstellungen. Direkte Links aus einer gemeinsamen Liste; bestehender DEV-Link bleibt erhalten.
+- Verbindliche Pflegevorgabe für neue Testseiten in README, DEVELOPMENT und AGENTS. Keine Änderung an Firmware, NVM-Freigaben oder normalem Kalibrierablauf. Browser-/Pages-Prüfung ausstehend.
+
 ## v0.7.471 – 2026-12-11
 
 - Automatischer Sensorabgleich: einziger geführter Automatikablauf, sichtbarer Home-Button mit abgesicherter Rückkehr zur Aufgabenauswahl; kompakte Sensor-/DPI-Verbindungsanzeige.
