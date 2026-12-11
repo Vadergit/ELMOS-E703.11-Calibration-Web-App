@@ -135,6 +135,15 @@ const ELMOS_ARCHIVE_CORE=(()=>{
  // Raw measurement transfer uses actual reference values, never silently snaps
  // to nominal plan levels. Repeated cycles are retained; only the last attempt
  // at each individual plan step is selected.
+ function rawEvidence(sample,limit=30){
+ const s=sample||{},issues=[],channels={};for(const k of ['adcS','adcT','adcTC','dspS','dspT']){
+  const values=(s.samples||[]).map(x=>x[k]).filter(Number.isFinite);
+  const mean=values.length?values.reduce((a,b)=>a+b,0)/values.length:null;
+  channels[k]={median:Number.isFinite(s[k])?s[k]:null,count:values.length,min:values.length?Math.min(...values):null,max:values.length?Math.max(...values):null,range:values.length?Math.max(...values)-Math.min(...values):null,stddev:values.length?Math.sqrt(values.reduce((a,b)=>a+(b-mean)**2,0)/values.length):null};
+  if(k==='adcS'||k==='adcT'){if(!Number.isFinite(s[k]))issues.push(k+' fehlt');if(values.some(x=>x<=-32768||x>=32767)||s[k]<=-32768||s[k]>=32767)issues.push(k+' übersteuert');if(values.length&&channels[k].range>limit)issues.push(k+' instabil');if(Array.isArray(s.samples)&&Number.isInteger(s.count)&&values.length!==s.count)issues.push(k+' unvollständig');}
+ }
+ return {channels,issues,usable:issues.length===0,registersConfirmed:s.registerSnapshot?.complete===true,limit};
+ }
  function optimizationRows(record,kind='raw'){
   if(record?.type!=='verification'||!record.chipUID||!['raw','output'].includes(kind))throw Error('Kein gültiges Sensor-Prüfprotokoll');
   const cfg=record.verificationConfig||{},lo=cfg.calibrationMin,span=cfg.pressureSpan;
@@ -144,10 +153,13 @@ const ELMOS_ARCHIVE_CORE=(()=>{
   for(const {e,i} of latest.values()){
    const s=e.sample||{},t=e.referenceTemperature,p=e.referencePressure,y=kind==='raw'?s.adcS:s.sensorPercent;
    if(![t,p,y].every(Number.isFinite)||(kind==='raw'&&!Number.isFinite(s.adcT))||(kind==='output'&&(cfg.characterization||s.sensorValueMapping?.confirmed===false))){skipped++;continue}
-   if(kind==='raw'&&[s.adcS,s.adcT].some(v=>v<=-32768||v>=32767)){skipped++;continue}
+   const evidence=e.rawEvidence||rawEvidence(s,Number.isFinite(cfg.rawStabilityLimit)?cfg.rawStabilityLimit:30);
+   if(kind==='raw'&&(!evidence.usable||(cfg.extendedRaw===true&&(!s.registerSnapshot?.complete||s.registerSnapshot.uid!==record.chipUID)))){skipped++;continue}
    out.push({id:record.chipUID,p:(p-lo)/span*100,t,y,a:Number.isFinite(s.adcT)?s.adcT:null,kind,
-    profile:JSON.stringify({AFE:s.AFE,ramAFE0:s.ramAFE0,ramAFE1:s.ramAFE1,nvmCrc:s.currentNvmCrc}),
-    samples:s.samples,dspS:s.dspS,dspT:s.dspT,sensorPercent:s.sensorPercent,measuredAt:s.at,sourceKey:record.id+':'+i+':'+kind,sourceRecord:record.id});
+    profile:s.registerSnapshot?.complete?JSON.stringify(Object.fromEntries(Object.entries(s.registerSnapshot.words).filter(([k])=>['0x14','0x16','0x18','0x1A','0x1C','0x1E'].includes(k.toUpperCase().replace('0X','0x'))).sort(([a],[b])=>a.localeCompare(b)))):JSON.stringify({AFE:s.AFE,ramAFE0:s.ramAFE0,ramAFE1:s.ramAFE1,nvmCrc:s.currentNvmCrc}),
+    samples:s.samples,dspS:s.dspS,dspT:s.dspT,adcTC:s.adcTC,sensorPercent:s.sensorPercent,measuredAt:s.at,sourceKey:record.id+':'+i+':'+kind,sourceRecord:record.id,
+    originalOutputPercent:s.sensorValueMapping?.confirmed===true&&Number.isFinite(s.sensorPercent)?s.sensorPercent:null,
+    evidence,provenance:{referencePressure:p,referencePressureInput:e.referencePressureInput,referenceTemperature:t,pressureUnit:e.pressureUnit||cfg.pressureUnit,rangeMin:lo,rangeMax:lo+span,span,pressureCorrection:e.pressureCorrection,atmosphericPressure:e.atmosphericPressure,referenceSource:e.referenceSource,setpoint:e.setpoint,attempt:e.attempt,measurement:e.measurementEvidence||null,registerSnapshot:s.registerSnapshot||null,dspReference:s.dspReference||null,temperatureConversion:s.temperatureConversion||null,sensorValueMapping:s.sensorValueMapping||null,originalOutput:{sensorPressure:s.sensorPressure,pressureUnit:s.pressureUnit,sensorTempC:s.sensorTempC,physicalSensorPressure:s.physicalSensorPressure,physicalSensorUnit:s.physicalSensorUnit,unverified:s.unverifiedOutput},supply:s.supply,AFE:s.AFE,nvmCrc:s.currentNvmCrc,initialSnapshot:record.initial?{at:record.initial.at,nvm:record.initial.nvm,ram:record.initial.ram}:null,finalSnapshot:record.final?{at:record.final.at,nvm:record.final.nvm,ram:record.final.ram}:null}});
   }
   return {rows:out,skipped};
  }
@@ -284,7 +296,7 @@ const ELMOS_ARCHIVE_CORE=(()=>{
   }
   return (fields[field]||[]).some(contains);
  }
- return {optimizationRows,rawCaptureQuality,comparisonFileMeta,matchesComparisonFile,FORMAT,VERSION,parseUserId,archiveUserIds,matchesArchiveSearch,points,direction,makePlan,valid,filename,safeFilenameLabel,lastAttempt,hysteresis,hasMeaningfulData,verificationCompletion,displayStatus,outcomes};
+ return {optimizationRows,rawCaptureQuality,rawEvidence,comparisonFileMeta,matchesComparisonFile,FORMAT,VERSION,parseUserId,archiveUserIds,matchesArchiveSearch,points,direction,makePlan,valid,filename,safeFilenameLabel,lastAttempt,hysteresis,hasMeaningfulData,verificationCompletion,displayStatus,outcomes};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_ARCHIVE_CORE;
 if(typeof window!=='undefined')window.ELMOS_ARCHIVE_CORE=ELMOS_ARCHIVE_CORE;
