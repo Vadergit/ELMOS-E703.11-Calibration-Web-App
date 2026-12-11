@@ -233,7 +233,7 @@ test('ESP32 v0.31 is selectable in both installers with a complete checked relea
  const js=read('programmer-integrated.js');
  const standalone=read('firmware-update.html');
  const manifest=JSON.parse(read(folder+'manifest.json'));
- assert.match(read('index.html'),/programmer-integrated\.js\?[^\"]*firmware=041/);
+ assert.match(read('index.html'),/programmer-integrated\.js\?[^\"]*firmware=042/);
  assert.match(js,/'0\.31':'v0\.31-combined'/);
  assert.match(js,/espReleaseAvailable\('0\.31'\)/);
  assert.ok(standalone.includes('manifest="'+folder+'manifest.json"'));
@@ -264,11 +264,14 @@ test('post-calibration restart selects a requested rate and binds the R5 proof t
  }
 });
 
-test('ESP32 v0.41 is preferred in both installers, with v0.36 and v0.31 as fallbacks',()=>{
+test('ESP32 v0.42 is preferred only after verified package availability, with v0.41 and older fallbacks',()=>{
  const js=read('programmer-integrated.js'),html=read('firmware-update.html');
  for(const source of [js,html]){
-  assert.ok(source.includes("const standard=ble41Ready?'0.41':ble36Ready?'0.36':oneWireReady?'0.31':ready?'0.29':'0.28'"));
+  assert.ok(source.includes("const standard=stableReady?'0.42':ble41Ready?'0.41':ble36Ready?'0.36':oneWireReady?'0.31':ready?'0.29':'0.28'"));
  }
+ assert.match(js,/stableCheck=espReleaseAvailable\('0\.42'\)/);
+ assert.match(js,/manifest\.release_channel!=='stable'/);
+ assert.match(html,/manifest\.release_channel!=='stable'/);
  assert.match(js,/v0\.31 · Standard \(One-Wire-Kaltstart\)/);
  assert.match(js,/version\.value=standard/);
  assert.match(html,/v0\.31 · Aktuelle Standardversion/);
