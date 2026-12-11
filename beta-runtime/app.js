@@ -456,9 +456,12 @@ if(typeof document!=='undefined') (function UI(){
  let sensorSearchStopSession=null;
  function sensorSearchStopped(){return !!st.port&&sensorSearchStopSession===st.sessionIndex;}
  function checkSensorSearchStop(){if(sensorSearchStopped())throw Error('Sensor-Suche abgebrochen');}
- function sensorSearchCancellable(){return !!st.port&&!st.chip&&!st.readOnlySensor&&!st.writing&&!st.nvmWorking&&!st.nvmAttempting&&!st.calTask&&!st.afeWriteActive&&(st.reinitRunning||usbConnectBusy||autoReconnectBusy||(autoReconnectEnabled&&!autoReconnectSuppressed));}
- function requestSensorSearchStop(){if(!sensorSearchCancellable())return;sensorSearchStopSession=st.sessionIndex;autoReconnectSuppressed=true;cancelAutoReconnect();cancelBleRetry();show('connMsg','Sensor-Suche gestoppt · laufenden Befehl sicher abschliessen. Programmer bleibt verbunden.','warn');renderStatus();}
- function renderSensorStopButton(parent,id,after){if(!parent)return;let b=$(id);if(!b){b=document.createElement('button');b.type='button';b.id=id;b.addEventListener('click',requestSensorSearchStop);if(after)after.after(b);else parent.append(b);}b.hidden=!sensorSearchCancellable()&&!sensorSearchStopped();b.disabled=sensorSearchStopped();b.textContent=sensorSearchStopped()?'Suche gestoppt':'Sensor-Suche abbrechen';}
+ function sensorSearchActive(){return !!(usbConnectBusy||autoReconnectBusy||st.reinitRunning);}
+ function sensorSearchDraining(){return sensorSearchStopped()&&sensorSearchActive();}
+ function sensorSearchCancellable(){return !demoEnabled&&!!st.port&&st.programmerConfirmed&&!sensorSearchStopped()&&!st.chip&&!st.readOnlySensor&&!st.writing&&!st.nvmWorking&&!st.nvmAttempting&&!st.calTask&&!st.afeWriteActive&&(sensorSearchActive()||(autoReconnectEnabled&&!autoReconnectSuppressed));}
+ async function signalSensorStartCancel(){const p=st.port,t=st.responseWait;if(!p||p.transport==='ble'||!t?.sensorStartCancelable||!p.writable||!sensorSearchStopped())return;try{for(let i=0;i<10&&p.writable.locked&&st.responseWait===t;i++)await sleep(10);if(st.port!==p||st.responseWait!==t||p.writable.locked||!sensorSearchStopped())return;const w=p.writable.getWriter();try{await w.write(new Uint8Array([33]));logging('Sensor-Suche: Firmware-Abbruchsignal gesendet.');}finally{w.releaseLock();}}catch(e){logging('Sensor-Abbruchsignal nicht bestätigt: '+e.message);}}
+ function requestSensorSearchStop(){if(!sensorSearchCancellable())return;sensorSearchStopSession=st.sessionIndex;autoReconnectSuppressed=true;cancelAutoReconnect();cancelBleRetry();for(const item of runningOperations){if(item.sensorSearch)item.cancelled=true;}void signalSensorStartCancel();show('connMsg',sensorSearchDraining()?'Sensorsuche wird beendet. Laufender Programmer-Befehl wird sicher abgeschlossen.':'Sensorsuche beendet. Programmer bleibt verbunden.','warn');renderStatus();renderOperationProgress();}
+ function renderSensorStopButton(parent,id,after){if(!parent)return;if(id==='operationSearchStopButton')parent=$('operationProgressActions')||parent;let b=$(id);if(!b){b=document.createElement('button');b.type='button';b.id=id;b.className='sensor-search-cancel';b.addEventListener('click',requestSensorSearchStop);if(after)after.after(b);else parent.append(b);}b.hidden=!sensorSearchCancellable();b.disabled=b.hidden;b.textContent='Sensorsuche abbrechen';if(id==='operationSearchStopButton'&&parent.id==='operationProgressActions')parent.hidden=b.hidden;}
  function renderSensorReconnect(){
   const banner=$('sensorReconnectBanner'),button=$('sensorReconnectButton'),message=$('sensorReconnectMessage');
   if(!banner||!button||!message)return;
@@ -473,7 +476,7 @@ if(typeof document!=='undefined') (function UI(){
    const active=autoReconnectEnabled&&!autoReconnectSuppressed;
    // Attempts, timestamps and transient errors stay in the diagnosis log.
    // A stable message prevents the banner from changing on every retry.
-   const autoText=ble&&!st.readerAlive?(autoReconnectEnabled?'Bluetooth unterbrochen · Wiederverbindung im Leerlauf.':'Bluetooth unterbrochen · Auto-Connect aus.'):!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
+   const autoText=sensorSearchStopped()?'Auto-Connect pausiert · Manuelle Neuinitialisierung erforderlich.':ble&&!st.readerAlive?(autoReconnectEnabled?'Bluetooth unterbrochen · Wiederverbindung im Leerlauf.':'Bluetooth unterbrochen · Auto-Connect aus.'):!active?'Auto-Connect: Aus · In Einstellungen → Verbindung aktivieren.':
     'Auto-Connect: Aktiv · Sensorerkennung über '+transport+' läuft im Hintergrund.'+
     (st.adapterKind==='bridge'&&st.iface==='plc'&&!st.sensorPowerEnabled?
     ' · Das kurze 1-Wire-Startfenster benötigt geschaltete Sensor-VDD (GPIO10/D7).':'');
@@ -486,19 +489,20 @@ if(typeof document!=='undefined') (function UI(){
   const working=!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning||
    st.magicRunning||st.startupRunning||st.diagRunning);
   const adapter=st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3';
-  const statusText=sensorSearchStopped()?'Sensor-Suche gestoppt. Programmer bleibt verbunden. Sensor anschliessen und manuell neu initialisieren.':working?'Verbindung wird geprüft und initialisiert …':
+  const statusText=sensorSearchDraining()?'Sensorsuche wird beendet. Laufender Programmer-Befehl wird sicher abgeschlossen.':sensorSearchStopped()?'Sensorsuche beendet. Programmer bleibt verbunden. Sensor anschliessen und neu initialisieren.':working?'Verbindung wird geprüft und initialisiert …':
    st.adapterNoReply?(ble?`Der ${adapter} antwortet nicht über Bluetooth. Verbindung erneut herstellen und Stromversorgung sowie Funkreichweite prüfen.`:`Der ${adapter} antwortet nicht auf USB-Befehle. USB-Port neu öffnen und prüfen, ob ein anderes Programm den Port verwendet.`):
    st.sensorLost?`Sensor-Kommunikation unterbrochen. Der ${adapter} bleibt über ${transport} erreichbar. Bei Bedarf neu initialisieren.`:
    `Noch keine bestätigte Sensorantwort. Der ${adapter} ist über ${transport} verbunden. Sensoranschluss prüfen.`;
   if(message.textContent!==statusText)message.textContent=statusText;
-  button.disabled=working||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
-  button.textContent=working?'Initialisierung läuft …':
+  button.disabled=sensorSearchDraining()||working||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive;
+  button.textContent=sensorSearchDraining()?'Abbruch läuft …':working?'Initialisierung läuft …':
    st.adapterNoReply?(ble?'Bluetooth neu verbinden':'USB-Port neu öffnen'):'Sensor neu initialisieren';
  }
  const runningOperations=[];
  function renderOperationProgress(){
-  const blocking=runningOperations.filter(item=>item.blocking).at(-1);
-  const operation=blocking||runningOperations.at(-1);
+  const visibleOperations=runningOperations.filter(item=>!item.cancelled);
+  const blocking=visibleOperations.filter(item=>item.blocking).at(-1);
+  const operation=blocking||visibleOperations.at(-1);
   const panel=$('operationProgress'),bar=$('operationProgressBar');
   const dialog=$('operationProgressDialog');
   const dock=$('operationProgressDock');
@@ -524,12 +528,12 @@ if(typeof document!=='undefined') (function UI(){
   else bar.removeAttribute('value');
  }
  function beginOperation(label,blocking=false){
-  const operation={label,blocking};
+  const operation={label,blocking,sensorSearch:/^(?:Verbindung wird aufgebaut|Sensor wird initialisiert)/.test(label)};
   runningOperations.push(operation);
   renderOperationProgress();
   return {
    update(label,done,total){Object.assign(operation,{label,done,total});renderOperationProgress()},
-   finish(){runningOperations.splice(runningOperations.indexOf(operation),1);renderOperationProgress()}
+   finish(){const i=runningOperations.indexOf(operation);if(i>=0)runningOperations.splice(i,1);renderOperationProgress()}
   };
  }
  async function withProgress(label,action,blocking=false){
@@ -566,7 +570,7 @@ if(typeof document!=='undefined') (function UI(){
   if(addrRow)addrRow.hidden=st.iface!=='plc'||!$('expertMode').checked;
   if($('plcAddressLabel'))$('plcAddressLabel').textContent=(st.chip||st.readOnlySensor)&&st.plcAddressVerified?
    '0x'+h(st.plcAddress)+' (Sensorregister bestätigt)':
-   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':preparing?(postConnectProfileBusy?'Sensor erkannt · Anzeigeprofil wird geprüft':'Verbindung wird vorbereitet'):confirmedSensorForUi()?(st.port?.transport==='ble'?'Sensor verbunden · Bluetooth':'Sensor verbunden'):st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?activeTransportLabel()+'-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':activeTransportLabel()+' verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(preparing?'':confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?activeTransportLabel()+' / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
+   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':sensorSearchDraining()?'Programmer verbunden · Abbruch läuft':sensorSearchStopped()?'Programmer verbunden · Sensorsuche beendet':preparing?(postConnectProfileBusy?'Sensor erkannt · Anzeigeprofil wird geprüft':'Verbindung wird vorbereitet'):confirmedSensorForUi()?(st.port?.transport==='ble'?'Sensor verbunden · Bluetooth':'Sensor verbunden'):st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?activeTransportLabel()+'-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':activeTransportLabel()+' verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(preparing?'':confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=st.firmware?st.firmware.slice(0,19):'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?activeTransportLabel()+' / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
  $('connectionBaudOptions').hidden=!$('expertMode').checked;
  $('iface').querySelector('option[value=spi]').disabled=st.adapterKind==='bridge';
  $('plcBaud').closest('label').hidden=st.iface!=='plc';
@@ -2714,7 +2718,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;return serialize(async()=>{if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});let writer;try{writer=st.port.writable.getWriter();logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer?.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
+ async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;const searchCommand=sensorSearchActive()&&st.programmerConfirmed&&!st.chip;return serialize(async()=>{if(searchCommand)checkSensorSearchStop();if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={sensorStartCancelable:st.port?.transport!=='ble'&&/^(?:PLC START|PLC RECOVER START)$/.test(text)&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_CANCEL_V1')===true,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});let writer;try{writer=st.port.writable.getWriter();logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer?.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -2729,6 +2733,7 @@ if(typeof document!=='undefined') (function UI(){
    commands.push(...[[0xAC,0x2B42],[0x0E,0x5CFD]].map(([a,w])=>P.plcHostCommand(P.plcWrite(a,w,cookieAddress),st.plcHostFormat)));
   }
   return serialize(async()=>{
+   if(sensorSearchActive())checkSensorSearchStop();
    if(st.closing||!st.port?.writable||st.adapterKind!=='ssp3'||st.iface!=='plc')
     throw Error('SSP3 PLC-Start benötigt einen verbundenen SSP3 im One-Wire-Modus.');
    if(st.responseWait)throw Error('Interner SSP3-Befehlskonflikt');
@@ -2811,6 +2816,7 @@ if(typeof document!=='undefined') (function UI(){
    }
    st.adapterNoReply=false;
   }catch(error){
+   if(sensorSearchStopped())throw error;
    st.adapterNoReply=true;st.chip=false;stopLive();
    logging('SSP3-Handshake fehlgeschlagen: '+String(error.message||error));
    renderStatus();
@@ -3020,6 +3026,7 @@ if(typeof document!=='undefined') (function UI(){
    let reply;
    try{reply=await exchange(command,10000);}
    catch(e){attempt.error=e.message;attempt.report=ELMOS_BRIDGE_V2.i2cStartReport(e.adapterReply||'');throw e;}
+   checkSensorSearchStop();
    attempt.report=legacy?ELMOS_BRIDGE_V2.legacyI2cStartReport(reply):ELMOS_BRIDGE_V2.i2cStartReport(reply);
    logging('I²C-Startnachweis '+command+': '+JSON.stringify(attempt.report));
    if(directI2c&&!attempt.report.direct){
@@ -4216,6 +4223,7 @@ if(typeof document!=='undefined') (function UI(){
      await connectBridgeChip({directI2c:newCalibrationStart==='bridge-v2-i2c-power'});
     }else await detect();
    }
+   checkSensorSearchStop();
    if(st.readOnlySensor){
     if(!st.ramRecoveryAttempted){showReadOnlySensor();await startRamMeasurementOperation();}
     return;
@@ -4227,6 +4235,7 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){
    st.chip=false;st.sensorLost=!st.adapterNoReply;stopLive();
    logging('Sensor-Neuinitialisierung fehlgeschlagen: '+String(e.message||e));
+   if(sensorSearchStopped()){show('connMsg','Sensorsuche beendet. Programmer bleibt verbunden.','warn');return;}
    show('connMsg',st.adapterNoReply?
     'SSP3 meldet keine Antwort auf .VERSION. Dies betrifft bereits den USB-Programmieradapter. Bitte «SSP3-Port neu öffnen» wählen; bei erneutem Fehlschlag FTDI/COM-Port prüfen.':
     'Sensor-Kommunikation fehlgeschlagen. Sensor und Verkabelung prüfen und «Sensor neu initialisieren» erneut wählen. Technische Details im USB-Protokoll.','warn');
@@ -4396,11 +4405,14 @@ if(typeof document!=='undefined') (function UI(){
    if(!demoEnabled){const transport=port.transport==='ble'?'ble':'usb';lsSet(transportPreferenceKey,transport);if(transport==='ble')lsSet(bleRememberKey,port.device.id);else lsSet(bleRememberKey,'');}
    if(!demoEnabled){lsSet('elmos-adapter-type-v1',st.adapterKind);logging('Programmer bestätigt: '+(st.bridgeBoard||'ELMOS SSP3')+' · '+st.iface);}
    progress?.update('Adapter-Firmware erkannt · Schnittstelle wird vorbereitet');
+   renderStatus();
    await selectChipInterface();
    progress?.update('Schnittstelle bereit · Sensorerkennung läuft');
    try{
+    checkSensorSearchStop();
     if(st.adapterKind==='bridge'&&!demoEnabled){
      await connectBridgeChip();
+     checkSensorSearchStop();
      progress?.update(st.chip?'Chip und UID bestätigt · Abschlussprüfung':'Adapter bereit · Chip noch nicht erkannt');
      return;
     }
@@ -4428,6 +4440,7 @@ if(typeof document!=='undefined') (function UI(){
    }catch(e){
     if(st.closing||st.port!==port)return;
     st.chip=false;
+    if(sensorSearchStopped()){show('connMsg','Sensorsuche beendet. Programmer bleibt verbunden.','warn');renderStatus();return;}
     logging('Chiptest: '+e.message);
     if(st.adapterKind==='ssp3'&&st.iface==='plc'){
      logging('SSP3 und IF_CFG bereit, Chipzugriff fehlgeschlagen. USB bleibt offen. Startfenster-Test manuell aktivierbar.');
@@ -7854,7 +7867,7 @@ if(typeof document!=='undefined') (function UI(){
     Array.from($('baud').options).some(option=>option.value===confirmedSsp3Baud))
   $('baud').value=confirmedSsp3Baud;
  $('startRamMeasurement').addEventListener('click',()=>startRamMeasurement());
- $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>{setPreferredTransport('usb');return auto()});$('disconnect').addEventListener('click',()=>{cancelBleRetry();lsSet(bleRememberKey,'');autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>{if(sensorSearchStopped()){sensorSearchStopSession=null;autoReconnectSuppressed=false;}return reinitializeGuidedConnection().catch(e=>show('connMsg',e.message,'warn'));});
+ $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>{setPreferredTransport('usb');return auto()});$('disconnect').addEventListener('click',()=>{cancelBleRetry();lsSet(bleRememberKey,'');autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>{if(sensorSearchDraining())return;if(sensorSearchStopped()){sensorSearchStopSession=null;autoReconnectSuppressed=false;}return reinitializeGuidedConnection().catch(e=>show('connMsg',e.message,'warn'));});
  $('sensorReconnectExport').addEventListener('click',()=>$('plcStartupLogExport').click());
  for(const [id,step] of [['brSupplyDown',-1],['brSupplyUp',1]]){
   $(id).addEventListener('click',()=>{
