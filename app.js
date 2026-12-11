@@ -9989,13 +9989,20 @@ function createR5RecordVerifier(){
   const wasLive=!loggerOwner&&st.live&&!st.manualLivePause;
   if(!loggerOwner){st.calTask=true;stopLive()}
   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-  const samples=[],errors=[];
+  const samples=[],errors=[];let registerSnapshot=null;
   const ref=effectiveMeasurementReference(),refSignature=JSON.stringify(ref);
   const readOptional=async(address)=>{
    try{return P.sign16(await readReg(address))}
    catch(e){errors.push({at:new Date().toISOString(),register:'0x'+h(address),message:e.message});return null}
   };
   try{
+   if(options.captureRegisters===true){
+     const addresses=[...new Set([...LOCKED,0x0E,0x14,0x16,0x18,0x1A,0x1C,0x1E,...CAL_REGS])],words={};
+     const snapshotErrors=[];
+     try{const values=await readRegisterList(addresses,readReg,true);addresses.forEach((a,i)=>{if(Number.isInteger(values[i]))words['0x'+h(a)]=values[i]})}
+     catch(e){snapshotErrors.push(String(e.message||e))}
+     registerSnapshot={at:new Date().toISOString(),uid:st.uid?.hex||null,words,complete:addresses.every(a=>Number.isInteger(words['0x'+h(a)])),errors:snapshotErrors};
+    }
    for(let i=0;i<count;i++){
     if(homeNavigationAbortRequested){const error=Error('Messung für die Rückkehr zur Hauptseite abgebrochen.');error.rawSamples=samples.slice();throw error}
     // Every actual sample is retained; no averaging before archiving.
@@ -10025,7 +10032,7 @@ function createR5RecordVerifier(){
    }
    const measured=measurementValue(dspS,ref);
    return {at:new Date().toISOString(),samples,errors,count,
-    adcS,adcT,adcTC,dspS,dspT,...measured,
+    adcS,adcT,adcTC,dspS,dspT,...measured,registerSnapshot,
     dspReference:ref,
     pressureConversion:ref.source==='ram'?'Aktuelle RAM-Zuordnung (DSP-Verifikation separat beachten)':
      ref.source==='profile'?'Gespeichertes, bestätigtes Sensorprofil':
