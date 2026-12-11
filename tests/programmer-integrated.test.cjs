@@ -210,10 +210,10 @@ test('v0.28 rollback installer has all published files and matching SHA256',()=>
 
 test('SSC Recovery dialog pauses Auto-Connect before acquiring the serial lease',()=>{
  const app=read('app.js'),start=app.indexOf(' function mayAutoReconnect(){'),end=app.indexOf(' function autoReconnectBlocked(){',start);
- const evaluate=new Function('open','enabled','leased','busy','journal','manual',`
+ const evaluate=new Function('open','enabled','leased','busy','journal','manual','stopped',`
  const $=id=>({open:id==='sscRecoveryDialog'&&open});const st={port:{},programmerConfirmed:true};
  const manualSensorReinitPending=!!manual,stabilityReconnectHold=false,programmerBusy=busy,programmerViewOpen=false,recoveryNeedsRefresh=false,uiReady=true,autoReconnectEnabled=enabled,autoReconnectSuppressed=false,demoEnabled=false;
- const plcNoEdgeHoldActive=()=>false,hasUnresolvedNvmJournal=()=>!!journal,recoveryBlocked=()=>leased,programmerAwaitingFirmware=()=>false,webSerialAvailable=()=>true,preferredTransport=()=> 'usb';
+ const sensorSearchStopped=()=>!!stopped,plcNoEdgeHoldActive=()=>false,hasUnresolvedNvmJournal=()=>!!journal,recoveryBlocked=()=>leased,programmerAwaitingFirmware=()=>false,webSerialAvailable=()=>true,preferredTransport=()=> 'usb';
  ${app.slice(start,end)};return mayAutoReconnect();`);
  assert.equal(evaluate(false,true,false,false),true);
  assert.equal(evaluate(true,true,false,false),false);
@@ -222,6 +222,7 @@ test('SSC Recovery dialog pauses Auto-Connect before acquiring the serial lease'
  assert.equal(evaluate(false,true,false,true),false);
  assert.equal(evaluate(false,true,false,false,true),false);
  assert.equal(evaluate(false,true,false,false,false,true),false);
+ assert.equal(evaluate(false,true,false,false,false,false,true),false);
  const dialog=app.slice(app.indexOf(' function openSscRecovery(){'),app.indexOf(' window.ELMOS_SSC_RECOVERY='));
  assert.match(dialog,/showModal\(\);[\s\S]*cancelAutoReconnect\(\);renderStatus\(\)/);
  assert.match(dialog,/dialog\.close\(\);[\s\S]*scheduleAutoReconnect\(\)/);
