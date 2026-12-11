@@ -47,3 +47,23 @@ test('AFE-only checkpoint permits first measurement; actual saved points require
   assert.match(src,/retireCalibrationRecovery\(id,'nvm-verified'\)/);
  }
 });
+
+
+test('both guided runtimes expose the session-bound NVM proof required by output-only entry',()=>{
+ const guided=fs.readFileSync('guided.js','utf8');
+ assert.match(guided,/await window\.ELMOS_GUIDED_API\.prepareStandaloneOutput\(\)/);
+ assert.match(guided,/!current\.currentNvmBackup\)throw Error/);
+ assert.match(guided,/if\(task==='output'\)\{goto\(7\);return\}/);
+ for(const file of ['app.js','beta-runtime/app.js']){
+  const src=fs.readFileSync(file,'utf8');
+  const api=src.slice(src.indexOf('window.ELMOS_GUIDED_API=Object.freeze({'));
+  const state=api.slice(api.indexOf('state:()=>({'),api.indexOf('navigate:n=>step(n)'));
+  const proof=state.match(/currentNvmBackup:\s*([^,]+),/);
+  assert.ok(proof,file);
+  assert.equal(proof[1],'hasCurrentNvmBackup()');
+  for(const verified of [true,false]){
+   assert.equal(vm.runInNewContext(proof[1],{hasCurrentNvmBackup:()=>verified}),verified,file);
+  }
+  assert.match(api,/prepareStandaloneOutput:async\(\)=>\{[^]*?if\(!await nvmScan\(\{expertRead:true\}\)\|\|!hasCurrentNvmBackup\(\)\)throw Error/);
+ }
+});
