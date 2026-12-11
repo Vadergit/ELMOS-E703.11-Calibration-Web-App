@@ -666,11 +666,13 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedWorkspace .gw-task-group-icon{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:var(--task-icon);color:var(--task-accent);font-size:17px;font-weight:700}
 #guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #guidedWorkspace .gw-task-diagnostics .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-width:0;min-height:76px;border-color:var(--task-border);background:var(--task-card);padding:10px 12px;gap:4px 10px;display:grid;grid-template-columns:30px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:start}
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-width:0;min-height:72px;border-color:var(--task-border);background:var(--task-card);padding:9px 12px;gap:3px 10px;display:grid;grid-template-columns:30px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:start}
 #guidedWorkspace .gw-task-group .gw-choice>.gw-choice-icon{grid-column:1;grid-row:1 / span 2;align-self:center;width:30px;height:30px;font-size:16px}
 #guidedWorkspace .gw-task-group .gw-choice>strong,#guidedWorkspace .gw-task-group .gw-choice>small{grid-column:2;min-width:0;line-height:1.35;text-align:left;white-space:normal}
-/* Beta entries may add a tag or have no icon; keep them in a normal compact flow. */
-#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice.automation-marked,#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice:not(:has(>.gw-choice-icon)){display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+/* Home cards use the same two-row layout whether manual or experimental. */
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice.automation-marked{border-inline-start-width:1.5px;border-color:var(--task-border);background:var(--task-card)}
+#guidedWorkspace .gw-task-group .gw-choice>strong>.automation-tag{display:inline-block;vertical-align:1px;margin-inline-start:6px;padding:1px 5px;border:1px solid var(--task-border);border-radius:4px;background:var(--task-icon);color:var(--task-accent);font-size:9px;font-weight:700;line-height:1.25;letter-spacing:.035em;white-space:nowrap}
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice:not(:has(>.gw-choice-icon)){display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
 #guidedWorkspace .gw-task-group .gw-choice strong{color:var(--task-ink);font-size:14px}
 #guidedWorkspace .gw-task-group .gw-task-grid .gw-choice small{color:var(--muted);font-size:12px;line-height:1.4}
 #guidedWorkspace .gw-task-group .gw-choice .gw-choice-icon{color:var(--task-accent);background:var(--task-icon)}

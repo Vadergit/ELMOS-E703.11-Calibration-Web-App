@@ -66,7 +66,7 @@ function markAutomation(id){
  const el=$(id);if(!el||el.classList.contains('automation-marked'))return;
  el.classList.add('automation-marked');
  const tag=document.createElement('span');tag.className='automation-tag';tag.textContent='AUTOMATISIERT · BETA';
- el.prepend(tag);
+ if(el.classList.contains('gw-choice')&&el.querySelector('strong')){tag.textContent='BETA';el.querySelector('strong').append(' ',tag)}else el.prepend(tag);
 }
 
 function mount(){
@@ -83,7 +83,7 @@ function mount(){
 `;document.head.append(style);
  function homeCard(id,mode,anchor){
   if(!anchor||$(id)||!window.ELMOS_BETA.taskAvailable(mode))return;
-  const b=document.createElement('button');b.type='button';b.id=id;b.className='gw-choice';b.innerHTML='<span class="gw-choice-icon">'+(mode==='logging'?'◷':'↕')+'</span><strong>'+(mode==='logging'?'Automatisches Test / Logging':'Automatische Nachmessung')+'</strong><small>Druck · Temperatur · kombiniert</small>';b.onclick=()=>launch(mode);anchor.after(b)
+  const b=document.createElement('button');b.type='button';b.id=id;b.className='gw-choice';b.innerHTML='<span class="gw-choice-icon" aria-hidden="true">'+(mode==='logging'?'◷':'↕')+'</span><strong>'+(mode==='logging'?'Automatisches Test / Logging':'Automatische Nachmessung')+'</strong><small></small>';b.querySelector('small').textContent=[['pressure','Druck'],['temperature','Temperatur'],['combined','Druck + Temperatur']].filter(([axis])=>window.ELMOS_BETA.task(mode,axis)).map(([,label])=>label).join(' · ')+' automatisch';b.onclick=()=>launch(mode);if(anchor.closest('.gw-task-group'))anchor.parentElement.append(b);else anchor.after(b)
  }
  function entry(id,mode,anchor){
   if(!anchor||$(id)||!window.ELMOS_BETA.taskAvailable(mode))return;
