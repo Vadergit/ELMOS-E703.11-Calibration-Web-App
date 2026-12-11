@@ -1,5 +1,9 @@
 ## v0.7.501 – 2026-12-11
 
+## v0.7.503 – 11.12.2026
+
+- ESP32-C3 v0.42.11 (unverändertes Smart Recovery RC2-Paket) nach positivem Anwender-Praxistest als empfohlene Standardauswahl in beiden Installern. v0.42 und ältere Versionen bleiben Rückfalloptionen. Updatehinweis nach SHA-256-Paketprüfung; kein automatisches Flashen. Vollständige BLE- und NVM-Regressionsabnahme noch offen.
+
 ## v0.7.502 – 11.12.2026
 
 - Sensorsuche: Abbrechen ausschliesslich in der sichtbaren, laufenden Suchanzeige; kein Abbruchbutton im allgemeinen Verbindungsbanner. Standard- und Beta-Runtime angepasst. Firmware unverändert.

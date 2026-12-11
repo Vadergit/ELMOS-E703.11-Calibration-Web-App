@@ -265,11 +265,12 @@ test('post-calibration restart selects a requested rate and binds the R5 proof t
  }
 });
 
-test('ESP32 v0.42 is preferred only after verified package availability, with v0.41 and older fallbacks',()=>{
+test('ESP32 v0.42.11 is preferred only after verified package availability, with v0.42 and older fallbacks',()=>{
  const js=read('programmer-integrated.js'),html=read('firmware-update.html');
  for(const source of [js,html]){
-  assert.ok(source.includes("const standard=stableReady?'0.42':ble41Ready?'0.41':ble36Ready?'0.36':oneWireReady?'0.31':ready?'0.29':'0.28'"));
+  assert.ok(source.includes("const standard=smart2Ready?'0.42.11':stableReady?'0.42':ble41Ready?'0.41':ble36Ready?'0.36':oneWireReady?'0.31':ready?'0.29':'0.28'"));
  }
+ assert.match(js,/smart2Check=espReleaseAvailable\('0\.42\.11'\)/);
  assert.match(js,/stableCheck=espReleaseAvailable\('0\.42'\)/);
  assert.match(js,/manifest\.release_channel!=='stable'/);
  assert.match(html,/manifest\.release_channel!=='stable'/);
