@@ -8,3 +8,31 @@ test('host and iframe accept CRC records for both modes',()=>{for(const s of [ap
 test('cancel suppresses retries and preserves USB',()=>{assert.match(app,/function requestSensorSearchStop\(\)/);assert.match(app,/!hasUnresolvedNvmJournal\(\)&&!stabilityReconnectHold&&!sensorSearchStopped\(\)/);assert.match(app,/if\(lease.cancelSent\)\{sensorSearchStopSession=/);assert.match(app,/st.readerAlive&&!sensorSearchStopped\(\)/);assert.match(page,/cancelSearch\('Suche manuell abgebrochen'\)/);assert.match(fw,/!smartMode\|\|!cancelCheck\(\)/);});
 
 test('RC supports cooperative USB start cancellation; legacy never receives raw cancel',()=>{const ino=read('firmware/esp32c3_smart_recovery_v04211/esp32c3_smart_recovery_v04211.ino');assert.match(ino,/PLC_START_CANCEL_V1/);assert.match(ino,/Serial\.peek\(\)=='!'/);assert.match(ino,/PLC_START_CANCELLED/);assert.match(app,/sensorStartCancelable:.*PLC_START_CANCEL_V1/);assert.match(app,/st\.responseWait!==t/);assert.match(read('beta-runtime/app.js'),/function requestSensorSearchStop\(\)/);});
+
+
+test('cancel closes only search progress, keeps the port and waits for the active command',async()=>{
+ for(const path of ['app.js','beta-runtime/app.js']){
+  const src=read(path),begin=src.indexOf(' let sensorSearchStopSession=null;'),end=src.indexOf(' function renderSensorReconnect(){',begin);
+  assert.ok(begin>=0&&end>begin);
+  const run=new Function('capability',`
+   const st={port:{transport:'usb',writable:{locked:false,getWriter(){return {write:async bytes=>sent.push(...bytes),releaseLock(){}}}}},programmerConfirmed:true,sessionIndex:7,responseWait:{sensorStartCancelable:capability}};
+   const port=st.port,sent=[],messages=[],runningOperations=[{sensorSearch:true},{sensorSearch:false}];
+   let usbConnectBusy=true,autoReconnectBusy=false,manualSensorReinitPending=false,stabilityReconnectHold=false,autoReconnectSuppressed=false,manualSensorReinitFailedSession=null;
+   let cancelled=0,rendered=0;
+   const autoReconnectEnabled=true,demoEnabled=false,hasUnresolvedNvmJournal=()=>false,recoveryBlocked=()=>false,sleep=async()=>{},logging=()=>{};
+   const cancelAutoReconnect=()=>cancelled++,cancelBleRetry=()=>cancelled++,show=(id,msg)=>messages.push(msg),renderStatus=()=>rendered++,renderOperationProgress=()=>rendered++;
+   ${src.slice(begin,end)}
+   return (async()=>{requestSensorSearchStop();await Promise.resolve();await Promise.resolve();const draining=sensorSearchDraining();usbConnectBusy=false;let blocked=false;try{checkSensorSearchStop()}catch(e){blocked=true}
+   return {sent,draining,stopped:sensorSearchStopped(),finished:!sensorSearchDraining(),blocked,kept:st.port===port,searchCancelled:!!runningOperations[0].cancelled,otherCancelled:!!runningOperations[1].cancelled,cancelled,rendered,canRestart:sensorSearchCancellable(),suppressed:autoReconnectSuppressed}})()
+  `);
+  for(const capability of [false,true]){
+   const r=await run(capability);
+   assert.deepEqual(r.sent,capability?[33]:[]);
+   for(const key of ['draining','stopped','finished','blocked','kept','searchCancelled','suppressed'])assert.equal(r[key],true,path+': '+key);
+   assert.equal(r.otherCancelled,false);assert.equal(r.canRestart,false);assert.equal(r.cancelled,2);assert.equal(r.rendered,2);
+  }
+  assert.match(src,/visibleOperations=runningOperations\.filter\(item=>!item\.cancelled\)/);
+  assert.match(src,/if\(searchCommand\)checkSensorSearchStop\(\)/);
+ }
+ assert.match(read('index.html'),/id="operationProgressActions"/);
+});
