@@ -183,13 +183,14 @@ if(typeof document!=='undefined') (function UI(){
  let autoReconnectEnabled=lsGet(autoReconnectKey)==='1';
  let autoReconnectTimer=null,autoReconnectBusy=false,autoReconnectSuppressed=false;
  let autoReconnectPromise=null;
+ let programmerBusy=false,programmerViewOpen=false;
  const bleRememberKey='elmos-ble-last-device-v1';
  const transportPreferenceKey='elmos-connection-transport-v1';
  function preferredTransport(){const value=lsGet(transportPreferenceKey);return value==='ble'||value==='usb'?value:lsGet(bleRememberKey)?'ble':'usb';}
  function setPreferredTransport(value){if(value!=='usb'&&value!=='ble')return;lsSet(transportPreferenceKey,value);if(value==='usb')cancelBleRetry();else cancelAutoReconnect();}
  let bleRetryTimer=null,bleRetryGeneration=0,bleRetryPort=null,bleRetryBusy=false;
  function cancelBleRetry(){clearTimeout(bleRetryTimer);bleRetryTimer=null;bleRetryGeneration++;bleRetryPort=null;}
- function bleRetrySafe(){return preferredTransport()==='ble'&&uiReady&&autoReconnectEnabled&&!demoEnabled&&!window.ELMOS_ARCHIVE?.active&&!$('sscRecoveryDialog')?.open&&!$('plcStabilityDialog')?.open;}
+ function bleRetrySafe(){return !programmerBusy&&!programmerViewOpen&&preferredTransport()==='ble'&&uiReady&&autoReconnectEnabled&&!demoEnabled&&!window.ELMOS_ARCHIVE?.active&&!$('sscRecoveryDialog')?.open&&!$('plcStabilityDialog')?.open;}
  function scheduleBleRetry(port=null){
   cancelBleRetry();bleRetryPort=port;const generation=bleRetryGeneration;let tries=0;
   const run=async()=>{
@@ -245,10 +246,10 @@ if(typeof document!=='undefined') (function UI(){
   // BLE reconnects an already confirmed adapter's sensor, never a USB port.
   const ble=preferredTransport()==='ble'||st.port?.transport==='ble';
   const transportReady=ble?!!(st.port?.transport==='ble'&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply):webSerialAvailable();
-  return (!st.port||st.programmerConfirmed)&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
+  return !programmerBusy&&!programmerViewOpen&&(!st.port||st.programmerConfirmed)&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
-  return !!window.ELMOS_AUTO_RUN?.isBusy?.()||!!window.ELMOS_BETA?.otherBusy?.('sensor')||!!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
+  return programmerBusy||programmerViewOpen||!!window.ELMOS_AUTO_RUN?.isBusy?.()||!!window.ELMOS_BETA?.otherBusy?.('sensor')||!!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
    st.powerCycleRunning||st.diagRunning||st.writing||st.nvmWorking||
    st.nvmAttempting||st.calTask||st.afeWriteActive||st.ramMeasurementStarting||
    st.bridgeReadBusy||usbConnectBusy||window.ELMOS_TEST_LOGGER?.isBusy();
@@ -4251,7 +4252,8 @@ if(typeof document!=='undefined') (function UI(){
   finally{postConnectProfileBusy=false;logging('Optionale NVM-Anzeigeprüfung: Ablauf beendet; Kommunikationsstatus wird geprüft.');renderStatus()}
  }
  let usbConnectBusy=false;
- async function connect(port,{background=false}={}){
+ async function connect(port,{background=false,firmwareHandoff=false}={}){
+  if((programmerBusy||programmerViewOpen)&&!firmwareHandoff)throw Error('Firmware-Installer verwaltet den Sensor-COM-Port.');
   if(window.ELMOS_AUTO_CAL?.isPressurePort(port))throw Error('Dieser USB-Port ist dem Druckregler zugeordnet. Sensoradapter separat auswählen.');
   if(usbConnectBusy)throw Error('USB-Verbindungsaufbau läuft bereits.');
   if(!uiReady)throw Error('Softwareinitialisierung nicht abgeschlossen. Seite vollständig neu laden.');
@@ -4473,6 +4475,107 @@ if(typeof document!=='undefined') (function UI(){
    renderStatus();
   }
  }
+ function programmerOperationBlocked(){
+  return !!(shouldConfirmPageLeave(st)||newCalibrationBlocker()||newCalibrationBusy||autoRunLease||guidedConnectionRecovery||autoReconnectBusy||bleRetryBusy||owLabBusy||window.ELMOS_ONEWIRE_LAB_ACTIVE||window.ELMOS_BETA?.otherBusy?.('programmer')||window.ELMOS_GUIDED?.hasPendingOperation?.()||window.ELMOS_ARCHIVE?.active||['sscRecoveryDialog','plcStabilityDialog','plcSignalLoggerDialog','smartTroubleshooterDialog'].some(id=>$(id)?.open));
+ }
+ // Firmware installation needs a closed physical port (bootloader changes baud
+ // and may re-enumerate USB). The main page retains the exact granted object.
+ // No sensor NVM operation is part of this installer.
+ function programmerUsbFamily(port){
+  const {usbVendorId:vid,usbProductId:pid}=port?.getInfo?.()||{};
+  if(vid===0x303a&&pid===0x1001)return 'esp';
+  if(([0x2341,0x2a03].includes(vid)&&[0x8036,0x0036].includes(pid))||
+     (vid===0x1b4f&&[0x9203,0x9204,0x9205,0x9206].includes(pid)))return 'pro';
+  return null;
+ }
+ function programmerPortFamily(port){
+  if(port?.transport==='ble')return null;
+  if(port===st.port&&st.adapterKind==='bridge'&&st.bridgeBoard==='ESP32-C3 SuperMini')return 'esp';
+  if(port===st.port&&st.adapterKind==='bridge'&&st.bridgeBoard==='Arduino Pro Micro')return 'pro';
+  return programmerUsbFamily(port);
+ }
+ function programmerAwaitingFirmware(){
+  return !!(st.port&&!st.bridgeBoard&&st.adapterNoReply&&programmerUsbFamily(st.port));
+ }
+ function programmerEligibility(board){
+  if(st.port?.transport==='ble')return 'Firmware-Update benötigt USB. Bluetooth zuerst trennen.';
+  if(demoEnabled||!webSerialAvailable()||!uiReady)return 'Programmer benötigt Chrome/Edge, HTTPS und eine initialisierte Hardware-App.';
+  if(programmerBusy||programmerOperationBlocked())
+   return 'Zuerst laufende Vorgänge und ungesicherte Abgleichdaten abschliessen bzw. einen neuen Sensor starten.';
+  if(!['esp','pro'].includes(board))return 'Unbekannter Programmer.';
+  if(st.port&&programmerPortFamily(st.port)!==board)
+   return 'Der offene USB-Port passt nicht zum gewählten Programmer. Bitte passenden Programmer wählen oder den anderen USB-Port trennen.';
+  return '';
+ }
+ window.ELMOS_PROGRAMMER=Object.freeze({
+  info:()=>({port:st.port,board:st.port?st.bridgeBoard:null,firmware:st.firmware,adapter:st.adapterKind,usbFamily:st.port?programmerPortFamily(st.port):null,awaitingFirmware:programmerAwaitingFirmware()}),
+  eligibility:programmerEligibility,
+  setViewOpen(open){
+   programmerViewOpen=!!open;
+   if(open)cancelAutoReconnect();
+   renderOperationProgress();
+   if(!open&&!programmerBusy&&!st.chip)scheduleAutoReconnect(1200);
+  },
+  async run({board,port,version,install,report}){
+   const reason=programmerEligibility(board);if(reason)throw Error(reason);
+   if(!port||(st.port&&st.port!==port))throw Error('USB-Port stimmt nicht mit der bestehenden Verbindung überein.');
+   if(programmerPortFamily(port)!==board)throw Error('USB-Kennung passt nicht zum gewählten Programmer. Kein Flash-Schreiben.');
+   programmerBusy=true;cancelAutoReconnect();cancelBleRetry();clearTimeout(postConnectProfileTimer);
+   const resumeLive=st.port?!st.manualLivePause:true;
+   let released=false,installed=false;
+   try{
+    if(st.port){
+     report('Live-Abfragen werden pausiert · COM-Port wird freigegeben',{phase:1});
+     stopLive();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;
+     if(st.port!==port||st.responseWait||programmerOperationBlocked())throw Error('USB-Zugriff nicht frei. Kein Firmware-Schreiben gestartet.');
+     if(!await disconnect())throw Error('COM-Port konnte nicht freigegeben werden.');
+    }
+    released=true;
+    report('Programmer-Firmware wird installiert',{phase:2});
+    await install(port);
+    installed=true;
+    report('Firmware geschrieben · warte auf den ursprünglichen USB-Port',{phase:3});
+    // Only use the exact previously granted runtime port. Never guess a
+    // different device from VID/PID when two identical boards are attached.
+    // Wait briefly for USB enumeration; perform at most one handshake.
+    for(let i=0;i<6;i++){
+     await sleep(i===0?1000:500);
+     const ports=await navigator.serial.getPorts();
+     if(!ports.includes(port))continue;
+     if(port.readable||port.writable)continue;
+     $('adapterType').value='bridge';
+     report('Verbindung zum ursprünglichen Programmer wird aufgebaut',{phase:4});
+     try{await connect(port,{background:true,firmwareHandoff:true})}catch(error){logging('Programmer Rückverbindung: '+error.message)}
+     if(st.port===port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply&&st.bridgeBoard===(board==='esp'?'ESP32-C3 SuperMini':'Arduino Pro Micro')){
+      report('USB verbunden · Firmware-Version wird gelesen',{phase:5});
+      let response;
+      try{response=await exchange('.VERSION',2500);}
+      catch(error){
+       logging('Programmer Versionsabfrage nach Neustart: '+error.message);
+       if(st.port===port)await disconnect();
+       break;
+      }
+      const actual=response.match(/\bv(\d+\.\d+(?:\.\d+)?)\b/i)?.[1];
+      if(actual!==version)throw Error('Firmware geschrieben, aber Versionsprüfung fehlgeschlagen: '+(actual||response.trim().slice(0,100)));
+      report('Firmware v'+actual+' bestätigt · USB verbunden'+(st.chip?' · Sensor erkannt':' · Sensor nicht erkannt'),{phase:5,complete:true});
+      return {connected:true,version:actual};
+     }
+     if(st.port===port)await disconnect();
+     break; // No repeated open/close cycle after a failed firmware handshake.
+    }
+    return {connected:false,version};
+   }finally{
+    programmerBusy=false;
+    if(st.port&&st.chip&&resumeLive&&!st.closing)startLive();
+    if(st.port&&!resumeLive)st.manualLivePause=true;
+    // No automatic probing of another device on failure or after flashing.
+    if(released&&!st.port){autoReconnectSuppressed=true;cancelAutoReconnect();}
+    if(!installed&&released)logging('Programmer: Installation nicht bestätigt; kein automatischer Sensorzugriff.');
+    renderStatus();
+   }
+  }
+ });
+
  function serialPortInfo(port){
   if(port?.transport==='ble')return 'Bluetooth LE · '+(port.device?.name||'ESP32');
   let i={};try{i=port?.getInfo?.()||{}}catch(_){}
@@ -4535,6 +4638,7 @@ if(typeof document!=='undefined') (function UI(){
   try{await connect(port)}catch(e){logging('USB öffnen: '+String(e));show('connMsg',serialOpenError(e,port),'error')}
  }
  async function auto(){
+  if(programmerBusy||programmerViewOpen)return;
   cancelBleRetry();if(bleRetryBusy)return;
   if(!uiReady)return;
   if(demoEnabled)return;
@@ -4680,7 +4784,7 @@ if(typeof document!=='undefined') (function UI(){
  }
  let autoRunLease=null;
  function startLive(){
-  if(autoRunLease||window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
+  if(programmerBusy||autoRunLease||window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
   st.live=true;st.consecutiveErrors=0;const generation=++liveLoopGeneration;
   livePacing?.reset();
   logging('Live-Messung gestartet: ADC_S zyklisch, ADC_T/ADC_TC/DSP_S/DSP_T verteilt; kein NVM-Schreiben.');
@@ -7754,7 +7858,7 @@ if(typeof document!=='undefined') (function UI(){
   return hardwareBusy||unsavedCalibration||unsavedProgramPlan;
  }
  window.addEventListener('beforeunload',e=>{
-  if(!shouldConfirmPageLeave(st))return;
+  if(!programmerBusy&&!shouldConfirmPageLeave(st))return;
   e.preventDefault();
   e.returnValue=''; // Edge/Chromium compatibility; the browser controls the dialog text.
  });
@@ -7798,6 +7902,7 @@ if(typeof document!=='undefined') (function UI(){
    scheduleAutoReconnect(1600);
   });
   navigator.serial.addEventListener('connect',async event=>{
+   if(programmerBusy||programmerViewOpen)return;
    if(preferredTransport()==='ble')return;
    if(autoReconnectEnabled&&!autoReconnectSuppressed){
     scheduleAutoReconnect(750);
@@ -8264,6 +8369,7 @@ if(typeof document!=='undefined') (function UI(){
    ?{uid:st.uid.hex,iface:st.iface,adapter:st.adapterKind,reused:true}:null;
  }
  function reinitializeGuidedConnection(){
+  if(programmerBusy||programmerViewOpen)return Promise.reject(Error('Firmware-Installer verwaltet den Sensor-COM-Port.'));
   if(guidedConnectionRecovery)return guidedConnectionRecovery;
   const task=(async()=>{
    if(demoEnabled)throw Error('Demo-Modus: keine echte Sensorverbindung.');
@@ -8284,6 +8390,7 @@ if(typeof document!=='undefined') (function UI(){
   return task;
  }
  async function connectGuided({adapter,iface,choosePort=false,transport=null,scanAll=false}={}){
+  if(programmerBusy||programmerViewOpen)throw Error('Firmware-Installer verwaltet den Sensor-COM-Port.');
   setPreferredTransport(transport==='ble'?'ble':'usb');cancelBleRetry();if(bleRetryBusy)throw Error('Bluetooth-Reconnect läuft. Bitte erneut versuchen.');
   // User-initiated reconnect only. Never reuse old measurements or grant NVM writes.
   if(transport==='ble'){adapter='auto';if(iface==='spi')throw Error('Bluetooth unterstützt nur 1-Wire oder I²C.');if(!window.ELMOS_BLE?.available())throw Error('Bluetooth benötigt Chrome oder Edge mit Web Bluetooth.');}
@@ -8835,7 +8942,7 @@ if(typeof document!=='undefined') (function UI(){
   state:()=>({
    connectionSession:st.sessionIndex,preferredTransport:preferredTransport(),transport:st.port?(st.port.transport==='ble'?'ble':'usb'):null,chip:!!st.chip,diagnosticUid:st.readOnlySensor||null,usbReady:!!(st.port&&st.readerAlive),usbConnected:!!st.port,demo:demoEnabled,mode:st.mode,adapter:st.adapterKind,adapterAuto:st.adapterAuto,programmerConfirmed:st.programmerConfirmed,bridgeBoard:st.bridgeBoard||null,iface:st.iface,uid:st.uid?.hex||null,
    connectionPreparing:!!(usbConnectBusy||postConnectProfileBusy),connectionPhase:postConnectProfileBusy?'Sensor erkannt · Anzeigeprofil wird geprüft':usbConnectBusy?'Verbindung wird vorbereitet':'',
-   connectionBusy:!!(usbConnectBusy||postConnectProfileBusy||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive||st.ramMeasurementStarting),
+   connectionBusy:!!(programmerBusy||usbConnectBusy||postConnectProfileBusy||st.closing||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.writing||st.nvmWorking||st.calTask||st.afeWriteActive||st.ramMeasurementStarting),
    programmerInfo:connectedProgrammerInfo(),connectionMessage:$('connMsg')?.textContent||'',activeArchive:!!window.ELMOS_ARCHIVE?.active,
    // Read-only summary for the guided completion cards; measurements remain owned by the classic workflow.
    points:st.calpoints.map(x=>({kind:x.kind,slot:x.slot,at:x.at,pressure:x.pressure,temperature:x.temperature,
