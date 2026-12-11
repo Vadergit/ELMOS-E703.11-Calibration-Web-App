@@ -1,10 +1,10 @@
 'use strict';
 (function(){
- const key='elmos.beta.flags.v1',fallbackKey='elmos.beta.startup-failed.v1';
+ const key='elmos.beta.flags.v1',fallbackKey='elmos.beta.startup-failed.v1',detailKey='elmos.beta.startup-error.v1',loadRevision='0.7.470-r1';
  const labels={autoCalibration:'Automatischer Sensorabgleich',pressureVerify:'Automatisierte Druck-Nachmessung',pressureLog:'Automatisiertes Druck-Test / Logging',climateCal:'Temperatur- / kombinierter Abgleich',climateVerify:'Temperatur- / kombinierte Nachmessung',climateLog:'Temperatur- / kombiniertes Logging',dpi:'DPI 520',pace:'PACE 5000 / 6000',cts:'CTS Klimaschrank'};
  let storage;try{storage=window.localStorage}catch{storage={getItem:()=>null,setItem:()=>{throw Error('Browserspeicher nicht verfügbar')}}}
  const registry=window.ELMOS_FEATURE_FLAGS.createFeatureFlags(Object.fromEntries(Object.keys(labels).map(k=>[k,[]])),storage,key);
- let failed=false;try{failed=sessionStorage.getItem(fallbackKey)==='1'}catch{}
+ let failed=false, failureDetail='', reloading=false;try{failed=sessionStorage.getItem(fallbackKey)==='1';failureDetail=sessionStorage.getItem(detailKey)||''}catch{}
  const raw=id=>!failed&&registry.enabled(id);
  const pressure=raw('dpi')||raw('pace');
  const on=id=>raw(id)&&(['autoCalibration','pressureVerify','pressureLog'].includes(id)?pressure:['climateCal','climateVerify','climateLog'].includes(id)?raw('cts'):true);
@@ -17,9 +17,9 @@
  const active=hardware;
  const device=id=>(id==='dpi'||id==='pace')&&raw(id);
  const otherBusy=owner=>!!((owner!=='cal'&&window.ELMOS_AUTO_RUN?.isBusy?.())||(owner!=='test'&&window.ELMOS_AUTO_TEST?.isBusy?.())||(owner!=='climate'&&window.ELMOS_CLIMATE?.isBusy?.())||(owner!=='afe'&&window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())||window.ELMOS_TEST_LOGGER?.isBusy?.());
- function fail(){if(!active)return;try{sessionStorage.setItem(fallbackKey,'1')}catch{return}location.reload()}
+ function fail(src){if(!active||reloading)return;reloading=true;try{sessionStorage.setItem(detailKey,typeof src==='string'?src:'Unbekannte Beta-Datei');sessionStorage.setItem(fallbackKey,'1')}catch{return}location.reload()}
  function filterDevices(select){if(!select)return;for(const o of Array.from(select.options))if(!device(o.value))o.remove()}
- function emit(src,beta=false){document.write('<script src="'+src+'"'+(beta?' onerror="window.ELMOS_BETA.fail()"':'')+'><'+'/script>')}
+ function emit(src,beta=false){if(beta)src+=(src.includes('?')?'&':'?')+'betaLoad='+loadRevision;document.write('<script src="'+src+'"'+(beta?' onerror="window.ELMOS_BETA.fail(this.src)"':'')+'><'+'/script>')}
  function script(stable,beta,enabled=active){emit(enabled?beta:stable,enabled)}
  window.ELMOS_BETA=Object.freeze({on,active,hardware,pressure,pressureTasks,climateTasks,climate,task,taskAvailable,device,otherBusy,filterDevices,emit,script,fail});
  function mount(){
@@ -45,7 +45,7 @@
    apply.hidden=!(changed||retry);
    apply.textContent=retry?'Beta-Start erneut versuchen':'Änderung übernehmen';
    note.hidden=!(changed||retry||saved.master);
-   if(retry){note.textContent='Beta-Start fehlgeschlagen. Deine Auswahl bleibt gespeichert; die Standardversion ist als Rückfall aktiv. Zum erneuten Versuch jetzt neu laden.';return}
+   if(retry){note.textContent='Beta-Start fehlgeschlagen. Deine Auswahl bleibt gespeichert; die Standardversion ist als Rückfall aktiv. Zum erneuten Versuch jetzt neu laden.'+(failureDetail?' Nicht geladene Datei: '+failureDetail:' Noch keine Dateidiagnose vorhanden.');return}
    const missing=saved.master&&(['autoCalibration','pressureVerify','pressureLog'].some(k=>saved.flags[k])&&!saved.flags.dpi&&!saved.flags.pace||['climateCal','climateVerify','climateLog'].some(k=>saved.flags[k])&&!saved.flags.cts);
    note.textContent=(changed?'Auswahl gespeichert. Wirksam nach dem nächsten Neuladen. ':'Auswahl gespeichert. ')+(missing?'Bitte benötigte Geräteanbindung auswählen. ':'')+(connected()?'Vor dem Neuladen Sensor trennen. ':'')+'Nur beaufsichtigte Prüfstände. Hardwarevalidierung ausstehend.';
   }
@@ -57,7 +57,7 @@
     const verified=JSON.parse(storage.getItem(key)||'null');
     if(JSON.stringify(verified)!==JSON.stringify(next))throw Error('Speicherung nicht bestätigt');
     saved=next;
-    try{sessionStorage.removeItem(fallbackKey)}catch{}
+    try{sessionStorage.removeItem(fallbackKey);sessionStorage.removeItem(detailKey)}catch{}
     list.hidden=!saved.master;updateNote();return true;
    }catch(e){syncSelection();note.hidden=false;note.textContent='Beta-Einstellungen konnten nicht gespeichert werden: '+e.message;return false}
   }
@@ -66,7 +66,7 @@
   apply.onclick=()=>{
    if(apply.hidden)return;
    if(running()||connected()){note.hidden=false;note.textContent='Zuerst laufende Vorgänge abschliessen, Geräte sicher entlasten / stoppen und Sensorverbindung trennen.';return}
-   if(saveSelection()){try{sessionStorage.removeItem(fallbackKey)}catch{}location.reload()}
+   if(saveSelection()){try{sessionStorage.removeItem(fallbackKey);sessionStorage.removeItem(detailKey)}catch{}location.reload()}
   };
   updateNote();
   const anchor=host.querySelector('.settings-resources');host.insertBefore(section,anchor||null);
