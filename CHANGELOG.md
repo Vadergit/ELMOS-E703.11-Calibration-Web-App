@@ -1,3 +1,7 @@
+## v0.7.497 – 2026-12-11
+
+- Isolierte ESP32-C3 v0.42.10 Smart Recovery RC1: bestehender Zugriff zuerst, acht priorisierte RC4-Startprofile, elektrische Diagnose ohne zusätzliche Power-Cycles, danach vollständige R5-Suche. Fähigkeitsbasierte Auswahl und CRC-ACK für v0.42 und RC1, kein automatisches NVM-Schreiben. v0.42 bleibt Standard. Abbruch der Sensorsuche pausiert Folgeversuche und behält USB; laufende Legacy-Kommandos werden sicher abgeschlossen. Hardwarefreigabe offen.
+
 ## v0.7.496 – 2026-12-11
 
 - Main-Hotfix: Ein neuer, geprüfter Ausgangsänderungsplan setzt den Abschlussstatus des vorherigen NVM-Schreibvorgangs zurück. Der Schreibbutton bleibt sichtbar und der Abschluss ist erst nach einem neuen bestätigten Schreibvorgang möglich. Original-NVM, UID-/CRC-Prüfungen und Schreibschutz bleiben unverändert. Regressionstest für wiederholte Ausgangsänderungen ergänzt; Hardwaretest ausstehend.

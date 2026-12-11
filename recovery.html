@@ -58,7 +58,7 @@
   <p>Möchten Sie die Sensorsuche starten?</p>
   <div class="row"><button type="button" id="recoveryCancel" autofocus>Abbrechen</button><button type="button" class="primary" id="recoveryProceed">Suche starten</button></div>
 </dialog>
-<script src="smart-troubleshooter-core.js?v=0.7.470-perf.16"></script>
+<script src="smart-troubleshooter-core.js?v=0.7.497-smart-recovery"></script>
 <script>
 
 'use strict';
@@ -68,6 +68,7 @@ const hostBridge=embedded?window.parent.ELMOS_SSC_RECOVERY:null;
 if(embedded){document.querySelector('header').hidden=true;document.querySelector('main').style.padding='12px 22px';document.querySelector('a[href^="firmware-update"]').target='_blank';}
 const hex=(n,len=4)=>Number(n).toString(16).toUpperCase().padStart(len,'0');
 let port=null,reader=null,phase='idle',lines=[],pending='',uid=null,trial=0,first={},base={},changes=[],plan=null,target=null,success=false,writeSent=false,unsafe=false,confirmedExit=false,firmware=null,started=null,initialCrc=false,successfulTrial=null,waitVersion=null,previous=null,afe=null,ram={},reason='',timer=null;
+let smartRecovery=false,recordMode=false,pacedCapability=false;
 let adapterVersion=null,adapterVersionRaw=null,cancelTimedOut=false,r5Paced=false,lastTrialBegin=0,lastAckTrial=0;
 let lastRxAt=0,lastLineAt=0,phaseAt=0,observedPhase='idle',finishedAt=0,repairWords=0,nvmVerified=false,rxLines=0,rxBytes=0;
 function crc(w,bits=1008,width=16,init=65535,poly=0x8005){let c=init;for(let i=0;i<bits;i++){const b=(w[i>>4]>>(((15-i%16)+16-width)%16))&1;c=((c<<1)^((b!==((c>>(width-1))&1))?poly:0))&((1<<width)-1);}return c;}
@@ -93,7 +94,7 @@ function checkpointKey(id){return KEY+'.sensor.'+id;}
 function setStatus(s,step){$('status').textContent=s;if(step!==undefined)$('progress').value=step;renderActivity();}
 function getEligibility(){if(!embedded||!hostBridge?.eligibility)return {allowed:false,code:'external',message:'SSC Recovery über die Aufgabenauswahl im Kalibrierassistenten öffnen.'};try{return hostBridge.eligibility()}catch(e){return {allowed:false,code:'unknown',message:'Verbindungsstatus nicht verfügbar.'};}}
 let quickRunning=false,quickReport=null;
-function sync(){const eligible=getEligibility();const q=hostBridge?.ramEligibility?.();$('ramStart').disabled=quickRunning||phase!=='idle'||!!port||unsafe||!q?.allowed;$('ramAvailability').textContent=q?.message||'RAM-Schnellrettung im Main öffnen.';const check=phase==='idle'&&!port&&!unsafe;const availability=$('availability');availability.hidden=!check;if(check&&availability.textContent!==eligible.message)availability.textContent=eligible.message;$('start').disabled=quickRunning||!check||!eligible.allowed;$('download').disabled=!lines.length&&!previous&&!unsafe&&!quickReport;$('start').textContent=['connecting','version','search','plan','review','repair','exiting','closing'].includes(phase)?'Recovery läuft …':check&&confirmedExit&&!writeSent&&!success?'Erweiterte R5-Suche wiederholen':'Erweiterte R5-Suche & NVM prüfen';renderActivity();}
+function sync(){const eligible=getEligibility();const q=hostBridge?.ramEligibility?.();$('ramStart').disabled=quickRunning||phase!=='idle'||!!port||unsafe||!q?.allowed;$('ramAvailability').textContent=q?.message||'RAM-Schnellrettung im Main öffnen.';const check=phase==='idle'&&!port&&!unsafe;const availability=$('availability');availability.hidden=!check;if(check&&availability.textContent!==eligible.message)availability.textContent=eligible.message;$('start').disabled=quickRunning||!check||!eligible.allowed;$('download').disabled=!lines.length&&!previous&&!unsafe&&!quickReport;$('start').textContent=['connecting','version','search','plan','review','repair','exiting','closing'].includes(phase)?'Recovery läuft …':check&&confirmedExit&&!writeSent&&!success?(eligible.smartRecovery?'Smart Recovery wiederholen':'Erweiterte R5-Suche wiederholen'):(eligible.smartRecovery?'Smart Recovery starten':'Erweiterte R5-Suche & NVM prüfen');renderActivity();}
 function elapsedText(ms){const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')+' s';}
 function renderActivity(now=Date.now()){
  if(quickRunning){$('activity').dataset.state='running';$('activityTitle').textContent='RAM-Recovery läuft';$('activityDetail').textContent='Bestehender USB-Port · Warmzugriff / normaler R5-Handoff · kein NVM-Schreiben';return;}
@@ -135,7 +136,7 @@ function renderActivity(now=Date.now()){
 }
 function scheduleLog(){if(!timer)timer=setTimeout(()=>{timer=null;const tail=$('tail');const atBottom=tail.scrollHeight-tail.scrollTop-tail.clientHeight<35;tail.textContent=lines.slice(-100).map(v=>v.line).join('\n')||'Noch kein Test gestartet.';if(atBottom)tail.scrollTop=tail.scrollHeight;sync();},120);}
 
-function createR5RecordVerifier(){
+function createR5RecordVerifier(limit=71){
  const records=new Map();let session=null,final=null,conflict=false,rejected=0,repeats=0;
  function crc(s){let c=0xffff;for(let i=0;i<s.length;i++){c^=s.charCodeAt(i)<<8;for(let j=0;j<8;j++)c=((c<<1)^((c&0x8000)?0x1021:0))&0xffff;}return c.toString(16).toUpperCase().padStart(4,'0');}
  function ingest(line){
@@ -144,8 +145,8 @@ function createR5RecordVerifier(){
   if(!m||crc(m[2])!==m[3]){rejected++;return null;}
   const v=m[2].split(',').map(Number),isFinal=m[1]==='FINAL',n=isFinal?0:v[1];
   if(v.length!==(isFinal?7:24)||v.some(x=>!Number.isSafeInteger(x)||x<0||x>0xffffffff)||!v[0]||
-    (!isFinal&&(n<1||n>71||v[7]>2||v[9]>2||v[10]>1||v[12]>2||v[14]>65535||v[15]>1||v[16]>255||v[17]>255||v[18]>1||v[19]>65535||v[23]>3))||
-    (isFinal&&(v[1]>71||v[2]>v[1]||v[6]>3))){rejected++;return null;}
+    (!isFinal&&(n<1||n>limit||v[7]>2||v[9]>2||v[10]>1||v[12]>2||v[14]>65535||v[15]>1||v[16]>255||v[17]>255||v[18]>1||v[19]>65535||v[23]>3))||
+    (isFinal&&(v[1]>limit||v[2]>v[1]||v[6]>3))){rejected++;return null;}
   if(session!==null&&session!==v[0]){rejected++;return null;}
   if(conflict)return null;
   const old=isFinal?final:records.get(n);
@@ -157,8 +158,8 @@ function createR5RecordVerifier(){
  function evidence(terminal=null){
   const outcomes=['NO_VERIFIED_UID','UID_RECOVERED','UID_ONLY','UID_CHANGED'];
   const v=final?.values;
-  const complete=!!(v&&terminal&&!conflict&&v[1]===records.size&&v[2]===records.size&&terminal.trials===v[1]&&terminal.crcValidReads===v[3]&&terminal.crcErrors===v[4]&&terminal.readsWithEdges===v[5]&&terminal.result===outcomes[v[6]]&&(v[6]!==0||v[1]===71));
-  return {session,verifiedProfiles:records.size,finalVerified:!!final,complete,conflict,rejected,repeats,missing:Array.from({length:Math.min(71,terminal?.trials??v?.[1]??71)},(_,i)=>i+1).filter(n=>!records.has(n)),profiles:[...records.values()],final};
+  const complete=!!(v&&terminal&&!conflict&&v[1]===records.size&&v[2]===records.size&&terminal.trials===v[1]&&terminal.crcValidReads===v[3]&&terminal.crcErrors===v[4]&&terminal.readsWithEdges===v[5]&&terminal.result===outcomes[v[6]]&&(v[6]!==0||v[1]===limit));
+  return {session,verifiedProfiles:records.size,finalVerified:!!final,complete,conflict,rejected,repeats,missing:Array.from({length:Math.min(limit,terminal?.trials??v?.[1]??limit)},(_,i)=>i+1).filter(n=>!records.has(n)),profiles:[...records.values()],final};
  }
  return {ingest,evidence,hasAck:cmd=>[...records.values(),...(final?[final]:[])].some(x=>x.ack===cmd),crc};
 }
@@ -177,7 +178,7 @@ function recoverySearchEvidence(entries){
 function electricalEvidence(){return window.SmartTroubleshooter?.parseElectrical(lines.map(x=>x.line).join('\n'))||null;}
 function summary(title,msg,completed=false){
  $('result').hidden=false;$('headline').textContent=title;$('explanation').textContent=msg;$('outputReconfigure').hidden=!(completed||success);
- const evidence=recoverySearchEvidence(lines);const rows=[];if(['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'].includes(adapterVersion)){const verified=recordVerifier.evidence(evidence.terminal);rows.push(['CRC-geprüfte Profile',verified.verifiedProfiles+' / '+(evidence.terminal?.trials??71)],['Protokollintegrität',verified.complete?'Vollständig bestätigt':'Nicht vollständig bestätigt'],['Verworfene / wiederholte Meldungen',verified.rejected+' / '+verified.repeats]);}const electric=electricalEvidence();if(electric?.probes.length)rows.push(['Elektrische Diagnose',electric.message],['TX HIGH / LOW Abweichungen',electric.highMiss+' / '+electric.lowMiss],['Empfangsflanken (Vorprüfung)',String(electric.rxEdges)]);if(uid)rows.push(['Sensor-UID',uid]);if(evidence.terminal)rows.push(['Startversuche (Firmware-Abschluss)',String(evidence.terminal.trials)],['CRC-gültige Antworten',String(evidence.terminal.crcValidReads)],['Leseversuche mit Flanken',String(evidence.terminal.readsWithEdges)]);else if(trial||lastTrialBegin||uid)rows.push(['Letzter beobachteter Startversuch',String(Math.max(trial,lastTrialBegin))]);if(!['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'].includes(adapterVersion)&&r5Paced&&evidence.startedProfiles){rows.push(['Vollständige Profil-Detailmeldungen',evidence.completeDetailProfiles+' / '+evidence.startedProfiles]);if(evidence.missingDetailProfiles.length)rows.push(['Protokollhinweis','Detailmeldungen fehlen oder sind unvollständig: '+evidence.missingDetailProfiles.join(', ')+'. Firmware-Abschluss und Detailprotokoll getrennt bewerten.']);}if(successfulTrial)rows.push(['Erfolgreiche Startsequenz',successfulTrial]);if(initialCrc)rows.push(['Original-NVM','64 Wörter · CRC8/CRC16 bestätigt (Firmware)']);
+ const evidence=recoverySearchEvidence(lines);const rows=[];if(recordMode){const verified=recordVerifier.evidence(evidence.terminal);rows.push(['CRC-geprüfte Profile',verified.verifiedProfiles+' / '+(evidence.terminal?.trials??71)],['Protokollintegrität',verified.complete?'Vollständig bestätigt':'Nicht vollständig bestätigt'],['Verworfene / wiederholte Meldungen',verified.rejected+' / '+verified.repeats]);}const electric=electricalEvidence();if(electric?.probes.length)rows.push(['Elektrische Diagnose',electric.message],['TX HIGH / LOW Abweichungen',electric.highMiss+' / '+electric.lowMiss],['Empfangsflanken (Vorprüfung)',String(electric.rxEdges)]);if(uid)rows.push(['Sensor-UID',uid]);if(evidence.terminal)rows.push(['Startversuche (Firmware-Abschluss)',String(evidence.terminal.trials)],['CRC-gültige Antworten',String(evidence.terminal.crcValidReads)],['Leseversuche mit Flanken',String(evidence.terminal.readsWithEdges)]);else if(trial||lastTrialBegin||uid)rows.push(['Letzter beobachteter Startversuch',String(Math.max(trial,lastTrialBegin))]);if(!recordMode&&r5Paced&&evidence.startedProfiles){rows.push(['Vollständige Profil-Detailmeldungen',evidence.completeDetailProfiles+' / '+evidence.startedProfiles]);if(evidence.missingDetailProfiles.length)rows.push(['Protokollhinweis','Detailmeldungen fehlen oder sind unvollständig: '+evidence.missingDetailProfiles.join(', ')+'. Firmware-Abschluss und Detailprotokoll getrennt bewerten.']);}if(successfulTrial)rows.push(['Erfolgreiche Startsequenz',successfulTrial]);if(initialCrc)rows.push(['Original-NVM','64 Wörter · CRC8/CRC16 bestätigt (Firmware)']);
  if(Object.keys(base).length===64){
  const w=base,win=['4 ms','10 ms','200 ms','aus'][(w[18]>>>12)&3];
  rows.push(['PLC dauerhaft',((w[17]&4)?'Ein':'Aus')+(completed?' → Ein':'')],['Startfenster',win+(completed?' → 200 ms':'')],['Upstream / Register / Downstream',[(w[19]&0x80)?'Ein':'Aus',(w[19]&0x100)?'Ein':'Aus',(w[19]&0x800)?'Ein':'Aus'].join(' / ')+(completed?' → Ein / Ein / Ein':'')]);
@@ -216,13 +217,13 @@ function checkSearchWatchdog(now=Date.now()){
  }
  if(!snapshotVerified()&&now-Math.max(lastLineAt||0,phaseAt)>=30000)void cancelSearch('30 s ohne vollständige Recovery-Protokollzeile');
 }
-function finishWithoutWrite(msg){$('repairReview').hidden=true;reason=msg;phase='exiting';setStatus(msg+' · USB freigeben');summary('Recovery nicht abgeschlossen',msg);issue('RECOVERY EXIT');}
+function finishWithoutWrite(msg,verified=false){$('repairReview').hidden=true;reason=msg;phase='exiting';setStatus(msg+' · USB freigeben');summary(verified?'Sensorzugriff und NVM bestätigt':'Recovery nicht abgeschlossen',msg);issue('RECOVERY EXIT');}
 // A complete snapshot is independently verifiable even if the terminal END
  // line was dropped by USB CDC. Only a read-only REPAIR PLAN can follow.
  let snapshotProofAt=0,cancelRequestedAt=0,cancelReason='';
  function snapshotVerified(){if(!uid||!initialCrc)return false;try{validImage(first);return true}catch(e){return false}}
  function beginReadOnlyPlan(source){
-  if(['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'].includes(adapterVersion)||phase!=='search'||!port||writeSent||unsafe||cancelRequestedAt||!snapshotVerified())return false;
+  if(recordMode||phase!=='search'||!port||writeSent||unsafe||cancelRequestedAt||!snapshotVerified())return false;
   snapshotProofAt=0;phase='plan';base={};changes=[];plan=null;
   lines.push({at:new Date().toISOString(),line:'HOST_PLAN_READ_ONLY '+source});
   setStatus('Original-NVM verifiziert · Kommunikationsregister erneut lesen',2);issue('REPAIR PLAN');return true;
@@ -242,8 +243,9 @@ function finishWithoutWrite(msg){$('repairReview').hidden=true;reason=msg;phase=
  }
  if(phase==='search'){
    if(line.startsWith('RECOVERY_BLOCKED')){error(line);return;}
-  if(line.startsWith('R5_PACED_USB=1 ')&&['0.41.4','0.41.5','0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'].includes(adapterVersion))r5Paced=true;
-  if(['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'].includes(adapterVersion)&&/^R5_(DATA|FINAL)\b/.test(line)){
+  if(smartRecovery&&line.startsWith('PHASE ')){const stages={'PHASE current-access':'Smart Recovery · Zugriff ohne Neustart','PHASE smart-priority':'Smart Recovery · priorisierte Startprofile','PHASE smart-signal-analysis':'Smart Recovery · Signalanalyse','PHASE smart-deep-fallback':'Smart Recovery · erweiterte R5-Suche'};if(stages[line])setStatus(stages[line],1);}
+  if(line.startsWith('R5_PACED_USB=1 ')&&pacedCapability)r5Paced=true;
+  if(recordMode&&/^R5_(DATA|FINAL)\b/.test(line)){
     const item=recordVerifier.ingest(line);
     if(item&&!cancelRequestedAt&&!writeSent&&!unsafe){
       if(item.n){lastTrialBegin=Math.max(lastTrialBegin,item.n);trial=lastTrialBegin;setStatus('Sensor suchen · CRC-geprüftes Profil '+trial,1);}
@@ -253,8 +255,8 @@ function finishWithoutWrite(msg){$('repairReview').hidden=true;reason=msg;phase=
   }
   if((m=line.match(/^R5_TRIAL_BEGIN n=(\d+) /))){lastTrialBegin=+m[1];setStatus('Sensor suchen · Versuch '+lastTrialBegin,1);}
   if((m=line.match(/^TRIAL n=(\d+)\b/))){trial=+m[1];setStatus('Sensor suchen · Versuch '+trial,1);}
-  if((m=line.match(/^R5_NEXT n=(\d+)$/))&&!['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'].includes(adapterVersion)&&r5Paced&&!cancelRequestedAt&&!writeSent&&!unsafe&&+m[1]===lastTrialBegin&&+m[1]>lastAckTrial){lastAckTrial=+m[1];const ackTrial=lastAckTrial;void send('+').then(sent=>{lines.push({at:new Date().toISOString(),line:(sent===false?'HOST_R5_ACK_SKIPPED n=':'HOST_R5_ACK_SENT n=')+ackTrial});scheduleLog();}).catch(e=>{lines.push({at:new Date().toISOString(),line:'HOST_R5_ACK_ERROR n='+ackTrial+' '+e.message});if(phase==='search')void cancelSearch('R5-Schrittbestätigung fehlgeschlagen');});}
-  if((m=line.match(/^RECOVERED UID=([0-9A-F]{12}) /))){uid=m[1];if(uid===hostBridge?.forbiddenUid?.()){finishWithoutWrite('Referenzsensor erkannt. Keine Reparatur freigegeben.');return;}const afeMatch=line.match(/\bafe=([0-9A-F]{4})\b/);if(afeMatch)afe=parseInt(afeMatch[1],16);successfulTrial=trial?'Sensor bestätigt nach protokolliertem Versuch '+trial:'Direkter Zugriff ohne Startversuch';setStatus('Sensor erkannt · Original-NVM lesen',2);}
+  if((m=line.match(/^R5_NEXT n=(\d+)$/))&&!recordMode&&r5Paced&&!cancelRequestedAt&&!writeSent&&!unsafe&&+m[1]===lastTrialBegin&&+m[1]>lastAckTrial){lastAckTrial=+m[1];const ackTrial=lastAckTrial;void send('+').then(sent=>{lines.push({at:new Date().toISOString(),line:(sent===false?'HOST_R5_ACK_SKIPPED n=':'HOST_R5_ACK_SENT n=')+ackTrial});scheduleLog();}).catch(e=>{lines.push({at:new Date().toISOString(),line:'HOST_R5_ACK_ERROR n='+ackTrial+' '+e.message});if(phase==='search')void cancelSearch('R5-Schrittbestätigung fehlgeschlagen');});}
+  if((m=line.match(/^RECOVERED UID=([0-9A-F]{12}) /))){uid=m[1];if(uid===hostBridge?.forbiddenUid?.()){void cancelSearch('Referenzsensor erkannt. Keine Reparatur freigegeben.');return;}const afeMatch=line.match(/\bafe=([0-9A-F]{4})\b/);if(afeMatch)afe=parseInt(afeMatch[1],16);successfulTrial=trial?'Sensor bestätigt nach protokolliertem Versuch '+trial:'Direkter Zugriff ohne Startversuch';setStatus('Sensor erkannt · Original-NVM lesen',2);}
   if((m=line.match(/^NVM index=(\d+) word=([0-9A-F]{4})$/))&&+m[1]<64)first[+m[1]]=parseInt(m[2],16);
   if((m=line.match(/^READ trial=\d+ rate=\d+ addr=[0-9A-F]+ reg=(06|08|0A|1C) result=CRC_OK word=([0-9A-F]{4})/))&&uid)ram[m[1]]=parseInt(m[2],16);
   if(line.startsWith('NVM_RESULT ')){
@@ -262,7 +264,7 @@ function finishWithoutWrite(msg){$('repairReview').hidden=true;reason=msg;phase=
     if(snapshotVerified()){snapshotProofAt=Date.now();setStatus('64 NVM-Wörter und CRC bestätigt · Abschluss der Suche',2);}
    }
   if(line.startsWith('END ')){
-   if(['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'].includes(adapterVersion)){const e=recordVerifier.evidence(recoverySearchEvidence(lines).terminal);finishWithoutWrite((e.complete?'CRC-Profilprotokoll vollständig. ':'CRC-Profilprotokoll unvollständig. ')+line+' · Diagnose-Firmware, keine NVM-Reparatur.');return;}
+   if(recordMode){const e=recordVerifier.evidence(recoverySearchEvidence(lines).terminal);const verified=!cancelRequestedAt&&e.complete&&line.includes('result=UID_RECOVERED')&&snapshotVerified()&&uid!==hostBridge?.forbiddenUid?.();finishWithoutWrite((verified?'Sensorzugriff und NVM lesend bestätigt. ':cancelRequestedAt?cancelReason+' · ':'')+(e.complete?'CRC-Profilprotokoll vollständig. ':'CRC-Profilprotokoll unvollständig. ')+line+' · Kein NVM-Schreiben.',verified);return;}
    if(cancelRequestedAt){finishWithoutWrite(cancelReason+' · Firmware-Suchende bestätigt. Nichts geschrieben.');return;}
    if(/\bresult=(HOST_ACK_TIMEOUT|USB_OUTPUT_FAILED)\b/.test(line)){finishWithoutWrite('Recovery-Transport unterbrochen. '+line+' Nichts geschrieben.');return;}
     if(!uid||!initialCrc||!line.includes('result=UID_RECOVERED')){finishWithoutWrite((!uid?(line.includes('result=UID_ONLY')?'Sensor kurz erkannt; keine stabile Verbindung und kein verifiziertes NVM.':'Keine Sensor-UID empfangen.'):Object.keys(first).length!==64?'Sensor-UID '+uid+' erkannt, aber nur '+Object.keys(first).length+'/64 NVM-Wörter empfangen.':!initialCrc?'Sensor-UID '+uid+' erkannt, 64 NVM-Wörter empfangen, CRC-/UID-Prüfung nicht bestätigt.':'Sensor-UID und NVM empfangen, Firmware-Abschluss nicht bestätigt.')+' Firmware: '+line+' Nichts geschrieben.');return;}
@@ -337,17 +339,17 @@ async function startRecovery(){
  if(port||unsafe||phase!=='idle')return;
  const eligible=getEligibility();if(!eligible.allowed){sync();return;}
  if(!isSecureContext||(!embedded&&!navigator.serial)){setStatus('Chrome oder Edge über HTTPS verwenden.');return;}
- recoverySendQueue=Promise.resolve();recordVerifier=createR5RecordVerifier();snapshotProofAt=0;cancelRequestedAt=0;cancelReason='';cancelTimedOut=false;r5Paced=false;lastTrialBegin=lastAckTrial=0;adapterVersion=null;adapterVersionRaw=null;lastRxAt=lastLineAt=rxLines=rxBytes=repairWords=finishedAt=0;nvmVerified=false;phaseAt=Date.now();observedPhase='connecting';started=null;phase='connecting';sync();lines=[];pending='';uid=null;trial=0;first={};base={};changes=[];plan=null;target=null;success=false;writeSent=false;unsafe=false;confirmedExit=false;initialCrc=false;successfulTrial=null;afe=null;ram={};reason='';firmware=null;started=new Date().toISOString();$('result').hidden=true;$('outputReconfigure').hidden=true;$('progress').value=0;$('tail').textContent='USB-Verbindung wird vorbereitet …';renderActivity();
+ recoverySendQueue=Promise.resolve();recordVerifier=createR5RecordVerifier();snapshotProofAt=0;cancelRequestedAt=0;cancelReason='';cancelTimedOut=false;r5Paced=false;smartRecovery=recordMode=pacedCapability=false;lastTrialBegin=lastAckTrial=0;adapterVersion=null;adapterVersionRaw=null;lastRxAt=lastLineAt=rxLines=rxBytes=repairWords=finishedAt=0;nvmVerified=false;phaseAt=Date.now();observedPhase='connecting';started=null;phase='connecting';sync();lines=[];pending='';uid=null;trial=0;first={};base={};changes=[];plan=null;target=null;success=false;writeSent=false;unsafe=false;confirmedExit=false;initialCrc=false;successfulTrial=null;afe=null;ram={};reason='';firmware=null;started=new Date().toISOString();$('result').hidden=true;$('outputReconfigure').hidden=true;$('progress').value=0;$('tail').textContent='USB-Verbindung wird vorbereitet …';renderActivity();
  try{
   // Ensure storage is available before allowing even the search to begin.
   localStorage.setItem(KEY+'.probe','ok');if(localStorage.getItem(KEY+'.probe')!=='ok')throw Error('Interne Sicherung nicht verfügbar');localStorage.removeItem(KEY+'.probe');
-  const p=embedded?await hostBridge.acquire():await navigator.serial.requestPort();await p.open({baudRate:115200});port=p;adapterVersionRaw=p.context?.adapterVersionRaw||null;adapterVersion=p.context?.adapterVersion||null;phase='version';void readLoop(p);
+  const p=embedded?await hostBridge.acquire():await navigator.serial.requestPort();await p.open({baudRate:115200});port=p;adapterVersionRaw=p.context?.adapterVersionRaw||null;adapterVersion=p.context?.adapterVersion||null;smartRecovery=p.context?.smartRecovery===true;recordMode=p.context?.recordMode===true;pacedCapability=p.context?.paced===true;recordVerifier=createR5RecordVerifier(smartRecovery?79:71);phase='version';void readLoop(p);
   const v=new Promise(resolve=>{waitVersion=resolve;setTimeout(()=>{if(waitVersion===resolve){waitVersion=null;resolve(false);}},5000);});
   await send('VERSION');if(!await v)throw Error('Kombi-Firmware mit R5-Recovery (R5-Protokoll 0.20–0.31, auch in kompatibler v0.41/0.41.3/0.41.4/0.41.5/0.41.6/0.41.9/0.41.10) nicht erkannt. Firmware-Updater verwenden.');
-  phase='search';setStatus('One-Wire-Kommunikation suchen',1);await send('RECOVERY START');
+  phase='search';setStatus(smartRecovery?'Smart Recovery · bestehende Kommunikation prüfen':'One-Wire-Kommunikation suchen',1);await send(smartRecovery?'RECOVERY SMART':'RECOVERY START');
  }catch(e){error(e);if(reader)try{await reader.cancel()}catch{}else{phase='idle';sync();}}
 }
-$('download').onclick=()=>{const data={schema:1,tool:'ELMOS SSC Recovery',started,exported:new Date().toISOString(),firmware,recoveryVersion:firmware,adapterVersion,adapterVersionRaw,appVersion:'0.7.470-perf.16',ramRecovery:quickReport,r5Paced,lastTrialBegin,lastAckTrial,searchEvidence:recoverySearchEvidence(lines),electricalEvidence:electricalEvidence(),recordEvidence:['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'].includes(adapterVersion)?recordVerifier.evidence(recoverySearchEvidence(lines).terminal):null,confirmedExit,cancelRequestedAt,cancelReason,cancelTimedOut,uid,trial,successfulTrial,phase,success,writeSent,unsafe,reason,originalNvm:base,targetNvm:target,initialNvm:first,plan,changes,ram,previousCheckpoint:previous,storedCheckpoints:(()=>{try{return checkpoints()}catch(e){return {error:e.message}}})(),activity:{lastRxAt,lastLineAt,rxLines,rxBytes,phaseAt,repairWords,nvmVerified},rawLines:lines,limitations:['VDD nicht physikalisch gemessen','Rate ist Firmware-Timingparameter','AFE und Kalibrierkoeffizienten werden nicht repariert','Ursache nicht allein anhand eines Registerbefunds bewiesen']};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='ELMOS_SSC_Recovery_'+(uid||previous?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+$('download').onclick=()=>{const data={schema:1,tool:'ELMOS SSC Recovery',started,exported:new Date().toISOString(),firmware,recoveryVersion:firmware,adapterVersion,adapterVersionRaw,appVersion:'0.7.497-smart-recovery',ramRecovery:quickReport,r5Paced,lastTrialBegin,lastAckTrial,searchEvidence:recoverySearchEvidence(lines),electricalEvidence:electricalEvidence(),recordEvidence:recordMode?recordVerifier.evidence(recoverySearchEvidence(lines).terminal):null,confirmedExit,cancelRequestedAt,cancelReason,cancelTimedOut,uid,trial,successfulTrial,phase,success,writeSent,unsafe,reason,originalNvm:base,targetNvm:target,initialNvm:first,plan,changes,ram,previousCheckpoint:previous,storedCheckpoints:(()=>{try{return checkpoints()}catch(e){return {error:e.message}}})(),activity:{lastRxAt,lastLineAt,rxLines,rxBytes,phaseAt,repairWords,nvmVerified},rawLines:lines,limitations:['VDD nicht physikalisch gemessen','Rate ist Firmware-Timingparameter','AFE und Kalibrierkoeffizienten werden nicht repariert','Ursache nicht allein anhand eines Registerbefunds bewiesen']};const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='ELMOS_SSC_Recovery_'+(uid||previous?.uid||'unbekannt')+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 try{previous=loadCheckpoint(KEY);if(previous?.state==='write-pending'){reason='Offener Recovery-Vorgang für Sensor '+previous.uid+'. Neue Sensorsuche ohne NVM-Schreiben möglich.';setStatus(reason);summary('Offener Recovery-Schreibzustand',reason);}}catch(e){unsafe=true;setStatus('Interne Sicherung nicht lesbar. Recovery gesperrt.');}
 window.addEventListener('beforeunload',e=>{if(port||unsafe||quickRunning){e.preventDefault();e.returnValue='';}});setInterval(()=>{resumeVerifiedSnapshot();checkSearchWatchdog();sync()},1000);sync();
  // Only a one-shot authorization from the active parent Smart USB session
