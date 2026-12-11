@@ -1,6 +1,6 @@
-## v0.7.480 – 2026-12-11
+## v0.7.481 – 2026-12-11
 
-- Multi-Sensor PLC Lab v1.1.0: Start mit automatischer USB-Auswahl, feste vollständige diskrete Testmatrix, keine Metadaten-Eingaben. Nächsten Sensor direkt testen oder kumulatives JSON herunterladen. Bestehende Serien und Rohdaten bleiben erhalten. Firmware unverändert; Hardware-/Pages-Prüfung offen.
+- Multi-Sensor PLC Lab v1.1.1: Ein-Klick-Start, automatische USB-Auswahl, 579 diskrete Versuche pro Sensor inklusive volatiler RAM-Profile und Referenzstarts. Keine manuellen Metadaten. Nächsten Sensor direkt testen oder Serie mit kumulativem JSON abschliessen. Bestehende Serien bleiben erhalten. Firmware unverändert; Hardware-/Pages-Prüfung offen.
 
 ## v0.7.480 – 2026-12-11
 

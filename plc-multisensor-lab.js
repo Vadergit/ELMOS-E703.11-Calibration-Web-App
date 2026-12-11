@@ -72,7 +72,7 @@ const ELMOSMultiSensorCore=(function makeCore(){
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOSMultiSensorCore;
 if(typeof document!=='undefined')(function browserMain(C){
  const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
- const version='1.1.0',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false;
+ const version='1.1.1',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false;
  let report={schema:'ELMOS-PLC-MULTISENSOR-v1',toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:'No NVM programming commands. Volatile startup/RAM writes and resets are permitted.',runs:[],connections:[],events:[]};
  const status=s=>{$('status').textContent=s};
  function controls(){
@@ -82,7 +82,7 @@ if(typeof document!=='undefined')(function browserMain(C){
   $('stop').hidden=!busy;$('stop').disabled=!busy||stop;
   $('download').hidden=!report.runs.length||busy;$('download').disabled=locked;
   $('new').hidden=!finished;$('new').disabled=locked;
-  $('prompt').textContent=finished?'Serie abgeschlossen.':busy?'Sensor angeschlossen lassen – Test läuft.':report.runs.length?'Nächsten Sensor oder Print anschliessen. Danach erneut testen oder JSON herunterladen.':'Sensor anschliessen und Test starten.';
+  $('prompt').textContent=finished?'Serie abgeschlossen – JSON erneut laden oder neue Serie starten.':busy?'Sensor angeschlossen lassen – Test läuft.':report.runs.length?'Nächsten Sensor oder Print anschliessen. Danach erneut testen oder JSON herunterladen.':'Sensor anschliessen und Test starten.';
   $('preview').textContent=C.automaticPlan(1).length+' automatische Versuche pro Sensor · inkl. volatiler RAM-Profile und Referenzstarts';
  }
  function cell(tr,v){const td=document.createElement('td');td.textContent=String(v??'–');tr.append(td)}
@@ -168,7 +168,7 @@ if(typeof document!=='undefined')(function browserMain(C){
  };
  $('stop').onclick=()=>{stop=true;controls();status('Stopp nach dem laufenden Firmwareversuch und dessen Datentransfer.')};
  function download(){const payload={...report,exportedAt:now(),seriesFinished:finished,physicalPowerVerifiedByFirmware:false,summary:{runs:report.runs.length,attempts:report.runs.reduce((n,r)=>n+r.attempts.length,0)}};const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));a.href=url;a.download='ELMOS_PLC_Multisensor_'+report.sessionId+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
- $('download').onclick=()=>{if(busy||connecting||restoring)return;download();status('Gesamtes JSON exportiert. Du kannst weitere Sensoren testen.');};
+ $('download').onclick=async()=>{if(busy||connecting||restoring)return;finished=true;report.finishedAt=now();try{download()}catch(e){finished=false;delete report.finishedAt;status('JSON-Export fehlgeschlagen: '+e.message);controls();return}controls();await persist([[storageKey,header()]]);status('Serie abgeschlossen. JSON-Download ausgelöst.');};
  $('new').onclick=async()=>{if(busy||connecting||restoring||!finished)return;const old=report;report={schema:old.schema,toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:old.nvmPolicy,runs:[],connections:device?[device]:[],events:[]};finished=false;active=null;await persist([[storageKey,header()]]);render();controls();status('Neue Serie bereit.')};
  window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=''}});
  controls();restore();
