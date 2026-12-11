@@ -401,7 +401,7 @@ const ELMOS_EXPERT=(()=>{
     if(resume&&st.chip&&!st.nvmWorking)startLive();
    }
   }
-  async function readOverviewRam(internal=false){
+  async function readOverviewRam(internal=false,allowCache=false){
    if(!ramConnected())return false;
    if(overviewReading||st.calTask||st.writing||st.nvmWorking||st.afeWriteActive||
       st.closing||st.reinitRunning||st.powerCycleRunning){
@@ -429,7 +429,7 @@ const ELMOS_EXPERT=(()=>{
     // Reuse the existing capability-gated BLE block read. USB remains sequential.
     for(let start=0;start<addresses.length;start+=12){
      guard();const chunk=addresses.slice(start,start+12);
-     const values=readRegisterList?await readRegisterList(chunk):await (async()=>{const out=[];for(const addr of chunk)out.push(await readReg(addr));return out;})();
+     const values=readRegisterList?await readRegisterList(chunk,readReg,false,allowCache):await (async()=>{const out=[];for(const addr of chunk)out.push(await readReg(addr));return out;})();
      guard();if(values.length!==chunk.length||values.some(w=>!Number.isInteger(w)||w<0||w>65535))throw Error('RAM-Lesung unvollständig.');
      values.forEach((word,j)=>snapshot[indices[start+j]]=word);
      $('eepromOverviewStatus').textContent='RAM wird gelesen: '+Math.min(start+chunk.length,addresses.length)+' / '+indices.length+' Register …';
@@ -454,7 +454,7 @@ const ELMOS_EXPERT=(()=>{
   // Automatic opening is strictly read-only and never discards pending edits.
   async function openOverviewRam(){
    if(!ramConnected()||readBlocked()||draftCount('ram')||draftCount('saved'))return false;
-   return readOverviewRam(true);
+   return readOverviewRam(true,true);
   }
   // UI-only expansion state. It is cleared whenever the verified chip identity changes.
   const expandedEEPROM=new Set();
