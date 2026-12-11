@@ -137,8 +137,12 @@ test('Crash-interrupted testlog references are not silently hidden',()=>{
 test('Archive UI prevents empty files and hides existing empty archive records',()=>{
  const archive=fs.readFileSync(path.join(__dirname,'..','archive.js'),'utf8');
  assert.match(archive,/if\(\['calibration','verification'\]\.includes\(S\.record\.type\)&&!C\.hasMeaningfulData\(S\.record\)\)return;/);
- assert.match(archive,/if\(!C\.hasMeaningfulData\(parsed\)\)\{hiddenEmpty\+\+;continue\}/);
- assert.doesNotMatch(archive,/<option value="running">/);
+ const from=archive.indexOf(' function regularArchiveRecord('),to=archive.indexOf(' function filtered()',from);
+ assert.ok(from>=0&&to>from);
+ const C={displayStatus:r=>r.status,hasMeaningfulData:r=>r.meaningful},S={records:[{id:'empty',status:'completed',type:'verification',meaningful:false},{id:'valid',status:'completed',type:'verification',meaningful:true},{id:'draft',status:'running',type:'calibration',meaningful:true},{id:'afe-only',status:'completed',type:'calibration',meaningful:true,events:[]},{id:'calibrated',status:'completed',type:'calibration',meaningful:true,events:[{kind:'calibration_point'}]}]};
+ const scope=new Function('C','S',archive.slice(from,to)+';return archiveScope')(C,S);
+ assert.deepEqual(scope('completed').map(r=>r.id),['valid','calibrated']);
+ assert.equal(scope('all').length,S.records.length);
 });
 
 test('verification PDF starts with user test title and external identification',()=>{

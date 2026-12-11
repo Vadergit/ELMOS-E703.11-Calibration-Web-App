@@ -1,0 +1,38 @@
+name: Compare legacy offline regression with original Main
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run both full offline suites
+        run: |
+          git worktree add --detach /tmp/elmos-baseline 3d636120cb2471de94764e255596eb625dccc3ea
+          set +e
+          (cd /tmp/elmos-baseline && node --test tests/adaptive-plc-start.test.cjs tests/calibration-ram-workspace.test.cjs tests/series-frontend.test.cjs tests/calibration-start-recovery.test.cjs tests/new-calibration-start.test.cjs tests/guided-verification-details.test.cjs tests/guided-verification-series.test.cjs tests/guided-verification-plot.test.cjs tests/guided-dsp-retry.test.cjs tests/guided-output-shortcut.test.cjs tests/guided-fixed-fit.test.cjs tests/pressure-only-temperature-profile.test.cjs tests/timed-onewire-planning.test.cjs tests/ssp3-ram-recovery.test.cjs tests/nvm-preflight.test.cjs tests/safety.test.cjs tests/elmos-calibration.test.cjs tests/nvm-reconstruction.test.cjs tests/nvm-rechner-offline.test.cjs tests/nvm-formula-trace.test.cjs tests/nvm-reference-profile.test.cjs tests/calibration-complete.test.cjs tests/archive-descriptive-filenames.test.cjs tests/verification-reference.test.cjs tests/logging-report.test.cjs tests/archive-photos.test.cjs tests/archive.test.cjs tests/test-logger.test.cjs tests/eeprom-config-overview.test.cjs tests/elmos-settings.test.cjs tests/guided-connection.test.cjs tests/home-navigation.test.cjs tests/view-persistence.test.cjs) > /tmp/baseline.tap 2>&1
+          node --test tests/adaptive-plc-start.test.cjs tests/calibration-ram-workspace.test.cjs tests/series-frontend.test.cjs tests/calibration-start-recovery.test.cjs tests/new-calibration-start.test.cjs tests/guided-verification-details.test.cjs tests/guided-verification-series.test.cjs tests/guided-verification-plot.test.cjs tests/guided-dsp-retry.test.cjs tests/guided-output-shortcut.test.cjs tests/guided-fixed-fit.test.cjs tests/pressure-only-temperature-profile.test.cjs tests/timed-onewire-planning.test.cjs tests/ssp3-ram-recovery.test.cjs tests/nvm-preflight.test.cjs tests/safety.test.cjs tests/elmos-calibration.test.cjs tests/nvm-reconstruction.test.cjs tests/nvm-rechner-offline.test.cjs tests/nvm-formula-trace.test.cjs tests/nvm-reference-profile.test.cjs tests/calibration-complete.test.cjs tests/archive-descriptive-filenames.test.cjs tests/verification-reference.test.cjs tests/logging-report.test.cjs tests/archive-photos.test.cjs tests/archive.test.cjs tests/test-logger.test.cjs tests/eeprom-config-overview.test.cjs tests/elmos-settings.test.cjs tests/guided-connection.test.cjs tests/home-navigation.test.cjs tests/view-persistence.test.cjs > /tmp/candidate.tap 2>&1
+          set -e
+          python3 - <<'PY'
+          import re, pathlib
+          def failures(path):
+              return set(re.findall(r'^not ok \d+ - (.+)$',pathlib.Path(path).read_text(),re.M))
+          a,b=failures('/tmp/baseline.tap'),failures('/tmp/candidate.tap')
+          print('Baseline:',len(a),'Candidate:',len(b),'Resolved:',len(a-b),'New:',len(b-a))
+          for label,items in [('NEW',b-a),('PREEXISTING',b&a),('RESOLVED',a-b)]:
+              for item in sorted(items): print(label,item)
+          if b-a: raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-baseline-comparison
+          path: /tmp/*.tap

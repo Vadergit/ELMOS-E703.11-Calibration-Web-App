@@ -1,0 +1,51 @@
+name: Main performance integration
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  performance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and performance regression
+        run: |
+          node --check app.js
+          node --check guided.js
+          node --check guided-auto-afe.js
+          node --check performance-core.js
+          node --check programmer-integrated.js
+          node --test tests/performance-core.test.js tests/performance-dev-start.test.cjs tests/performance-integration.test.cjs
+      - name: Verify isolated firmware packages
+        run: |
+          for d in v0.41.9-performance-dev v0.41.10-native-plc-lab v0.41.11-electric-diag-dev; do
+            (cd firmware/releases/esp32-c3/"$d" && sha256sum -c SHA256SUMS.txt)
+          done
+      - name: Browser smoke test
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 >/tmp/performance-server.log 2>&1 &
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          const browser=await chromium.launch({headless:true});
+          try {
+            const page=await browser.newPage();
+            const errors=[];page.on('pageerror',e=>errors.push(e.message));
+            await page.goto('http://127.0.0.1:8765/?demo=1',{waitUntil:'load'});
+            await page.waitForFunction(()=>window.ELMOS_PERFORMANCE?.snapshot().uid&&window.ELMOS_GUIDED_API,undefined,{timeout:45000});
+            const p=await page.evaluate(()=>window.ELMOS_PERFORMANCE.snapshot());
+            if(p.version!=='0.7.470'||!p.commands||errors.length)throw Error(JSON.stringify({p,errors}));
+            for(const version of ['0.41.9','0.41.10','0.41.11']){
+              const lab=page.locator('#programmerVersion option[value="'+version+'"]');
+              await lab.waitFor({state:'attached',timeout:10000});
+              if(await lab.count()!==1)throw Error('Missing firmware choice '+version);
+            }
+          } finally {await browser.close();}
+          JS

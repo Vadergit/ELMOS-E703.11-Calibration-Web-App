@@ -134,7 +134,8 @@ test('unconfirmed incompatible port or wrong board selection cannot flash',async
 test('unprogrammed known USB board is excluded from background sensor retries',()=>{
  const app=read('app.js');
  assert.match(app,/!programmerViewOpen&&!programmerAwaitingFirmware\(\)/);
- assert.match(app,/n===3\|\|programmerAwaitingFirmware\(\)\|\|programmerBusy\)break/);
+ assert.match(app,/n===3\|\|programmerBusy\|\|\(!retryableBridgeHandshake&&\(autoReconnectSuppressed\|\|programmerAwaitingFirmware\(\)\)\)\)break/);
+ assert.match(app,/const retryableBridgeHandshake=!st\.programmerConfirmed&&st\.adapterKind==='bridge'&&port\.transport!=='ble'&&programmerUsbFamily\(port\)!=='esp'/);
  assert.match(app,/if\(programmerAwaitingFirmware\(\)\)\{\s*cancelAutoReconnect/);
  assert.match(app,/vid===0x303a&&pid===0x1001/);
  assert.match(app,/\[0x9203,0x9204,0x9205,0x9206\]/);
@@ -212,7 +213,7 @@ test('SSC Recovery dialog pauses Auto-Connect before acquiring the serial lease'
  const evaluate=new Function('open','enabled','leased','busy','journal','manual',`
  const $=id=>({open:id==='sscRecoveryDialog'&&open});const st={port:{},programmerConfirmed:true};
  const manualSensorReinitPending=!!manual,stabilityReconnectHold=false,programmerBusy=busy,programmerViewOpen=false,recoveryNeedsRefresh=false,uiReady=true,autoReconnectEnabled=enabled,autoReconnectSuppressed=false,demoEnabled=false;
- const hasUnresolvedNvmJournal=()=>!!journal,recoveryBlocked=()=>leased,programmerAwaitingFirmware=()=>false,webSerialAvailable=()=>true,preferredTransport=()=> 'usb';
+ const plcNoEdgeHoldActive=()=>false,hasUnresolvedNvmJournal=()=>!!journal,recoveryBlocked=()=>leased,programmerAwaitingFirmware=()=>false,webSerialAvailable=()=>true,preferredTransport=()=> 'usb';
  ${app.slice(start,end)};return mayAutoReconnect();`);
  assert.equal(evaluate(false,true,false,false),true);
  assert.equal(evaluate(true,true,false,false),false);

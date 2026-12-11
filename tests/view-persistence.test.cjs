@@ -139,7 +139,7 @@ test('sensor reconnect never changes the visible tool or opens another view',()=
  const src=section(' function onConnected(){',' function init(){');
  function simulate({mode=false,reset=false,connectionOpen=false}={}){
   const events=[],ctx={
-   mode,chipResetPending:reset,connectionOpen,
+   mode,chipResetPending:reset,connectionOpen,window:{},taskOpening:false,captureHighFirst:false,updateUI:()=>{},msg:()=>{},
    render:()=>events.push('render'),
    renderConnectionStatus:()=>events.push('connection'),
    stage:7,plan:null,signature:null,seriesPointFields:null,selectedPoint:0,

@@ -59,6 +59,27 @@ const SmartTroubleshooter=(function core(){
   const last=await readUidCurrent(io,access.addr),verified=first===last&&first===access.uid;
   return {uid:verified?first:null,verified,complete:verified&&Object.values(registers).every(Number.isInteger),registers,baud:access.baud,addr:access.addr};
  }
+ function parseElectrical(raw){
+  const lines=String(raw||'').split(/\r?\n/),passive=[],probes=[],edges=[],cycles=[];
+  let began=false,ended=false;
+  for(const line of lines){
+   if(line.startsWith('# ELECTRIC BEGIN '))began=true;
+   if(line.startsWith('# ELECTRIC END '))ended=true;
+   if(line.startsWith('# ELECTRIC PASSIVE '))passive.push(fields(line));
+   if(line.startsWith('# ELECTRIC PROBE '))probes.push(fields(line));
+   if(line.startsWith('# ELECTRIC EDGES '))edges.push(fields(line));
+   if(line.startsWith('# ELECTRIC CYCLE '))cycles.push(fields(line));
+  }
+  const count=k=>probes.reduce((n,p)=>n+Number(p[k]||0),0);
+  const valid=probes.length>0&&probes.every(p=>['TX_HI_EXPECT','TX_LO_EXPECT','TX_HI_SEEN','TX_LO_SEEN','TX_HI_MISS','TX_LO_MISS','RX_EDGES'].every(k=>/^\d+$/.test(p[k]||''))&&Number(p.TX_HI_EXPECT)+Number(p.TX_LO_EXPECT)===Number(p.TX_HI_SEEN)+Number(p.TX_LO_SEEN)&&Number(p.TX_HI_MISS)<=Number(p.TX_HI_EXPECT)&&Number(p.TX_LO_MISS)<=Number(p.TX_LO_EXPECT));
+  const complete=began&&ended&&valid&&probes.length===8;
+  const highMiss=count('TX_HI_MISS'),lowMiss=count('TX_LO_MISS'),rxEdges=count('RX_EDGES');
+  const crc=probes.some(p=>p.LEGACY==='CRC_OK'||p.NATIVE==='CRC_OK');
+  const decoderMismatch=probes.some(p=>p.LEGACY!==p.NATIVE||(p.LEGACY==='CRC_OK'&&p.LEGACY_WORD!==p.NATIVE_WORD));
+  const classification=!complete?'incomplete':decoderMismatch?'decoder-disagreement':crc?'crc-valid-frame':highMiss===count('TX_HI_EXPECT')?'tx-high-not-observed':lowMiss===count('TX_LO_EXPECT')?'tx-low-not-observed':highMiss||lowMiss?'tx-readback-mismatch':rxEdges?'rx-edges-unverified':'tx-confirmed-no-rx';
+  const message=({'incomplete':'Elektrische Diagnose unvollständig.','decoder-disagreement':'Empfangsdecoder liefern unterschiedliche Ergebnisse.','crc-valid-frame':'CRC-gültige Registerantwort; UID noch separat prüfen.','tx-high-not-observed':'Kein erwarteter HIGH-Pegel am GPIO-Eingang gesehen. Pin-Konfiguration, Leitung und mögliche Belastung prüfen.','tx-low-not-observed':'Kein erwarteter LOW-Pegel am GPIO-Eingang gesehen. Pin-Konfiguration und Leitung prüfen.','tx-readback-mismatch':'TX-Rücklesung weicht vom Sollpegel ab.','rx-edges-unverified':'Empfangsflanken vorhanden, noch keine gültige CRC-Antwort.','tx-confirmed-no-rx':'TX-Pegel am ESP32 bestätigt, aber keine Antwortflanken. Sensorversorgung, AODO und Startfenster prüfen.'})[classification];
+  return {complete,classification,message,passive,probes,edges,cycles,highMiss,lowMiss,rxEdges,decoderMismatch,physicalVddVerified:false};
+ }
  function signalEvidence(steps){
   const diag=steps.flatMap(s=>s.diag||[]),edges=diag.some(d=>d.edges>0),crc=diag.some(d=>d.result==='CRC_OK'),badCrc=diag.some(d=>/CRC/.test(d.result||'')&&d.result!=='CRC_OK'),zeroAfe=diag.some(d=>d.result==='CRC_OK'&&d.word==='0000');
   return {samples:diag.length,edges,crc,badCrc,zeroAfe,classification:zeroAfe?'valid-frame-zero-afe':crc?'valid-frame-identity-unconfirmed':badCrc?'crc-error':edges?'edges-unverified':diag.length?'no-response-edges':'no-rx-evidence'};
@@ -188,6 +209,6 @@ const SmartTroubleshooter=(function core(){
   }
   return {verified:reads[0].every((x,i)=>x===reads[1][i]),reads,scope:'64 Wörter zweimal gelesen, UID je Block geprüft; CRC8/CRC16 werden separat im Kalibrator geprüft'};
  }
- return {validUid,parseAccess,parseDiag,diagnose,backup,backupSingles,cmReadFrame,profiles,checkReference,referenceCommandAllowed,referenceFrame,referenceWord,readUidCurrent,snapshot,observe,signalEvidence,cookieAssessment,studyCookieProfiles};
+ return {validUid,parseAccess,parseDiag,parseElectrical,diagnose,backup,backupSingles,cmReadFrame,profiles,checkReference,referenceCommandAllowed,referenceFrame,referenceWord,readUidCurrent,snapshot,observe,signalEvidence,cookieAssessment,studyCookieProfiles};
 })();
 if(typeof module==='object')module.exports=SmartTroubleshooter;else window.SmartTroubleshooter=SmartTroubleshooter;

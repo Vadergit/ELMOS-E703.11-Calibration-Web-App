@@ -1,0 +1,28 @@
+name: Native PLC lab firmware (DEV only)
+on:
+  push:
+    branches: [dev/performance-optimization]
+    paths: ['firmware/esp32c3_native_plc_v04110/**','.github/workflows/native-plc-dev.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/dev/performance-optimization'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Build isolated native PLC laboratory firmware
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "NimBLE-Arduino@2.6.0"
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app --libraries firmware/libraries --output-dir build/native firmware/esp32c3_native_plc_v04110
+          strings build/native/esp32c3_native_plc_v04110.ino.bin | grep -F 'v0.41.10 NATIVE PLC LAB'
+          strings build/native/esp32c3_native_plc_v04110.ino.bin | grep -F PLC_NATIVE_READ_LAB_V1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-v04110-native-plc-lab
+          path: build/native/
+          if-no-files-found: error

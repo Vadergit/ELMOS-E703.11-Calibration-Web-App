@@ -29,7 +29,7 @@ function harness(options={}){
   showDirectoryPicker:async args=>{calls.push('picker:'+args.id);if(currentPick instanceof Error)throw currentPick;return currentPick}
  };
  const context={
-  S:state,window,folderSelectionRevision:0,$:id=>nodes[id],ui:de=>de,
+  S:state,window,native:null,folderSelectionRevision:0,$:id=>nodes[id],ui:de=>de,
   text:(id,message)=>{if(nodes[id])nodes[id].textContent=message},
   note:message=>calls.push('note:'+message),
   renderList:()=>calls.push('list'),
@@ -67,7 +67,7 @@ test('Application settings contain the shared archive picker, permission and pri
  assert.match(app,/ELMOS_ARCHIVE\?\.refreshFolderSettings\?\.\(\)/);
  assert.match(archive,/settingsArchiveChoose'\)\?\.addEventListener\('click'/);
  assert.match(archive,/settingsArchiveGrant'\)\?\.addEventListener\('click'/);
- assert.match(archive,/chooseFolder,grantFolderAccess,refreshFolderSettings/);
+ assert.match(archive,/chooseFolder,grantFolderAccess,prepareCalibrationFolder,refreshFolderSettings/);
 });
 test('Choosing a new directory stores one shared handle and refreshes archive and settings',async()=>{
  const a=harness(),newFolder=folder('Labor-Messungen');

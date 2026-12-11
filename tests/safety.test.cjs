@@ -1120,7 +1120,9 @@ test('Live acquisition resumes after protected SSP3 power-cookie sequence and re
  const loop=app.split('function startLive(){')[1]?.split('function stopLive(){')[0];
  assert.ok(loop.includes('readLiveSample()'));
  assert.ok(loop.includes('st.powerCycleRunning||st.closing'));
- assert.ok(loop.includes('st.consecutiveErrors?2000:'));
+ assert.ok(loop.includes('window.ELMOS_PERF.polling(perfView(),liveIntervalMs,readDurationMs,!!(successful&&fastBleRamAvailable(true)),!!st.consecutiveErrors,configured)'));
+ const perf=require('../performance-core.js');
+ for(const view of ['afe','measure','diagnostic','home'])for(const base of [250,500,1000])for(const fast of [false,true])for(const configured of [false,true])assert.equal(perf.polling(view,base,120,fast,true,configured),2000);
  assert.ok(!loop.includes('st.consecutiveErrors>=10'));
  assert.ok(!loop.includes('nvmWrite('));
 });
