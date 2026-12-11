@@ -1,3 +1,7 @@
+## v0.7.501 – 2026-12-11
+
+- Sensorsuche: animierter Lade-Ring statt unbestimmtem grauem Balken, kompakter Abbruchbutton und eindeutiger Verbindungstext. Messbare Fortschritte behalten den Fortschrittsbalken. Nach Abbruch bleiben keine weiteren Suchversuche aktiv; bei Legacy-Firmware wird der laufende Befehl sicher abgeschlossen. Status nach manuellem Abbruch vollständig aktualisiert; Diagnose protokolliert aktiven Befehl und Dauer. RC2-Compilerfehler beim BLE-Routing behoben und Abbruchprüfung zwischen den tiefen Lab-Fallback-Profilen ergänzt. Standard v0.42 unverändert. Simulationen für beide Web-Laufzeiten bestanden; Firmware-Build und Hardwaretest separat erforderlich.
+
 ## v0.7.500 – 2026-12-11
 
 - Sensorsuche: Fortschrittsdialog mit rechts ausgerichtetem Abbruchbutton, sofortiges Schliessen nach Abbruch, getrennte Anzeige für auslaufenden Programmer-Befehl und abgeschlossene Suche. Standard- und Beta-Runtime unterbinden weitere Suchbefehle und Auto-Connect, ohne den Port zu schliessen. USB-Firmware mit PLC_START_CANCEL_V1 erhält das kooperative Abbruchsignal; v0.42 bleibt kompatibel und beendet den bereits laufenden Befehl. Regression für beide Laufzeiten und Fähigkeitsfälle simuliert; Hardwaretest ausstehend.
