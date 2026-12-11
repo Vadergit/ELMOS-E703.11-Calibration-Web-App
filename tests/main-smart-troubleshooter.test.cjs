@@ -117,7 +117,7 @@ test('explicit failed manual click offers Smart USB even after early return, and
  const nodes=Object.fromEntries(['sensorReconnectBanner','sensorReconnectButton','sensorReconnectMessage','sensorAutoReconnectStatus','sensorReconnectTroubleshooter'].map(id=>[id,{}]));
  const $=id=>nodes[id],demoEnabled=false,autoReconnectEnabled=true,autoReconnectSuppressed=false,stabilityReconnectHold=false,programmerBusy=false,usbConnectBusy=false,postConnectProfileBusy=false;
  let autoReconnectBusy=false,attempt=async()=>{};
- const programmerAwaitingFirmware=()=>false,recoveryBlocked=()=>false,smartBannerSupported=()=>firmwareOK,activeTransportLabel=()=>'USB',confirmedSensorForUi=()=>!!st.chip&&(!autoReconnectBusy||!!st.uid?.hex);
+ const plcNoEdgeHoldActive=()=>false,programmerAwaitingFirmware=()=>false,recoveryBlocked=()=>false,smartBannerSupported=()=>firmwareOK,activeTransportLabel=()=>'USB',confirmedSensorForUi=()=>!!st.chip&&(!autoReconnectBusy||!!st.uid?.hex);
  const cancelAutoReconnect=()=>{},scheduleAutoReconnect=()=>{},reinitializeSensor=()=>attempt(),reopenSsp3Port=async()=>{};
  ${render}
  ${wrapper}

@@ -66,7 +66,7 @@ test('Combined NVM preflight and no-recalibration alarm-only path stay guarded',
  const app=read('app.js'),editor=read('alarm-editor.js');
  assert.ok(app.includes('alarmIntegrated:true'));
  assert.ok(app.includes('ELMOS_ALARM_EDITOR.pendingForCalibration()'));
- assert.ok(app.includes('const alarmIntegrated=!restoring&&!alarmOnly&&!outputOnly'));
+ assert.ok(app.includes('const alarmIntegrated=!tempOnly&&!restoring&&!alarmOnly&&!outputOnly&&st.calImage?.alarmIntegrated===true'));
  assert.ok(app.includes('ELMOS_ALARM_CONFIG.validateDiff(image.after,normalized.after,CAL.crc16)'));
  for(const source of [app,read('beta-runtime/app.js')]){
   assert.ok(source.includes('protectDevPtc(image.before,normalized.after,{allowSvdd:true,allowAlarmMask:true,allowPressureCorrection:activatePressureCorrection,operatingProfile,interfaceMode:st.iface})'));

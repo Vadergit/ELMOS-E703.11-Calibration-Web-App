@@ -75,8 +75,10 @@ test('Three-point calibration mode survives portable profile export and import',
 
 test('TK0 mode reuses existing hardware write gates and is visible in both UIs',()=>{
  const app=read('app.js'),guided=read('guided.js'),html=read('index.html');
- assert.ok(app.includes("CAL.fit(st.calpoints,{pmin,pmax,orderS,orderT,fitMode,outputLimit})"));
- assert.ok(app.includes("const required=fitMode==='tk0'?3:(orderS+1)*(orderT+1)"));
+ assert.ok(app.includes('fitRequest={pmin,pmax,orderS,orderT,fitMode,outputLimit,...productTkeSettings()}'));
+ assert.ok(app.includes('const options={...fitRequest}'));
+ assert.ok(app.includes('CAL.fit(st.calpoints,options)'));
+ assert.ok(app.includes("const required=['tk0','fixed-tke'].includes(fitMode)?3:(orderS+1)*(orderT+1)"));
  assert.ok(app.includes("st.calfit.fitMode||'full'"));
  assert.ok(app.includes("if(!calEndpointsReady())throw Error"));
  assert.ok(guided.includes("moveLabel('calFitMode','gwFitFields')"));
@@ -175,8 +177,9 @@ test('Portable settings accept explicit pressure-only selection in a three-point
 test('Temperature fallback UI remains guarded and is present in classic and guided views',()=>{
  const app=read('app.js'),html=read('index.html'),guided=read('guided.js');
  assert.ok(html.includes('id="calTempFallback"'));
- assert.ok(html.includes('id="calTempFallbackApply"'));
- assert.ok(app.includes("$('calTOrder').value='0'"));
+ assert.ok(!html.includes('id="calTempFallbackApply"'));
+ assert.ok(app.includes('Keine automatische Umschaltung des Messprofils.'));
+ assert.ok(app.includes("$('calTempFallback').hidden=false"));
  assert.ok(guided.includes("'calTempFallback'"));
 });
 
@@ -191,8 +194,12 @@ test('Temperature source selection is present but cannot silently activate unver
  const app=read('app.js'),guided=read('guided.js'),html=read('index.html');
  assert.ok(html.includes('id="calTempSource"'));
  assert.ok(html.includes('value="internal" selected'));
- assert.ok(html.includes('value="bridge" disabled'));
- assert.ok(html.includes('value="external" disabled'));
+ assert.match(html,/<option value="bridge">[^<]+Beta/);
+ assert.match(html,/<option value="external">[^<]+Beta/);
+ assert.ok(app.includes('const d=hardwareTemperature(selected);if(!d)throw Error'));
+ assert.ok(app.includes('d.port===st.port&&d.session===st.sessionIndex&&d.uid===st.uid?.hex&&d.source===source'));
+ assert.ok(app.includes('validateDevTemperatureConfiguration({source:selected,afe0,afe2,cfgEn},await bootSnapshot()'));
+ assert.ok(app.includes('if(afe2!==d.afe2||((afe0^d.afe0)&0xf3)!==0||((cfgEn^d.cfgEn)&0x100c)!==0)throw Error'));
  assert.ok(guided.includes("moveLabel('calTempSource','gwDspFields')"));
  assert.ok(app.includes('async function checkCalibrationTemperatureSource()'));
  assert.ok(app.includes('const afe2=await readReg(0x1E)'));
@@ -239,9 +246,11 @@ test('Internal SSC Celsius converts calibrated DSP_T only, with source and fresh
  const app=read('app.js'),html=read('index.html');
  assert.ok(html.includes('id="liveTempC"'));
  assert.ok(html.includes('id="liveTempUnit"'));
- assert.ok(app.includes("CAL.temperatureSourceFromAfe2(st.regs[0x1E])==='internal'"));
- assert.ok(app.includes('readReg(0x2E,1100)'));
- assert.ok(app.includes('const channel=liveSecondaryIndex++%5'));
+ assert.ok(app.includes('const internalSource=source===\'internal\''));
+ assert.ok(app.includes('const ownCalibration=(internalSource||devBridgeSource)&&(absoluteEnabled||devBridgeSource)'));
+ assert.ok(app.includes('ownCalibration&&validDsp?CAL.dspTemperatureCelsius(st.dspT.raw):null'));
+ assert.ok(app.includes('readSecondary(0x2E)'));
+ assert.ok(app.includes('const order=window.ELMOS_PERF.secondaryOrder(perfView()),channel=order[liveSecondaryIndex++%order.length]'));
  assert.ok(app.includes("if(name==='DSP_T')"));
  assert.ok(app.includes('Date.now()-st.dspT.time<10000'));
  assert.ok(!app.includes('maintWrite(0x2E'));
@@ -269,7 +278,9 @@ test('Header separates Elmos example temperature from AN0203 fit and checks abso
  const app=read('app.js'),html=read('index.html'),style=read('interface.css');
  assert.ok(app.includes("const absoluteEnabled=Number.isInteger(st.regs[0x04])&&!!(st.regs[0x04]&0x1000)"));
  assert.ok(app.includes("CAL.isFactoryTemperatureProfile(st.regs)"));
- assert.ok(app.includes("CAL.factoryInternalTemperatureCelsius(st.adc.t,st.regs)"));
+ assert.ok(app.includes('estimateInternalTemperature(chipAdc,reference,internalSource&&factoryProfile)'));
+ assert.ok(app.includes('chooseLiveTemperature(ownTemp,estimate,ownCalibration)'));
+ assert.ok(app.includes("mode:factoryProfile?'factory':'nominal'"));
  assert.ok(app.includes("st.calStaged&&st.calfit?.orderT>0"));
  assert.ok(app.includes("const required=[0x1E,0x04,...CAL.factoryTemperatureAddresses,...CAL.programmedTemperatureAddresses]"));
  assert.ok(app.includes("tempMode==='factory'"));
@@ -294,7 +305,7 @@ test('One DSP verification point is sufficient at TK0/TKE; temperature coverage 
  assert.ok(app.includes('st.calVerified=CAL.verificationPointsSufficient(st.calValidation,required)'));
  assert.ok(app.includes('CAL.verificationPointsSufficient(st.calValidation,count)'));
  assert.ok(!app.includes('const temperatureValidation='));
- assert.ok(app.includes('let measuredTemp=null;'));
+ assert.ok(app.includes('let measuredTemp=null,temperatureErrorC=null;'));
  assert.ok(html.includes('Ein Prüfpunkt genügt auch bei TK0/TKE'));
  assert.ok(guided.includes('Bereits ein bestandener Prüfpunkt genügt'));
  assert.ok(html.includes('id="calVerifyCount" min="1" max="10" step="1" value="1"'));
@@ -336,7 +347,7 @@ test('Classic point sorting changes visual order but never overwrites sensor cap
  assert.ok(app.includes("const displayOrder=calibrationDisplayReferences(count)"));
  assert.ok(app.includes('refresh:()=>{renderCalPoints();renderFlowState();renderStatus()}'));
  assert.ok(guide.includes("const pointRows=[...document.querySelectorAll('.panel[data-panel=\"2\"] .cal-point-row')]"));
- assert.ok(html.includes('guided-plan.js?v=0.7.94'));
+ assert.match(html,/guided-plan\.js\?v=0\.7\.\d+/);
 });
 
 test('Saved E703.11 NVM profile is recovered by UID and read-back temperature words',()=>{
@@ -372,7 +383,7 @@ test('Temperature display survives restart without any current wizard state',()=
  assert.ok(app.includes('CAL.programmedTemperatureProfileMatches(storedProgrammedNvm(),st.uid.hex,st.regs)'));
  assert.ok(app.includes('((st.calStaged&&st.calfit?.orderT>0)||nvmProfile)'));
  assert.ok(app.includes("'°C · NVM-Abgleich'"));
- assert.ok(app.includes('const temperatureBasis=!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT>0'));
+ assert.ok(app.includes('const temperatureBasis=tempOnly||!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT>0'));
  assert.ok(app.includes('st.regs[pending]=await readReg(pending,1100)'));
  assert.ok(/calibration\.js\?v=0\.7\.\d+/.test(html));
  assert.ok(/app\.js\?v=0\.7\.\d+/.test(html));

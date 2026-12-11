@@ -8,7 +8,7 @@ const css=fs.readFileSync(path.join(__dirname,'../classic-compact.css'),'utf8');
 const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
 
 test('AFE ADC cards are visually removed but retained for live measurement updates',()=>{
- assert.match(html,/<h2>AFE einstellen<\/h2><div class="triple" hidden aria-hidden="true">/);
+ assert.match(html,/<section class="card panel" data-panel="1"[^>]*>[\s\S]*?<h2>AFE einstellen<\/h2>[\s\S]*?<div class="triple" hidden aria-hidden="true">/);
  for(const id of ['adc','adct','adctc'])assert.match(html,new RegExp('id="'+id+'"'));
  assert.match(css,/\.panel\[data-panel="1"\] > \.triple:first-of-type\s*\{ display: none !important; \}/);
 });
@@ -51,7 +51,8 @@ test('header and footer reflect the new deployed version',()=>{
 
 test('temperature help has one source and never produces an empty tooltip',()=>{
  const label=html.match(/<label class="cal-temp-source">[\s\S]*?<\/label>/)?.[0]||'';
- assert.match(label,/<span class="help" data-help="tempsource"/);
+ assert.match(label,/<button type="button" class="ptc-help" data-ptc-help="source"/);
+ assert.match(read('temperature-beta/ptc-dev-integrated.js'),/showHelp\(b\.dataset\.ptcHelp\)/);
  assert.doesNotMatch(label,/\btitle=/);
  assert.match(app,/tempsource:'Die aktive Chipquelle CFG_AFE2\.t_adc_src/);
  assert.match(app,/const message=HELP\[el\.dataset\.help\];if\(!message\)\{tip\.classList\.remove\('visible'\);return\}/);
