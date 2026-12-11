@@ -1870,7 +1870,7 @@ if(typeof document!=='undefined') (function UI(){
     retainedCalibrationReferencesMatch(previous.reference,reference,st.calpoints);
    if(st.calpoints.length&&!same&&!restoringDraft)throw Error('Messprofil oder Abgleichplan seit erster Aufnahme verändert. Messpunkte sichern und bewusst neu aufnehmen.');
    const saved=storedCalibrationCheckpoint(uid);
-   if(saved&&!st.calpoints.length&&!restoringDraft)throw Error('Gesicherte Messpunkte vorhanden. «Messpunkte wiederherstellen» wählen oder Entwurf ausdrücklich verwerfen.');
+   if(saved?.points?.length&&!st.calpoints.length&&!restoringDraft)throw Error('Gesicherte Messpunkte vorhanden. «Messpunkte wiederherstellen» wählen oder Entwurf ausdrücklich verwerfen.');
    // A verified factory pressure-blank SSC is the normal production case.
    // The standard ADC/period/AFE initialization is already validated and will
    // still be shown in the final NVM diff. Keep warnings for nonstandard edits.
@@ -1913,7 +1913,8 @@ if(typeof document!=='undefined') (function UI(){
  function discardCalibrationCheckpoint(){
   const uid=st.uid?.hex;
   if(!uid||!window.confirm('Gesicherten Messpunktentwurf für diesen Sensor ausdrücklich verwerfen?'))return;
-  lsSet(checkpointKey(uid),'');st.calibrationPreflight=null;erasePoints();
+  try{discardLocalRecovery(uid);}catch(error){show('calPreflightStatus',error.message,'error');return;}
+  st.calibrationPreflight=null;erasePoints();
   show('calPreflightStatus','Entwurf verworfen; Vorabprüfung wird wiederholt.','warn');
  }
  function assertPreflightForFit(){
@@ -2467,7 +2468,7 @@ if(typeof document!=='undefined') (function UI(){
   const writeFeedback=$('nvmWriteStatus');
   if(!st.nvmDone&&['success','warn'].includes(writeFeedback?.dataset.state))clearNvmWriteFeedback();
   if($('calRestoreDraft')){
-   const available=!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex);
+   const available=!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex)?.points?.length;
    $('calRestoreDraft').hidden=!available||st.calpoints.length>0;
    // The guided workflow only needs this panel to resolve a saved draft before measuring.
    // Routine preflight runs automatically in measureCalibrationSamples().
@@ -6612,7 +6613,7 @@ if(typeof document!=='undefined') (function UI(){
    // Display only: do not grant NVM write permission or change the backup proof.
    st.liveUserIdProof={port:st.port,session:st.sessionIndex,uid:id,value:after[30]};
    renderLiveUserId();
-    if(!restoring&&!outputOnly&&!alarmOnly){lsSet(checkpointKey(id),'');st.calibrationPreflight=null;}
+    if(!restoring&&!outputOnly&&!alarmOnly){lsSet(checkpointKey(id),'');st.calibrationPreflight=null;retireCalibrationRecovery(id,'nvm-verified');}
    if(!restoring&&!outputOnly&&!alarmOnly&&st.calfit&&saveCalibrationDisplayProfile(after,id))
     logging('Druckeinheit und Messbereich lokal mit Chip-UID/NVM-CRC gespeichert (nicht im Sensor).');
    if(outputOnly||alarmOnly)carryCalibrationDisplayProfile(initial,after,id);
@@ -8319,7 +8320,8 @@ if(typeof document!=='undefined') (function UI(){
    // Keep the existing startup and calibration preflight guards authoritative.
    Object.assign(st.regs,profile);st.boot=reusedRam?Object.fromEntries(LOCKED.map(a=>[a,reusedRam[a]])):await bootSnapshot();st.afe0=profile[0x1A];
    st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.trend=[];st.history=[];
-   if(draft)lsSet(checkpointKey(priorUid),'');
+   retireCalibrationRecovery(priorUid,'new-calibration',true);
+   localStorage.removeItem(checkpointKey(priorUid));
    resetDspRiskForNewCalibration();
    window.ELMOS_PTC_DEV_UI?.sourceChanged?.();
    logging('Neuer Abgleich: '+(reusedRam?'Schnellstart':path)+' · UID '+priorUid+' · 64 NVM-Wörter CRC8/CRC16 und RAM-Profil frisch gelesen. Kein NVM-Schreiben.');
@@ -8589,19 +8591,68 @@ if(typeof document!=='undefined') (function UI(){
   download(saved.filename,raw);
   return saved.body;
  }
- async function findRecoverySnapshots(){
+ function retireCalibrationRecovery(uid,reason,strict=false){
+  if(demoEnabled||!uid)return;
+  try{const R=window.ELMOS_CALIBRATION_RECOVERY;if(!R)throw Error('Recovery-Modul fehlt');R.retire(localStorage,{hardwareUid:uid,demo:false},{reason});}
+  catch(error){logging('Recovery-Zwischensicherungen nicht deaktiviert: '+error.message);if(strict)throw error;}
+ }
+ function discardLocalRecovery(uid,reason='discarded'){
+  if(demoEnabled||!uid)return;
+  retireCalibrationRecovery(uid,reason,true);
+  localStorage.removeItem(checkpointKey(uid));
+ }
+ async function findRecoverySnapshots(onProgress=()=>{}){
   const R=window.ELMOS_CALIBRATION_RECOVERY;
   if(!R||demoEnabled||!st.chip||!st.port||!st.uid?.hex)return {found:[],invalid:[]};
   const uid=st.uid.hex,port=st.port,session=st.sessionIndex,resume=st.live&&!st.manualLivePause;
   const indexed=await R.list(localStorage,{hardwareUid:uid,demo:false});
+  const draft=storedCalibrationCheckpoint(uid);
+  let active=null;
+  if(lsGet(checkpointKey(uid))&&!draft)throw Error('Aktueller lokaler Entwurf ist beschädigt. Keine ältere Sicherung wird automatisch geladen.');
+  const cutoff=R.retiredThrough(localStorage,{hardwareUid:uid,demo:false});
+  if(draft&&cutoff&&draft.at<=cutoff)throw Error('Lokaler Entwurf gehört zu einem abgeschlossenen Abgleich. Keine ältere Sicherung wird automatisch geladen.');
+  // The per-capture checkpoint is durable even if USB power disappears before
+  // a manual Recovery export. Convert it to the same validated envelope.
+  if(draft&&!recoverableCheckpoint(draft))throw Error('Aktueller Entwurf unvollständig. Keine ältere Sicherung wird automatisch geladen.');
+  if(recoverableCheckpoint(draft)){
+   let guided=draft.guided;
+   if(!guided?.plan){
+    // Legacy checkpoints lack a guided matrix. Only use the still-matching
+    // current UI; never guess pressure/temperature slots after a reload.
+    const ref=draft.reference;
+    // Legacy linear pressure-only draft: the two physical slots and model
+    // are unambiguous in the stored references, independent of current UI.
+    if(Number(ref?.calPointCount)===2&&Number(ref.calSOrder)===1&&Number(ref.calTOrder)===0&&ref.calFitMode==='full'&&Number(ref.calLoTemp)===Number(ref.calHiTemp)&&draft.points.every(p=>p.kind==='lo'||p.kind==='hi')){
+     const p=ELMOS_GUIDED_PLAN.create({pCount:2,tCount:1,pmin:ref.pmin,pmax:ref.pmax,unit:ref.calUnit,temperatures:[Number(ref.calLoTemp)],orderS:1,orderT:0,fitMode:'full',samples:$('calSampleCount').value,outputLimit:$('calDspLimit').value});
+     guided={stage:4,plan:p,source:ref.calTempSource,pointFields:[]};
+    }else if(R.sameValue(ref,calibrationReferenceSnapshot()))guided=window.ELMOS_GUIDED?.recoveryState?.();
+    else throw Error('Alter Entwurf ohne eindeutigen geführten Messplan. In der klassischen Ansicht Referenzplan prüfen und «Messpunkte wiederherstellen» wählen. Entwurf bleibt erhalten.');
+   }
+   if(!guided?.plan||guided.plan.total!==Number(draft.reference?.calPointCount)||guided.source!==draft.reference?.calTempSource)
+    throw Error('Gesicherter Messplan nicht eindeutig. Klassische Wiederherstellung verwenden. Entwurf bleibt erhalten.');
+   const archiveId=draft.archiveId||null;
+   const calibrationUuid=typeof archiveId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(archiveId)?archiveId:crypto.randomUUID();
+   const raw=await R.seal({hardwareUid:uid,calibrationUuid,savedAt:draft.at,appVersion:document.body.dataset.appVersion||'unbekannt',demo:false,
+    snapshot:{guided:{...guided,stage:Math.max(draft.points.length?4:3,Number(guided.stage)||4)},draft,points:draft.points,uiSettings:draft.uiSettings||null,archiveId}});
+   active={raw,body:await R.open(raw,{hardwareUid:uid,demo:false})};
+  }
+  indexed.found=R.selectActive(indexed.found,active);
   if(!indexed.found.length&&!indexed.invalid.length)return indexed;
-  if(newCalibrationBlocker())throw Error('Sensorvorgang aktiv. Recovery-Suche erneut versuchen.');
+  await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:()=>st.port===port&&st.sessionIndex===session&&st.chip&&st.uid?.hex===uid&&!st.closing,onWait:label=>onProgress(label?'Warte auf '+label+' …':'Sensor ist bereit. Original-NVM wird geprüft …')});
   stopLive();st.calTask=true;
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session)throw Error('Hardware-UID nicht bestätigt.');
-   return indexed;
-  }finally{st.calTask=false;if(resume&&st.chip&&!st.closing)startLive();}
+  }catch(error){if(resume&&st.chip&&!st.closing)startLive();throw error;}
+  finally{st.calTask=false;}
+  try{
+   // Before offering a draft, read the actual NVM. No EEPROM programming.
+   if(!await nvmScan({expertRead:true,preview:true})||!hasCurrentNvmBackup()||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||await readCalibrationUid()!==uid)
+    return {...indexed,unverified:true};
+   const matches=R.matchingOriginal(indexed.found,st.nvmBackup);
+   if(matches.stale.length)logging('Recovery: '+matches.stale.length+' alte Zwischensicherung(en) wegen abweichendem Original-NVM nicht angeboten. Dateien bleiben erhalten.');
+   return {...indexed,...matches};
+  }finally{if(resume&&st.chip&&!st.closing)startLive();}
  }
  // Reuse existing RAM write guards; never replay raw EEPROM/boot registers.
  async function restoreRecoveryFrontEnd(draft,port,session,uid,onProgress){

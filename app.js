@@ -3055,7 +3055,7 @@ if(typeof document!=='undefined') (function UI(){
   const writeFeedback=$('nvmWriteStatus');
   if(!st.nvmDone&&['success','warn'].includes(writeFeedback?.dataset.state))clearNvmWriteFeedback();
   if($('calRestoreDraft')){
-   const available=!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex);
+   const available=!demoEnabled&&!!st.uid?.hex&&!!storedCalibrationCheckpoint(st.uid.hex)?.points?.length;
    $('calRestoreDraft').hidden=!available||st.calpoints.length>0;
    // The guided workflow only needs this panel to resolve a saved draft before measuring.
    // Routine preflight runs automatically in measureCalibrationSamples().

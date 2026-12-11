@@ -29,3 +29,21 @@ test('both Main runtimes expose the guided AFE checkpoint and progress API',()=>
   assert.match(f,/hasCurrentNvmBackup\(\)/);assert.match(f,/readCalibrationUid\(\)/);assert.match(f,/readCalibrationProfile\(\)/);assert.match(f,/persistCalibrationDraft\(/);
  }
 });
+
+
+test('AFE-only checkpoint permits first measurement; actual saved points require explicit recovery',()=>{
+ for(const file of ['app.js','beta-runtime/app.js']){
+  const src=fs.readFileSync(file,'utf8');
+  const guard=src.match(/if\(([^\n]+)\)throw Error\('Gesicherte Messpunkte vorhanden\./);
+  assert.ok(guard,file);
+  const blocked=(saved,points=[],restoringDraft=false)=>vm.runInNewContext(guard[1],{saved,st:{calpoints:points},restoringDraft});
+  assert.equal(!!blocked(null),false);
+  assert.equal(!!blocked({points:[],guided:{stage:4,plan:{}}}),false);
+  assert.equal(!!blocked({points:[{adc_s:123}]}),true);
+  assert.equal(!!blocked({points:[{adc_s:123}]},[],true),false);
+  assert.equal(!!blocked({points:[{adc_s:123}]},[{adc_s:123}]),false);
+  assert.match(src,/const available=!demoEnabled&&!!st\.uid\?\.hex&&!!storedCalibrationCheckpoint\(st\.uid\.hex\)\?\.points\?\.length;/);
+  assert.match(src,/R\.matchingOriginal\(indexed\.found,st\.nvmBackup\)/);
+  assert.match(src,/retireCalibrationRecovery\(id,'nvm-verified'\)/);
+ }
+});

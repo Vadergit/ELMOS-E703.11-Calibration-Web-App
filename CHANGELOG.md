@@ -1,3 +1,7 @@
+## v0.7.494 – 2026-12-11
+
+- Main-Hotfix: AFE-Zwischenstand ohne Messpunkte blockiert die erste neue Druckmessung nicht mehr. Messpunkt-Wiederherstellung nur bei tatsächlich gespeicherten Messwerten anzeigen. Beta-Recovery bietet lokale Zwischenstände mit UID- und Original-NVM-Abgleich an und deaktiviert abgeschlossene/ersetzte Recovery-Stände. Archivierte Prüfprotokolle bleiben erhalten. Hardwaretest ausstehend.
+
 ## v0.7.493 – 2026-12-11
 
 - Main-Hotfix: AFE-Zwischensicherung und geführte Navigation bei aktiver Automatisierungs-Beta mit der UID-, RAM- und NVM-Prüfung der Standardlaufzeit verbunden. Messpunkt-Zwischenstände, Ausgangsvorprüfung und Abschluss-Preset API ergänzt; DSP-/Ausgangs-Recovery ohne verfügbaren Nachweis fällt auf erneute Prüfung zurück. Fehleranzeige nach AFE-Abschluss korrigiert, Cache-Revision erhöht. Hardwaretest ausstehend.
