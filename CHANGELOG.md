@@ -1,3 +1,7 @@
+## v0.7.487 – 2026-12-11
+
+- Lab v1.5.0: RC3-Preview mit tatsächlichem PLC START, separat geprüftem Host-Status, festen Lesetiming-Vergleichen, mehreren Dauertests, Leerlaufprüfung, schnellerem META-Timeout und Live-Retry-Zählern. Neue Firmware separat gebaut; NVM-Sicherheitsgrenzen unverändert. Hardware/Pages offen.
+
 ## v0.7.486 – 2026-12-11
 
 - Lab v1.4.1: META-Timeout versucht gezielt den identischen CRC-Block nach USB-Reconnect abzurufen, ohne neuen Sensorstart; Fallback und Rohlog bleiben erhalten. Firmware RC2 separat.

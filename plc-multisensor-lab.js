@@ -73,7 +73,10 @@ const ELMOSMultiSensorCore=(function makeCore(){
   const sentinels=[favorite,candidate,[100000,750,50,500,0,1,0,0,3],[100000,1000,400,100,0,1,4,0,0],[100000,350,250,100,0,1,4,0,0],[125000,1500,50,100,0,1,0,0,4],[125000,1500,50,100,0,1,4,0,0],[187500,1500,50,100,0,1,4,0,0],[100000,750,50,100,0,0,0,0,1],[125000,1500,50,100,0,0,4,0,0]];
   function shuffle(items,seed){let s=seed>>>0;const out=items.slice();for(let i=out.length-1;i>0;i--){s=(Math.imul(1664525,s)+1013904223)>>>0;const j=Math.floor(s/4294967296*(i+1));[out[i],out[j]]=[out[j],out[i]]}return out}
   function fullPlan(seed){
-    const out=[];for(let rep=1;rep<=30;rep++){out.push({p:standard.slice(),rep,control:true,phase:'baseline'});if(rep<=5)for(const p of shuffle(sentinels,seed+rep))out.push({p:p.slice(),rep,control:false,phase:'screen'})}return out;
+    const out=[];for(let rep=1;rep<=30;rep++){out.push({p:standard.slice(),rep,control:true,phase:'host-start'},{p:standard.slice(),rep,control:true,phase:'baseline'});if(rep<=5)for(const p of shuffle(sentinels,seed+rep))out.push({p:p.slice(),rep,control:false,phase:'screen'})}
+    // Include the observed addressed recovery candidate before the wide fallback.
+    for(let rep=1;rep<=5;rep++)out.push({p:[125000,1500,400,100,1,1,4,0,0,1000],rep,control:false,phase:'screen'});
+    return out;
   }
   function refinementPlan(run){
     const seen=new Set(run.attempts.map(x=>key(x.profile))),base=[];
@@ -82,11 +85,11 @@ const ELMOSMultiSensorCore=(function makeCore(){
     const add=p=>{if(valid(p)&&!seen.has(key(p))){seen.add(key(p));base.push(p)}};
     for(const p of [favorite,...ranked]){for(const d of [-250,-150,-100,100,150,250]){let q=p.slice();q[1]+=d;add(q)}for(const gap of [25,50,75,100,150,250,400]){let q=p.slice();q[2]=gap;add(q)}for(const off of [100,250,500,1000]){let q=p.slice();q[3]=off;add(q)}}
     for(const t of [500,650,750,850,1000])for(const g of [25,50,75,100,150]){const q=favorite.slice();q[1]=t;q[2]=g;add(q)}
-    for(const p of [favorite,...ranked])if(p[8]!==5)for(const g of [0,25,50,100,250,500,1000,3500])add([...p.slice(0,9),g]);
+    for(const p of [favorite,...ranked])if(p[8]!==5)for(const g of [500,750,1000,1250,1500,2000,3500])add([...p.slice(0,9),g]);
     return shuffle(base,run.seed).map(p=>({p,rep:1,control:false,phase:'refinement'}));
   }
   function diagnose(a){
-    if(['USB_ERROR','INCOMPLETE_TRANSPORT'].includes(a.outcome))return 'TRANSPORT_ERROR';if(a.phase==='soak'&&a.outcome.startsWith('LIVE_'))return a.outcome;
+    if(['USB_ERROR','INCOMPLETE_TRANSPORT'].includes(a.outcome))return 'TRANSPORT_ERROR';if(a.outcome.startsWith('HOST_')||a.outcome.startsWith('LIVE_')||a.outcome.startsWith('IDLE_'))return a.outcome;
     const h=a.head;if(!h)return 'NO_EVIDENCE';
     if(['UID_CHANGED','NO_POWER_EVENT','UNEXPECTED_POWER_COUNT','INCONSISTENT_PASS'].includes(a.outcome))return a.outcome;
     const rows=(a.meta?.reads||[]).filter(l=>l.endsWith(' CRC_OK')).map(l=>l.split(/\s+/));
@@ -112,7 +115,7 @@ const ELMOSMultiSensorCore=(function makeCore(){
     for(const run of runs){
       const per=new Map();
       for(const a of run.attempts||[]){
-        if(a.control||a.phase==='soak'||!valid(a.profile)||!['PASS','FAIL'].includes(a.outcome))continue;
+        if(a.control||(a.phase==='soak'||a.phase==='idle')||!valid(a.profile)||!['PASS','FAIL'].includes(a.outcome))continue;
         const k=key(a.profile),g=per.get(k)||{p:a.profile.slice(),ok:0,bad:0};g[a.outcome==='PASS'?'ok':'bad']++;per.set(k,g);
       }
       for(const [k,g] of per){const t=all.get(k)||{p:g.p,ok:0,bad:0,runs:0,allPassRuns:0,uids:[],failedUids:[]};t.ok+=g.ok;t.bad+=g.bad;t.runs++;if(g.bad===0)t.allPassRuns++;if(run.uid&&g.ok&&!t.uids.includes(run.uid))t.uids.push(run.uid);if(run.uid&&g.bad&&!t.failedUids.includes(run.uid))t.failedUids.push(run.uid);all.set(k,t)}
@@ -121,27 +124,42 @@ const ELMOSMultiSensorCore=(function makeCore(){
     return [...all.values()].filter(x=>x.ok>0).sort((a,b)=>(b.uids.length-b.failedUids.length)-(a.uids.length-a.failedUids.length)||b.allPassRuns-a.allPassRuns||b.ok/(b.ok+b.bad)-a.ok/(a.ok+a.bad)||b.ok-a.ok||key(a.p).localeCompare(key(b.p)));
   }
   function confirmationPlan(run,allRuns){
-    // Fixed comparisons, identical on every DUT (25 each), plus local search above.
-    const selected=[favorite,[100000,750,50,500,0,1,0,0,3],[100000,350,250,100,0,1,4,0,0],[125000,1500,50,100,0,1,0,0,4]];
-    const out=[];for(let rep=1;rep<=25;rep++)for(const p of shuffle(selected,run.seed+rep))out.push({p:p.slice(),rep,control:false,phase:'confirmation'});return out;
+    const bases=[favorite,[100000,750,50,500,0,1,0,0,3],[100000,350,250,100,0,1,4,0,0],[125000,1500,50,100,0,1,0,0,4]];
+    const fixed=bases.flatMap(p=>[500,1000,1500,2000,3500].map(g=>[...p,g]));
+    const out=[];for(let rep=1;rep<=5;rep++)for(const p of shuffle(fixed,run.seed+rep))out.push({p:p.slice(),rep,control:false,phase:'confirmation'});return out;
   }
-  function soakPlan(run){const g=rankProfiles([run])[0];return g?[{p:g.p.slice(),rep:1,control:false,phase:'soak'}]:[]}
+  function soakPlan(run){
+    const ranked=rankProfiles([run]).filter(x=>x.ok>=3).sort((a,b)=>Number(b.bad===0)-Number(a.bad===0)||b.ok/(b.ok+b.bad)-a.ok/(a.ok+a.bad)||b.ok-a.ok);
+    if(!ranked.length){const one=rankProfiles([run])[0];return one?[{p:one.p.slice(),rep:1,control:false,phase:'soak',limitedEvidence:true}]:[]}
+    const chosen=[],add=g=>{if(g&&!chosen.some(p=>key(p)===key(g.p)))chosen.push(g.p)};
+    add(ranked[0]);for(const gap of [1000,3500])add(ranked.find(g=>g.p[9]===gap&&g.bad===0)||ranked.find(g=>g.p[9]===gap));
+    for(const g of ranked)if(chosen.length<3)add(g);
+    return [...chosen.slice(0,3).map(p=>({p:p.slice(),rep:1,control:false,phase:'soak'})),{p:chosen[0].slice(),rep:1,control:false,phase:'idle'}];
+  }
+  function parseHost(raw,startRaw){
+    const l=line(raw,'# LAB HOSTCHECK ');if(!l)throw Error('HOSTCHECK-Antwort fehlt');
+    const f=pairs(l);if(f.NVM_WRITES!=='0'||!['0','1'].includes(f.NORMAL)||!['0','1'].includes(f.BLANK)||!['0','1'].includes(f.UID_OK)||f.NORMAL==='1'&&f.BLANK==='1')throw Error('HOSTCHECK inkonsistent');
+    const uid=f.UID_OK==='1'&&/^[0-9A-F]{12}$/.test(f.UID)&&!/^0{12}$|^F{12}$/.test(f.UID)?f.UID:null;
+    const normal=!!uid&&f.NORMAL==='1'&&/^# PLC ACCESS ADDR=/m.test(startRaw);
+    const blank=!!uid&&f.BLANK==='1'&&startRaw.includes('# PLC_BLANK_AFE CRC_OK')&&f.AFE==='0000'&&f.ADC==='0000';
+    return {uid,fields:f,outcome:normal?'HOST_PASS':blank?'HOST_BLANK':'HOST_FAIL'};
+  }
   function parseLive(raw,id,uid,count){const l=line(raw,'# LAB LIVE ID=');if(!l)throw Error('LIVE-Antwort fehlt');const f=pairs(l);
     if(integer(f.ID)!==id||integer(f.COUNT)!==count||f.NVM_WRITES!=='0'||!['0','1'].includes(f.UID_OK)||!Number.isInteger(integer(f.OK))||!Number.isInteger(integer(f.BAD)))throw Error('LIVE-Antwort unvollständig');
     if(f.UID_OK==='1'&&(f.UID!==uid||integer(f.OK)+integer(f.BAD)!==count))throw Error('LIVE-Identität oder Zähler inkonsistent');
-    return {id,uid:f.UID,uidOk:f.UID_OK==='1',ok:integer(f.OK),bad:integer(f.BAD),count};
+    const recovered=integer(f.RECOVERED),retryBad=integer(f.RETRY_BAD);if(!Number.isInteger(recovered)||!Number.isInteger(retryBad)||recovered+retryBad!==integer(f.BAD))throw Error('LIVE-Retry-Zähler inkonsistent');return {id,uid:f.UID,uidOk:f.UID_OK==='1',ok:integer(f.OK),bad:integer(f.BAD),recovered,retryBad,count};
   }
   function nextSlot(run){
     if(Number.isInteger(run.nextPlanIndex))return Math.max(0,Math.min(run.plan.length,run.nextPlanIndex));
     const last=run.attempts?.at(-1);return Math.min(run.plan.length,Math.max(0,(run.attempts?.length||0)-(last?.outcome==='USB_ERROR'?1:0)));
   }
   function retryable(outcome){return ['USB_ERROR','INCOMPLETE_TRANSPORT'].includes(outcome)}
-  return {fields,standard,reference,profiles,plan,automaticPlan,fullPlan,refinementPlan,soakPlan,parseLive,diagnose,crc32,parsePage,favorite,rankProfiles,confirmationPlan,candidate,nextSlot,retryable,valid,parseRun,parseMeta,classify,parseBlock,command,key};
+  return {fields,standard,reference,profiles,plan,automaticPlan,fullPlan,refinementPlan,soakPlan,parseHost,parseLive,diagnose,crc32,parsePage,favorite,rankProfiles,confirmationPlan,candidate,nextSlot,retryable,valid,parseRun,parseMeta,classify,parseBlock,command,key};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOSMultiSensorCore;
 if(typeof document!=='undefined')(function browserMain(C){
  const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
- const version='1.4.1',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false,flashing=false,flashPreparing=false,traceTarget=null,lastPort=null;
+ const version='1.5.0',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false,flashing=false,flashPreparing=false,traceTarget=null,lastPort=null;
  let report={schema:'ELMOS-PLC-MULTISENSOR-v1',toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:'No NVM programming commands. Volatile startup/RAM writes and resets are permitted.',runs:[],connections:[],events:[]};
  const status=s=>{$('status').textContent=s};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -160,7 +178,7 @@ if(typeof document!=='undefined')(function browserMain(C){
   $('skip').hidden=!p||busy||finished||flashing;$('skip').disabled=locked;
   $('flashPrepare').disabled=locked||!!p;$('flashDone').disabled=!flashing||flashPreparing;$('flashPanel').hidden=!flashing;
   $('prompt').textContent=finished?'Serie abgeschlossen – JSON erneut laden oder neue Serie starten.':busy?'Sensor angeschlossen lassen – Test läuft.':p?'Test pausiert – gleichen Sensor angeschlossen lassen.':report.runs.length?'Nächsten Sensor oder Print anschliessen.':'Sensor anschliessen und Test starten.';
-  $('preview').textContent=C.fullPlan(1).length+' Vergleichsstarts · adaptive Suche · 100 Bestätigungen · 60 s Dauerkommunikation';
+  $('preview').textContent=C.fullPlan(1).length+' Vergleichsstarts · adaptive Suche · 100 Bestätigungen · bis zu 3 × 60 s Dauerkommunikation + Leerlauf';
  }
  function cell(tr,v){const td=document.createElement('td');td.textContent=String(v??'–');tr.append(td)}
  function render(){
@@ -197,7 +215,7 @@ if(typeof document!=='undefined')(function browserMain(C){
     if(end){const at=end.index+end[0].length,raw=buffer.slice(0,at);buffer=buffer.slice(at);if(expected&&!raw.includes(expected)){tr.discarded.push(raw);continue}tr.raw=raw;tr.totalMs=performance.now()-started;tr.late=late;return raw}
     if(!pending)pending=reader.read();
     let x;try{x=await withTimeout(pending,Math.max(0,deadline-performance.now()),'USB Antworttimeout')}
-    catch(e){if(!late&&String(e.message).includes('Antworttimeout')){late=true;deadline=performance.now()+10000;tr.lateRead={at:now(),partial:buffer};status('USB-Antwort verzögert – warte auf restliche Daten, ohne erneut zu senden.');continue}throw e}
+    catch(e){if(!late&&String(e.message).includes('Antworttimeout')){late=true;deadline=performance.now()+(cmd.startsWith('PLC LAB PAGE ')?1000:10000);tr.lateRead={at:now(),partial:buffer};status('USB-Antwort verzögert – warte auf restliche Daten, ohne erneut zu senden.');continue}throw e}
     pending=null;if(x.done)throw Error('USB getrennt');
     const chunk=dec.decode(x.value,{stream:true});tr.rxChunks.push({ms:performance.now()-started,bytes:x.value.byteLength,chars:chunk.length,...(x.value.some(b=>b>127||b===0)?{rawHex:Array.from(x.value,b=>b.toString(16).padStart(2,'0')).join('')}:{} )});buffer+=chunk;if(buffer.length>300000)throw Error('USB Antwort zu gross');
    }
@@ -222,7 +240,7 @@ if(typeof document!=='undefined')(function browserMain(C){
    // Ignore stale complete replies only during handshake; never accept them as LAB replies.
    await checked('BRIDGE_PING','# PONG ESP32-C3',15000,true);
    const fw=await checked('.VERSION','# ESP32-C3 SuperMini ELMOS PLC/I2C bridge',15000,true),caps=await checked('BRIDGE_INFO','PLC_LAB_V3',15000,true);
-   if(!caps.includes('POWER_GPIO_10'))throw Error('Firmware ohne GPIO10-Power-Capability');if(!/\bv0\.41\.12 STABILITY RC2\b/.test(fw)||!caps.includes('PLC_LAB_RC2')||!caps.includes('PLC_LAB_LIVE_V1')||!caps.includes('PLC_LAB_READ_GAP_V1'))throw Error('Bitte unten zuerst Firmware v0.41.12 RC2 installieren. Gefunden: '+fw.trim());
+   if(!caps.includes('POWER_GPIO_10'))throw Error('Firmware ohne GPIO10-Power-Capability');if(!/\bv0\.41\.12 STABILITY RC3\b/.test(fw)||!caps.includes('PLC_LAB_RC3')||!caps.includes('PLC_LAB_HOSTCHECK_V1')||!caps.includes('PLC_LAB_LIVE_V1')||!caps.includes('PLC_LAB_READ_GAP_V1'))throw Error('Bitte unten zuerst Firmware v0.41.12 RC3 installieren. Gefunden: '+fw.trim());
    const disarm=await checked('NVM DISARM','# NVM DISARMED'),io=await checked('PLC IO GPIO4','# PLC IO GPIO4');
    device={at:now(),firmware:fw,capabilities:caps,usb:syncInfo(),disarm,io};report.connections.push(device);$('connection').textContent=fw.trim();
    await checked('BRIDGE_STATS','# BRIDGE_STATS');await persist([[storageKey,header()]]);
@@ -241,7 +259,7 @@ if(typeof document!=='undefined')(function browserMain(C){
    for(let offset=0;offset<total;offset+=4){
     let block,last;
     for(let retry=0;retry<3;retry++){
-     try{block=C.parsePage(await send('PLC LAB PAGE '+head.id+' '+offset,10000),head.id,offset,total);if(retry)log('metaPageRecovered',{id:head.id,offset,retry});break}
+     try{block=C.parsePage(await send('PLC LAB PAGE '+head.id+' '+offset,1500),head.id,offset,total);if(retry)log('metaPageRecovered',{id:head.id,offset,retry});break}
      catch(e){last=e;log('metaPageError',{id:head.id,offset,retry,error:e.message});
       if(broken&&retry<2&&!stop){try{await reopenMeta()}catch(re){broken=true;log('metaRecoveryFailed',{id:head.id,offset,error:re.message});throw re}}
       else if(broken)throw e;
@@ -281,6 +299,14 @@ if(typeof document!=='undefined')(function browserMain(C){
   const p=item.p,a={index:run.attempts.length+1,planIndex:item.planIndex,phase:item.phase||'matrix',at:now(),profile:p,control:item.control,repeat:item.rep,outcome:'INCOMPLETE',commands:[],usbTrace:[],trace:[],traceBlocks:[],durationMs:null};run.attempts.push(a);const start=performance.now();traceTarget=a.usbTrace;
   async function cmd(command,timeout){const r={command,at:now()};a.commands.push(r);try{r.raw=await exchange(command,timeout);return r.raw}catch(e){r.error=String(e.message||e);r.partial=buffer;throw e}}
   try{
+   if(item.phase==='host-start'){
+    // Actual normal firmware entry point. No host RAM init or NVM programming.
+    const raw=await cmd('PLC START',60000);
+    a.host=C.parseHost(await cmd('PLC LAB HOSTCHECK',15000),raw);
+    if(a.host.uid&&run.uid&&a.host.uid!==run.uid){a.outcome='UID_CHANGED';a.error='Sensor-UID geändert';run.identityConflict=true;return}
+    if(a.host.uid&&!run.uid)run.uid=a.host.uid;
+    a.outcome=a.host.outcome;return;
+   }
    a.head=C.parseRun(await cmd(C.command(p),p[8]===5?60000:25000),p);
    const previous=run.uid;
    if(a.head.uid&&previous&&a.head.uid!==previous){a.outcome='UID_CHANGED';a.error='Sensor-UID geändert: '+previous+' → '+a.head.uid;run.identityConflict=true;return}
@@ -293,15 +319,30 @@ if(typeof document!=='undefined')(function browserMain(C){
    if(item.phase==='soak'){
     a.startOutcome=a.outcome;run.soakStatus='start failed';
     if(a.outcome==='PASS'){
-     a.liveBatches=[];const started=performance.now();let totalOk=0,totalBad=0;run.soakStatus='running';
+     a.liveBatches=[];const started=performance.now();let totalOk=0,totalBad=0,totalRecovered=0,totalRetryBad=0;run.soakStatus='running';
      while(!stop&&performance.now()-started<60000){
       const r=C.parseLive(await cmd('PLC LAB LIVE '+a.head.id+' 20',10000),a.head.id,a.head.uid,20);
-      r.elapsedMs=performance.now()-started;a.liveBatches.push(r);totalOk+=r.ok;totalBad+=r.bad;
-      a.liveSummary={elapsedMs:r.elapsedMs,ok:totalOk,bad:totalBad};await saveRun(run,a);
+      r.elapsedMs=performance.now()-started;a.liveBatches.push(r);totalOk+=r.ok;totalBad+=r.bad;totalRecovered+=r.recovered;totalRetryBad+=r.retryBad;
+      a.liveSummary={elapsedMs:r.elapsedMs,ok:totalOk,bad:totalBad,recovered:totalRecovered,retryBad:totalRetryBad};await saveRun(run,a);
       if(!r.uidOk){a.outcome='LIVE_UID_UNVERIFIED';run.soakStatus='identity unverified';break}
       status('Sensor '+run.number+' · Dauerkommunikation '+Math.min(60,Math.floor(r.elapsedMs/1000))+' / 60 s · '+totalOk+' OK · '+totalBad+' Fehler');
      }
      if(a.outcome==='PASS'){a.outcome=stop?'LIVE_STOPPED':totalBad?'LIVE_FAIL':'LIVE_PASS';run.soakStatus=a.outcome}
+    }
+   }
+   if(item.phase==='idle'){
+    a.startOutcome=a.outcome;
+    if(a.outcome==='PASS'){
+     a.idleChecks=[];let good=true;
+     for(const sec of [10,30,60]){
+      const started=performance.now();status('Sensor '+run.number+' · Leerlauf '+sec+' s ohne Telegramme');
+      while(!stop&&performance.now()-started<sec*1000)await sleep(Math.min(250,Math.max(1,sec*1000-(performance.now()-started))));
+      if(stop)break;
+      const elapsedMs=performance.now()-started,r=C.parseLive(await cmd('PLC LAB LIVE '+a.head.id+' 20',10000),a.head.id,a.head.uid,20);
+      a.idleChecks.push({...r,requestedSeconds:sec,elapsedMs});await saveRun(run,a);
+      if(!r.uidOk||r.bad){good=false;break}
+     }
+     a.outcome=stop?'IDLE_STOPPED':good&&a.idleChecks.length===3?'IDLE_PASS':'IDLE_FAIL';
     }
    }
    if(item.control&&!critical(a)){try{a.bridgeStats=await cmd('BRIDGE_STATS',10000)}catch(e){a.statsError=e.message}}
@@ -323,14 +364,14 @@ if(typeof document!=='undefined')(function browserMain(C){
   }catch(e){log('connectionError',{error:String(e.message||e)});await close();$('connection').textContent='Nicht verbunden';status('Verbindung nicht möglich: '+String(e.message||e)+'. Daten bleiben erhalten.');connecting=false;await persist([[storageKey,header()]]);controls();return}
   connecting=false;
   if(!run){const seed=crypto.getRandomValues(new Uint32Array(1))[0],plan=C.fullPlan(seed),number=report.runs.length+1;
-   run={number,toolVersion:version,startedAt:now(),fixture:'Sensor '+number,print:null,condition:null,pressurePercentFS:null,temperatureC:null,externalVddV:null,notes:null,mode:'adaptive-v4',repeats:1,ramExtra:true,trace:'none',seed,plan,device,physicalPowerConfirmedByOperator:null,startConsent:'Start action acknowledges displayed test setup and RAM reset conditions; actual supply not measured',uid:null,status:'running',attempts:[],nextPlanIndex:0,confirmationAdded:false,refinementAdded:false,soakAdded:false,recovery:[]};report.runs.push(run);
+   run={number,toolVersion:version,startedAt:now(),fixture:'Sensor '+number,print:null,condition:null,pressurePercentFS:null,temperatureC:null,externalVddV:null,notes:null,mode:'adaptive-v5',repeats:1,ramExtra:true,trace:'none',seed,plan,device,physicalPowerConfirmedByOperator:null,startConsent:'Start action acknowledges displayed test setup and RAM reset conditions; actual supply not measured',uid:null,status:'running',attempts:[],nextPlanIndex:0,confirmationAdded:false,refinementAdded:false,soakAdded:false,recovery:[]};report.runs.push(run);
   }
   run.status='running';run.nextPlanIndex=C.nextSlot(run);active=run;busy=true;controls();render();await saveRun(run);
   let pauseReason=null;
   try{
    while(!stop){
     if(run.nextPlanIndex>=run.plan.length){
-     if(run.mode==='adaptive-v4'&&!run.refinementAdded){run.plan.push(...C.refinementPlan(run));run.refinementAdded=true;await saveRun(run);render();continue}
+     if(run.mode==='adaptive-v5'&&!run.refinementAdded){run.plan.push(...C.refinementPlan(run));run.refinementAdded=true;await saveRun(run);render();continue}
      if(!run.confirmationAdded){run.plan.push(...C.confirmationPlan(run,report.runs.filter(r=>r.device?.firmware===run.device?.firmware&&r.toolVersion===run.toolVersion)));run.confirmationAdded=true;await saveRun(run);render();continue}
      if(!run.soakAdded){const plan=C.soakPlan(run);run.soakAdded=true;run.soakStatus=plan.length?'pending':'no verified start profile';run.plan.push(...plan);await saveRun(run);render();continue}break;
     }
@@ -365,20 +406,20 @@ if(typeof document!=='undefined')(function browserMain(C){
  // The firmware updater is intentionally manual and mutually exclusive with test USB ownership.
  $('flashPrepare').onclick=async()=>{
   if(busy||connecting||restoring||flashing||paused())return;
-  if(!confirm('Sensor abstecken und Kalibrierassistent vom USB trennen. ESP32-Flash nur für Testhardware. Firmware v0.41.12 RC2 installieren, sofern das geprüfte Paket verfügbar ist?'))return;
+  if(!confirm('Sensor abstecken und Kalibrierassistent vom USB trennen. ESP32-Flash nur für Testhardware. Firmware v0.41.12 RC3 installieren, sofern das geprüfte Paket verfügbar ist?'))return;
   flashing=true;flashPreparing=true;controls();await close();$('connection').textContent='USB für Firmware-Installer freigegeben';const el=$('flashStatus'),installer=$('installer');
   try{
    el.textContent='Firmware-Paket und SHA-256 prüfen …';
    if(!isSecureContext||!navigator.serial)throw Error('Chrome oder Edge über HTTPS erforderlich');
-   const dir='./firmware/releases/esp32-c3/v0.41.12-stability-rc2/',names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin','manifest.json'],offsets=[0,32768,57344,65536];
+   const dir='./firmware/releases/esp32-c3/v0.41.12-stability-rc3/',names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin','manifest.json'],offsets=[0,32768,57344,65536];
    const files=await Promise.all(names.map(async n=>{const r=await fetch(dir+n,{cache:'no-store'});if(!r.ok)throw Error(n+': HTTP '+r.status);return r.arrayBuffer()}));
    const m=JSON.parse(new TextDecoder().decode(files[4]));
-   if(m.version!=='0.41.12'||m.native_plc_protocol!=='plcn-lab-v1'||m.electric_diag_protocol!=='gpio-tx-rx-v1'||m.meta_protocol!=='crc32-pages-v1'||m.lab_protocol!=='rc2-live-gap-v1'||m.builds?.[0]?.chipFamily!=='ESP32-C3'||m.builds[0].parts?.length!==4||!m.builds[0].parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))throw Error('Manifest ungültig');
+   if(m.version!=='0.41.12'||m.native_plc_protocol!=='plcn-lab-v1'||m.electric_diag_protocol!=='gpio-tx-rx-v1'||m.meta_protocol!=='crc32-pages-v1'||m.lab_protocol!=='rc3-live-host-v1'||m.builds?.[0]?.chipFamily!=='ESP32-C3'||m.builds[0].parts?.length!==4||!m.builds[0].parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))throw Error('Manifest ungültig');
    const r=await fetch(dir+'SHA256SUMS.txt',{cache:'no-store'});if(!r.ok)throw Error('Prüfsummen fehlen');
    const sums=Object.fromEntries((await r.text()).trim().split(/\r?\n/).map(l=>{const [hash,name]=l.trim().split(/\s+/);return [name,hash]}));
    for(let i=0;i<names.length;i++){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',files[i])),x=>x.toString(16).padStart(2,'0')).join('');if(!files[i].byteLength||hash!==sums[names[i]])throw Error(names[i]+': SHA-256 ungültig')}
    await import('https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module');if(!customElements.get('esp-web-install-button'))throw Error('Web-Installer nicht geladen');
-   installer.hidden=false;installer.querySelector('button').disabled=false;el.textContent='Paket geprüft. Jetzt Installation manuell starten.';log('firmwarePackageVerified',{version:'0.41.12 RC2',sums});
+   installer.hidden=false;installer.querySelector('button').disabled=false;el.textContent='Paket geprüft. Jetzt Installation manuell starten.';log('firmwarePackageVerified',{version:'0.41.12 RC3',sums});
   }catch(e){el.textContent='Nicht installierbar: '+e.message;log('firmwareInstallerError',{error:e.message})}
   flashPreparing=false;controls();await persist([[storageKey,header()]]);
  };
