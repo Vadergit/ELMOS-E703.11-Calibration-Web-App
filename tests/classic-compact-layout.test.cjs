@@ -52,7 +52,7 @@ test('header and footer reflect the new deployed version',()=>{
 test('temperature help has one source and never produces an empty tooltip',()=>{
  const label=html.match(/<label class="cal-temp-source">[\s\S]*?<\/label>/)?.[0]||'';
  assert.match(label,/<button type="button" class="ptc-help" data-ptc-help="source"/);
- assert.match(read('temperature-beta/ptc-dev-integrated.js'),/showHelp\(b\.dataset\.ptcHelp\)/);
+ assert.match(fs.readFileSync(path.join(__dirname,'../temperature-beta/ptc-dev-integrated.js'),'utf8'),/showHelp\(b\.dataset\.ptcHelp\)/);
  assert.doesNotMatch(label,/\btitle=/);
  assert.match(app,/tempsource:'Die aktive Chipquelle CFG_AFE2\.t_adc_src/);
  assert.match(app,/const message=HELP\[el\.dataset\.help\];if\(!message\)\{tip\.classList\.remove\('visible'\);return\}/);

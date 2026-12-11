@@ -197,7 +197,7 @@ test('Temperature source selection is present but cannot silently activate unver
  assert.match(html,/<option value="bridge">[^<]+Beta/);
  assert.match(html,/<option value="external">[^<]+Beta/);
  assert.ok(app.includes('const d=hardwareTemperature(selected);if(!d)throw Error'));
- assert.ok(app.includes('d.port===st.port&&d.session===st.sessionIndex&&d.uid===st.uid?.hex&&d.source===source'));
+ assert.ok(app.includes('d?.port===st.port&&d.session===st.sessionIndex&&d.uid===st.uid?.hex&&d.source===source'));
  assert.ok(app.includes('validateDevTemperatureConfiguration({source:selected,afe0,afe2,cfgEn},await bootSnapshot()'));
  assert.ok(app.includes('if(afe2!==d.afe2||((afe0^d.afe0)&0xf3)!==0||((cfgEn^d.cfgEn)&0x100c)!==0)throw Error'));
  assert.ok(guided.includes("moveLabel('calTempSource','gwDspFields')"));
