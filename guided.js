@@ -2145,7 +2145,7 @@ const ELMOS_GUIDED=(()=>{
   if(connectionBusy||s.connectionBusy||s.nvmBusy||s.capturePending||fixedFitBusy||autoPresentation||window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())blockers.push('Sensorvorgang läuft');
   if(window.ELMOS_TEMPERATURE_ONLY?.active?.()||window.ELMOS_TEMPERATURE_ONLY?.hasTemporaryProfile?.()||window.ELMOS_TEMPERATURE_ONLY?.isBusy?.()||window.ELMOS_TEST_LOGGER?.isBusy?.())blockers.push('Temperaturprofil oder Test aktiv');
   if(!s.chip||s.points?.length||s.calStaged||s.nvmDone||s.activeArchive)blockers.push('Sensor nicht frei für neuen Abgleich');
-  if(blockers.length)throw Error('Semi-Automatik: '+blockers.join(' · '));
+  if(blockers.length)throw Error('Autoabgleich: '+blockers.join(' · '));
   // A stale guided tab or diagnostic panel is navigation only. Reset it
   // when the connected sensor is demonstrably free; never discard measurements.
   if(stage!==0||connectionOpen){if(!resetForHome())throw Error('Geführte Ansicht konnte nicht zurückgesetzt werden');}
@@ -2159,7 +2159,7 @@ const ELMOS_GUIDED=(()=>{
   }catch(e){autoPresentation=false;shell.inert=false;stage=0;render();throw e}
  }
  function autoShowStage(n,{syncPlan=false,point=null}={}){
-  if(!autoPresentation||!mode)throw Error('Semi-Automatik-Ansicht nicht aktiv');
+  if(!autoPresentation||!mode)throw Error('Autoabgleich-Ansicht nicht aktiv');
   if(syncPlan){plan=makePlan();signature=JSON.stringify(plan);if(!appliedPlanForConfig())throw Error('Geführte Messmatrix stimmt nicht mit Autoabgleichplan überein')}
   if(point!==null&&plan){const idx=capturePoints().findIndex(p=>p.slot===point);if(idx>=0){selectedPoint=idx;lastCaptureRenderKey=null}}
   stage=Math.max(1,Math.min(10,n));visited.add(stage);render();
