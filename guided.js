@@ -421,7 +421,7 @@ const ELMOS_GUIDED=(()=>{
   subscribe($('expertMode'),'change',()=>{updateConnectionChoices();renderConnectionStatus()});
   $('gwConnectionApply').addEventListener('click',()=>connectGuidedSensor(false));
   $('gwConnectionChoose').addEventListener('click',()=>connectGuidedSensor(true));
-  $('gwConnectionReinit').addEventListener('click',()=>{ $('gwConnectionTransport').value=state().transport==='ble'?'ble':'usb';return connectGuidedSensor(false); });
+  $('gwConnectionReinit').addEventListener('click',()=>reinitializeExistingGuidedSensor());
   $('gwConnectionDiagnose').addEventListener('click',()=>guidedConnectionDiagnostic('diagnose'));
   $('gwConnectionStartup').addEventListener('click',()=>guidedConnectionDiagnostic('startup'));
   $('gwConnectionSsp3Help').addEventListener('click',()=>guidedConnectionDiagnostic('ssp3help'));
@@ -1168,10 +1168,24 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionLog').textContent=(bleActive?'Bluetooth':'USB')+'-Protokoll herunterladen';
   $('gwConnectionMagic').disabled=working||!usb||connected||s.iface!=='plc'||s.adapter!=='ssp3'||!$('gwConnectionMagicConfirm').checked;
  }
+ async function reinitializeExistingGuidedSensor(){
+  if(connectionBusy)return;
+  const api=window.ELMOS_GUIDED_API;
+  if(!api?.reinitializeGuidedConnection)return msg('Verbindungssteuerung nicht verfügbar. Bitte App neu laden.','error');
+  connectionBusy=true;renderConnectionStatus();msg('Sensorverbindung am bestehenden Programmer prüfen …','warn');
+  try{
+   const result=await api.reinitializeGuidedConnection();
+   msg(result.reused?'Bestehende Sensorverbindung übernommen.':'Sensorverbindung wiederhergestellt.','success');
+   return true;
+  }catch(e){msg('Sensorprüfung: '+String(e.message||e),'error');return false;}
+  finally{connectionBusy=false;renderConnectionStatus();renderQuickConnect();updateUI();}
+ }
  async function connectGuidedSensor(selectPort,scanAll=false){
   if(connectionBusy)return;
   const api=window.ELMOS_GUIDED_API,s=state();
   if(!api?.connectGuided) return msg('Verbindungssteuerung nicht verfügbar. Bitte die App neu laden.','error');
+  const sameConnection=s.usbConnected&&!selectPort&&!scanAll&&$('gwConnectionTransport').value===s.transport&&$('gwConnectionInterface').value===s.iface&&($('gwConnectionAdapter').value==='auto'||$('gwConnectionAdapter').value===s.adapter);
+  if(sameConnection)return reinitializeExistingGuidedSensor();
   if((s.chip||s.activeArchive)&&!window.confirm('Der bisherige Sensorabgleich wird abgeschlossen oder als unvollständig archiviert. Alte Messpunkte und Schreibfreigaben werden verworfen. Sensor neu verbinden?'))return;
   connectionBusy=true;renderConnectionStatus();
   msg('');
