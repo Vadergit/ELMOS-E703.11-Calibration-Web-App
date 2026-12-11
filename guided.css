@@ -666,9 +666,11 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedWorkspace .gw-task-group-icon{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:var(--task-icon);color:var(--task-accent);font-size:17px;font-weight:700}
 #guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #guidedWorkspace .gw-task-diagnostics .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-width:0;min-height:72px;border-color:var(--task-border);background:var(--task-card);padding:9px 12px;gap:3px 10px;display:grid;grid-template-columns:30px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:start}
-#guidedWorkspace .gw-task-group .gw-choice>.gw-choice-icon{grid-column:1;grid-row:1 / span 2;align-self:center;width:30px;height:30px;font-size:16px}
+#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-width:0;min-height:56px;border-color:var(--task-border);background:var(--task-card);padding:6px 10px;gap:2px 8px;display:grid;grid-template-columns:22px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:start}
+#guidedWorkspace .gw-task-group .gw-choice>.gw-choice-icon{grid-column:1;grid-row:1;align-self:start;justify-self:center;width:20px;height:20px;border-radius:5px;font-size:13px;line-height:1;margin:0}
 #guidedWorkspace .gw-task-group .gw-choice>strong,#guidedWorkspace .gw-task-group .gw-choice>small{grid-column:2;min-width:0;line-height:1.35;text-align:left;white-space:normal}
+#guidedWorkspace .gw-task-group .gw-choice>strong{grid-row:1;line-height:20px}
+#guidedWorkspace .gw-task-group .gw-choice>small{grid-row:2}
 /* Home cards use the same two-row layout whether manual or experimental. */
 #guidedWorkspace .gw-task-group .gw-task-grid .gw-choice.automation-marked{border-inline-start-width:1.5px;border-color:var(--task-border);background:var(--task-card)}
 #guidedWorkspace .gw-task-group .gw-choice>strong>.automation-tag{display:inline-block;vertical-align:1px;margin-inline-start:6px;padding:1px 5px;border:1px solid var(--task-border);border-radius:4px;background:var(--task-icon);color:var(--task-accent);font-size:9px;font-weight:700;line-height:1.25;letter-spacing:.035em;white-space:nowrap}
@@ -684,7 +686,7 @@ html[data-theme="dark"] #guidedWorkspace .gw-task-group{--task-bg:#1c3041;--task
 html[data-theme="dark"] #guidedWorkspace .gw-task-verification{--task-bg:#1b3535;--task-border:#4b8279;--task-ink:#d4f5ed;--task-accent:#9bdac9;--task-icon:#294a46;--task-hover:#31564f}
 html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;--task-border:#64788f;--task-ink:#e0e9f4;--task-accent:#b8cee8;--task-icon:#3b4c60;--task-hover:#3a4d62}
 @media(max-width:790px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#guidedWorkspace.gw-home-mode .gw-main{padding:10px 12px}#guidedWorkspace .gw-task-group-head>div{display:block}}
-@media(max-width:520px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:minmax(0,1fr)}#guidedWorkspace .gw-task-group{padding:9px}#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-height:76px;padding:9px 10px}}
+@media(max-width:520px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:minmax(0,1fr)}#guidedWorkspace .gw-task-group{padding:9px}#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-height:56px;padding:6px 9px}}
 
 /* Connection hub: keep firmware access visible, diagnostics compact. */
 #guidedWorkspace .gw-connection-layout{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start;gap:12px}
