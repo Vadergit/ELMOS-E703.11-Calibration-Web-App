@@ -1,3 +1,7 @@
+## v0.7.495 – 2026-12-11
+
+- Main-Hotfix: «Nur Ausgang ändern» öffnet nach erfolgreichem NVM-Lesen auch bei aktivierter Automatisierungs-Beta. Geführte Status-API liefert den bestehenden UID-/Port-/Session-gebundenen NVM-Nachweis wie in der Standardlaufzeit. CRC- und Schreibschutz bleiben unverändert. Regressionstest ergänzt; Hardwaretest ausstehend.
+
 ## v0.7.494 – 2026-12-11
 
 - Main-Hotfix: AFE-Zwischenstand ohne Messpunkte blockiert die erste neue Druckmessung nicht mehr. Messpunkt-Wiederherstellung nur bei tatsächlich gespeicherten Messwerten anzeigen. Beta-Recovery bietet lokale Zwischenstände mit UID- und Original-NVM-Abgleich an und deaktiviert abgeschlossene/ersetzte Recovery-Stände. Archivierte Prüfprotokolle bleiben erhalten. Hardwaretest ausstehend.
