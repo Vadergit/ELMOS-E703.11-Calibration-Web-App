@@ -1,4 +1,4 @@
-# Advanced Multi-Sensor PLC Lab v1.0.0
+# Advanced Multi-Sensor PLC Lab v1.0.1
 
 Test on ESP32-C3 v0.41.11 using Web Serial and GPIO4. Each PLC LAB RUN uses a firmware-side power-cycle request, fresh startup, first and late CFG read, two UID reads (six words) and five live checks. The actual sensor supply must be physically interrupted via the GPIO10 load-switch circuit; a firmware event is not voltage evidence. Never use while calibrating or writing NVM. Startup uses volatile writes; optional RAM recovery profiles are explicitly enabled. No NVM program/arm/repair commands are sent. The standard reference uses firmware defaults; other strategies can override gap, so compare actual profile semantics, not solely requested settings.
 
