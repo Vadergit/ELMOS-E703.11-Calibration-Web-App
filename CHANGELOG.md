@@ -1,3 +1,7 @@
+## v0.7.489 – 2026-12-11
+
+- Lab v1.6.0: gezielter RC4-Ein-Klick-Test mit 30 echten PLC START und Live-Prüfung, 30 Recovery-Bestätigungen, 15 Vergleichsstarts, Dauer- und unabhängigen Leerlauftests auf beiden Startpfaden. Fehlerzähler und UID-Wechsel getrennt; keine breite Matrix. RC4 separat, keine produktive Freigabe.
+
 ## v0.7.488 – 2026-12-11
 
 - Lab v1.5.1: getrennte Ergebnisübersicht für echte PLC STARTs, Dauer- und Leerlauftests; Lesetiming in Prozessfenster getrennt; adressierter Startkandidat zusätzlich mit ursprünglichem Timing. RC3 in zentralem DEV-Einstieg korrekt angegeben.
