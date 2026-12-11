@@ -125,12 +125,30 @@ function runTests(){let r=[];const check=(name,ok)=>{if(!ok)throw Error('Selbstt
   const choices=thin(all,cap);if(!choices.some(x=>x.join('|')===std.join('|')))choices.push(std);
   return {choices,standard:std};
  }
+
+ // Read-only pressure-DSP feasibility estimate, not bit-exact firmware emulation.
+ function quantizedUnit(u,theta=[],limit=16000){
+  const n=u.baseCoefficients.length/2,pc=Array(8).fill(0);
+  for(let i=0;i<u.baseCoefficients.length;i++)pc[i]=u.baseCoefficients[i]-theta.reduce((a,v,k)=>a+v*u.anchorProjection[k][i],0);
+  theta.forEach((v,i)=>pc[2*n+i]=v);
+  const q=(v,f,label)=>{const i=Math.round(v*2**f);if(!Number.isFinite(i)||i< -32768||i>32767)throw Error(label+' ausser Registerbereich');return i};
+  const normalize=(s,margin,label)=>{if(!s||!(s.half>0))throw Error(label+' Skalierung ungültig');const f=q(Math.min(margin*32768/s.half,32767/4096),12,label+'_F');if(!f)throw Error(label+' Gain null');const o=q(-f/4096*s.mid/32768,12,label+'_O');const a=f/4096*s.half/32768,b=f/4096*s.mid/32768+o/4096;return {f,o,a,b,read:v=>f/4096*v/32768+o/4096}};
+  const S=normalize(u.pressureScale,.70,'S'),hasT=pc.slice(2).some(x=>Math.abs(x)>1e-14),T=hasT?normalize(u.temperatureScale,.50,'T'):null;
+  const ax=1/S.a,bx=-S.b/S.a,az=T?1/T.a:0,bz=T?-T.b/T.a:0,bin=[[1],[1,1],[1,2,1],[1,3,3,1]],h=Array(16).fill(0);
+  for(let j=0;j<4;j++)for(let i=0;i<2;i++){const coef=pc[2*j+i];if(!coef)continue;for(let k=0;k<=j;k++){const z=bin[j][k]*az**k*bz**(j-k);if(i===0)h[k]+=coef*z;else{h[k]+=coef*bx*z;h[4+k]+=coef*ax*z}}}
+  h[0]-=50;const regs=h.map((v,i)=>q(v*limit/50/32768,15,'S'+i));
+  const evaluate=r=>{const s=S.read(r.y),t=T?T.read(r.a):0;if(Math.abs(s)>=1||Math.abs(t)>=1)throw Error('ADC-Normalisierung ausserhalb DSP-Bereich');const y=regs.reduce((a,c,k)=>a+c/32768*s**Math.floor(k/4)*t**(k%4),0);if(Math.abs(y)>=1)throw Error('DSP-Ausgang übersteuert');return 50+y*32768*50/limit};
+  let peak=0,ss=0;for(const d of u.data){const e=evaluate(d.r)-d.r.p;peak=Math.max(peak,Math.abs(e));ss+=e*e}
+  return {id:u.id,peak,rms:Math.sqrt(ss/u.data.length),registers:{sf:S.f&65535,so:S.o&65535,tf:T?T.f&65535:null,to:T?T.o&65535:null,coeffs:regs.map(v=>v&65535)},outputLimit:limit};
+ }
+ function quantizedSeries(units,theta,limit){const sensors=[];for(const u of units)try{sensors.push(quantizedUnit(u,theta,limit))}catch(e){sensors.push({id:u.id,error:e.message})}const ok=sensors.filter(s=>!s.error);return {outputLimit:limit,valid:ok.length,total:sensors.length,peak:ok.length===sensors.length?Math.max(...ok.map(s=>s.peak)):null,sensors,note:'Druck-DSP-Näherung Q3.12/Q0.15; S=±0.70 und T=±0.50 an Abgleichpunkten, Übersteuerungsprüfung an Messwerten; keine T-Ausgangskalibrierung oder bitgenaue Hardwarevalidierung.'};}
+
  function* seriesSearch(input,options={}){
-  const d=seriesData(input),{gs,p,t,raw}=d,tol=options.tolerance??.25;
+  const d=seriesData(input),{gs,p,t,raw}=d,tol=options.tolerance??.25,dspLimit=options.dspLimit??16000;if(!Number.isInteger(dspLimit)||dspLimit<1000||dspLimit>32000)throw Error('Ungültiger DSP-Endwert');
   const ps=options.ps||[p.reduce((a,b)=>Math.abs(b-10)<Math.abs(a-10)?b:a),p.reduce((a,b)=>Math.abs(b-90)<Math.abs(a-90)?b:a)];
   if(ps.length!==2||ps[0]>=ps[1]||ps.some(x=>!p.includes(x)))throw Error('Zwei unterschiedliche gemeinsame Druck-Sollpunkte wählen.');
   const folds=gs.length>=2?Math.min(5,gs.length):0,foldOf=new Map(gs.map((g,i)=>[g.id,i%Math.max(1,folds)])),results=[],diagnostics=[];
-  try{const ts=[t.reduce((a,b)=>Math.abs(b-23)<Math.abs(a-23)?b:a)],units=gs.map(g=>seriesUnit(g,ps,ts,raw));results.push({...seriesScore(units,[],true,tol),mode:'pressure-only',n:1,ps:ps.slice(),ts})}catch(e){diagnostics.push('Druckreferenz ohne TK: '+e.message)}
+  try{const ts=[t.reduce((a,b)=>Math.abs(b-23)<Math.abs(a-23)?b:a)],units=gs.map(g=>seriesUnit(g,ps,ts,raw));results.push({...seriesScore(units,[],true,tol),mode:'pressure-only',n:1,ps:ps.slice(),ts,dsp:raw?quantizedSeries(units,[],dspLimit):null})}catch(e){diagnostics.push('Druckreferenz ohne TK: '+e.message)}
   for(const n of [2,3,4]){
    if(t.length<n)continue;const {choices,standard}=candidateTemps(t,n,options.cap||36);
    const modes=['individual',...(n===2&&t.length>=3?['typical2']:[]),...(n<4&&t.length>=4?['typical']:[])],best=Object.fromEntries(modes.map(m=>[m,null])),foldBest=Object.fromEntries(modes.map(m=>[m,Array(folds).fill(null)]));let standardResult=null,valid=0;
@@ -140,7 +158,7 @@ function runTests(){let r=[];const check=(name,ok)=>{if(!ok)throw Error('Selbstt
      const shared=mode==='typical'||mode==='typical2',terms=mode==='typical2'?2:Infinity;
      try{
       const theta=shared?typicalCoefficients(units,terms):[],score=seriesScore(units,theta,false,tol);
-      if(mode==='individual'&&ts.join('|')===standard.join('|'))standardResult={...seriesScore(units,[],true,tol),ts:ts.slice(),ps:ps.slice(),mode:'standard',n};
+      if(mode==='individual'&&ts.join('|')===standard.join('|'))standardResult={...seriesScore(units,[],true,tol),ts:ts.slice(),ps:ps.slice(),mode:'standard',n,dsp:raw?quantizedSeries(units,[],dspLimit):null};
       if(betterSeries(score,best[mode]?.score))best[mode]={score,units,theta,ts:ts.slice()};
      }catch(e){diagnostics.push(n+' T / '+mode+': '+e.message)}
      for(let f=0;f<folds;f++)try{
@@ -153,7 +171,7 @@ function runTests(){let r=[];const check=(name,ok)=>{if(!ok)throw Error('Selbstt
    if(standardResult)results.push(standardResult);
    for(const mode of modes){const b=best[mode];if(!b)continue;
     const fv=foldBest[mode],cv=fv.length&&fv.every(Boolean)?mergeScores(fv.map(x=>x.test),tol):null;
-    results.push({...seriesScore(b.units,b.theta,true,tol),mode,n,ts:b.ts,ps:ps.slice(),typicalCoefficients:b.theta,unitModels:b.units.map(({data,...u})=>u),cv,folds:fv.filter(Boolean).map(x=>({ts:x.ts,coefficients:x.coefficients,peak:x.test.peak,sensors:x.test.total})),candidateCount:choices.length,validCandidates:valid});
+    results.push({...seriesScore(b.units,b.theta,true,tol),mode,n,ts:b.ts,ps:ps.slice(),typicalCoefficients:b.theta,dsp:raw?quantizedSeries(b.units,b.theta,dspLimit):null,unitModels:b.units.map(({data,...u})=>u),cv,folds:fv.filter(Boolean).map(x=>({ts:x.ts,coefficients:x.coefficients,peak:x.test.peak,sensors:x.test.total})),candidateCount:choices.length,validCandidates:valid});
    }
   }
   // Per-unit full-data least-squares reference, deliberately not a production strategy.
@@ -167,9 +185,9 @@ function runTests(){let r=[];const check=(name,ok)=>{if(!ok)throw Error('Selbstt
     results.push({...s,n,mode:'global',ps:[],ts:[],coefficients:model.c,signalScale:model.sx,temperatureScale:model.st,cv:cv.length?mergeScores(cv,tol):null});
    }catch(e){diagnostics.push('Gemeinsame Koeffizienten '+n+' T: '+e.message)}yield {n,global:true};
   }
-  return {results,diagnostics,ps,p,t,raw,folds,sensors:gs.length,tolerance:tol};
+  return {results,diagnostics,ps,p,t,raw,folds,sensors:gs.length,tolerance:tol,dspLimit};
  }
-const core={csv,num,qr,fit,elmosModel,prepare,interp,evaluate,combinations,common,thin,methods,demo,runTests,refineSearch,theoreticalNodes,validPoints,axisGap,seriesData,seriesSearch,seriesUnit,seriesScore,typicalCoefficients};
+const core={csv,num,qr,fit,elmosModel,prepare,interp,evaluate,combinations,common,thin,methods,demo,runTests,refineSearch,theoreticalNodes,validPoints,axisGap,seriesData,seriesSearch,seriesUnit,seriesScore,typicalCoefficients,quantizedUnit,quantizedSeries};
 if(typeof document==='undefined')return core;
 window.ELMOS_OPTIMIZER_CORE=core;
 const storage='elmos-abgleichoptimierung-v1', $=id=>document.getElementById('ao-'+id);
@@ -362,7 +380,7 @@ let seriesRecords=new Map(),seriesSelected=new Set(),seriesInput=[],seriesResult
 const seriesNames={standard:'Standard',individual:'Individuell · gemeinsame Punkte',typical:'Typischer kubischer Anteil',typical2:'Typischer quadratischer Anteil',ideal:'Ideal · alle Daten je Sensor',global:'Identische Koeffizienten · kein Einzelabgleich','pressure-only':'Nur Druckabgleich',measured:'Bestehender Abgleich'};
 const seriesColors={standard:'#8c99a8',individual:'#0072b2',typical:'#d55e00',typical2:'#009e73',ideal:'#586174',global:'#7656a3','pressure-only':'#778187',measured:'#b42318'};
 const seriesId=r=>r.mode+'-'+r.n;
-function seriesName(r){return seriesNames[r.mode]+(r.n&&r.mode!=='pressure-only'?' · '+r.n+' T':'')}
+function seriesName(r){const order={2:'linear',3:'quadratisch',4:'kubisch'};return seriesNames[r.mode]+(['ideal','global'].includes(r.mode)?' · '+order[r.n]:r.n&&r.mode!=='pressure-only'?' · '+r.n+' T':'')}
 function cancelSeriesRun(){seriesToken++;seriesRunning=false;if($('series-run'))$('series-run').disabled=false;if($('series-cancel'))$('series-cancel').hidden=true}
 function seriesNote(s,error=false){if($('series-status')){$('series-status').textContent=s;$('series-status').style.color=error?'var(--red)':'var(--muted)'}}
 function catalogInfo(){const archive=window.ELMOS_ARCHIVE;const entries=new Map((archive?.optimizationCatalog?.()||[]).filter(Boolean).map(i=>[i.id,i]));for(const r of seriesRecords.values()){const i=ELMOS_ARCHIVE_CORE.optimizationInfo(r);if(i)entries.set(i.id,i)}return [...entries.values()].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))}
@@ -415,8 +433,9 @@ function renderSeriesResults(){
  if(!$('series-results'))return;const v=seriesResult;$('series-results').hidden=!v;if(!v)return;
  const rs=v.results,rank=rs.filter(r=>r.cv&&r.cv.passed===r.cv.total&&r.mode!=='global').sort((a,b)=>a.n-b.n||a.cv.peak-b.cv.peak);
  $('series-recommend').textContent=rank.length?'Kandidat mit wenigsten Temperaturstufen in der sensorweisen Kreuzvalidierung: '+seriesName(rank[0])+' · ±'+seriesMetric(rank[0].cv.peak)+' % FS.':'Keine Strategie mit vollständig bestandener sensorweiser Kreuzvalidierung für diese Toleranz. Bei einem Sensor ist keine Serienvalidierung möglich.';
+ const global=rs.filter(r=>r.mode==='global'&&r.cv?.passed===r.cv?.total&&r.cv?.total).sort((a,b)=>a.n-b.n||a.cv.peak-b.cv.peak)[0];if(global)$('series-recommend').textContent+=' Identische Koeffizienten ohne individuellen Abgleich sind in der mathematischen Validierung ebenfalls Kandidat: '+seriesName(global)+'.';
  const baseline=v.baseline;const all=baseline?[baseline,...rs]:rs;
- $('series-resultrows').innerHTML=all.map(r=>'<tr><td><label class="ao-curve-check"><input type="checkbox" data-series-visible="'+seriesId(r)+'" '+(seriesVisible.has(seriesId(r))?'checked ':'')+' '+(!r.curves?.length?'disabled':'')+'><span class="ao-swatch" style="border-top-color:'+seriesColors[r.mode]+'"></span>'+esc(seriesName(r))+'</label></td><td>'+esc(r.ts?.join(' / ')||'–')+'</td><td>'+seriesMetric(r.peak)+'</td><td>'+seriesMetric(r.rms)+'</td><td>'+ (r.cv?seriesMetric(r.cv.peak):'–')+'</td><td>'+(r.cv?r.cv.passed+' / '+r.cv.total:'–')+'</td><td>'+ (r.total?r.passed+' / '+r.total:'–')+'</td></tr>').join('');
+ $('series-resultrows').innerHTML=all.map(r=>'<tr><td><label class="ao-curve-check"><input type="checkbox" data-series-visible="'+seriesId(r)+'" '+(seriesVisible.has(seriesId(r))?'checked ':'')+' '+(!r.curves?.length?'disabled':'')+'><span class="ao-swatch" style="border-top-color:'+seriesColors[r.mode]+'"></span>'+esc(seriesName(r))+'</label></td><td>'+esc(r.ts?.join(' / ')||'–')+'</td><td>'+seriesMetric(r.peak)+'</td><td>'+seriesMetric(r.rms)+'</td><td>'+ (r.cv?seriesMetric(r.cv.peak):'–')+'</td><td>'+(r.cv?r.cv.passed+' / '+r.cv.total:'–')+'</td><td>'+ (r.total?r.passed+' / '+r.total:'–')+'</td><td>'+(r.dsp?(r.dsp.valid===r.dsp.total?'±'+seriesMetric(r.dsp.peak)+' %':'Nicht vollständig umsetzbar')+' ('+r.dsp.valid+'/'+r.dsp.total+')':'–')+'</td></tr>').join('');
  const prev=$('series-model').value;$('series-model').innerHTML=rs.map(r=>'<option value="'+seriesId(r)+'">'+esc(seriesName(r))+'</option>').join('');
  const active=rs.find(r=>seriesId(r)===prev)||rs.find(r=>r.mode==='typical'&&r.n===2)||rs[0];if(active)$('series-model').value=seriesId(active);
  const oldUid=$('series-sensor').value;$('series-sensor').innerHTML='<option value="">Alle Sensoren · Fehlerhülle</option>'+[...new Set(seriesInput.map(r=>r.id))].sort().map(id=>'<option value="'+esc(id)+'">'+esc(id)+'</option>').join('');$('series-sensor').value=[...$('series-sensor').options].some(x=>x.value===oldUid)?oldUid:'';
@@ -432,6 +451,7 @@ function renderSeriesSensors(){
  $('series-sensorinfo').textContent=(r.cv?'Sensorweise Validierung':'Fit an ausgewählten Sensoren')+' · Median Maximalfehler '+seriesMetric(median)+' % FS · MAD '+seriesMetric(mad)+' % FS. Auffälligkeiten werden nicht automatisch entfernt.';
  const shape=['typical','typical2'].includes(r.mode)?r.typicalCoefficients:null;
  $('series-coeff').textContent=shape?'Gemeinsame Zusatzkoeffizienten (normierter, an den individuellen Messpunkten residualisierter mathematischer Fit): '+shape.map(x=>x.toPrecision(6)).join(' / '):r.mode==='global'?'Gemeinsame mathematische Koeffizienten: '+r.coefficients.map(x=>x.toPrecision(6)).join(' / '):'Individuelle Koeffizienten. Gemeinsame Sollpunkte: '+(r.ts?.join(' / ')||'–')+' °C.';
+ if(r.dsp){const rejected=r.dsp.sensors.filter(s=>s.error);$('series-coeff').textContent+=' DSP-Druckmodell: '+r.dsp.valid+'/'+r.dsp.total+' im Register-/Signalbereich bei ±'+r.dsp.outputLimit+' Digits.'+(rejected.length?' Erste Ablehnung: '+rejected[0].id+' · '+rejected[0].error:'');}
 }
 function updateSeriesSlice(){if(!seriesResult)return;const axis=$('series-axis').value,other=axis==='t'?'p':'t',old=$('series-slice').value,levels=uniq(seriesInput.map(r=>other==='p'?nominal(r.nominalP,r.p):nominal(r.nominalT,r.t)));$('series-slice-label').textContent=other==='p'?'Druckschnitt':'Temperaturschnitt';$('series-slice').innerHTML='<option value="">Alle '+(other==='p'?'Druckstufen':'Temperaturstufen')+'</option>'+levels.map(p=>'<option value="'+p+'">'+p+(other==='p'?' % FS':' °C')+'</option>').join('');$('series-slice').value=Array.from($('series-slice').options).some(x=>x.value===old)?old:'';}
 function drawSeries(){
@@ -453,7 +473,7 @@ async function runSeries(){
  if(seriesRunning||!seriesInput.length)return;
  const token=++seriesToken,tol=num($('series-tol').value),ps=[num($('series-p1').value),num($('series-p2').value)];
  if(tol<=0)throw Error('Positive Toleranz eingeben');seriesRunning=true;$('series-run').disabled=true;$('series-cancel').hidden=false;$('series-results').hidden=true;seriesResult=null;
- try{const it=seriesSearch(seriesInput,{ps,tolerance:tol,cap:36});let q,steps=0;do{q=it.next();if(!q.done){if(token!==seriesToken)return;seriesNote('Serienanalyse · '+q.value.n+' Temperaturstufen · '+(++steps)+' Kandidaten geprüft');await new Promise(r=>setTimeout(r,0));if(token!==seriesToken)return}}while(!q.done);
+ try{const it=seriesSearch(seriesInput,{ps,tolerance:tol,cap:36,dspLimit:num($('series-dsplimit').value)});let q,steps=0;do{q=it.next();if(!q.done){if(token!==seriesToken)return;seriesNote('Serienanalyse · '+q.value.n+' Temperaturstufen · '+(++steps)+' Kandidaten geprüft');await new Promise(r=>setTimeout(r,0));if(token!==seriesToken)return}}while(!q.done);
   const result=q.value;if(!result.results.length)throw Error('Keine berechenbare Strategie. Messmatrix prüfen.');
   const mb=measuredBaseline(groups(seriesInput),result.raw);result.baseline=mb?{...mb,mode:'measured',n:0,ts:[],ps:[]}:null;
   seriesResult=result;seriesVisible=new Set(['measured-0','individual-2','typical2-2','typical-2','individual-3','typical-3','individual-4']);renderSeriesResults();seriesNote('Analyse abgeschlossen · '+result.sensors+' Sensoren · '+result.folds+' Validierungsgruppen. Ergebnisse sind mathematische Prognosen.');
@@ -469,15 +489,15 @@ function mountSeries(d){
  <label class="ao-lock"><input type="checkbox" id="ao-series-sameproduct"> Bei fehlender Produkt-/Sensorartangabe: gleiche Bauart bestätigt</label>
  <div class="ao-actions"><button id="ao-series-load" class="primary" type="button">Ausgewählte Protokolle verwenden</button><button id="ao-series-current" type="button">Aktuelle Import-/Demo-Messdaten verwenden</button></div>
  <p id="ao-series-status" role="status" class="small muted"></p></div>
- <div id="ao-series-config" class="ao-tile" hidden><h3>Gemeinsame Abgleichstrategie</h3><strong id="ao-series-data-info"></strong><div class="ao-grid"><label>Druckpunkt 1 (% FS)<select id="ao-series-p1"></select></label><label>Druckpunkt 2 (% FS)<select id="ao-series-p2"></select></label><label>Toleranz ± % FS<input id="ao-series-tol" value="0.25"></label></div>
+ <div id="ao-series-config" class="ao-tile" hidden><h3>Gemeinsame Abgleichstrategie</h3><strong id="ao-series-data-info"></strong><div class="ao-grid"><label>Druckpunkt 1 (% FS)<select id="ao-series-p1"></select></label><label>Druckpunkt 2 (% FS)<select id="ao-series-p2"></select></label><label>Toleranz ± % FS<input id="ao-series-tol" value="0.25"></label><label>DSP-Endwert (Digits)<select id="ao-series-dsplimit"><option value="16000">±16’000</option><option value="32000">±32’000</option><option value="8000">±8’000</option></select></label></div>
  <p class="small muted">Vergleicht Standardpunkte, optimierte gemeinsame Temperaturpunkte mit individuellen Koeffizienten, typische quadratische und kubische Zusatzanteile mit 2 oder 3 Temperaturstufen und identische Koeffizienten ohne Einzelabgleich. Optimiert den maximalen Druckfehler an vorhandenen Messpunkten; bis zu 36 Temperaturkombinationen pro Ordnung (plus Standard). Tatsächliche Referenzwerte bleiben unverändert. Keine Registerprogrammierung.</p>
  <div class="ao-actions"><button id="ao-series-run" type="button" class="primary">Serienanalyse berechnen</button><button id="ao-series-cancel" hidden type="button">Abbrechen</button></div></div>
- <div id="ao-series-results" class="ao-tile" hidden><h3>Seriengenauigkeit · Vergleich</h3><p id="ao-series-recommend"></p><div class="ao-scroll"><table><thead><tr><th>Kurve / Methode</th><th>Temperaturen °C</th><th>Max. % FS</th><th>RMS % FS</th><th>CV Max. % FS</th><th>CV bestanden</th><th>Fit bestanden</th></tr></thead><tbody id="ao-series-resultrows"></tbody></table></div>
+ <div id="ao-series-results" class="ao-tile" hidden><h3>Seriengenauigkeit · Vergleich</h3><p id="ao-series-recommend"></p><div class="ao-scroll"><table><thead><tr><th>Kurve / Methode</th><th>Temperaturen °C</th><th>Max. % FS</th><th>RMS % FS</th><th>CV Max. % FS</th><th>CV bestanden</th><th>Fit bestanden</th><th>ELMOS DSP · max. / gültig</th></tr></thead><tbody id="ao-series-resultrows"></tbody></table></div>
  <p class="small muted">CV: sensorweise Kreuzvalidierung mit Auswahl der Temperaturpunkte und typischen Koeffizienten an Trainingssensoren. Zurückgehaltene Sensoren liefern nur ihre individuellen Abgleichpunkte; die restlichen Messwerte werden bewertet. Die gemeinsame verfügbare Messmatrix bestimmt die Kandidaten. Bei den Tabellenwerten zur gemeinsamen Punktwahl handelt es sich um numerische Näherungen. Kein Nachweis für ungemessene Bereiche oder eine Serienspezifikation.</p>
  <div class="ao-grid"><label>Diagramm<select id="ao-series-axis"><option value="t">Über Temperatur</option><option value="p">Über Druck</option></select></label><label>Sensor<select id="ao-series-sensor"></select></label><label><span id="ao-series-slice-label">Druckschnitt</span><select id="ao-series-slice"></select></label></div><div class="ao-actions"><label class="ao-lock"><input type="checkbox" id="ao-series-envelope" checked> Min./Max.-Hülle</label><label class="ao-lock"><input type="checkbox" id="ao-series-individual"> Einzelkurven des gewählten Modells</label><label class="ao-lock"><input type="checkbox" id="ao-series-band" checked> Toleranzband</label></div><div id="ao-series-plot"></div><p class="small muted">Mittelwert und Streuung der Vollstichproben-Fits über Sollstufen. Die tatsächlichen Referenzen werden zur Fehlerberechnung verwendet. CV-Ergebnisse stehen separat in der Tabelle.</p>
  <h3>Sensorstreuung &amp; Auffälligkeiten</h3><label>Strategie<select id="ao-series-model"></select></label><p id="ao-series-sensorinfo" class="small muted"></p><div class="ao-scroll" style="max-height:360px"><table><thead><tr><th>UID</th><th>Max. Fit % FS</th><th>Max. CV % FS</th><th>RMS Fit % FS</th><th>Beurteilung</th></tr></thead><tbody id="ao-series-sensorrows"></tbody></table></div><p id="ao-series-coeff" class="small muted"></p>
  <details><summary>Diagnose verworfener Kandidaten</summary><pre id="ao-series-diagnostics" style="white-space:pre-wrap;max-height:240px;overflow:auto"></pre></details>
- <div class="ao-actions"><button id="ao-series-export" type="button">Serienanalyse als JSON exportieren</button></div><p class="small muted">Typische Zusatzkoeffizienten sind mathematische Modellkoeffizienten, keine direkt programmierbaren ELMOS-Register. Die ELMOS-spezifische Quantisierung und anschliessende Hardwareprüfung bleiben notwendig.</p></div>`;
+ <div class="ao-actions"><button id="ao-series-export" type="button">Serienanalyse als JSON exportieren</button></div><p class="small muted">Typische Zusatzkoeffizienten sind mathematische Modellkoeffizienten. Der DSP-Check quantisiert die mathematisch ausgewählten Strategien mit fixer Normierungsreserve (S ±0.70, T ±0.50 an den Abgleichpunkten). Keine separate DSP-Optimierung, keine bitgenaue Arithmetik, keine Temperaturausgangskalibrierung, keine Schreibfreigabe. Ein abgelehnter Kandidat kann mit anderer Skalierung eventuell umsetzbar sein. Hardwareprüfung bleibt erforderlich.</p></div>`;
  const nav=d.querySelector('.ao-nav');d.insertBefore(panel,nav||null);
  const safe=f=>async e=>{try{await f(e)}catch(x){seriesNote(x.message,true)}};
  const bind=(id,f)=>$(id).addEventListener('click',safe(f));
