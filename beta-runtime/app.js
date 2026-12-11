@@ -1712,13 +1712,35 @@ if(typeof document!=='undefined') (function UI(){
  function storedCalibrationCheckpoint(uid){
   try{return uid?JSON.parse(lsGet(checkpointKey(uid))||'null'):null}catch(_){return null}
  }
- function saveCalibrationCheckpoint(){
+ function recoverableCheckpoint(draft){return !!(draft&&Array.isArray(draft.points)&&(draft.points.length||draft.guided?.plan&&Number(draft.guided.stage)>=3));}
+ function persistCalibrationDraft(draft){
+  const serialized=JSON.stringify(draft);
+  lsSet(checkpointKey(draft.uid),serialized);
+  if(lsGet(checkpointKey(draft.uid))!==serialized)throw Error('Abgleichstand nicht lokal gesichert (Browser-Speicher prüfen).');
+ }
+ async function saveGuidedAfeCheckpoint(guided){
+  if(demoEnabled)return true;
+  const uid=st.uid?.hex,port=st.port,session=st.sessionIndex,rec=window.ELMOS_ARCHIVE?.current;
+  if(!guided?.plan||![3,4].includes(guided.stage)||!uid||!port||!st.chip||rec?.type!=='calibration'||rec.chipUID!==uid||st.nvmDone||st.calpoints.length||!hasCurrentNvmBackup())throw Error('AFE-Zwischenstand: Sensor, Prüfplan oder Original-NVM nicht bestätigt.');
+  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost&&hasCurrentNvmBackup()&&window.ELMOS_ARCHIVE?.current===rec&&!st.nvmDone&&!st.calpoints.length;
+  await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:same});
+  const resume=st.live&&!st.manualLivePause;stopLive();st.calTask=true;
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   if(!same()||await readCalibrationUid()!==uid)throw Error('Sensor gewechselt.');
+   const ram=await readCalibrationProfile(),gains=decodeSafeAFE(ram[R_AFE]);
+   if(!same()||await readCalibrationUid()!==uid||!same())throw Error('Sensor während AFE-Sicherung gewechselt.');
+   if(!window.ELMOS_CALIBRATION_RECOVERY.sameValue(gains,st.staged))throw Error('AFE-Rücklesung stimmt nicht mit aktiver Einstellung überein.');
+   persistCalibrationDraft({version:1,uid,words:st.nvmBackup.slice(),ram,gains,reference:calibrationReferenceSnapshot(),points:[],guided,uiSettings:recoveryUiSettings(),archiveId:rec.id,at:new Date().toISOString()});
+   return true;
+  }finally{st.calTask=false;if(resume&&same())startLive();renderStatus();}
+ }
+ function saveCalibrationCheckpoint(guidedOverride=null){
   if(demoEnabled||!st.uid?.hex||!st.calpoints.length||st.nvmDone||!activePreflight())return;
   const proof=activePreflight();
-  const draft={version:1,uid:proof.uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points:structuredClone(st.calpoints),at:new Date().toISOString()};
-  const serialized=JSON.stringify(draft);
-  lsSet(checkpointKey(proof.uid),serialized);
-  if(lsGet(checkpointKey(proof.uid))!==serialized)throw Error('Messpunkte nicht lokal gesichert (Browser-Speicher prüfen). Aktive Messpunkte bleiben erhalten.');
+  const draft={version:1,uid:proof.uid,words:proof.words.slice(),ram:{...proof.ram},gains:{...st.staged},reference:calibrationReferenceSnapshot(),points:structuredClone(st.calpoints),at:new Date().toISOString(),guided:guidedOverride||(window.ELMOS_GUIDED?.isOpen?.()?window.ELMOS_GUIDED.recoveryState():null),uiSettings:recoveryUiSettings(),archiveId:window.ELMOS_ARCHIVE?.current?.id||null};
+  persistCalibrationDraft(draft);
+  return true;
  }
  // Read-only BLE batching during calibration preparation.
  function fastBleRamAvailable(archive=false){
@@ -7015,6 +7037,20 @@ if(typeof document!=='undefined') (function UI(){
   lsSet(presetKey,data);
   if(lsGet(presetKey)!==data)throw Error('Browserspeicher konnte nicht aktualisiert werden');
  }
+ function saveCompletedSensorPreset(name,matrix){
+  name=String(name||'').trim();
+  if(!name||name.length>80)throw Error('Vorlagenname (1–80 Zeichen) eingeben.');
+  if(!st.chip||!st.nvmDone||!st.postBootProof||st.postBootProof.uid!==st.uid?.hex||st.postBootProof.port!==st.port||st.postBootProof.session!==st.sessionIndex||st.calTask||st.writing||st.nvmWorking)throw Error('Zuerst den vollständigen Abgleich und die Neustartprüfung abschliessen.');
+  const entries=readPresets();
+  if(entries.some(p=>p.label===name))throw Error('Name bereits vorhanden. Anderen Namen wählen oder bestehendes Preset in der Vorlagenverwaltung bearbeiten.');
+  const previous=$('configLabel').value;
+  try{
+   $('configLabel').value=name;
+   const profile=configFromUi(ELMOS_CONFIG.GROUPS,matrix);
+   savePresets([...entries,profile]);renderPresets([...entries,profile],name);
+   return profile.label;
+  }finally{$('configLabel').value=previous;}
+ }
  function previewPreset(profile){
   selectedConfig=profile;
   $('configLabel').value=profile.label;
@@ -8656,7 +8692,12 @@ if(typeof document!=='undefined') (function UI(){
   return true;
  }
  window.ELMOS_GUIDED_API=Object.freeze({
-  recoveryAvailable:()=>!!recoveryContext(),saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
+  recoveryAvailable:()=>!!recoveryContext(),saveGuidedAfeCheckpoint,
+  saveGuidedProgress:guided=>{if(!guided?.plan||!st.calpoints.length||st.nvmDone||st.calTask||st.writing||st.nvmWorking||st.closing)return false;return !!saveCalibrationCheckpoint(guided);},
+  hasRecoveryCheckpoint:()=>!demoEnabled&&!!st.uid?.hex&&recoverableCheckpoint(storedCalibrationCheckpoint(st.uid.hex)),
+  recoveryCheckpointInfo:()=>{const uid=st.uid?.hex,draft=!demoEnabled&&st.chip&&uid?storedCalibrationCheckpoint(uid):null;return draft?.uid===uid&&recoverableCheckpoint(draft)?{uid,count:draft.points.length,total:Number(draft.reference?.calPointCount)||null,stage:Number(draft.guided?.stage)||4,hasPlan:!!draft.guided?.plan}:null;},
+  saveRecoverySnapshot,findRecoverySnapshots,restoreRecoveryPoints,
+  recoverySettings:()=>recoveryUiSettings(),
   runGuidedFixedFit,
   isSensorPort:port=>!!port&&st.port===port,
   exportFullDebug,
@@ -8996,7 +9037,12 @@ if(typeof document!=='undefined') (function UI(){
   alarmProfile:()=>ELMOS_ALARM_EDITOR.profileFromUi(),
   offerSeriesPreset,
   prepareNewCalibration,
-  prepareNextSensor,
+  prepareStandaloneOutput:async()=>{
+   if(!st.chip||!st.port||!st.uid?.hex)throw Error('Sensor und Chip-UID zuerst bestätigen.');
+   if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nicht vollständig verifiziert werden. Bitte erneut versuchen.');
+   return true;
+  },
+  prepareNextSensor,saveCompletedSensorPreset,
   applySeriesSettings:applyNextSensorSettings,
   hasKnownSwapPort:async()=>{
    if(st.port&&st.readerAlive)return true;

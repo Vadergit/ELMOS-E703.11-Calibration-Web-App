@@ -263,7 +263,7 @@ if(typeof window!=='undefined')window.ELMOS_GUIDED_AUTO_AFE=(()=>{
      if(guided?.plan&&guided.stage===3&&window.ELMOS_ARCHIVE?.current?.type==='calibration')await api().saveGuidedAfeCheckpoint(guided);
     }
    }
-   }catch(e){error='Schritt '+(phase+1)+' von 3 ('+label(reference(),phase===1)+'): '+String(e?.message||e);if(phase===0){run=null;}else if(!profileMatches(identity())){phase=0;run=null;}}
+   }catch(e){error=phase===3?'AFE bestätigt, Zwischensicherung fehlgeschlagen: '+String(e?.message||e):'Schritt '+(phase+1)+' von 3 ('+label(reference(),phase===1)+'): '+String(e?.message||e);if(phase===0){run=null;}else if(!profileMatches(identity())){phase=0;run=null;}}
   finally{busy=false;render();}
  }
  function sync(){

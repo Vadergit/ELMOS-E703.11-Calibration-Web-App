@@ -1595,10 +1595,10 @@ const ELMOS_GUIDED=(()=>{
     report('Koeffizienten aus gesicherten Messpunkten neu berechnen und im RAM rücklesen …');
     await runFixedFit(plan,true);
     if(stage===6){
-     const dsp=await api.restoreRecoveryDsp(latest.raw,report);
+     const dsp=typeof api.restoreRecoveryDsp==='function'?await api.restoreRecoveryDsp(latest.raw,report):{complete:false,reason:'DSP-Prüfung in dieser Laufzeit erneut durchführen.'};
      if(dsp.complete&&state().calVerified){
       goto(7);
-      const output=await api.restoreRecoveryOutput(latest.raw,report);
+      const output=typeof api.restoreRecoveryOutput==='function'?await api.restoreRecoveryOutput(latest.raw,report):{confirmed:false,reason:'Ausgang erneut prüfen und vormerken.'};
       if(output.confirmed&&state().calibrationOutputConfirmed&&!state().outputScalingRequired){
        if(output.stage===9&&output.alarmSkipped){$('gwUseAlarms').checked=false;visited.add(8);goto(9);msg('DSP und Ausgang bestätigt, Alarmänderung übersprungen. NVM bereit zur erneuten Prüfung und ausdrücklichen Schreibbestätigung.','success');}
        else if(output.stage===8){goto(8);msg('Ausgang wieder vorgemerkt. Alarmvorgaben erhalten; geänderte Alarme im RAM erneut prüfen.','success');}

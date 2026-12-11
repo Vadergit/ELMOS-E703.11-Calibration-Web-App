@@ -15,3 +15,17 @@ test('individual feature dependencies and isolation',()=>{for(const [flag,device
 test('all features, unknown flags, fallback',()=>{assert.equal(run(true,{unknown:true,autoAfe:true}).api.active,false);assert.equal(run(true,{autoAfe:true}).api.on('autoAfe'),false);const r=run(true,all);assert.ok(r.api.active);for(const f of ['auto-calibration.js','automatic-pressure-test.js','climate-automation.js'])assert.ok(r.writes.some(x=>x.includes('src="'+f+'?')));assert.equal(run(true,all,true).api.active,false)});
 
 test('beta script requests have a shared revision and report the failing URL',()=>{const r=run(true,{autoCalibration:true,dpi:true});const beta=r.writes.filter(x=>x.includes('onerror='));assert.ok(beta.length>0);for(const s of beta){assert.ok(s.includes('betaLoad='+fs.readFileSync('beta-runtime.js','utf8').match(/loadRevision='([^']+)'/)[1]));assert.match(s,/ELMOS_BETA\.fail\(this\.src\)/)}});
+
+
+test('both Main runtimes expose the guided AFE checkpoint and progress API',()=>{
+ for(const file of ['app.js','beta-runtime/app.js']){
+  const src=fs.readFileSync(file,'utf8');
+  const api=src.slice(src.indexOf('window.ELMOS_GUIDED_API=Object.freeze({'));
+  assert.match(api,/\bsaveGuidedAfeCheckpoint\s*,/);
+  assert.match(api,/\bsaveGuidedProgress\s*:/);
+  const start=src.indexOf(' async function saveGuidedAfeCheckpoint('),end=src.indexOf('\n }',start)+3;
+  assert.ok(start>=0&&end>start);
+  const f=src.slice(start,end);
+  assert.match(f,/hasCurrentNvmBackup\(\)/);assert.match(f,/readCalibrationUid\(\)/);assert.match(f,/readCalibrationProfile\(\)/);assert.match(f,/persistCalibrationDraft\(/);
+ }
+});

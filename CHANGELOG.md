@@ -1,3 +1,7 @@
+## v0.7.493 – 2026-12-11
+
+- Main-Hotfix: AFE-Zwischensicherung und geführte Navigation bei aktiver Automatisierungs-Beta mit der UID-, RAM- und NVM-Prüfung der Standardlaufzeit verbunden. Messpunkt-Zwischenstände, Ausgangsvorprüfung und Abschluss-Preset API ergänzt; DSP-/Ausgangs-Recovery ohne verfügbaren Nachweis fällt auf erneute Prüfung zurück. Fehleranzeige nach AFE-Abschluss korrigiert, Cache-Revision erhöht. Hardwaretest ausstehend.
+
 ## v0.7.491 – 2026-12-11
 
 - ESP32-C3 v0.42 als neuer Standard auf Basis der RC4-Quellen; eigener Build und SHA-256-Paketprüfung. Beide Installer bevorzugen v0.42 nach erfolgreicher Veröffentlichung. Updatehinweis bei älteren Firmwareständen und separaten v0.42.0/v0.42.1 Diagnose-Builds; Flash nur über USB. v0.41 bleibt Rückfallversion. Hardware-, BLE- und NVM-Regressionsabnahme offen.
