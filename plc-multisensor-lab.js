@@ -446,7 +446,7 @@ if(typeof document!=='undefined')(function browserMain(C){
    const sums=Object.fromEntries((await r.text()).trim().split(/\r?\n/).map(l=>{const [hash,name]=l.trim().split(/\s+/);return [name,hash]}));
    for(let i=0;i<names.length;i++){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',files[i])),x=>x.toString(16).padStart(2,'0')).join('');if(!files[i].byteLength||hash!==sums[names[i]])throw Error(names[i]+': SHA-256 ungültig')}
    await import('https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module');if(!customElements.get('esp-web-install-button'))throw Error('Web-Installer nicht geladen');
-   installer.hidden=false;installer.querySelector('button').disabled=false;el.textContent='Paket geprüft. Jetzt Installation manuell starten.';log('firmwarePackageVerified',{version:'0.41.12 RC3',sums});
+   installer.hidden=false;installer.querySelector('button').disabled=false;el.textContent='Paket geprüft. Jetzt Installation manuell starten.';log('firmwarePackageVerified',{version:'0.41.12 RC4',sums});
   }catch(e){el.textContent='Nicht installierbar: '+e.message;log('firmwareInstallerError',{error:e.message})}
   flashPreparing=false;controls();await persist([[storageKey,header()]]);
  };

@@ -21,10 +21,11 @@ jobs:
           node --check guided-auto-afe.js
           node --check performance-core.js
           node --check programmer-integrated.js
-          node --test tests/performance-core.test.js tests/performance-dev-start.test.cjs tests/performance-integration.test.cjs
+          node --check ble-transport.js
+          node --test tests/performance-core.test.js tests/performance-dev-start.test.cjs tests/performance-integration.test.cjs tests/ble-transport.test.cjs
       - name: Verify isolated firmware packages
         run: |
-          for d in v0.41.9-performance-dev v0.41.10-native-plc-lab v0.41.11-electric-diag-dev; do
+          for d in v0.41.9-performance-dev v0.41.10-native-plc-lab v0.41.11-electric-diag-dev v0.41.12-stability-rc4; do
             (cd firmware/releases/esp32-c3/"$d" && sha256sum -c SHA256SUMS.txt)
           done
       - name: Browser smoke test
@@ -41,7 +42,8 @@ jobs:
             await page.goto('http://127.0.0.1:8765/?demo=1',{waitUntil:'load'});
             await page.waitForFunction(()=>window.ELMOS_PERFORMANCE?.snapshot().uid&&window.ELMOS_GUIDED_API,undefined,{timeout:45000});
             const p=await page.evaluate(()=>window.ELMOS_PERFORMANCE.snapshot());
-            if(p.version!=='0.7.470'||!p.commands||errors.length)throw Error(JSON.stringify({p,errors}));
+            const version=await page.locator('body').getAttribute('data-app-version');
+            if(!version||p.version!==version||!p.commands||errors.length)throw Error(JSON.stringify({p,errors}));
             for(const version of ['0.41.9','0.41.10','0.41.11']){
               const lab=page.locator('#programmerVersion option[value="'+version+'"]');
               await lab.waitFor({state:'attached',timeout:10000});

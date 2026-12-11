@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const app=read('app.js'),html=read('index.html'),fw=read('firmware/esp32c3_performance_v0419/esp32c3_performance_v0419.ino');
-test('performance module loads before app and correct version is selected',()=>{assert.match(html,/data-app-version="0\.7\.470"/);assert.ok(html.indexOf('performance-core.js')<html.indexOf('app.js?v=0.7.470'));});
+test('performance module loads before app and release cache follows visible version',()=>{const version=html.match(/data-app-version="(0\.7\.\d+)"/)?.[1];assert.ok(version);const pos=html.indexOf('app.js?v=');assert.ok(pos>0);assert.ok(html.indexOf('performance-core.js')>=0&&html.indexOf('performance-core.js')<pos);assert.ok(html.slice(pos,pos+300).includes('release='+version));});
 test('cache is limited to display and manual refresh uses live reads',()=>{assert.match(app,/displayOnly&&read===readReg/);assert.match(app,/perf\.generation\(\)!==epoch/);assert.match(app,/readBridgeCalculationRam\(true\)/);assert.match(read('expert.js'),/readOverviewRam\(true,true\)/);assert.match(app,/perf\.invalidate\(\);cancelIdleProfile\(\);st\.reinitRunning/);});
 test('USB fast paths have separate advertised capabilities and do not change program readback',()=>{assert.match(app,/perfUsbFeature\('RAM_READ_BATCH_USB_V1'/);assert.match(app,/perfUsbFeature\('AFE_SAMPLE_SERIES_USB_V1'/);assert.match(fw,/RAM_READ_BATCH_USB_V1/);assert.match(fw,/AFE_SAMPLE_SERIES_USB_V1/);assert.match(fw,/nvmReadTransportCurrent\(peer\)\|\|nvmArmed/);assert.match(app,/const readOriginal=\(\)=>readProgramNvmImage/);assert.match(app,/originalRead\.some\(\(v,i\)=>v!==initial\[i\]\)/);});
 test('NVM cache reuse has nine physical checks and subsequent full RAM comparison',()=>{assert.match(app,/for\(const i of \[0,1,15,16,17,18,19,20,63\]\)/);assert.match(app,/if\(!freshCalibrationRamMatches\(words,ram,pairs/);assert.match(app,/NVM DISARM/);assert.match(app,/CAL\.crc16\(words\)/);});
@@ -106,17 +106,21 @@ test('v0.41.10 guided diagnosis admits the actual capability set and R5 uses CRC
  const parse=new Function('v','caps',source+';return versionMatch[0];');
  const caps='CAPS=PLC_GPIO4_IO,PLC_RX_DIAG,R5_PACED_USB_V1,R5_USB_DRAIN_V1,R5_RECORDS_CRC_V1,NVM_READ_BLOCK_USB_V1';
  assert.equal(parse('# bridge v0.41.10 NATIVE PLC LAB',caps),'v0.41.10');
+ assert.equal(parse('# bridge v0.41.12 STABILITY RC4',caps),'v0.41.12');
+ assert.throws(()=>parse('# bridge v0.41.12 STABILITY RC4',caps.replace(',R5_RECORDS_CRC_V1','')),/Firmware/);
  assert.equal(parse('# bridge v0.41.9 PERFORMANCE DEV',caps),'v0.41.9');
  assert.equal(parse('# bridge v0.41.3','CAPS=PLC_GPIO4_IO,PLC_RX_DIAG'),'v0.41.3');
  assert.throws(()=>parse('# bridge v0.41.10',caps.replace(',R5_RECORDS_CRC_V1','')),/Firmware/);
  assert.throws(()=>parse('# bridge v0.41.100',caps),/Firmware/);
- assert.match(smart,/const recoverySingles=\['v0.41.6','v0.41.9','v0.41.10','v0.41.11'\]/);
+ assert.match(smart,/const recoverySingles=\['v0.41.6','v0.41.9','v0.41.10','v0.41.11','v0.41.12'\]/);
  const start=app.indexOf(' function smartEligibility('),end=app.indexOf(' async function acquireSmartTroubleshooter(',start);
  const eligibility=new Function('st','demoEnabled','debugTrace','hasUnresolvedNvmJournal','programmerBusy','recoveryBlocked','recoveryNeedsRefresh','recoveryBusy','shouldConfirmPageLeave',app.slice(start,end)+';return smartEligibility()');
  const state={port:{transport:'usb'},readerAlive:true,programmerConfirmed:true,bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',bridgeSinglePin:true};
  assert.equal(eligibility(state,false,{versionReply:{raw:'# bridge v0.41.10'}},()=>false,false,()=>false,false,()=>false,()=>false),'');
+ assert.equal(eligibility(state,false,{versionReply:{raw:'# bridge v0.41.12 STABILITY RC4'}},()=>false,false,()=>false,false,()=>false,()=>false),'');
+ assert.notEqual(eligibility({...state,port:{transport:'ble'}},false,{versionReply:{raw:'# bridge v0.41.12 STABILITY RC4'}},()=>false,false,()=>false,false,()=>false,()=>false),'');
  assert.match(app,/recordMode:debugTrace\.bridgeInfo\?\.capabilities\?\.includes\('R5_RECORDS_CRC_V1'\)===true/);
- assert.match(recovery,/\['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'\]\.includes\(adapterVersion\)/);
+ assert.match(recovery,/\['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11','0.41.12'\]\.includes\(adapterVersion\)/);
 });
 
 test('electrical diagnosis distinguishes missing TX high, receiver silence and decoder mismatch',()=>{
