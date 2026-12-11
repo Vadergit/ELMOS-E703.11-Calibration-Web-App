@@ -144,7 +144,17 @@ test('navigation never disconnects USB or calls protected sensor commands',()=>{
 test('archive, standalone tools and automatic dialogs use the same task navigation',()=>{
  for(const name of ['archive.js','beta-runtime/archive.js']){const source=read(name);assert.match(source,/id="archiveClose"[^>]*>(?:↩ Aufgabenauswahl|<svg[^>]*>[\s\S]*?<\/svg><span>Home<\/span>)/);assert.match(source,/archiveClose'\)\.addEventListener\('click',\(\)=>window\.ELMOS_HOME_NAVIGATION\?\.requestHome/);}
  for(const name of ['usb-diagnose.html','firmware-update.html','temperature-afe.html','temperature-beta/temperature-afe.html','feedback.html','offline-anleitung.html','wiki.html','validation-center.html'])assert.match(read(name),/href="(?:\.\.\/)?index\.html#aufgabenauswahl"[^>]*>↩ Aufgabenauswahl/);
- for(const [name,id] of [['index.html','bridgeV2Close'],['index.html','owLabClose'],['auto-calibration.js','acClose'],['automatic-pressure-test.js','atClose'],['climate-automation.js','clClose'],['automation-entry.js','autoTaskClose']])assert.ok(read(name).includes('data-task-home-close="'+id+'"'));
+ for(const [name,id] of [['index.html','bridgeV2Close'],['index.html','owLabClose'],['automatic-pressure-test.js','atClose'],['climate-automation.js','clClose'],['automation-entry.js','autoTaskClose']])assert.ok(read(name).includes('data-task-home-close="'+id+'"'));
+ const auto=read('auto-calibration.js');
+ // Auto calibration uses a full-page workspace, not a modal. Its own close guard must run before shared Home navigation.
+ assert.match(auto,/id="acClose"/);
+ assert.match(auto,/\$\('acClose'\)\.addEventListener\('click',closePage\)/);
+ const close=auto.slice(auto.indexOf('function closePage(){'),auto.indexOf('function setExtras('));
+ assert.match(close,/if\(busy\|\|connecting\|\|sensorConnecting/);
+ assert.match(close,/semiHeld\|\|api\(\)\?\.state\?\.\(\)\?\.connectionBusy/);
+ assert.match(close,/d\.hidden=true/);
+ assert.match(close,/window\.ELMOS_HOME_NAVIGATION\.requestHome\(\)/);
+ assert.ok(close.indexOf('d.hidden=true')<close.indexOf('window.ELMOS_HOME_NAVIGATION.requestHome()'));
  assert.match(read('guided.js'),/location\.hash==='#aufgabenauswahl'/);
 });
 test('modal Home uses the existing close guard and never closes an active automation',()=>{

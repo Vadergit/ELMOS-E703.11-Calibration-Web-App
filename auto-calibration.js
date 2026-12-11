@@ -183,6 +183,7 @@ function ui(){
  $('acConnect').disabled=locked;$('acDisconnect').disabled=locked||!selectedPort;
  $('acAnalogFields').hidden=$('acOutput').value!=='analog';$('acClipLow').disabled=$('acClipHigh').disabled=locked||$('acClipMode').value!=='on';
  $('acPrint').disabled=!record?.results?.length;$('acExport').disabled=false;
+ $('acClose').disabled=locked||semiHeld||!!s?.connectionBusy;
  if($('acExtraDebug'))$('acExtraDebug').disabled=locked;
  if($('acExtras')&&locked)setExtras(false);
  if(!locked&&blocker.includes('API-Funktionen fehlen')){if(!issue||issue.message!==blocker)showIssue(blocker,'Startprüfung')}drawProcess();compactRefresh()
@@ -325,6 +326,7 @@ async function selectController(reuse=null){
    try{port=await navigator.serial.requestPort()}catch(e){
     // Cancellation of the browser chooser is not a communication fault.
     if(e?.name==='NotFoundError'&&/no port selected|user cancel/i.test(String(e.message))){
+     if(issue?.source==='Druckreglerverbindung'&&/no port selected|user cancel/i.test(issue.message)){issue=null;drawIssue()}
      status('Portauswahl abgebrochen. Druckregler kann erneut verbunden werden.');
      return;
     }
@@ -504,7 +506,8 @@ function closePage(){
  document.title='ELMOS E703.11 – Kalibrierassistent';window.scrollTo(0,0);
  // Return to the existing guided workspace, not a second independent navigation flow.
  // A pending calibration must never be discarded by the setup Home button.
- const g=window.ELMOS_GUIDED;if(g&&!g.isOpen?.())g.open?.();
+ if(window.ELMOS_HOME_NAVIGATION?.requestHome)window.ELMOS_HOME_NAVIGATION.requestHome();
+ else{const g=window.ELMOS_GUIDED;if(g&&!g.isOpen?.())g.open?.();}
 }
 function setExtras(open){
  const el=$('acExtras'),b=$('acExtrasToggle');if(!el||!b)return;
