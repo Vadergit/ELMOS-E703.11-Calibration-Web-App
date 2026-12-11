@@ -7,6 +7,27 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   const got=await page.evaluate(()=>({afe:!!window.ELMOS_GUIDED_AUTO_AFE,cal:!!document.querySelector('#acDialog'),test:!!document.querySelector('#atDialog'),climate:!!document.querySelector('#clDialog'),chooser:!!document.querySelector('#autoTaskChooser'),active:window.ELMOS_BETA.active}));
   const expected={afe:true,cal:!!flags.autoCalibration,test:!!(flags.pressureVerify||flags.pressureLog),climate:!!(flags.climateCal||flags.climateVerify||flags.climateLog),chooser:!!(flags.pressureVerify||flags.pressureLog||flags.climateVerify||flags.climateLog),active:Object.keys(flags).some(k=>k!=='autoAfe')};assert.deepEqual(got,expected);assert.deepEqual(errors,[],JSON.stringify(flags));const geometry=await page.evaluate(()=>Array.from(document.querySelectorAll('#gwPage0 .gw-task-grid .gw-choice:not([hidden])')).filter(el=>el.getClientRects().length&&el.querySelector(':scope > .gw-choice-icon')&&el.querySelector(':scope > strong')).map(el=>({id:el.id||el.dataset.gwTask,offset:Math.abs(el.querySelector(':scope > .gw-choice-icon').getBoundingClientRect().top-el.querySelector(':scope > strong').getBoundingClientRect().top),iconHeight:el.querySelector(':scope > .gw-choice-icon').getBoundingClientRect().height})));assert.ok(geometry.length>0);for(const card of geometry){assert.ok(card.offset<=2,JSON.stringify(card));assert.ok(card.iconHeight<=22,JSON.stringify(card))}if(flags.autoCalibration||flags.pressureVerify||flags.pressureLog){const cards=await page.evaluate(()=>Array.from(document.querySelectorAll('#gwPage0 .gw-task-grid .automation-marked:not([hidden])')).map(el=>({display:getComputedStyle(el).display,tag:el.querySelector('strong .automation-tag')?.textContent,icon:!!el.querySelector('.gw-choice-icon')})));assert.ok(cards.length>0);for(const c of cards)assert.deepEqual(c,{display:'grid',tag:'BETA',icon:true})}if(!expected.active)assert.ok(!requests.some(x=>x.includes('/beta-runtime/')));await page.close();
  }
+ // Exercise the actual auto-calibration tile, including moving existing fields
+ // into the new nested measurement editor. No physical equipment is required.
+ for(const flags of [{autoCalibration:true,dpi:true},{autoCalibration:true,dpi:true,climateCal:true,cts:true}]){
+  const page=await browser.newPage(),errors=[],dialogs=[];
+  page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss()});
+  await page.addInitScript(f=>localStorage.setItem('elmos.beta.flags.v1',JSON.stringify({master:true,flags:f})),flags);
+  await page.goto('http://127.0.0.1:8765/',{waitUntil:'load'});
+  await page.locator('#acTile').click();
+  await page.locator('#acDialog').waitFor({state:'visible'});
+  await page.locator('#accTiles [data-group="measurement"]').click();
+  await page.locator('#acMeasureMode').waitFor({state:'visible'});
+  assert.equal(await page.locator('#acMin').isVisible(),true);
+  assert.equal(await page.locator('#acMax').isVisible(),true);
+  await page.locator('#acMeasureMode').selectOption('tk0');
+  assert.equal(await page.locator('#acTemp2').isVisible(),true);
+  await page.locator('#acMeasureMode').selectOption('pressure');
+  await page.locator('#acStart').evaluate(el=>el.click());
+  assert.match(await page.locator('#acStartHint').textContent(),/Sensoradapter verbinden|Verbindung oder Abgleich läuft/);
+  assert.deepEqual(errors,[]);assert.deepEqual(dialogs,[]);
+  await page.close();
+ }
  // Exercise real controls, without addInitScript or direct preference writes.
  const context=await browser.newContext();
  const page=await context.newPage();const origin='http://127.0.0.1:8765/';
