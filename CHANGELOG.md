@@ -1,5 +1,10 @@
 ## v0.7.476 – 2026-12-11
 
+## v0.7.479 – CTS Abgleich- und Prüftemperaturen
+- Temperatur 1 explizit neben Temperatur 2/3, Hover-Hilfe für Temperaturfenster, Stabilitätsdauer und Durchwärmzeit.
+- Separate Prüftemperaturen, Druckkurve und Temperaturtoleranz im Autoabgleich; CTS übernimmt den Plan inklusive Hysterese. Bestehende unabhängige Schutzprüfpunkte bleiben erhalten und werden bei Bedarf ergänzt. Zusätzliche Punkte werden im RAM und nach NVM-Neustart ausgewertet; Fehler vor NVM verwerfen die Freigabe.
+- Browser-, Hardware- und Pages-Validierung noch offen.
+
 - Zentrale Navigation «Neue Features · DEV / Beta» am Ende der geführten Aufgabenauswahl, in der klassischen Navigation und in den Einstellungen. Direkte Links aus einer gemeinsamen Liste; bestehender DEV-Link bleibt erhalten.
 - Verbindliche Pflegevorgabe für neue Testseiten in README, DEVELOPMENT und AGENTS. Keine Änderung an Firmware, NVM-Freigaben oder normalem Kalibrierablauf. Browser-/Pages-Prüfung ausstehend.
 

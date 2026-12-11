@@ -8791,6 +8791,7 @@ if(typeof document!=='undefined') (function UI(){
    renderFlowState();
    if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||Number($('calTOrder').value)!==orderT||Number($('calSOrder').value)!==orderS||calibrationPointCount()!==matrix.length||$('calFitMode').value!==fitMode)throw Error('Kombinierter Plan nicht bestätigt');
   },
+  autoInvalidateClimateVerification:expected=>{if(!st.chip||st.uid?.hex!==expected?.uid||st.sessionIndex!==expected?.session)return false;st.calValidation=[];st.calVerified=false;st.calImage=null;renderFlowState();return true;},
   autoClimateTemperature:raw=>Number.isFinite(raw)&&raw>-32768&&raw<32767?CAL.dspTemperatureCelsius(raw):null,
   autoClimateExtra:async(expected,slot)=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor gewechselt');

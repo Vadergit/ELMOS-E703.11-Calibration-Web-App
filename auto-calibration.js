@@ -9,7 +9,7 @@ function buildPlan(p){
 function verificationPath(mode){switch(String(mode)){case '3':return [0,50,100];case '5':return [0,25,50,75,100];case '5h':return [0,50,100,50,0];case '9h':return [0,25,50,75,100,75,50,25,0];default:throw Error('Unbekannte Prüfkurve')}}
 function nextId(id,success){return success&&Number.isInteger(id)&&id>=0&&id<65535?id+1:null}
 function pressureAtPercent(min,max,percent){return min+(max-min)*percent/100}
-if(typeof module!=='undefined'&&module.exports){module.exports={buildPlan,verificationPath,nextId,pressureAtPercent,measurementModel};return}
+if(typeof module!=='undefined'&&module.exports){module.exports={buildPlan,verificationPath,nextId,pressureAtPercent,measurementModel,verificationTemperatures};return}
 let enabled=true,busy=false,aborted=false,record=null,transport=null,driver=null,seq=0,selectedPort=null,selectedProfile=null,connecting=false,controllerInfo=null,sensorConnecting=false;
 window.ELMOS_AUTO_RUN=Object.freeze({snapshot:()=>record,isBusy:()=>busy||connecting||sensorConnecting||semiHeld||semiSwapBusy,canNextSemi:()=>semiMode&&!semiHandover&&!semiHeld&&!busy&&!semiSwap&&record?.mode==='semi-guided'&&record.status==='nvm-and-postboot-verified'&&api()?.autoSession?.()?.uid===record.session.uid&&api()?.autoSession?.()?.session===record.session.session&&semiSafe(),nextSemi:()=>prepareSemiSwap()});
 const $=id=>document.getElementById(id),api=()=>window.ELMOS_GUIDED_API,P=()=>window.ELMOS_PRESSURE;
@@ -35,6 +35,12 @@ function selectedTemperatures(m){
  const ts=[$('acTemp').value,$('acTemp2').value,$('acTemp3').value].slice(0,m.temperatureCount).map(v=>v.trim()===''?NaN:Number(v));
  if(ts.some((t,j)=>!Number.isFinite(t)||t< -40||t>125||j>0&&t-ts[j-1]<10))throw Error('Temperaturen −40 bis 125 °C, aufsteigend mit mindestens 10 °C Abstand');
  return ts;
+}
+function verificationTemperatures(calTemps,text){
+ if(!String(text).trim())return [...calTemps].reverse();
+ const temps=String(text).split(',').map(v=>v.trim()===''?NaN:Number(v));
+ if(temps.length>10||temps.some(t=>!Number.isFinite(t)||t< -40||t>125||Math.abs(t*10-Math.round(t*10))>1e-7)||new Set(temps).size!==temps.length)throw Error('Prüftemperaturen: 1–10 unterschiedliche Werte, −40 bis 125 °C, 0.1 °C Auflösung, durch Komma getrennt');
+ return temps;
 }
 function settings(){
  const p={min:number('acMin'),max:number('acMax'),temp:number('acTemp'),limit:number('acLimit'),samples:number('acSamples'),curve:$('acCount').value,tolPct:number('acTol'),pressureTolPct:number('acPressureTol'),hold:number('acHold'),stabilityMode:$('acStabilityMode')?.value||'device',timeout:number('acTimeout'),device:$('acDevice').value,addressed:addressedMode(),baudRate:number('acBaud'),dataBits:number('acBits'),parity:$('acParity').value,stopBits:number('acStop'),flowControl:$('acFlow').value,term:$('acTerm').value,output:$('acOutput').value,vdd:number('acVdd'),s0:number('acS0'),s1:number('acS1'),userId:$('acUserId').value.trim()===''?null:number('acUserId'),autoId:$('acAutoId').checked,programNvm:$('acNvm').checked,postBootMode:$('acPostBootMode')?.value||'zero',fastAfe:!!$('acFastAfe')?.checked,fastDirection:!!$('acFastDirection')?.checked,clipMode:$('acClipMode').value,clipLow:number('acClipLow'),clipHigh:number('acClipHigh')};
@@ -173,7 +179,7 @@ function startBlocker(){
   if(api()?.autoDraftInfo?.())return 'Vorhandenen Messpunktentwurf zuerst sichern/abschliessen';
   if(record?.ventError||record?.closeError||record?.afeRestoreError||record?.nvmWritten==='pending-or-uncertain')return 'Vorherigen Druck-/NVM-Fehler klären';
   if(window.ELMOS_BETA.otherBusy('cal'))return 'Anderen Vorgang beenden';
-  try{selectedTemperatures(currentMeasurement());if(number('acMin')!==0||!(number('acMax')>0))return 'Kombinierter Abgleich benötigt 0 bar als Untergrenze';}catch(e){return e.message}
+  try{verificationTemperatures(selectedTemperatures(currentMeasurement()),$('acVerifyTemps').value);if(!(number('acVerifyTempError')>0))return 'Positive Temperatur-Prüftoleranz eingeben';if(number('acMin')!==0||!(number('acMax')>0))return 'Kombinierter Abgleich benötigt 0 bar als Untergrenze';}catch(e){return e.message}
   return '';
  }
  const draft=api()?.autoDraftInfo?.();if(draft&&(!approvedDraftToken||approvedDraftToken!==draft.token))return 'Gespeicherten Entwurf vor neuem Abgleich bestätigen';
@@ -582,8 +588,8 @@ function openClimateCalibration(){
  if(!window.ELMOS_BETA.climate('calibrate','combined')||!window.ELMOS_CLIMATE?.open){status('CTS und Temperatur-/kombinierten Abgleich in den Beta-Einstellungen aktivieren.');return}
  if(record?.ventError||record?.closeError||record?.nvmWritten==='pending-or-uncertain'){status('Vorherigen Druck-/NVM-Fehler zuerst klären.');return}
  if(number('acMin')!==0){status('Kombinierter CTS-Abgleich unterstützt aktuell nur 0 bar als untere Druckgrenze.');return}
- const m=currentMeasurement(),temps=selectedTemperatures(m);
- const profile={measurement:m,temps,tempTol:number('acTempTolerance'),tempHold:number('acTempHold'),tempSoak:number('acTempSoak'),span:number('acMax'),temp:number('acTemp'),samples:number('acSamples'),limit:number('acLimit'),pressureError:number('acTol'),pressureTol:number('acPressureTol'),pressureHold:Math.max(1,number('acHold')),pressureTimeout:number('acTimeout'),device:$('acDevice').value,baudRate:number('acBaud'),dataBits:number('acBits'),parity:$('acParity').value,stopBits:number('acStop'),flowControl:$('acFlow').value,term:$('acTerm').value,addressed:addressedMode(),port:selectedProfile===serialProfile()?selectedPort:null};
+ let m,temps,verifyTemps;try{m=currentMeasurement();temps=selectedTemperatures(m);verifyTemps=verificationTemperatures(temps,$('acVerifyTemps').value);if(!(number('acVerifyTempError')>0))throw Error('Positive Temperatur-Prüftoleranz eingeben')}catch(e){status(e.message);showIssue(e.message,'Startprüfung');return}
+ const profile={measurement:m,temps,verifyTemps,verifyCurve:$('acCount').value,temperatureError:number('acVerifyTempError'),tempTol:number('acTempTolerance'),tempHold:number('acTempHold'),tempSoak:number('acTempSoak'),span:number('acMax'),temp:number('acTemp'),samples:number('acSamples'),limit:number('acLimit'),pressureError:number('acTol'),pressureTol:number('acPressureTol'),pressureHold:Math.max(1,number('acHold')),pressureTimeout:number('acTimeout'),device:$('acDevice').value,baudRate:number('acBaud'),dataBits:number('acBits'),parity:$('acParity').value,stopBits:number('acStop'),flowControl:$('acFlow').value,term:$('acTerm').value,addressed:addressedMode(),port:selectedProfile===serialProfile()?selectedPort:null};
  if(!window.ELMOS_CLIMATE.open('calibrate','combined',profile)){status('CTS-Dialog konnte nicht geöffnet werden. Laufenden Vorgang und Beta-Einstellungen prüfen.');showIssue('CTS-Dialog konnte nicht geöffnet werden.','Startprüfung');}
 }
 function setupCompact(){
@@ -612,6 +618,14 @@ function setupCompact(){
  const controls=document.createElement('div');controls.className='acc-fields';controls.style.gridColumn='1/-1';
  controls.innerHTML='<label>Abgleichverfahren<select id="acMeasureMode"><option value="pressure">Nur Druck · 2–5 Punkte</option><option value="tk0">TK0 · 3 Punkte (CTS)</option><option value="tke">TK0 + TKE · 4 Punkte (CTS)</option><option value="temperature">Mit Temperatur · 6 Punkte (CTS)</option><option value="custom">Individuell · Druck + Temperatur (CTS)</option></select></label><label id="acMeasurePressureLabel">Druckstufen<select id="acMeasurePressureCount"><option value="2">2 Druckpunkte · linear</option><option value="3">3 Druckpunkte · quadratisch</option><option value="4">4 Druckpunkte · kubisch</option><option value="5">5 Druckpunkte · kubischer Fit</option></select></label><label id="acMeasureTempLabel">Temperaturstufen<select id="acMeasureTempCount"><option value="2">2 Temperaturen</option><option value="3">3 Temperaturen</option></select></label><label id="acTemp2Label">Temperatur 2 [°C]<input type="number" id="acTemp2" value="50" min="-40" max="125" step="0.1"></label><label id="acTemp3Label">Temperatur 3 [°C]<input type="number" id="acTemp3" value="75" min="-40" max="125" step="0.1"></label><label id="acTempToleranceLabel">Temperaturfenster [°C]<input type="number" id="acTempTolerance" value="0.5" min="0.1" max="5" step="0.1"></label><label id="acTempHoldLabel">Temperatur stabil [s]<input type="number" id="acTempHold" value="60" min="1" max="3600"></label><label id="acTempSoakLabel">Durchwärmzeit [s]<input type="number" id="acTempSoak" value="900" min="0" max="7200"></label><p id="acMeasurePlan" class="acc-help" style="grid-column:1/-1" role="status"></p><button id="acCtsSetup" type="button" style="grid-column:1/-1">CTS / kombinierte Ausführung vorbereiten</button>';
  measure.prepend(controls);
+ const verify=groups.verify.panel;
+ const verificationFields=document.createElement('div');verificationFields.id='acThermalVerify';verificationFields.className='acc-fields';verificationFields.style.gridColumn='1/-1';
+ verificationFields.innerHTML='<label title="Leer: Abgleichtemperaturen in umgekehrter Reihenfolge. Sonst eigene Prüftemperaturen, z. B. -20,25,50,85.">Prüftemperaturen [°C]<input id="acVerifyTemps" placeholder="Abgleichtemperaturen übernehmen"></label><label title="Maximal erlaubte Abweichung des Sensor-Temperaturwerts von der CTS-Referenz.">Temperatur-Prüftoleranz [°C]<input id="acVerifyTempError" type="number" min="0.1" step="0.1" value="1"></label><p id="acVerifyPlan" class="acc-help" style="grid-column:1/-1" role="status"></p>';
+ verify.prepend(verificationFields);
+ for(const e of verificationFields.querySelectorAll('input'))e.addEventListener('input',()=>{render();ui()});
+ const hints={acTemp:'Erster Temperatur-Sollwert für den Abgleich. Bei reinem Druckabgleich Referenztemperatur.',acTemp2:'Zweiter Temperatur-Sollwert für den Abgleich; mindestens 10 °C Abstand zu Temperatur 1.',acTemp3:'Dritter Temperatur-Sollwert für den Abgleich; mindestens 10 °C Abstand zu Temperatur 2.',acTempTolerance:'Zulässige Abweichung vom CTS-Sollwert, z. B. ±0.5 °C. Zusätzlich wird die Schwankung überwacht.',acTempHold:'Die CTS-Temperatur muss während dieser Zeit ununterbrochen stabil im Temperaturfenster liegen.',acTempSoak:'Zusätzliche Zeit im stabilen Temperaturfenster, damit der Prüfling durchwärmt. Verlässt die Temperatur das Fenster, beginnt die Stabilitätszeit erneut.'};
+ for(const [id,hint] of Object.entries(hints)){const e=$(id);e.title=hint;e.closest('label').title=hint}
+
  for(const e of controls.querySelectorAll('input,select'))e.addEventListener('input',()=>{if(e.id==='acMeasureMode'||e.id==='acMeasurePressureCount'||e.id==='acMeasureTempCount'){try{const m=currentMeasurement();if(m.total>4||m.mode==='pressure'&&m.pressureCount>2)$('acNvm').checked=false}catch(_){}}render();ui()});
  $('acCtsSetup').onclick=openClimateCalibration;
  const field=(id,title,options,panel)=>{
@@ -631,7 +645,7 @@ function setupCompact(){
   const [title,section]=settingsButtons[i];const b=document.createElement('button');b.type='button';b.className='acc-connection-options';b.textContent='⚙';b.title=title;b.setAttribute('aria-label',title);b.setAttribute('aria-expanded','false');b.hidden=true;
   connection.children[i].append(b);b.onclick=()=>{const open=!section.classList.contains('acc-open');for(const [,el] of settingsButtons)el.classList.remove('acc-open');for(const el of connection.querySelectorAll('.acc-connection-options'))el.setAttribute('aria-expanded','false');section.classList.toggle('acc-open',open);b.setAttribute('aria-expanded',String(open));if(open)section.querySelector('details')?.setAttribute('open','')};
  }
- const ids=[...new Set(defs.flatMap(x=>x[3]).filter(x=>x!=='acAnalogFields'&&x!=='acUserId').concat(['acVdd','acS0','acS1','acClipMode','acClipLow','acClipHigh','acCompactSvdd','acCompactFilter','acMeasureMode','acMeasurePressureCount','acMeasureTempCount','acTemp2','acTemp3','acTempTolerance','acTempHold','acTempSoak']))];
+ const ids=[...new Set(defs.flatMap(x=>x[3]).filter(x=>x!=='acAnalogFields'&&x!=='acUserId').concat(['acVdd','acS0','acS1','acClipMode','acClipLow','acClipHigh','acCompactSvdd','acCompactFilter','acMeasureMode','acMeasurePressureCount','acMeasureTempCount','acTemp2','acTemp3','acTempTolerance','acTempHold','acTempSoak','acVerifyTemps','acVerifyTempError']))];
  const snapshot=()=>Object.fromEntries(ids.map(id=>{const e=$(id);return [id,e.type==='checkbox'?e.checked:e.value]}));
  const standardFilter=ELMOS_SETTINGS.filterProfiles.findIndex(([,words])=>words.length===3&&words[0]===0x59A3&&words[1]===0x319A&&words[2]===0x01F4);
  const defaults={...snapshot(),acCompactFilter:standardFilter>=0?String(standardFilter):'keep',acCount:'5',acOutput:'analog',acVdd:'5',acS0:'0.5',acS1:'4.5',acClipMode:'on',acClipLow:'0.25',acClipHigh:'4.75',acAutoId:true}, key='elmos-semi-auto-presets-v1';
@@ -663,7 +677,7 @@ function compactMode(on){
  if(!compact)return;
  const c=compact;c.root.hidden=!on;
  for(const el of [c.profile,c.output])el.classList.toggle('acc-replaced',on);
- for(const {node,placeholder,panel} of c.fields)if(on)panel.insertBefore(node,Array.from(panel.children).find(el=>el.classList.contains('acc-help'))||null);else placeholder.after(node);
+ for(const {node,placeholder,panel} of c.fields)if(on)panel.insertBefore(node,Array.from(panel.children).find(el=>el.classList.contains('acc-help'))||null);else {placeholder.after(node);if(node.contains($('acTemp')))node.firstChild.nodeValue='Referenztemperatur [°C]';}
  for(const b of c.connection.querySelectorAll('.acc-connection-options')){b.hidden=!on;b.setAttribute('aria-expanded','false')}
  c.overview.classList.remove('acc-open');c.run.classList.remove('acc-open');compactOpen(null);$('accPresets').hidden=true;compactRefresh();
 }
@@ -685,18 +699,33 @@ function compactRefresh(){
  let m,mt,measureText,measurePoints;
  try{m=currentMeasurement();mt=m.temperatureCount>1;measureText=(m.mode==='pressure'?'Nur Druck':m.mode==='tk0'?'TK0':m.mode==='tke'?'TK0 + TKE':'Druck + Temperatur')+' · '+m.total+' Punkte';measurePoints=m.pressureCount+' Druckstufen · '+(mt?selectedTemperatures(m).join(' / '):v('acTemp'))+' °C'}catch(e){measureText='Messplan ungültig';measurePoints=e.message}
  const mode=v('acMeasureMode'),thermal=mode!=='pressure',ctsEnabled=window.ELMOS_BETA.climate('calibrate','combined');
+ const first=$('acTemp').closest('label'), controls=$('acMeasureMode').closest('label').parentElement;
+ first.firstChild.nodeValue=thermal?'Temperatur 1 / Referenz [°C]':'Referenztemperatur [°C]';
+ if(thermal){if(first.parentElement!==controls||first.nextElementSibling!==$('acTemp2Label'))controls.insertBefore(first,$('acTemp2Label'))}
+ else if(first.parentElement===controls){const panel=compact.groups.measurement.panel;panel.insertBefore(first,Array.from(panel.children).find(e=>e.classList.contains('acc-help'))||null)}
+ $('acThermalVerify').hidden=!thermal;
+ let verifyText=path,verifySummary=path;
+ if(thermal)try{
+  const calTemps=selectedTemperatures(m),vt=verificationTemperatures(calTemps,v('acVerifyTemps'));
+  if(!(number('acVerifyTempError')>0))throw Error('Positive Temperatur-Prüftoleranz eingeben');
+  const curve=verificationPath(v('acCount')),extra=calTemps.reduce((n,t)=>n+(vt.includes(t)?[0,50,100].filter(p=>!curve.includes(p)).length:3),0);
+  verifyText=curve.length+' Druckpunkte × '+vt.length+' Temperaturen'+(extra?' + '+extra+' Schutzprüfpunkte':'');
+  verifySummary=verifyText+' · '+vt.join(' / ')+' °C';
+  $('acVerifyPlan').textContent=verifySummary+' · ±'+v('acVerifyTempError')+' °C. Bestehende 3-Punkt-Schutzprüfung an Abgleichtemperaturen bleibt erhalten.';
+ }catch(e){verifyText='Prüfplan ungültig';verifySummary=e.message;$('acVerifyPlan').textContent=e.message}
+
  $('acMeasurePressureLabel').hidden=!['pressure','custom'].includes(mode);$('acMeasureTempLabel').hidden=mode!=='custom';
  for(const id of ['acTemp2Label','acTempToleranceLabel','acTempHoldLabel','acTempSoakLabel'])$(id).hidden=!thermal;
  $('acTemp3Label').hidden=!(thermal&&(mode==='temperature'||mode==='custom'&&v('acMeasureTempCount')==='3'));
  $('acCtsSetup').hidden=!thermal;$('acCtsSetup').disabled=!ctsEnabled||busy||connecting||sensorConnecting||benchRestoreRunning||semiSwapBusy;
  $('acMeasurePlan').textContent=measureText+' · '+measurePoints+(thermal?(ctsEnabled?' · CTS-Einstellungen und Sicherheitsfreigabe im nächsten Schritt.':' · CTS und Temperatur-/kombinierten Abgleich in den Beta-Einstellungen aktivieren.'):'')+(m&&m.total>4||m?.mode==='pressure'&&m.pressureCount>2?' · zunächst nur RAM.':'');
- const values={measurement:measureText+' · '+v('acMin')+'–'+v('acMax')+' bar',afe:svdd+' · '+(checked('acFastAfe')?'AFE bevorzugen':'Auto-AFE'),filter,stability:v('acSamples')+' Samples · '+(v('acStabilityMode')==='device'?'DPI In-Limits':'Haltezeit '+v('acHold')+' s'),output:out+(analog?' · '+v('acS0')+'–'+v('acS1')+' V':''),verify:path+' · ±'+v('acTol')+' % FS',nvm:nvm,id:sid+(checked('acAutoId')?' · Auto-ID':'')};
+ const values={measurement:measureText+' · '+v('acMin')+'–'+v('acMax')+' bar',afe:svdd+' · '+(checked('acFastAfe')?'AFE bevorzugen':'Auto-AFE'),filter,stability:v('acSamples')+' Samples · '+(v('acStabilityMode')==='device'?'DPI In-Limits':'Haltezeit '+v('acHold')+' s'),output:out+(analog?' · '+v('acS0')+'–'+v('acS1')+' V':''),verify:verifyText+' · ±'+v('acTol')+' % FS',nvm:nvm,id:sid+(checked('acAutoId')?' · Auto-ID':'')};
  for(const [k,t] of Object.entries(values)){const el=$('accValue-'+k);el.textContent=t;el.title=t}
  $('accPresetName').textContent=compact.getName();
  const data=[
  ['Sensor & Signal',[['Abgleich',measureText+' · '+v('acMin')+'–'+v('acMax')+' bar','measurement'],['Messpunkte',measurePoints,'measurement'],['Brückenspannung',svdd,'afe'],['AFE',afe,'afe'],['ADC-Tiefpass',filter,'filter'],['Samples',v('acSamples'),'stability']]],
  ['DSP & Ausgang',[['DSP-Endwert','±'+v('acLimit')+' Digits','output'],['Ausgang',out,'output'],['Skalierung',voltage,'output'],['Clipping',clip,'output'],['Alarme / Fehler','Unverändert','output']]],
- ['Prüfung & Speicherung',[['Prüfpunkte',thermal?'3 Druckpunkte je Temperatur':path,'verify'],['Fehlertoleranz','±'+v('acTol')+' % FS','verify'],['NVM',thermal?'Separat bestätigen · standardmässig RAM':nvm,'nvm'],['Neustartprüfung',thermal?'Bei CTS-NVM erneut prüfen':boot,'nvm'],['Sensor-ID',sid,'id'],['Auto-Inkrement',checked('acAutoId')?'Aktiv nach erfolgreichem NVM-Abgleich':'Aus','id']]]
+ ['Prüfung & Speicherung',[['Prüfpunkte',verifySummary,'verify'],['Fehlertoleranz','±'+v('acTol')+' % FS'+(thermal?' / ±'+v('acVerifyTempError')+' °C':''),'verify'],['NVM',thermal?'Separat bestätigen · standardmässig RAM':nvm,'nvm'],['Neustartprüfung',thermal?'Bei CTS-NVM erneut prüfen':boot,'nvm'],['Sensor-ID',sid,'id'],['Auto-Inkrement',checked('acAutoId')?'Aktiv nach erfolgreichem NVM-Abgleich':'Aus','id']]]
  ];
  const host=$('accSummary');host.replaceChildren();
  for(const [title,rows] of data){const col=document.createElement('div');col.className='acc-summary-col';const h=document.createElement('h4');h.textContent=title;col.append(h);for(const [k,val,group] of rows){const b=document.createElement('button');b.type='button';b.className='acc-summary-row';b.disabled=busy||connecting||sensorConnecting||benchRestoreRunning||semiSwapBusy;const a=document.createElement('span');a.textContent=k;const x=document.createElement('strong');x.textContent=val;b.append(a,x);b.onclick=()=>{compactOpen(group);if(compact.active)$('accEditor').scrollIntoView({block:'nearest'})};col.append(b)}host.append(col)}
