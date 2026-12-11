@@ -1,3 +1,7 @@
+## v0.7.491 – 2026-12-11
+
+- ESP32-C3 v0.42 als neuer Standard auf Basis der RC4-Quellen; eigener Build und SHA-256-Paketprüfung. Beide Installer bevorzugen v0.42 nach erfolgreicher Veröffentlichung. Updatehinweis bei älteren Firmwareständen und separaten v0.42.0/v0.42.1 Diagnose-Builds; Flash nur über USB. v0.41 bleibt Rückfallversion. Hardware-, BLE- und NVM-Regressionsabnahme offen.
+
 ## v0.7.490 – 2026-12-11
 
 - RC4 als prüfsummengeprüfte Testfirmware in beiden Installern verfügbar; Hinweis für bestätigte ältere ESP32-Versionen via USB/BLE, Flash nur über USB. Produktive v0.41 bleibt Rückfall-/Standardversion bis Hardware- und NVM-Regressionsfreigabe. Cache-Version und zwei veraltete Testannahmen korrigiert; vollständige CI noch offen.

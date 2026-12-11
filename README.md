@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**Standardwechsel (11.12.2026):** ESP32-C3 v0.42 basiert auf v0.41.12 RC4 (USB und Bluetooth). Standardauswahl und Updatehinweis werden erst nach verifiziertem Paket aktiv; v0.41 bleibt bis dahin Standard und danach Rückfallversion. Die älteren v0.42.0/v0.42.1 sind separate Diagnose-Builds. Hardware-, BLE- und NVM-Regressionsabnahme noch offen.
+
 ## Neue Features – verbindlicher zentraler Testeinstieg
 
 **[Main öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/)** → **Einstellungen → Neue Features · DEV / Beta**. Die zentrale Testliste erscheint ausschliesslich in den Einstellungen, nicht auf Home oder in der klassischen Navigation. Reguläre Verbindungstools bleiben in Verbindung & Diagnose.
