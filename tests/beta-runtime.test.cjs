@@ -67,3 +67,26 @@ test('both guided runtimes expose the session-bound NVM proof required by output
   assert.match(api,/prepareStandaloneOutput:async\(\)=>\{[^]*?if\(!await nvmScan\(\{expertRead:true\}\)\|\|!hasCurrentNvmBackup\(\)\)throw Error/);
  }
 });
+
+
+test('new standalone output proposal clears previous write completion without invalidating original NVM',()=>{
+ const expert=fs.readFileSync('expert.js','utf8');
+ const block=expert.match(/st\.outputOnlyPlan=plan;st\.restorePlan=null;st\.calImage=plan;[\s\S]*?st\.expertOutputPlan=values;/);
+ assert.ok(block);
+ const original=Array(64).fill(0),proof={uid:'sensor'},plan={uid:'sensor',outputOnly:true,changes:[{index:59}]},values={mode:'1',clipping:true};
+ for(const completed of [false,true]){
+  const st={nvmDone:completed,postBootProof:{uid:'sensor'},programmedSnapshot:{session:1},nvmBackup:original,nvmBackupVerified:true,nvmBackupProof:proof};
+  vm.runInNewContext(block[0],{st,plan,values});
+  assert.equal(st.nvmDone,false);
+  assert.equal(st.postBootProof,null);
+  assert.equal(st.programmedSnapshot,null);
+  assert.equal(st.nvmBackup,original);
+  assert.equal(st.nvmBackupVerified,true);
+  assert.equal(st.nvmBackupProof,proof);
+  assert.equal(st.calImage,plan);
+  assert.equal(st.outputOnlyPlan,plan);
+ }
+ const guided=fs.readFileSync('guided.js','utf8');
+ assert.match(guided,/page\.classList\.toggle\('gw-nvm-done',!!s\.nvmDone&&!busy\)/);
+ assert.match(guided,/if\(stage===9\)\{if\(!s\.nvmDone\)/);
+});
