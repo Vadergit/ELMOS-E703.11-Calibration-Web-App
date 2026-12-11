@@ -8753,7 +8753,8 @@ if(typeof document!=='undefined') (function UI(){
    const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
    if(thermalMode!==null&&!['tk0','full'].includes(thermalMode))throw Error('Unbekanntes TK-Modell');
    if(thermalMode&&(!Number.isFinite(highTemp)||extraPoints.length!==(thermalMode==='tk0'?1:2)))throw Error('Temperaturmatrix ungültig');
-   f('calPointCount',thermalMode?2+extraPoints.length:2);f('pmin',lo);f('pmax',hi);f('calUnit','bar');f('calSampleCount',samples);f('calFitMode',thermalMode||'full');f('calSOrder',1);f('calTOrder',thermalMode?1:0);f('calTempSource','internal');f('calLoTemp',temp);f('calHiTemp',highTemp);
+   if(!thermalMode&&(!Array.isArray(extraPoints)||extraPoints.length>3||extraPoints.some((pt,j)=>!Number.isFinite(pt.pressure)||pt.pressure<=lo||pt.pressure>=hi||pt.temperature!==temp||j>0&&pt.pressure<=extraPoints[j-1].pressure)))throw Error('Druckmessmatrix ungültig');
+   f('calPointCount',2+extraPoints.length);f('pmin',lo);f('pmax',hi);f('calUnit','bar');f('calSampleCount',samples);f('calFitMode',thermalMode||'full');f('calSOrder',thermalMode?1:Math.min(3,extraPoints.length+1));f('calTOrder',thermalMode?1:0);f('calTempSource','internal');f('calLoTemp',temp);f('calHiTemp',highTemp);
    for(const [i,pt] of extraPoints.entries()){f('calExtra'+(i+1)+'Pressure',pt.pressure);f('calExtra'+(i+1)+'Temp',pt.temperature);}f('calDspLimit',limit);f('calVerifyCount',count);f('calVerifyTolerance',tolerance);
    if(!hasCurrentNvmBackup())throw Error('Original-NVM fehlt');
    const originalMode=(st.nvmBackup[16]>>9)&7;

@@ -2155,7 +2155,7 @@ const ELMOS_GUIDED=(()=>{
   autoPresentation=true;shell.inert=true;task='calibration';visited=new Set([0]);signature=null;plan=null;selectedPoint=0;captureHighFirst=false;latestCapture=null;lastCaptureRenderKey=null;temperaturePlanning=false;
   window.ELMOS_GUIDED_AUTO_AFE?.reset?.();window.ELMOS_GUIDED_AUTO_AFE?.useRestoredManual?.();
   try{
-   for(const [id,val] of Object.entries({gwPressureCount:2,gwTemperatureCount:1,gwComplexity:'simple',gwThermalFit:'full',gwSOrder:1,gwTOrder:0,pmin:p.min,pmax:p.max,calUnit:'bar',calSampleCount:p.samples,calDspLimit:p.limit}))if($(id))$(id).value=String(val);
+   for(const [id,val] of Object.entries({gwPressureCount:p.pressureCount||2,gwTemperatureCount:1,gwComplexity:(p.pressureCount||2)>2?'advanced':'simple',gwThermalFit:'full',gwSOrder:Math.min(3,(p.pressureCount||2)-1),gwTOrder:0,pmin:p.min,pmax:p.max,calUnit:'bar',calSampleCount:p.samples,calDspLimit:p.limit}))if($(id))$(id).value=String(val);
    setTemperatureInputs(1,[p.temp]);autoShowStage(1);return root;
   }catch(e){autoPresentation=false;shell.inert=false;stage=0;render();throw e}
  }

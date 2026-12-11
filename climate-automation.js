@@ -52,6 +52,7 @@ function applyAutoProfile(p){
  const fields={clSpan:p.span,clSamples:p.samples,clLimit:p.limit,clPTol:p.pressureError,clPressureTol:p.pressureTol,clPressureHold:p.pressureHold,clPressureTimeout:p.pressureTimeout,clDevice:p.device,clBaud:p.baudRate,clBits:p.dataBits,clParity:p.parity,clStopBits:p.stopBits,clFlow:p.flowControl,clTerm:p.term};
  for(const [id,v] of Object.entries(fields))if(v!==null&&v!==undefined&&String(v)!=='NaN')$(id).value=String(v);
  if(Number.isFinite(p.temp)&&p.temp>=-40&&p.temp<=125){const second=p.temp<=115?p.temp+10:p.temp-10;const temps=[p.temp,second].sort((a,b)=>a-b);$('clTemps').value=temps.join(',');$('clMin').value=String(temps[0]);$('clMax').value=String(temps[1])}
+ if(p.measurement){$('clFit').value=p.measurement.fit;$('clPressureCount').value=String(p.measurement.pressureCount);if(Array.isArray(p.temps)){$('clTemps').value=p.temps.join(',');$('clMin').value=String(Math.min(...p.temps));$('clMax').value=String(Math.max(...p.temps))}for(const [id,value] of Object.entries({clTempTol:p.tempTol,clHold:p.tempHold,clSoak:p.tempSoak}))if(Number.isFinite(value))$(id).value=String(value)}
  if(p.port&&p.port!==ctsPort){pressurePort=p.port;window.ELMOS_AUTO_CAL.reservePressurePort(p.port)}
  else pressurePort=null;
  addressedPressure=!!p.addressed;
