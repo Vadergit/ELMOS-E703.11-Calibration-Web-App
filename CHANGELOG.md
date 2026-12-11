@@ -1,3 +1,7 @@
+## v0.7.498 – 2026-12-11
+
+- Sensor-Suchabbruch zusätzlich im Beta-Runtime; Separater v0.42.11 RC2 unterstützt kooperativen USB-Abbruch laufender PLC-Starts. Bestehende v0.42 beendet das aktuelle Kommando. Recovery-Protokolltests an die expliziten Firmware-Fähigkeiten angepasst; Smart USB akzeptiert die v0.42-Familie nur mit den erforderlichen Fähigkeiten.
+
 ## v0.7.497 – 2026-12-11
 
 - Isolierte ESP32-C3 v0.42.10 Smart Recovery RC1: bestehender Zugriff zuerst, acht priorisierte RC4-Startprofile, elektrische Diagnose ohne zusätzliche Power-Cycles, danach vollständige R5-Suche. Fähigkeitsbasierte Auswahl und CRC-ACK für v0.42 und RC1, kein automatisches NVM-Schreiben. v0.42 bleibt Standard. Abbruch der Sensorsuche pausiert Folgeversuche und behält USB; laufende Legacy-Kommandos werden sicher abgeschlossen. Hardwarefreigabe offen.

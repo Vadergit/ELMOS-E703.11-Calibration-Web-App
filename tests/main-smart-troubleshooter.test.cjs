@@ -115,7 +115,8 @@ test('explicit failed manual click offers Smart USB even after early return, and
  const fixture=new Function('firmwareOK',`
  const st={port:{},sessionIndex:1,bridgeBoard:'ESP32-C3 SuperMini',adapterKind:'bridge',readerAlive:true,programmerConfirmed:true,iface:'plc',bridgeSinglePin:true,chip:false};
  const nodes=Object.fromEntries(['sensorReconnectBanner','sensorReconnectButton','sensorReconnectMessage','sensorAutoReconnectStatus','sensorReconnectTroubleshooter'].map(id=>[id,{}]));
- const $=id=>nodes[id],demoEnabled=false,autoReconnectEnabled=true,autoReconnectSuppressed=false,stabilityReconnectHold=false,programmerBusy=false,usbConnectBusy=false,postConnectProfileBusy=false;
+ let autoReconnectSuppressed=false; const debugTrace={bridgeInfo:{capabilities:[]}};
+ const $=id=>nodes[id],demoEnabled=false,autoReconnectEnabled=true,stabilityReconnectHold=false,programmerBusy=false,usbConnectBusy=false,postConnectProfileBusy=false;
  let autoReconnectBusy=false,attempt=async()=>{};
  const plcNoEdgeHoldActive=()=>false,programmerAwaitingFirmware=()=>false,recoveryBlocked=()=>false,smartBannerSupported=()=>firmwareOK,activeTransportLabel=()=>'USB',confirmedSensorForUi=()=>!!st.chip&&(!autoReconnectBusy||!!st.uid?.hex);
  const cancelAutoReconnect=()=>{},scheduleAutoReconnect=()=>{},reinitializeSensor=()=>attempt(),reopenSsp3Port=async()=>{};

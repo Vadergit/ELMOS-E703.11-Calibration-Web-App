@@ -5,7 +5,8 @@ const html=read('recovery.html'),app=read('app.js'),installer=read('programmer-i
 const fw=read('firmware/esp32c3_combined_v0414_ble/recovery_lab.h'),transport=read('firmware/esp32c3_combined_v0414_ble/ble_transport.h');
 const ackCode=html.slice(html.indexOf("if(line.startsWith('R5_PACED_USB=1 ')",html.indexOf('function onLine')),html.indexOf("if((m=line.match(/^RECOVERED UID=",html.indexOf('function onLine')));
 function scenario(extra={}){
- const ctx={recordVerifier:null,adapterVersion:'0.41.4',r5Paced:false,lastTrialBegin:0,lastAckTrial:0,trial:0,lines:[],cancelRequestedAt:0,writeSent:false,unsafe:false,Date,sent:[],cancelSearch:()=>{},setStatus:()=>{},scheduleLog:()=>{},...extra};
+ const version=extra.adapterVersion||'0.41.4';
+ const ctx={recordMode:['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11','0.42','0.42.10'].includes(version),pacedCapability:version!=='0.41',recordVerifier:null,adapterVersion:'0.41.4',r5Paced:false,lastTrialBegin:0,lastAckTrial:0,trial:0,lines:[],cancelRequestedAt:0,writeSent:false,unsafe:false,Date,sent:[],cancelSearch:()=>{},setStatus:()=>{},scheduleLog:()=>{},...extra};
  ctx.send=async c=>ctx.sent.push(c);vm.createContext(ctx);vm.runInContext('function feed(line){let m;'+ackCode+'}',ctx);return ctx;
 }
 test('ACK only once for the current profile and only with paced firmware',()=>{
@@ -92,7 +93,7 @@ test('V41.5 terminal count is authoritative even when trial detail lines are mis
 });
 
 function recordFactory(source){
- const a=source.indexOf('function createR5RecordVerifier(){'),b=source.indexOf('\n}',a)+2;
+ const a=source.indexOf('function createR5RecordVerifier('),b=source.indexOf('\n}',a)+2;
  assert.ok(a>=0&&b>a);
  return new Function(source.slice(a,b)+';return createR5RecordVerifier')();
 }
@@ -128,7 +129,7 @@ test('V41.6 repair and legacy ACK remain disabled at the host and firmware',()=>
  const h=read('firmware/esp32c3_combined_v0416_ble/recovery_lab.h');
  assert.match(h,/RECOVERY_BLOCKED V41.6_DIAGNOSTIC_ONLY/);
  assert.ok(app.includes("lease.recordMode&&(command==='+'||command.startsWith('REPAIR '))"));
- assert.match(html,/if\(\['0\.41\.6','0\.41\.7','0\.41\.8','0\.41\.9','0\.41\.10','0\.41\.11'\]\.includes\(adapterVersion\)\|\|phase!=='search'/);
+ assert.match(html,/if\(recordMode\|\|phase!=='search'/);
  assert.match(h,/if\(!sendRecordUntilAck\("R5_DATA",trials,record\)\)return false/);
  assert.match(h,/sendRecordUntilAck\("R5_FINAL",0,finalRecord\)/);
 });
