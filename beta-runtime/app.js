@@ -7937,7 +7937,7 @@ if(typeof document!=='undefined') (function UI(){
   const wasLive=!loggerOwner&&st.live&&!st.manualLivePause;
   if(!loggerOwner){st.calTask=true;stopLive()}
   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-  const samples=[],errors=[];
+  const samples=[],errors=[];let registerSnapshot=null;
   const ref=autoPressure?options.reference:effectiveMeasurementReference();
   if(!ref||(autoPressure&&(ref.uid!==expected?.uid||ref.session!==expected?.session)))throw Error('DSP-Referenz gehört nicht zur Prüfsitzung');
   const refSignature=JSON.stringify(ref);
@@ -7947,6 +7947,13 @@ if(typeof document!=='undefined') (function UI(){
   };
   try{
    if(autoPressure&&(!sameAutoSensor()||await readCalibrationUid()!==expected.uid))throw Error('Sensor-UID vor Druckprüfung nicht bestätigt');
+    if(options.captureRegisters===true){
+     const addresses=[...new Set([...LOCKED,0x0E,0x14,0x16,0x18,0x1A,0x1C,0x1E,...CAL_REGS])],words={};
+     const snapshotErrors=[];
+     try{const values=await readRegisterList(addresses,readReg,true);addresses.forEach((a,i)=>{if(Number.isInteger(values[i]))words['0x'+h(a)]=values[i]})}
+     catch(e){snapshotErrors.push(String(e.message||e))}
+     registerSnapshot={at:new Date().toISOString(),uid:st.uid?.hex||null,words,complete:addresses.every(a=>Number.isInteger(words['0x'+h(a)])),errors:snapshotErrors};
+    }
    for(let i=0;i<count;i++){
     if(autoPressure){if(!sameAutoSensor()||options.cancelled?.())throw Error('Automatische Druckprüfung abgebrochen oder Sensor gewechselt');await triggerSingleMeasurement({capture:true});}
     if(homeNavigationAbortRequested){const error=Error('Messung für die Rückkehr zur Hauptseite abgebrochen.');error.rawSamples=samples.slice();throw error}
@@ -7978,7 +7985,7 @@ if(typeof document!=='undefined') (function UI(){
    }
    const measured=measurementValue(dspS,ref);
    return {at:new Date().toISOString(),samples,errors,count,
-    adcS,adcT,adcTC,dspS,dspT,...measured,
+    adcS,adcT,adcTC,dspS,dspT,...measured,registerSnapshot,
     dspReference:ref,
     pressureConversion:ref.source==='ram'?'Aktuelle RAM-Zuordnung (DSP-Verifikation separat beachten)':
      ref.source==='profile'?'Gespeichertes, bestätigtes Sensorprofil':
