@@ -1,3 +1,9 @@
+## v0.7.471 – 2026-12-11
+
+- Automatischer Sensorabgleich: einziger geführter Automatikablauf, sichtbarer Home-Button mit abgesicherter Rückkehr zur Aufgabenauswahl; kompakte Sensor-/DPI-Verbindungsanzeige.
+- Standardprofil beim Öffnen: Bessel 190 Hz / 8 kS/s / 14 Bit, fünf Prüfpunkte, ratiometrisch 0.5–4.5 V, Clipping 0.25–4.75 V, Auto-ID. Serienwechsel behält Profil bei. Kein Registerzugriff durch die Preset-Vorauswahl.
+- Sichtbare App- und Modulversion sowie Cache-Revision aktualisiert. Home-Navigationstest an neue Button-ID angepasst. Hardwarevalidierung ausstehend.
+
 ## v0.7.466 – 2026-12-08
 
 - Neue Abgleichaufgabe: aktive Temperaturquelle aus dem verbundenen Sensor übernehmen, ohne RAM/NVM zu verändern.
