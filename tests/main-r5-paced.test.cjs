@@ -128,7 +128,7 @@ test('V41.6 repair and legacy ACK remain disabled at the host and firmware',()=>
  const h=read('firmware/esp32c3_combined_v0416_ble/recovery_lab.h');
  assert.match(h,/RECOVERY_BLOCKED V41.6_DIAGNOSTIC_ONLY/);
  assert.ok(app.includes("lease.recordMode&&(command==='+'||command.startsWith('REPAIR '))"));
- assert.match(html,/if\(\['0\.41\.6','0\.41\.7','0\.41\.8','0\.41\.9','0\.41\.10','0\.41\.11'\]\.includes\(adapterVersion\)\|\|phase!=='search'/);
+ assert.match(html,/if\(\['0\.41\.6','0\.41\.7','0\.41\.8','0\.41\.9','0\.41\.10','0\.41\.11','0\.41\.12'\]\.includes\(adapterVersion\)\|\|phase!=='search'/);
  assert.match(h,/if\(!sendRecordUntilAck\("R5_DATA",trials,record\)\)return false/);
  assert.match(h,/sendRecordUntilAck\("R5_FINAL",0,finalRecord\)/);
 });
