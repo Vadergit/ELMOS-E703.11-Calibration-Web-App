@@ -308,7 +308,7 @@ static bool tryBroadcastProfile(const AdaptiveStartProfile &profile, int readGap
 static bool handoffBlankAfeToHost(unsigned requested);
 static constexpr char BlankHostInit[]="!BRIDGE PLC_BLANK_HOST_INIT";
 static bool startCancelled=false;
-static bool startCancelCheck(){if(ble::out.route)return false;if(Serial.peek()=='!'){Serial.read();startCancelled=true;}return startCancelled;}
+static bool startCancelCheck(){if(ble::route)return false;if(Serial.peek()=='!'){Serial.read();startCancelled=true;}return startCancelled;}
 static const char *adaptiveColdStart(bool allowBlank=false) {
   const auto oldDelay=plc::startupDelayUs;
   const auto oldGap=plc::gapOverrideUs;
