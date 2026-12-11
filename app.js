@@ -5636,7 +5636,7 @@ function createR5RecordVerifier(){
   if(recoveryBlocked())throw Error('SSC Recovery aktiv');
   if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port)throw Error('NVM-Sperre nicht bestätigt. ESP32 neu starten und USB neu verbinden.');
   const port=st.port;
-  if(!port||st.closing)return;
+  if(!port||st.closing){show('connMsg',!port?'Kein Programmer-Port geöffnet. Bekannten Port verbinden.':'Verbindungswechsel läuft bereits.','warn');return;}
   const attemptSession=st.sessionIndex;
   // Manual recovery has priority over background auto probes. Stop future
   // retries, allow the active serial exchange to finish, then run the proven
@@ -9971,7 +9971,7 @@ function createR5RecordVerifier(){
     Array.from($('baud').options).some(option=>option.value===confirmedSsp3Baud))
   $('baud').value=confirmedSsp3Baud;
  $('startRamMeasurement').addEventListener('click',()=>startRamMeasurement());
- $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>{setPreferredTransport('usb');return auto()});$('disconnect').addEventListener('click',()=>{cancelBleRetry();lsSet(bleRememberKey,'');autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>reinitializeSensorFromBanner());
+ $('readBlePin')?.addEventListener('click',()=>readBlePin());$('chooseBle')?.addEventListener('click',()=>chooseBle());$('choose').addEventListener('click',()=>choose());$('auto').addEventListener('click',()=>{setPreferredTransport('usb');return auto()});$('disconnect').addEventListener('click',()=>{cancelBleRetry();lsSet(bleRememberKey,'');autoReconnectSuppressed=true;cancelAutoReconnect();reconnectSsp3OnUsb=false;return disconnect()});$('sensorReconnectButton').addEventListener('click',()=>reinitializeGuidedConnection().catch(e=>show('connMsg',e.message,'warn')));
  $('sensorReconnectExport').addEventListener('click',()=>$('plcStartupLogExport').click());
  for(const [id,step] of [['brSupplyDown',-1],['brSupplyUp',1]]){
   $(id).addEventListener('click',()=>{
@@ -11095,6 +11095,32 @@ function createR5RecordVerifier(){
   if(!same(st.filterWords))return {filterConfirmed:false,warning:'ADC-Tiefpass konnte nicht bestätigt werden. Filter im Frontend prüfen und erneut einstellen.'};
   return {filterConfirmed:true};
  }
+ // A programmer session belongs to the app, never to an individual view.
+ let guidedConnectionRecovery=null;
+ function currentConnectionResult(){
+  return st.port&&st.readerAlive&&st.programmerConfirmed&&st.chip&&st.uid?.hex&&!st.closing&&!st.adapterNoReply&&!st.sensorLost
+   ?{uid:st.uid.hex,iface:st.iface,adapter:st.adapterKind,reused:true}:null;
+ }
+ function reinitializeGuidedConnection(){
+  if(guidedConnectionRecovery)return guidedConnectionRecovery;
+  const task=(async()=>{
+   if(demoEnabled)throw Error('Demo-Modus: keine echte Sensorverbindung.');
+   if(currentConnectionResult())return currentConnectionResult();
+   cancelAutoReconnect();
+   if(autoReconnectBusy&&autoReconnectPromise)await Promise.race([autoReconnectPromise.catch(()=>{}),sleep(9000)]);
+   if(currentConnectionResult())return currentConnectionResult();
+   if(autoReconnectBusy||usbConnectBusy||bleRetryBusy||postConnectProfileBusy||st.closing||st.reinitRunning||st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.bridgeReadBusy)
+    throw Error('Ein Verbindungs- oder Chipvorgang läuft noch. Bitte nach dessen Abschluss erneut prüfen.');
+   if(!st.port)throw Error('Kein Programmer-Port geöffnet. Bekannten Port verbinden oder Programmer auswählen.');
+   await reinitializeSensorFromBanner();
+   const recovered=currentConnectionResult();
+   if(!recovered)throw Error($('connMsg')?.textContent||'Sensorverbindung nicht bestätigt.');
+   return {...recovered,reused:false};
+  })();
+  guidedConnectionRecovery=task;
+  void task.finally(()=>{if(guidedConnectionRecovery===task){guidedConnectionRecovery=null;if(!st.chip||!st.uid?.hex)scheduleAutoReconnect();}}).catch(()=>{});
+  return task;
+ }
  async function connectGuided({adapter,iface,choosePort=false,transport=null,scanAll=false}={}){
   setPreferredTransport(transport==='ble'?'ble':'usb');cancelBleRetry();if(bleRetryBusy)throw Error('Bluetooth-Reconnect läuft. Bitte erneut versuchen.');
   // User-initiated reconnect only. Never reuse old measurements or grant NVM writes.
@@ -11110,6 +11136,9 @@ function createR5RecordVerifier(){
    throw Error('Zuerst den laufenden Sensor-/Loggingvorgang beenden.');
   if(st.port&&adapter!=='auto'&&adapter!==st.adapterKind&&!choosePort)
    throw Error('Beim Adapterwechsel bitte «Anderen USB-Port auswählen» verwenden.');
+  // Unchanged settings must not disconnect an existing programmer.
+  if(st.port&&!choosePort&&!scanAll&&iface===st.iface&&(transport==='ble')===(st.port.transport==='ble')&&(adapter==='auto'||adapter===st.adapterKind))
+   return reinitializeGuidedConnection();
   // The picker must be invoked synchronously from the user's click, BEFORE any await on disconnect.
   let port=st.port;
   if(transport==='ble'){
@@ -11599,7 +11628,7 @@ function createR5RecordVerifier(){
    erasePoints();
    st.calStaged=false;st.calVerified=false;renderFlowState();
   },
-  connectGuided,guidedDiagnostic,readGuidedBlePin,bleConfiguration,setPreferredTransport,
+  connectGuided,reinitializeGuidedConnection,guidedDiagnostic,readGuidedBlePin,bleConfiguration,setPreferredTransport,
   skipAlarms:()=>ELMOS_ALARM_EDITOR.skipForCalibration(),
   alarmPending:()=>ELMOS_ALARM_EDITOR.pendingForCalibration(),
   alarmStandaloneReady:()=>ELMOS_ALARM_EDITOR.ready(),
