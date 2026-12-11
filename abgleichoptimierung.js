@@ -105,14 +105,14 @@ function runTests(){let r=[];const check=(name,ok)=>{if(!ok)throw Error('Selbstt
   const data=g.rows.map(r=>{const {b,h}=bases(r);return {r,e:dot(b,bc)-r.p,h:h.map((v,i)=>v-dot(b,hc[i])),anchor:ps.includes(nominal(r.nominalP,r.p))&&ts.includes(nominal(r.nominalT,r.t))}});
   return {id:g.id,data,baseCoefficients:bc,pressureScale:sx,temperatureScale:st,anchorProjection:hc};
  }
- function typicalCoefficients(units){
-  const k=units[0]?.data[0]?.h.length||0;if(!k)return [];
-  const A=[],y=[];for(const u of units){const w=1/Math.sqrt(u.data.length);for(const d of u.data){A.push(d.h.map(v=>v*w));y.push(-d.e*w)}}
+ function typicalCoefficients(units,maxTerms=Infinity){
+  const k=Math.min(maxTerms,units[0]?.data[0]?.h.length||0);if(!k)return [];
+  const A=[],y=[];for(const u of units){const w=1/Math.sqrt(u.data.length);for(const d of u.data){A.push(d.h.slice(0,k).map(v=>v*w));y.push(-d.e*w)}}
   return qr(A,y);
  }
  function seriesScore(units,theta=[],detail=false,tolerance=.25){
   let peak=0,sum=0,n=0,curves=[],sensors=[];
-  for(const u of units){let up=0,ss=0;for(const d of u.data){const e=d.e+(theta.length?dot(d.h,theta):0);if(!Number.isFinite(e))throw Error('Nicht endlicher Fit');up=Math.max(up,Math.abs(e));ss+=e*e;if(detail)curves.push({...d.r,e,anchor:d.anchor})}
+  for(const u of units){let up=0,ss=0;for(const d of u.data){const e=d.e+(theta.length?dot(theta,d.h):0);if(!Number.isFinite(e))throw Error('Nicht endlicher Fit');up=Math.max(up,Math.abs(e));ss+=e*e;if(detail)curves.push({...d.r,e,anchor:d.anchor})}
    peak=Math.max(peak,up);sum+=ss;n+=u.data.length;sensors.push({id:u.id,peak:up,rms:Math.sqrt(ss/u.data.length),points:u.data.length,pass:up<=tolerance});
   }return {peak,rms:Math.sqrt(sum/n),sensors,curves,passed:sensors.filter(s=>s.pass).length,total:sensors.length,points:n};
  }
@@ -133,19 +133,19 @@ function runTests(){let r=[];const check=(name,ok)=>{if(!ok)throw Error('Selbstt
   try{const ts=[t.reduce((a,b)=>Math.abs(b-23)<Math.abs(a-23)?b:a)],units=gs.map(g=>seriesUnit(g,ps,ts,raw));results.push({...seriesScore(units,[],true,tol),mode:'pressure-only',n:1,ps:ps.slice(),ts})}catch(e){diagnostics.push('Druckreferenz ohne TK: '+e.message)}
   for(const n of [2,3,4]){
    if(t.length<n)continue;const {choices,standard}=candidateTemps(t,n,options.cap||36);
-   const modes=['individual',...(n<4?['typical']:[])],best=Object.fromEntries(modes.map(m=>[m,null])),foldBest=Object.fromEntries(modes.map(m=>[m,Array(folds).fill(null)]));let standardResult=null,valid=0;
+   const modes=['individual',...(n===2&&t.length>=3?['typical2']:[]),...(n<4&&t.length>=4?['typical']:[])],best=Object.fromEntries(modes.map(m=>[m,null])),foldBest=Object.fromEntries(modes.map(m=>[m,Array(folds).fill(null)]));let standardResult=null,valid=0;
    for(const ts of choices){
     let units;try{units=gs.map(g=>seriesUnit(g,ps,ts,raw));valid++}catch(e){diagnostics.push(n+' T / '+ts.join(', ')+': '+e.message);yield {n,ts};continue}
     for(const mode of modes){
-     const shared=mode==='typical';
+     const shared=mode==='typical'||mode==='typical2',terms=mode==='typical2'?2:Infinity;
      try{
-      const theta=shared?typicalCoefficients(units):[],score=seriesScore(units,theta,false,tol);
+      const theta=shared?typicalCoefficients(units,terms):[],score=seriesScore(units,theta,false,tol);
       if(mode==='individual'&&ts.join('|')===standard.join('|'))standardResult={...seriesScore(units,[],true,tol),ts:ts.slice(),ps:ps.slice(),mode:'standard',n};
       if(betterSeries(score,best[mode]?.score))best[mode]={score,units,theta,ts:ts.slice()};
      }catch(e){diagnostics.push(n+' T / '+mode+': '+e.message)}
      for(let f=0;f<folds;f++)try{
       const train=units.filter(u=>foldOf.get(u.id)!==f),test=units.filter(u=>foldOf.get(u.id)===f);
-      const theta=shared?typicalCoefficients(train):[],score=seriesScore(train,theta,false,tol);
+      const theta=shared?typicalCoefficients(train,terms):[],score=seriesScore(train,theta,false,tol);
       if(betterSeries(score,foldBest[mode][f]?.train)){foldBest[mode][f]={train:score,test:seriesScore(test,theta,false,tol),ts:ts.slice(),coefficients:theta}}
      }catch{}
     }yield {n,ts,valid};
@@ -156,6 +156,8 @@ function runTests(){let r=[];const check=(name,ok)=>{if(!ok)throw Error('Selbstt
     results.push({...seriesScore(b.units,b.theta,true,tol),mode,n,ts:b.ts,ps:ps.slice(),typicalCoefficients:b.theta,unitModels:b.units.map(({data,...u})=>u),cv,folds:fv.filter(Boolean).map(x=>({ts:x.ts,coefficients:x.coefficients,peak:x.test.peak,sensors:x.test.total})),candidateCount:choices.length,validCandidates:valid});
    }
   }
+  // Per-unit full-data least-squares reference, deliberately not a production strategy.
+  for(const n of [2,3,4]){if(t.length<n)continue;try{const models=gs.map(g=>({g,m:fit(g.rows,1,n-1,raw)}));const units=models.map(({g,m})=>({id:g.id,data:g.rows.map(r=>({r,e:m.predict(r)-r.p,h:[],anchor:false}))}));results.push({...seriesScore(units,[],true,tol),n,mode:'ideal',ps:[],ts:[]})}catch(e){diagnostics.push('Idealer Fit '+n+' T: '+e.message)}yield {n,ideal:true};}
   // One identical polynomial for all units: no individual adjustment.
   const all=gs.flatMap(g=>g.rows);
   for(const n of [2,3,4]){if(t.length<n)continue;
@@ -357,8 +359,8 @@ function mount(){if($('dialog'))return;let d=document.createElement('section');d
 }
 
 let seriesRecords=new Map(),seriesSelected=new Set(),seriesInput=[],seriesResult=null,seriesCurrent=false,seriesRunning=false,seriesToken=0,seriesVisible=new Set(),seriesChosen='',seriesCatalogBusy=false;
-const seriesNames={standard:'Standard',individual:'Individuell · gemeinsame Punkte',typical:'Typischer kubischer Anteil',global:'Identische Koeffizienten · kein Einzelabgleich','pressure-only':'Nur Druckabgleich',measured:'Bestehender Abgleich'};
-const seriesColors={standard:'#8c99a8',individual:'#0072b2',typical:'#d55e00',global:'#7656a3','pressure-only':'#778187',measured:'#b42318'};
+const seriesNames={standard:'Standard',individual:'Individuell · gemeinsame Punkte',typical:'Typischer kubischer Anteil',typical2:'Typischer quadratischer Anteil',ideal:'Ideal · alle Daten je Sensor',global:'Identische Koeffizienten · kein Einzelabgleich','pressure-only':'Nur Druckabgleich',measured:'Bestehender Abgleich'};
+const seriesColors={standard:'#8c99a8',individual:'#0072b2',typical:'#d55e00',typical2:'#009e73',ideal:'#586174',global:'#7656a3','pressure-only':'#778187',measured:'#b42318'};
 const seriesId=r=>r.mode+'-'+r.n;
 function seriesName(r){return seriesNames[r.mode]+(r.n&&r.mode!=='pressure-only'?' · '+r.n+' T':'')}
 function cancelSeriesRun(){seriesToken++;seriesRunning=false;if($('series-run'))$('series-run').disabled=false;if($('series-cancel'))$('series-cancel').hidden=true}
@@ -380,6 +382,7 @@ async function reloadCatalog(choose=false){if(seriesCatalogBusy)return;seriesCat
 function compactSeriesRow(r){return {id:r.id,p:r.p,t:r.t,y:r.y,a:r.a,kind:r.kind,profile:r.profile,nominalP:r.nominalP,nominalT:r.nominalT,originalOutputPercent:r.originalOutputPercent,product:r.product,sourceKey:r.sourceKey,sourceRecord:r.sourceRecord,evidence:r.evidence?{usable:r.evidence.usable}:undefined,manualEdit:r.manualEdit}}
 function setSeriesInput(data,current=false){
  if(data.length>30000)throw Error('Maximal 30’000 Messpunkte pro Serienanalyse; grössere Serien aufteilen.');
+ const products=new Set(data.map(r=>String(r.product||'').trim().toLowerCase()).filter(Boolean));if(products.size>1)throw Error('Unterschiedliche Produkttypen. Getrennte Serien bilden.');
  const d=seriesData(data);
  seriesInput=data.map(compactSeriesRow);seriesCurrent=current;seriesResult=null;seriesVisible.clear();seriesChosen='';
  const select=(id,a,target)=>{$(id).innerHTML=a.map(v=>'<option value="'+v+'">'+v+'</option>').join('');$(id).value=String(a.reduce((x,y)=>Math.abs(y-target)<Math.abs(x-target)?y:x))};
@@ -390,7 +393,7 @@ function setSeriesInput(data,current=false){
 }
 function loadSelectedSeries(){
  if(seriesRunning)return;
- const infos=catalogInfo().filter(i=>seriesSelected.has(i.id));if(!infos.length)throw Error('Protokolle auswählen');
+ const infos=catalogInfo().filter(i=>seriesSelected.has(i.id));if(infos.length!==seriesSelected.size)throw Error('Ein ausgewähltes Protokoll ist nicht mehr verfügbar. Auswahl neu setzen.');if(!infos.length)throw Error('Protokolle auswählen');
  if(infos.some(i=>!i.fitReady||i.demo))throw Error('Nicht geeignete Protokolle entfernen');
  if(new Set(infos.map(i=>i.rangeKey)).size>1)throw Error('Unterschiedliche Druckmessbereiche. Pro Produktmessbereich getrennt auswerten.');
  const products=new Set(infos.map(i=>i.product.trim().toLowerCase()).filter(Boolean)),types=new Set(infos.map(i=>i.sensorType).filter(Boolean));
@@ -417,7 +420,7 @@ function renderSeriesResults(){
  const prev=$('series-model').value;$('series-model').innerHTML=rs.map(r=>'<option value="'+seriesId(r)+'">'+esc(seriesName(r))+'</option>').join('');
  const active=rs.find(r=>seriesId(r)===prev)||rs.find(r=>r.mode==='typical'&&r.n===2)||rs[0];if(active)$('series-model').value=seriesId(active);
  const oldUid=$('series-sensor').value;$('series-sensor').innerHTML='<option value="">Alle Sensoren · Fehlerhülle</option>'+[...new Set(seriesInput.map(r=>r.id))].sort().map(id=>'<option value="'+esc(id)+'">'+esc(id)+'</option>').join('');$('series-sensor').value=[...$('series-sensor').options].some(x=>x.value===oldUid)?oldUid:'';
- const oldP=$('series-slice').value;$('series-slice').innerHTML='<option value="">Alle Druckstufen</option>'+v.p.map(p=>'<option value="'+p+'">'+p+' % FS</option>').join('');$('series-slice').value=[...$('series-slice').options].some(x=>x.value===oldP)?oldP:'';
+ updateSeriesSlice();
  $('series-diagnostics').textContent=v.diagnostics.join('\n')||'Keine verworfenen Kandidaten.';
  renderSeriesSensors();drawSeries();
 }
@@ -427,20 +430,22 @@ function renderSeriesSensors(){
  const cv=new Map(metric.map(s=>[s.id,s.peak]));
  $('series-sensorrows').innerHTML=r.sensors.slice().sort((a,b)=>(cv.get(b.id)||0)-(cv.get(a.id)||0)).map(s=>{const e=cv.get(s.id),outlier=values.length>=5&&e>median+3*1.4826*mad&&e>median+1e-9;return '<tr><td>'+esc(s.id)+'</td><td>'+seriesMetric(s.peak)+'</td><td>'+ (r.cv?seriesMetric(e):'–')+'</td><td>'+seriesMetric(s.rms)+'</td><td>'+ (e>limit?'Ausser Toleranz':outlier?'Auffällig (MAD)':'Unauffällig')+'</td></tr>'}).join('');
  $('series-sensorinfo').textContent=(r.cv?'Sensorweise Validierung':'Fit an ausgewählten Sensoren')+' · Median Maximalfehler '+seriesMetric(median)+' % FS · MAD '+seriesMetric(mad)+' % FS. Auffälligkeiten werden nicht automatisch entfernt.';
- const shape=r.mode==='typical'?r.typicalCoefficients:null;
+ const shape=['typical','typical2'].includes(r.mode)?r.typicalCoefficients:null;
  $('series-coeff').textContent=shape?'Gemeinsame Zusatzkoeffizienten (normierter, an den individuellen Messpunkten residualisierter mathematischer Fit): '+shape.map(x=>x.toPrecision(6)).join(' / '):r.mode==='global'?'Gemeinsame mathematische Koeffizienten: '+r.coefficients.map(x=>x.toPrecision(6)).join(' / '):'Individuelle Koeffizienten. Gemeinsame Sollpunkte: '+(r.ts?.join(' / ')||'–')+' °C.';
 }
+function updateSeriesSlice(){if(!seriesResult)return;const axis=$('series-axis').value,other=axis==='t'?'p':'t',old=$('series-slice').value,levels=uniq(seriesInput.map(r=>other==='p'?nominal(r.nominalP,r.p):nominal(r.nominalT,r.t)));$('series-slice-label').textContent=other==='p'?'Druckschnitt':'Temperaturschnitt';$('series-slice').innerHTML='<option value="">Alle '+(other==='p'?'Druckstufen':'Temperaturstufen')+'</option>'+levels.map(p=>'<option value="'+p+'">'+p+(other==='p'?' % FS':' °C')+'</option>').join('');$('series-slice').value=Array.from($('series-slice').options).some(x=>x.value===old)?old:'';}
 function drawSeries(){
  const v=seriesResult;if(!v)return;const uid=$('series-sensor').value,p=$('series-slice').value,axis=$('series-axis').value,other=axis==='t'?'p':'t';
- const levels=axis==='t'?v.t:v.p,lo=levels[0],hi=levels.at(-1),nom=(r,k)=>k==='t'?nominal(r.nominalT,r.t):nominal(r.nominalP,r.p);
+ const nom=(r,k)=>k==='t'?nominal(r.nominalT,r.t):nominal(r.nominalP,r.p),levels=uniq(seriesInput.map(r=>nom(r,axis))),lo=levels[0],hi=levels.at(-1);
  // The pressure filter refers to the actual setpoint label, not a rounded measurement.
- const curves=(v.baseline?[v.baseline,...v.results]:v.results).filter(r=>seriesVisible.has(seriesId(r))).map(r=>({...r,points:r.curves?.filter(x=>(!uid||x.id===uid)&&(!p||nom(x,'p')===Number(p)))||[]})).filter(r=>r.points.length);
- const scale=curves.reduce((a,r)=>r.points.reduce((m,p)=>Math.max(m,Math.abs(p.e)),a),Math.max(.001,v.tolerance));
+ const curves=(v.baseline?[v.baseline,...v.results]:v.results).filter(r=>seriesVisible.has(seriesId(r))).map(r=>({...r,points:r.curves?.filter(x=>(!uid||x.id===uid)&&(!p||nom(x,other)===Number(p)))||[]})).filter(r=>r.points.length);
+ const scale=curves.reduce((a,r)=>r.points.reduce((m,p)=>Math.max(m,Math.abs(p.e)),a),Math.max(.001,$('series-band').checked?v.tolerance:0));
  const X=x=>64+(x-lo)/(hi-lo||1)*760,Y=y=>148-y/scale*112,fmt=x=>Number(x.toFixed(3));
  const paths=curves.map(r=>{const color=seriesColors[r.mode],dash=r.mode==='standard'||r.mode==='measured'?'5 4':r.n===3?'9 3':r.n===4?'2 3':'';
   const groups=new Map();for(const pt of r.points){const k=nom(pt,axis);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(pt.e)}
   const env=[...groups].sort((a,b)=>a[0]-b[0]).map(([x,a])=>({x,min:Math.min(...a),max:Math.max(...a),avg:a.reduce((s,v)=>s+v,0)/a.length}));const path=k=>env.map((z,i)=>(i?'L':'M')+X(z.x)+' '+Y(z[k])).join(' ');
-  return ($('series-envelope').checked&&env.length?'<path d="'+path('max')+' '+env.slice().reverse().map(z=>'L'+X(z.x)+' '+Y(z.min)).join(' ')+' Z" fill="'+color+'" opacity=".07"/>'+['min','max'].map(k=>'<path d="'+path(k)+'" stroke="'+color+'" stroke-width="1" fill="none" opacity=".6"/>').join(''):'')+'<path d="'+path('avg')+'" stroke="'+color+'" stroke-width="2.2" stroke-dasharray="'+dash+'" fill="none"/>'+env.map(z=>'<circle cx="'+X(z.x)+'" cy="'+Y(z.avg)+'" r="2.5" fill="'+color+'"/>').join('')
+  const active=$('series-model').value;let individual='';if($('series-individual').checked&&seriesId(r)===active&&!uid){const by=new Map();for(const pt of r.points){if(!by.has(pt.id))by.set(pt.id,new Map());const m=by.get(pt.id),k=nom(pt,axis);if(!m.has(k))m.set(k,[]);m.get(k).push(pt.e)}individual=[...by.values()].map(m=>'<path d="'+[...m].sort((a,b)=>a[0]-b[0]).map(([x,a],i)=>(i?'L':'M')+X(x)+' '+Y(a.reduce((s,v)=>s+v,0)/a.length)).join(' ')+'" fill="none" stroke="'+color+'" stroke-width=".8" opacity=".25"/>').join('')}
+  return individual+($('series-envelope').checked&&env.length?'<path d="'+path('max')+' '+env.slice().reverse().map(z=>'L'+X(z.x)+' '+Y(z.min)).join(' ')+' Z" fill="'+color+'" opacity=".07"/>'+['min','max'].map(k=>'<path d="'+path(k)+'" stroke="'+color+'" stroke-width="1" fill="none" opacity=".6"/>').join(''):'')+'<path d="'+path('avg')+'" stroke="'+color+'" stroke-width="2.2" stroke-dasharray="'+dash+'" fill="none"/>'+env.map(z=>'<circle cx="'+X(z.x)+'" cy="'+Y(z.avg)+'" r="2.5" fill="'+color+'"/>').join('')
  }).join('');
  $('series-plot').innerHTML='<svg viewBox="0 0 850 300" style="width:100%;max-height:420px" role="img" aria-label="Serienfehler über Sollstufen">'+($('series-band').checked?'<rect x="64" y="'+Y(v.tolerance)+'" width="760" height="'+(Y(-v.tolerance)-Y(v.tolerance))+'" fill="var(--green)" opacity=".09"/>':'')+[-1,-.5,0,.5,1].map(y=>'<path d="M64 '+Y(y*scale)+'H824" stroke="currentColor" opacity=".16"/><text x="57" y="'+(Y(y*scale)+4)+'" text-anchor="end" font-size="11" fill="currentColor">'+fmt(y*scale)+'</text>').join('')+paths+thin(levels,10).map(x=>'<text x="'+X(x)+'" y="281" text-anchor="middle" font-size="11" fill="currentColor">'+fmt(x)+'</text>').join('')+'<text x="440" y="298" text-anchor="middle" font-size="12" fill="currentColor">'+(axis==='t'?'Temperatur-Sollstufe (°C)':'Druck-Sollstufe (% FS)')+'</text><text x="12" y="148" transform="rotate(-90 12 148)" text-anchor="middle" font-size="11" fill="currentColor">Fehler (% FS)</text></svg>';
 }
@@ -451,7 +456,7 @@ async function runSeries(){
  try{const it=seriesSearch(seriesInput,{ps,tolerance:tol,cap:36});let q,steps=0;do{q=it.next();if(!q.done){if(token!==seriesToken)return;seriesNote('Serienanalyse · '+q.value.n+' Temperaturstufen · '+(++steps)+' Kandidaten geprüft');await new Promise(r=>setTimeout(r,0));if(token!==seriesToken)return}}while(!q.done);
   const result=q.value;if(!result.results.length)throw Error('Keine berechenbare Strategie. Messmatrix prüfen.');
   const mb=measuredBaseline(groups(seriesInput),result.raw);result.baseline=mb?{...mb,mode:'measured',n:0,ts:[],ps:[]}:null;
-  seriesResult=result;seriesVisible=new Set(['measured-0','individual-2','typical-2','individual-3','typical-3','individual-4']);renderSeriesResults();seriesNote('Analyse abgeschlossen · '+result.sensors+' Sensoren · '+result.folds+' Validierungsgruppen. Ergebnisse sind mathematische Prognosen.');
+  seriesResult=result;seriesVisible=new Set(['measured-0','individual-2','typical2-2','typical-2','individual-3','typical-3','individual-4']);renderSeriesResults();seriesNote('Analyse abgeschlossen · '+result.sensors+' Sensoren · '+result.folds+' Validierungsgruppen. Ergebnisse sind mathematische Prognosen.');
  }finally{if(token===seriesToken){seriesRunning=false;$('series-run').disabled=false;$('series-cancel').hidden=true;renderCatalog()}}
 }
 function mountSeries(d){
@@ -465,11 +470,11 @@ function mountSeries(d){
  <div class="ao-actions"><button id="ao-series-load" class="primary" type="button">Ausgewählte Protokolle verwenden</button><button id="ao-series-current" type="button">Aktuelle Import-/Demo-Messdaten verwenden</button></div>
  <p id="ao-series-status" role="status" class="small muted"></p></div>
  <div id="ao-series-config" class="ao-tile" hidden><h3>Gemeinsame Abgleichstrategie</h3><strong id="ao-series-data-info"></strong><div class="ao-grid"><label>Druckpunkt 1 (% FS)<select id="ao-series-p1"></select></label><label>Druckpunkt 2 (% FS)<select id="ao-series-p2"></select></label><label>Toleranz ± % FS<input id="ao-series-tol" value="0.25"></label></div>
- <p class="small muted">Vergleicht Standardpunkte, optimierte gemeinsame Temperaturpunkte mit individuellen Koeffizienten, typische kubische Zusatzanteile mit 2 oder 3 Temperaturstufen und identische Koeffizienten ohne Einzelabgleich. Optimiert den maximalen Druckfehler an vorhandenen Messpunkten; bis zu 36 Temperaturkombinationen pro Ordnung (plus Standard). Tatsächliche Referenzwerte bleiben unverändert. Keine Registerprogrammierung.</p>
+ <p class="small muted">Vergleicht Standardpunkte, optimierte gemeinsame Temperaturpunkte mit individuellen Koeffizienten, typische quadratische und kubische Zusatzanteile mit 2 oder 3 Temperaturstufen und identische Koeffizienten ohne Einzelabgleich. Optimiert den maximalen Druckfehler an vorhandenen Messpunkten; bis zu 36 Temperaturkombinationen pro Ordnung (plus Standard). Tatsächliche Referenzwerte bleiben unverändert. Keine Registerprogrammierung.</p>
  <div class="ao-actions"><button id="ao-series-run" type="button" class="primary">Serienanalyse berechnen</button><button id="ao-series-cancel" hidden type="button">Abbrechen</button></div></div>
  <div id="ao-series-results" class="ao-tile" hidden><h3>Seriengenauigkeit · Vergleich</h3><p id="ao-series-recommend"></p><div class="ao-scroll"><table><thead><tr><th>Kurve / Methode</th><th>Temperaturen °C</th><th>Max. % FS</th><th>RMS % FS</th><th>CV Max. % FS</th><th>CV bestanden</th><th>Fit bestanden</th></tr></thead><tbody id="ao-series-resultrows"></tbody></table></div>
  <p class="small muted">CV: sensorweise Kreuzvalidierung mit Auswahl der Temperaturpunkte und typischen Koeffizienten an Trainingssensoren. Zurückgehaltene Sensoren liefern nur ihre individuellen Abgleichpunkte; die restlichen Messwerte werden bewertet. Die gemeinsame verfügbare Messmatrix bestimmt die Kandidaten. Bei den Tabellenwerten zur gemeinsamen Punktwahl handelt es sich um numerische Näherungen. Kein Nachweis für ungemessene Bereiche oder eine Serienspezifikation.</p>
- <div class="ao-grid"><label>Diagramm<select id="ao-series-axis"><option value="t">Über Temperatur</option><option value="p">Über Druck</option></select></label><label>Sensor<select id="ao-series-sensor"></select></label><label>Druckschnitt<select id="ao-series-slice"></select></label></div><div class="ao-actions"><label class="ao-lock"><input type="checkbox" id="ao-series-envelope" checked> Min./Max.-Hülle</label><label class="ao-lock"><input type="checkbox" id="ao-series-band" checked> Toleranzband</label></div><div id="ao-series-plot"></div><p class="small muted">Mittelwert und Streuung der Vollstichproben-Fits über Sollstufen. Die tatsächlichen Referenzen werden zur Fehlerberechnung verwendet. CV-Ergebnisse stehen separat in der Tabelle.</p>
+ <div class="ao-grid"><label>Diagramm<select id="ao-series-axis"><option value="t">Über Temperatur</option><option value="p">Über Druck</option></select></label><label>Sensor<select id="ao-series-sensor"></select></label><label><span id="ao-series-slice-label">Druckschnitt</span><select id="ao-series-slice"></select></label></div><div class="ao-actions"><label class="ao-lock"><input type="checkbox" id="ao-series-envelope" checked> Min./Max.-Hülle</label><label class="ao-lock"><input type="checkbox" id="ao-series-individual"> Einzelkurven des gewählten Modells</label><label class="ao-lock"><input type="checkbox" id="ao-series-band" checked> Toleranzband</label></div><div id="ao-series-plot"></div><p class="small muted">Mittelwert und Streuung der Vollstichproben-Fits über Sollstufen. Die tatsächlichen Referenzen werden zur Fehlerberechnung verwendet. CV-Ergebnisse stehen separat in der Tabelle.</p>
  <h3>Sensorstreuung &amp; Auffälligkeiten</h3><label>Strategie<select id="ao-series-model"></select></label><p id="ao-series-sensorinfo" class="small muted"></p><div class="ao-scroll" style="max-height:360px"><table><thead><tr><th>UID</th><th>Max. Fit % FS</th><th>Max. CV % FS</th><th>RMS Fit % FS</th><th>Beurteilung</th></tr></thead><tbody id="ao-series-sensorrows"></tbody></table></div><p id="ao-series-coeff" class="small muted"></p>
  <details><summary>Diagnose verworfener Kandidaten</summary><pre id="ao-series-diagnostics" style="white-space:pre-wrap;max-height:240px;overflow:auto"></pre></details>
  <div class="ao-actions"><button id="ao-series-export" type="button">Serienanalyse als JSON exportieren</button></div><p class="small muted">Typische Zusatzkoeffizienten sind mathematische Modellkoeffizienten, keine direkt programmierbaren ELMOS-Register. Die ELMOS-spezifische Quantisierung und anschliessende Hardwareprüfung bleiben notwendig.</p></div>`;
@@ -482,7 +487,7 @@ function mountSeries(d){
  $('series-catalog').addEventListener('change',e=>{const id=e.target.dataset.seriesRecord;if(id){if(e.target.checked)seriesSelected.add(id);else seriesSelected.delete(id);renderCatalog()}});
  bind('series-run',runSeries);bind('series-cancel',()=>{cancelSeriesRun();seriesNote('Analyse abgebrochen. Messdaten bleiben erhalten.')});
  $('series-resultrows').addEventListener('change',e=>{const id=e.target.dataset.seriesVisible;if(id){if(e.target.checked)seriesVisible.add(id);else seriesVisible.delete(id);drawSeries()}});
- for(const id of ['series-axis','series-sensor','series-slice','series-envelope','series-band'])$(id).addEventListener('change',drawSeries);$('series-model').addEventListener('change',renderSeriesSensors);
+ $('series-axis').addEventListener('change',()=>{updateSeriesSlice();drawSeries()});for(const id of ['series-sensor','series-slice','series-envelope','series-band','series-individual'])$(id).addEventListener('change',drawSeries);$('series-model').addEventListener('change',()=>{renderSeriesSensors();drawSeries()});
  bind('series-export',()=>{if(!seriesResult)throw Error('Zuerst auswerten');const {baseline,results,...meta}=seriesResult;const slim=r=>{const {curves,...rest}=r;return rest};download('serienanalyse.json',JSON.stringify({schema:'elmos-series-analysis-v1',hardwareValidated:false,sourceRecords:[...new Set(seriesInput.map(r=>r.sourceRecord).filter(Boolean))],...meta,baseline:baseline?slim(baseline):null,results:results.map(slim),normalization:'z=(ADC_T-temperatureScale.mid)/temperatureScale.half; x=(ADC_S-pressureScale.mid)/pressureScale.half; base order [1,x,z,x*z,...]; shared terms z^j and x*z^j j=n..3 residualized by anchorProjection; output % FS',demo:seriesCurrent&&demoData},null,2),'application/json')});
 }
 
