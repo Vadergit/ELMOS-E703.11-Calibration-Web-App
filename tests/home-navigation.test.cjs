@@ -147,8 +147,9 @@ test('archive, standalone tools and automatic dialogs use the same task navigati
  for(const [name,id] of [['index.html','bridgeV2Close'],['index.html','owLabClose'],['automatic-pressure-test.js','atClose'],['climate-automation.js','clClose'],['automation-entry.js','autoTaskClose']])assert.ok(read(name).includes('data-task-home-close="'+id+'"'));
  const auto=read('auto-calibration.js');
  // Auto calibration uses a full-page workspace, not a modal. Its own close guard must run before shared Home navigation.
- assert.match(auto,/id="acClose"/);
- assert.match(auto,/\$\('acClose'\)\.addEventListener\('click',closePage\)/);
+ assert.match(auto,/id="acHomeButton"[^>]*>[\s\S]*?<svg[^>]*>[\s\S]*?<\/svg><span>Home<\/span>/);
+ assert.match(auto,/\$\('acHomeButton'\)\.addEventListener\('click',closePage\)/);
+ assert.match(auto,/#acDialog \.ac-head-actions>#acHomeButton\{[^}]*display:inline-flex!important/);
  const close=auto.slice(auto.indexOf('function closePage(){'),auto.indexOf('function setExtras('));
  assert.match(close,/if\(busy\|\|connecting\|\|sensorConnecting/);
  assert.match(close,/semiHeld\|\|api\(\)\?\.state\?\.\(\)\?\.connectionBusy/);
