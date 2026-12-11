@@ -36,3 +36,33 @@ test('cancel closes only search progress, keeps the port and waits for the activ
  }
  assert.match(read('index.html'),/id="operationProgressActions"/);
 });
+
+
+test('indeterminate search has a visible spinner; determinate operations retain their bar',()=>{
+ const page=read('index.html');
+ assert.match(page,/id="operationProgressSpinner"/);
+ assert.match(page,/@keyframes operation-spin/);
+ for(const path of ['app.js','beta-runtime/app.js']){
+  const src=read(path);
+  const start=src.indexOf(' function renderOperationProgress(){'),end=src.indexOf(' function beginOperation(',start);
+  const evaluate=new Function('total',`
+   const nodes=new Map();
+   const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,open:false,classList:{toggle(){}},getClientRects(){return []},append(){},showModal(){this.open=true},close(){this.open=false},removeAttribute(k){delete this[k]}});return nodes.get(id)};
+   const runningOperations=[{blocking:true,label:'Schnittstelle bereit · Sensorerkennung läuft',sensorSearch:true,total,done:1}];
+   const programmerViewOpen=false,renderSensorStopButton=()=>{};
+   ${src.slice(start,end)}
+   renderOperationProgress();
+   return {spinner:$('operationProgressSpinner').hidden,bar:$('operationProgressBar').hidden,title:$('operationProgressText').textContent};
+  `);
+  assert.deepEqual(evaluate(undefined),{spinner:false,bar:true,title:'Sensor wird gesucht'});
+  assert.deepEqual(evaluate(4),{spinner:true,bar:false,title:'Schnittstelle bereit · Sensorerkennung läuft · 1 / 4'});
+ }
+});
+test('RC2 USB cancel uses the actual route flag and checks each deep fallback profile',()=>{
+ const dir='firmware/esp32c3_smart_recovery_v04211/';
+ const ino=read(dir+'esp32c3_smart_recovery_v04211.ino'),lab=read(dir+'plc_lab.h');
+ assert.match(ino,/startCancelCheck\(\)\{if\(ble::route\)/);
+ assert.doesNotMatch(ino,/ble::out\.route/);
+ const promote=lab.slice(lab.indexOf('static const char *labPromoteColdStart(){'),lab.indexOf('static void labDump('));
+ assert.ok((promote.match(/if\(startCancelCheck\(\)\)break;/g)||[]).length>=2);
+});
