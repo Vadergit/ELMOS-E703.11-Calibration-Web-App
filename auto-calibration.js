@@ -199,7 +199,9 @@ async function connectSensor(){
  sensorConnecting=true;$('acSensorMessage').textContent='Programmer auswählen · nicht den DPI-520-Port';ui();
  try{
   const transport=$('acSensorTransport').value;
-  const result=await a.connectGuided({adapter:transport==='ble'?'auto':$('acSensorAdapter').value,iface:$('acSensorInterface').value,choosePort:transport==='usb',transport:transport==='ble'?'ble':null});
+  const adapter=transport==='ble'?'auto':$('acSensorAdapter').value,iface=$('acSensorInterface').value;
+  const same=s?.usbConnected&&s.transport===transport&&s.iface===iface&&(adapter==='auto'||adapter===s.adapter);
+  const result=same?await a.reinitializeGuidedConnection():await a.connectGuided({adapter,iface,choosePort:transport==='usb',transport:transport==='ble'?'ble':null});
   $('acSensorMessage').textContent='Sensor erkannt · '+result.uid;
  }catch(e){$('acSensorMessage').textContent='Sensorverbindung: '+e.message;showIssue(e.message,'Sensorverbindung')}
  finally{sensorConnecting=false;ui()}
@@ -475,6 +477,7 @@ async function restoreBenchConnections(){
  benchRestoreRunning=true;ui();
  try{
   const s=api()?.state?.();if(s?.preferredTransport)$('acSensorTransport').value=s.preferredTransport;if(s?.iface)$('acSensorInterface').value=s.iface;if(s?.adapter)$('acSensorAdapter').value=s.adapterAuto?'auto':s.adapter;
+  if(s?.chip&&s.uid&&s.usbReady){$('acSensorMessage').textContent='Bestehende Sensorverbindung übernommen';if(issue?.source==='Sensorverbindung'){issue=null;drawIssue();}}
   const saved=benchManualDisconnect?null:await window.ELMOS_AUTO_CAL?.restoreDpi?.();
   if($('acDialog').hidden||busy||semiHeld)return;
   if(saved&&$('acDevice').querySelector('option[value="dpi"]')){
@@ -501,6 +504,7 @@ function closePage(){
  if(busy||connecting||sensorConnecting||benchRestoreRunning||semiSwapBusy||semiHeld||api()?.state?.()?.connectionBusy)return;
  if((record?.ventError||record?.closeError)&&!window.confirm('Druck extern sicher entlastet, Regler aus und Verbindung geklärt?'))return;
  if(semiSwap)semiSwap=null;
+ benchRestoreAgain=false;benchRetryAt=0;
  setExtras(false);compactOpen(null);const d=$('acDialog');d.hidden=true;d.removeAttribute('open');document.body.classList.remove('ac-page-active');
  if(location.hash==='#auto-calibration')history.replaceState(history.state,'',location.pathname+location.search);
  document.title='ELMOS E703.11 – Kalibrierassistent';window.scrollTo(0,0);
@@ -508,6 +512,7 @@ function closePage(){
  // A pending calibration must never be discarded by the setup Home button.
  if(window.ELMOS_HOME_NAVIGATION?.requestHome)window.ELMOS_HOME_NAVIGATION.requestHome();
  else{const g=window.ELMOS_GUIDED;if(g&&!g.isOpen?.())g.open?.();}
+ api()?.refresh?.();
 }
 function setExtras(open){
  const el=$('acExtras'),b=$('acExtrasToggle');if(!el||!b)return;
