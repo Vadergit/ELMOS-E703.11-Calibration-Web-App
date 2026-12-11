@@ -1,0 +1,5 @@
+# ESP32-C3 v0.41.12 Stability RC1 (source preview)
+
+Based on unchanged v0.41.11. Additional 100 kbaud / 750 us candidate after the prior normal profiles, and additional strategy 1/3 candidates after the existing lab promotion profiles. Existing operational probe, blank-device handoff, UID and NVM gates stay unchanged. Lab separately reports CRC-valid AFE/ADC zero evidence; this is not operational clearance. Paged META (four rows per page, CRC32 canonical LF, run ID/offset/end/total) avoids oversized replies. BRIDGE_STATS includes reset reason, uptime and minimum heap. No new NVM commands or changes to normal default binaries.
+
+Compile with Arduino ESP32 3.3.7, NimBLE-Arduino 2.6.0, esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app. Validate marker and merged image, produce manifest and SHA256SUMS. Hardware validation pending. Do not substitute old binaries or install unbuilt source.
