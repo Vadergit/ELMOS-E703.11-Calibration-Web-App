@@ -461,7 +461,7 @@ if(typeof document!=='undefined') (function UI(){
  function sensorSearchCancellable(){return !demoEnabled&&!!st.port&&st.programmerConfirmed&&!sensorSearchStopped()&&!st.chip&&!st.readOnlySensor&&!st.writing&&!st.nvmWorking&&!st.nvmAttempting&&!st.calTask&&!st.afeWriteActive&&(sensorSearchActive()||(autoReconnectEnabled&&!autoReconnectSuppressed));}
  async function signalSensorStartCancel(){const p=st.port,t=st.responseWait;if(!p||p.transport==='ble'||!t?.sensorStartCancelable||!p.writable||!sensorSearchStopped())return;try{for(let i=0;i<10&&p.writable.locked&&st.responseWait===t;i++)await sleep(10);if(st.port!==p||st.responseWait!==t||p.writable.locked||!sensorSearchStopped())return;const w=p.writable.getWriter();try{await w.write(new Uint8Array([33]));logging('Sensor-Suche: Firmware-Abbruchsignal gesendet.');}finally{w.releaseLock();}}catch(e){logging('Sensor-Abbruchsignal nicht bestätigt: '+e.message);}}
  function requestSensorSearchStop(){if(!sensorSearchCancellable())return;sensorSearchStopSession=st.sessionIndex;autoReconnectSuppressed=true;cancelAutoReconnect();cancelBleRetry();for(const item of runningOperations){if(item.sensorSearch)item.cancelled=true;}void signalSensorStartCancel();show('connMsg',sensorSearchDraining()?'Sensorsuche wird beendet. Laufender Programmer-Befehl wird sicher abgeschlossen.':'Sensorsuche beendet. Programmer bleibt verbunden.','warn');renderStatus();renderOperationProgress();}
- function renderSensorStopButton(parent,id,after){if(!parent)return;if(id==='operationSearchStopButton')parent=$('operationProgressActions')||parent;let b=$(id);if(!b){b=document.createElement('button');b.type='button';b.id=id;b.className='sensor-search-cancel';b.addEventListener('click',requestSensorSearchStop);if(after)after.after(b);else parent.append(b);}b.hidden=!sensorSearchCancellable();b.disabled=b.hidden;b.textContent='Sensorsuche abbrechen';if(id==='operationSearchStopButton'&&parent.id==='operationProgressActions')parent.hidden=b.hidden;}
+ function renderSensorStopButton(parent,id,after){if(!parent)return;if(id==='operationSearchStopButton')parent=$('operationProgressActions')||parent;let b=$(id);if(!b){b=document.createElement('button');b.type='button';b.id=id;b.className='sensor-search-cancel';b.addEventListener('click',requestSensorSearchStop);if(after)after.after(b);else parent.append(b);}b.hidden=!sensorSearchCancellable()||(id==='operationSearchStopButton'&&!runningOperations.some(item=>item.sensorSearch&&!item.cancelled));b.disabled=b.hidden;b.textContent='Sensorsuche abbrechen';if(id==='operationSearchStopButton'&&parent.id==='operationProgressActions')parent.hidden=b.hidden;}
  function renderSensorReconnect(){
   const banner=$('sensorReconnectBanner'),button=$('sensorReconnectButton'),message=$('sensorReconnectMessage');
   if(!banner||!button||!message)return;
@@ -489,6 +489,7 @@ if(typeof document!=='undefined') (function UI(){
   const working=!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning||
    st.magicRunning||st.startupRunning||st.diagRunning);
   const adapter=st.adapterKind==='bridge'?(st.bridgeBoard||'DIY-Programmer'):'SSP3';
+  if(sensorSearchStopped()&&!sensorSearchDraining()&&/^(?:Sensorsuche wird beendet|Sensor-Suche gestoppt)/.test($('connMsg')?.textContent||''))show('connMsg','Sensorsuche beendet. Programmer bleibt verbunden.','warn');
   const statusText=sensorSearchDraining()?'Sensorsuche wird beendet. Laufender Programmer-Befehl wird sicher abgeschlossen.':sensorSearchStopped()?'Sensorsuche beendet. Programmer bleibt verbunden. Sensor anschliessen und neu initialisieren.':working?'Verbindung wird geprüft und initialisiert …':
    st.adapterNoReply?(ble?`Der ${adapter} antwortet nicht über Bluetooth. Verbindung erneut herstellen und Stromversorgung sowie Funkreichweite prüfen.`:`Der ${adapter} antwortet nicht auf USB-Befehle. USB-Port neu öffnen und prüfen, ob ein anderes Programm den Port verwendet.`):
    st.sensorLost?`Sensor-Kommunikation unterbrochen. Der ${adapter} bleibt über ${transport} erreichbar. Bei Bedarf neu initialisieren.`:
@@ -2718,7 +2719,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;const searchCommand=sensorSearchActive()&&st.programmerConfirmed&&!st.chip;return serialize(async()=>{if(searchCommand)checkSensorSearchStop();if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={sensorStartCancelable:st.port?.transport!=='ble'&&/^(?:PLC START|PLC RECOVER START)$/.test(text)&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_CANCEL_V1')===true,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});let writer;try{writer=st.port.writable.getWriter();logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer?.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
+ async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;const searchCommand=sensorSearchActive()&&st.programmerConfirmed;return serialize(async()=>{if(searchCommand)checkSensorSearchStop();if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={sensorStartCancelable:st.port?.transport!=='ble'&&/^(?:PLC START|PLC RECOVER START)$/.test(text)&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_CANCEL_V1')===true,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});let writer;try{writer=st.port.writable.getWriter();logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer?.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -4106,6 +4107,7 @@ if(typeof document!=='undefined') (function UI(){
    return !!st.chip;
   }
   if(await tryPsscRamStartup())return true;
+  checkSensorSearchStop();
   const knownFirmware=st.firmware==='02.08.02.04';
   const profiles=knownFirmware?[
    {mode:'combined',speed:{khz:100,delay:7}},
@@ -4115,6 +4117,7 @@ if(typeof document!=='undefined') (function UI(){
   ];
   const firstAddress=st.plcAddress;
   for(const [i,profile] of profiles.entries()){
+   checkSensorSearchStop();
    if(st.port!==port||st.closing||st.chip)break;
    st.magicResult=null;
    logging('SSP3-Startversuch '+(i+1)+'/2: '+profile.mode+
@@ -4235,7 +4238,7 @@ if(typeof document!=='undefined') (function UI(){
   }catch(e){
    st.chip=false;st.sensorLost=!st.adapterNoReply;stopLive();
    logging('Sensor-Neuinitialisierung fehlgeschlagen: '+String(e.message||e));
-   if(sensorSearchStopped()){show('connMsg','Sensorsuche beendet. Programmer bleibt verbunden.','warn');return;}
+   if(sensorSearchStopped()){show('connMsg','Sensorsuche wird beendet. Programmer bleibt verbunden.','warn');return;}
    show('connMsg',st.adapterNoReply?
     'SSP3 meldet keine Antwort auf .VERSION. Dies betrifft bereits den USB-Programmieradapter. Bitte «SSP3-Port neu öffnen» wählen; bei erneutem Fehlschlag FTDI/COM-Port prüfen.':
     'Sensor-Kommunikation fehlgeschlagen. Sensor und Verkabelung prüfen und «Sensor neu initialisieren» erneut wählen. Technische Details im USB-Protokoll.','warn');
@@ -4429,6 +4432,7 @@ if(typeof document!=='undefined') (function UI(){
       progress?.update('SSP3 bereit · Startfenster und Sensor-RAM werden geprüft');
       await startSsp3WithBoundedRetry();
      }
+     checkSensorSearchStop();
      if(!owLabVariant&&st.readOnlySensor&&!st.ramRecoveryAttempted){
       progress?.update('Sensor lesbar · RAM-Messbereitschaft wird geprüft');
       await startRamMeasurementOperation();
@@ -4436,11 +4440,11 @@ if(typeof document!=='undefined') (function UI(){
      progress?.update(st.chip?'Chip und UID bestätigt · Verbindung bereit':'SSP3 bereit · Chip noch nicht bestätigt');
      return;
     }
-    await detect();
+    await detect();checkSensorSearchStop();
    }catch(e){
     if(st.closing||st.port!==port)return;
     st.chip=false;
-    if(sensorSearchStopped()){show('connMsg','Sensorsuche beendet. Programmer bleibt verbunden.','warn');renderStatus();return;}
+    if(sensorSearchStopped()){show('connMsg','Sensorsuche wird beendet. Programmer bleibt verbunden.','warn');renderStatus();return;}
     logging('Chiptest: '+e.message);
     if(st.adapterKind==='ssp3'&&st.iface==='plc'){
      logging('SSP3 und IF_CFG bereit, Chipzugriff fehlgeschlagen. USB bleibt offen. Startfenster-Test manuell aktivierbar.');
@@ -4466,6 +4470,7 @@ if(typeof document!=='undefined') (function UI(){
    }
   }catch(e){
    if(st.closing||st.port!==port)return;
+   if(sensorSearchStopped()){show('connMsg','Sensorsuche wird beendet. Programmer bleibt verbunden.','warn');return;}
    if(!st.programmerConfirmed){st.adapterNoReply=true;autoReconnectSuppressed=true;cancelAutoReconnect();}
    logging('Handshake: '+e.message);
    show('connMsg','USB offen. Initialisierung fehlgeschlagen: '+e.message,'warn');
