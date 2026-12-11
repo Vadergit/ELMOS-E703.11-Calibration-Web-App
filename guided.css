@@ -784,3 +784,7 @@ html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;
  #guidedWorkspace .gw-main:has(#gwPage10:not([hidden])) .gw-footer{align-items:stretch}
  #guidedWorkspace .gw-main:has(#gwPage10:not([hidden])) .gw-footer .gw-actions{justify-content:flex-end}
 }
+
+/* Four configuration tasks with the unified automatic calibration enabled. */
+@media(min-width:521px){#guidedWorkspace .gw-task-configuration .gw-task-grid:has(#acTile:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1100px){#guidedWorkspace .gw-task-configuration .gw-task-grid:has(#acTile:not([hidden])){grid-template-columns:repeat(4,minmax(0,1fr))}}
