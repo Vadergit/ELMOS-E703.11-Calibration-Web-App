@@ -688,6 +688,7 @@ const ELMOS_ARCHIVE=(()=>{
     ...(info.dutName?[el('span','DUT: '+info.dutName)]:[]),
     el('span',info.board||'Board unbekannt'),el('span','Web '+(info.appVersion||'?')));
    const quick=el('div',null,'ar-file-quick');
+   const opt=C.optimizationInfo(record);if(opt){const label=opt.fitReady?(opt.extended?'Advanced-Rohdaten':'Rohdaten (älteres Protokoll)')+' · '+opt.usable+' Punkte · '+opt.temperatures+' T / '+opt.pressures+' P':opt.usable?'Rohdaten · Messmatrix ergänzen':'Kein verwertbarer Rohdatenfit';quick.append(el('span',label,'ar-pill'+(opt.fitReady?' ar-good':'')));}
    quick.append(el('span',info.measurementPoints+' Punkte'),
     el('span',info.errors+' Fehler'),
     el('span',info.failedAttempts?info.failedAttempts+' ausser Toleranz':time(info.durationMs)));
@@ -699,6 +700,7 @@ const ELMOS_ARCHIVE=(()=>{
    const csv=el('button','CSV','ar-small');
    csv.addEventListener('click',()=>download(record,'csv').catch(e=>note(e.message,true)));
    actions.append(view,exportJSON,csv);
+   if(opt?.fitReady&&!opt.demo){const fitButton=el('button','Zur Fit-/Serienanalyse','ar-small');fitButton.type='button';fitButton.addEventListener('click',()=>{if(S.record||S.measuring)return note('Laufende Messung zuerst abschliessen.',true);const api=window.ELMOS_ABGLEICHOPTIMIERUNG;if(!api?.openArchiveSelection)return note('Abgleichoptimierung nicht geladen.',true);close();api.openArchiveSelection(record)});actions.append(fitButton);}
    if(record.type==='testlog'){
     const pdf=el('button','PDF','ar-small');
     pdf.addEventListener('click',()=>exportLoggingPdf(record));
@@ -823,6 +825,7 @@ const ELMOS_ARCHIVE=(()=>{
    top.append(full);
   }
   root.append(top,outcome(info),section('Geräte- und Aufzeichnungsdaten'),facts(info));
+  const fitInfo=C.optimizationInfo(r);if(fitInfo){root.append(section('Abgleichoptimierung',fitInfo.usable+' verwendbare Rohdatenpunkte · '+fitInfo.skipped+' ausgeschlossen · '+fitInfo.temperatures+' Temperaturstufen · '+fitInfo.pressures+' Druckstufen'+(fitInfo.extended?' · Advanced-Erfassung':' · älteres Protokoll')));}
   if(r.type==='verification'){
    const meta=r.verificationMetadata||{},tool=r.calibrationTool||
     calibrationToolFromMeta({equipment:r.equipment,software:r.software});
@@ -1998,6 +2001,9 @@ const ELMOS_ARCHIVE=(()=>{
  }
  return {init,open,openVerification:()=>open('verification'),close,begin,beginAutomaticVerification,beginAutomaticLogging,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,exportVerificationPdf,exportCalibrationPdf,setPhotos,flush,finalise,interrupted,
   chooseFolder,grantFolderAccess,prepareCalibrationFolder,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
+  optimizationCatalog:()=>S.records.filter(r=>r.type==='verification').map(r=>C.optimizationInfo(r)),
+  optimizationRecord:id=>S.records.find(r=>r.id===id)||null,
+  reloadOptimizationCatalog:async()=>{if(S.record||S.measuring)throw Error('Laufende Messung zuerst abschliessen.');if(!S.dir)throw Error('Noch kein Archivordner ausgewählt.');if(!await permitted(false))throw Error('Archivordner zuerst freigeben.');await refresh();return S.records.filter(r=>r.type==='verification').map(r=>C.optimizationInfo(r));},
   get active(){return !!S.record},get current(){return S.record},get view(){return S.view},
   get isMeasuring(){return S.measuring},get isFinishing(){return S.finishing},refresh};
 })();
