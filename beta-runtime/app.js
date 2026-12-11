@@ -4281,7 +4281,7 @@ if(typeof document!=='undefined') (function UI(){
    for(let n=1;n<=3;n++){
     progress.update('Verbindung wird aufgebaut · '+activeTransportLabel(port)+' '+n+'/'+(port.transport==='ble'?1:3));
     result=await connectOperation(port,progress);
-    if(port.transport==='ble'||st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||autoReconnectSuppressed||n===3)break;
+    if(firmwareHandoff||port.transport==='ble'||st.port!==port||!st.adapterNoReply||st.closing||demoEnabled||autoReconnectSuppressed||n===3)break;
     // Only USB handshake failures trigger a reopen, never a sensor/NVM failure.
     if(st.writing||st.nvmWorking||st.nvmAttempting||st.calTask||st.powerCycleRunning)break;
     cancelAutoReconnect();
