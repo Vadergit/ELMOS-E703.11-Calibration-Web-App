@@ -31,6 +31,7 @@ jobs:
           node --check logging-report.js
           node --check feature-flags.js
           node --check app.js
+          node --test tests/read-communication-retry.test.cjs
           node --check guided.js
           node --check home-navigation.js
       - name: Check main warm PLC recovery and CM read safety

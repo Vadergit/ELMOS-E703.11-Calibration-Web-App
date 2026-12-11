@@ -2720,7 +2720,18 @@ if(typeof document!=='undefined') (function UI(){
  };
 
  const rawLine=s=>{debugAppend('usb',{direction:String(s).startsWith('TX ')?'TX':String(s).startsWith('RX ')?'RX':'other',message:String(s)});if(window.ELMOS_ARCHIVE?.active&&(st.calTask||st.writing||st.nvmWorking))window.ELMOS_ARCHIVE.trace(s);st.log.push(now()+'  '+s);if(st.log.length>500)st.log.shift();$('usbLog').textContent=st.log.slice(-90).join('\n')};
- async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;let txt=new TextDecoder().decode(value);if(!hideBlePinReply)rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
+ function takeEspHandshakeFrame(buffer,command){
+  const discarded=[];let frame=null;
+  for(;;){
+   const m=/(?:^|[\r\n]):\r?\n/.exec(buffer);
+   if(!m)break;
+   const end=m.index+m[0].length,part=buffer.slice(0,end);buffer=buffer.slice(end);
+   const expected=command==='BRIDGE_INFO'?/^# E70311-BRIDGE V1 CAPS=[A-Z0-9_,]+\r?$/m:/^# ESP32-C3 SuperMini ELMOS PLC\/I2C bridge v[0-9.]+[^\r\n]*\r?$/m;
+   if(!frame&&expected.test(part)&&!/^!/m.test(part))frame=part;else discarded.push(part);
+  }
+  return {frame,buffer,discarded};
+ }
+ async function readerLoop(port){try{let r=port.readable.getReader();st.readerAlive=true;st.reader=r;try{while(st.port===port&&!st.closing){const{value,done}=await r.read();if(done)break;if(!value)continue;let txt=new TextDecoder().decode(value);if(!hideBlePinReply)rawLine('RX '+txt.replace(/\r/g,'\\r').replace(/\n/g,'\\n'));if(st.responseWait){st.replyBuffer+=txt;if(st.responseWait.espHandshake){const waiter=st.responseWait,parsed=takeEspHandshakeFrame(st.replyBuffer,waiter.espHandshake);st.replyBuffer=parsed.buffer;for(const discarded of parsed.discarded){logging('Lese-Retry: verspätete Fremdantwort verworfen.');debugAppend('events',{kind:'staleRetryReply',raw:discarded.slice(0,4000)});}if(parsed.frame){st.responseWait=null;clearTimeout(waiter.timer);st.replyBuffer='';waiter.resolve(parsed.frame);continue;}if(st.replyBuffer.length>16000){st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('Lese-Retry: Synchronisierung unvollständig'));}continue;}const complete=st.adapterKind==='bridge'?/(?:^|[\r\n]):\r?\n$/.test(st.replyBuffer):P.ssp3PromptCount(st.replyBuffer)>=(st.responseWait.prompts||1);if(complete){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);const out=st.replyBuffer;st.replyBuffer='';waiter.resolve(out)}else if(st.replyBuffer.length>16000){const waiter=st.responseWait;st.responseWait=null;clearTimeout(waiter.timer);waiter.reject(Error('SSP3-Antwort zu lang'))}}} }finally{r.releaseLock();if(st.reader===r)st.reader=null}}catch(e){
    if(st.port===port&&!st.closing)logging(activeTransportLabel(port)+'-Lesefehler: '+e.message);
   }finally{
    if(st.port===port&&!st.closing){
@@ -2731,7 +2742,84 @@ if(typeof document!=='undefined') (function UI(){
    }
   }}
  function serialize(fn){const run=st.cmdQueue.then(fn,fn);st.cmdQueue=run.catch(()=>{});return run}
- async function exchange(text,timeout=2500){const requestedPort=st.port,requestedSession=st.sessionIndex;const searchCommand=sensorSearchActive()&&st.programmerConfirmed;return serialize(async()=>{if(searchCommand)checkSensorSearchStop();if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={commandName:text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.split(' ').slice(0,3).join(' '),startedAt:Date.now(),sensorStartCancelable:st.port?.transport!=='ble'&&/^(?:PLC START|PLC RECOVER START)$/.test(text)&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_CANCEL_V1')===true,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});let writer;try{writer=st.port.writable.getWriter();logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer?.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans})}
+ // BEGIN ordinary read retry policy (shared by both deployed runtimes).
+ // The command allowlist contains only register reads and existing read-only blocks.
+ // A complete malformed frame can be retried. A timeout requires a distinctive,
+ // FIFO bridge reply before any retry; a late PLC word must not become another word.
+ function readRetryValidator(command,P){
+  let m=/^PLC (02) ?([0-9A-F]{2})([0-9A-F]{2})([0-9A-F]{2})\.$/i.exec(command);
+  if(m){
+   const slave=parseInt(m[2],16),addr=parseInt(m[3],16);
+   if(!(slave&1)||(addr&1)||command.replace(/^PLC 02 /i,'PLC 02').toUpperCase()!==P.plcRead(addr,1,slave&~1))return null;
+   return reply=>{const b=P.readData(reply,3),crc=P.crc8PLC([addr,P.crc4([slave,addr,0],20),2,b[0],b[1]]);if(b[2]!==crc)throw Error('CRC8-Prüfung fehlgeschlagen bei Register 0x'+m[3]);};
+  }
+  if(/^I2C READ [0-9A-F]{2}$/i.test(command)||/^I2C #1 S[0-9A-F]{4}R[0-9A-F]{2}\.\.P$/i.test(command))return reply=>P.readData(reply,2);
+  m=/^SPI ([0-9A-F]{2})000000$/i.exec(command);
+  if(m&&(parseInt(m[1],16)&1))return reply=>P.readData(reply,4);
+  m=/^RAMR ([0-9A-F]{2}) ((?:[0-9A-F]{2}){1,12})$/i.exec(command);
+  if(m){
+   const slave=parseInt(m[1],16),addresses=m[2].match(/../g).map(v=>parseInt(v,16));
+   return reply=>{
+    const r=reply.match(/^# RAMR ([0-9A-F]{8}(?:,[0-9A-F]{8})*)\r?$/m);
+    const frames=r?r[1].split(','):[];
+    if(frames.length!==addresses.length)throw Error('RAM-Blocklesung: Antwort unvollständig');
+    frames.forEach((f,i)=>{const a=parseInt(f.slice(0,2),16),w=parseInt(f.slice(2,6),16),crc=parseInt(f.slice(6),16);if(a!==addresses[i]||crc!==P.crc8PLC([a,P.crc4([slave,a,0],20),2,w>>>8,w&255]))throw Error('RAM-Blocklesung: Adresse oder CRC8 ungültig');});
+   };
+  }
+  m=/^NVM READ BLOCK (\d+) (\d+)$/.exec(command);
+  if(m&&Number(m[1])>=0&&Number(m[2])>=1&&Number(m[2])<=8&&Number(m[1])+Number(m[2])<=64){
+   const start=Number(m[1]),count=Number(m[2]);
+   return reply=>{const r=reply.match(/^# NVM READ BLOCK START=(\d+) COUNT=(\d+) UID=([0-9A-F]{12}) WORDS=([0-9A-F]{4}(?:,[0-9A-F]{4})*)\r?$/m);if(!r||Number(r[1])!==start||Number(r[2])!==count||r[4].split(',').length!==count)throw Error('NVM-Blockantwort unvollständig oder ungültig');};
+   // UID is still checked by the caller, without retrying an identity change.
+  }
+  return null;
+ }
+ function readRetryTimeout(e){return /^(?:ESP32|SSP3) antwortet nicht auf /i.test(String(e?.message||''));}
+ function readRetryable(e){return e?.readRetryInvalid===true||readRetryTimeout(e)||typeof e?.adapterReply==='string'&&e.adapterReply.split(/[\r\n]+/).some(line=>/^!BRIDGE PLC_(?:BAD_CRC|NO_VALID_FRAME)\b/.test(line.trim()));}
+ async function runReadRetry({attempt,validate,current,fence,delay,onRetry,onInvalid,onFenceFailure}){
+  for(let i=0;i<=2;i++){
+   if(!current())throw Error('Sensorverbindung vor Lesezugriff geändert.');
+   try{
+    const reply=await attempt();
+    if(!current())throw Error('Sensorverbindung während Lesezugriff geändert.');
+    try{validate(reply);}catch(e){e.readRetryInvalid=true;onInvalid(e,reply);throw e;}
+    return reply;
+   }catch(e){
+    e.readRetryHandled=true;
+    if(!current()||!readRetryable(e))throw e;
+    if(readRetryTimeout(e)){
+     if(!fence)throw e; // SSP3 has no qualified distinctive FIFO fence.
+     try{await fence();}catch(failure){onFenceFailure(failure);failure.readRetryHandled=true;throw failure;}
+    }
+    if(i===2)throw e;
+    onRetry(i+1,e);await delay(50);
+   }
+  }
+ }
+ // END ordinary read retry policy.
+ let readRetryFenceBlocked=null;
+ async function exchange(text,timeout=2500,beforeSend=null){
+  const requestedPort=st.port,requestedSession=st.sessionIndex,queuedAt=performance.now(),requestedUid=st.uid?.hex,requestedSlave=st.plcAddress,requestedIface=st.iface;
+  const searchCommand=sensorSearchActive()&&st.programmerConfirmed;
+  const once=async(text,timeout,beforeSend=null,retryFence=false)=>{if(searchCommand)checkSensorSearchStop();if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={commandName:text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.split(' ').slice(0,3).join(' '),startedAt:Date.now(),espHandshake:retryFence?text:null,sensorStartCancelable:st.port?.transport!=='ble'&&/^(?:PLC START|PLC RECOVER START)$/.test(text)&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_CANCEL_V1')===true,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});let writer;try{writer=st.port.writable.getWriter();logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer?.releaseLock()}const ans=await future;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans};
+  return serialize(async()=>{
+   if(readRetryFenceBlocked?.port===requestedPort&&readRetryFenceBlocked.session===requestedSession&&text!=='NVM DISARM')throw Error('Programmer-Antwort nicht synchronisiert. Port neu verbinden; keine weiteren Sensorbefehle.');
+   const validate=readRetryValidator(text,P);
+   const current=()=>!demoEnabled&&!!requestedPort&&!!requestedUid&&st.port===requestedPort&&st.sessionIndex===requestedSession&&st.uid?.hex===requestedUid&&st.plcAddress===requestedSlave&&st.iface===requestedIface&&st.chip&&st.readerAlive&&st.programmerConfirmed&&!st.closing&&!st.sensorLost&&!st.responseWait&&!sensorSearchStopped()&&!false;
+   if(!validate||beforeSend||!current())return once(text,timeout,beforeSend);
+   const fence=st.adapterKind==='bridge'?async()=>{
+    if(!current())throw Error('Sensorverbindung vor Synchronisierung geändert.');
+    const proof=await once('BRIDGE_INFO',4000,null,true);
+    if(!/^# E70311-BRIDGE V1 CAPS=[A-Z0-9_,]+\r?$/m.test(proof)||!current())throw Error('Programmer-Synchronisierung nicht bestätigt.');
+    debugAppend('events',{kind:'readRetryFence',command:text,transport:requestedPort.transport||'usb'});
+   }:null;
+   return runReadRetry({attempt:()=>once(text,timeout),validate,current,fence,delay:sleep,
+    onRetry:(n,error)=>{logging('Lese-Retry '+n+'/2: '+text+' nach '+error.message);debugAppend('events',{kind:'readRetry',command:text,attempt:n,reason:error.message,transport:requestedPort.transport||'usb'});},
+    onInvalid:(error,reply)=>{debugAppend('events',{kind:'readRetryInvalid',command:text,error:error.message,raw:reply.slice(0,1000)});},
+    onFenceFailure:error=>{readRetryFenceBlocked={port:requestedPort,session:requestedSession};logging('Lese-Retry: Synchronisierung fehlgeschlagen: '+error.message);debugAppend('events',{kind:'readRetryFenceFailed',command:text,error:error.message});}
+   });
+  });
+ }
 
  // Two fast serial writes, not two commands in one write. The actual SSP3
  // firmware may accept only one CR-terminated command per UART/USB packet.
@@ -3158,17 +3246,7 @@ if(typeof document!=='undefined') (function UI(){
   bit11:(w>>>11)&1,binary:w.toString(2).padStart(16,'0'),pga1:w&3,
   offset:(w>>>2)&31,pga2:(w>>>7)&15,reservedHigh:(w>>>12)&15
  });
- async function readReg(addr,timeoutMs=2500){
-  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
-  try{return await readRegOnce(addr,timeoutMs)}catch(e){
-   // Retry only an identical, side-effect-free register read. Never repeat a write.
-   if(!autoRunLease||st.iface!=='plc'||![4,6,8,10,12,16,0x1C,0x38,0x50,0x52].includes(addr)||!/antwortet nicht auf/.test(e.message)||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip||!st.readerAlive||st.closing||st.sensorLost)throw e;
-   logging('Autoabgleich: einmaliger Lese-Retry 0x'+h(addr)+' nach '+e.message);
-   await sleep(200);
-   if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||st.sensorLost)throw Error('Sensorverbindung vor Lese-Retry geändert');
-   return readRegOnce(addr,timeoutMs);
-  }
- }
+ async function readReg(addr,timeoutMs=2500){return readRegOnce(addr,timeoutMs);}
  async function readRegOnce(addr,timeoutMs=2500){
   if(!st.port)throw Error('SSP3-Port nicht verbunden');
   if(!Number.isInteger(addr)||addr<0||addr>0xFE||addr%2)throw Error('Ungültige Registeradresse');

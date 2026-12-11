@@ -1,6 +1,6 @@
 'use strict';
 (function(){
- const key='elmos.beta.flags.v1',fallbackKey='elmos.beta.startup-failed.v1',detailKey='elmos.beta.startup-error.v1',loadRevision='0.7.496-r1';
+ const key='elmos.beta.flags.v1',fallbackKey='elmos.beta.startup-failed.v1',detailKey='elmos.beta.startup-error.v1',loadRevision='0.7.504-r1';
  const labels={autoCalibration:'Automatischer Sensorabgleich',pressureVerify:'Automatisierte Druck-Nachmessung',pressureLog:'Automatisiertes Druck-Test / Logging',climateCal:'Temperatur- / kombinierter Abgleich',climateVerify:'Temperatur- / kombinierte Nachmessung',climateLog:'Temperatur- / kombiniertes Logging',dpi:'DPI 520',pace:'PACE 5000 / 6000',cts:'CTS Klimaschrank'};
  let storage;try{storage=window.localStorage}catch{storage={getItem:()=>null,setItem:()=>{throw Error('Browserspeicher nicht verfügbar')}}}
  const registry=window.ELMOS_FEATURE_FLAGS.createFeatureFlags(Object.fromEntries(Object.keys(labels).map(k=>[k,[]])),storage,key);

@@ -1,3 +1,7 @@
+## v0.7.504 – 11.12.2026
+
+- Zentrale, begrenzte Wiederholung normaler Lesezugriffe in Standard- und Beta-Runtime (USB/BLE): maximal zwei Wiederholungen nach 50 ms, inklusive RAM-/NVM-Blockantwortprüfung. ESP32-Timeout erst nach eindeutigem BRIDGE_INFO-FIFO-Nachweis erneut lesen; bei fehlender Synchronisierung keine weiteren normalen Sensorbefehle in der Sitzung. Keine Wiederholung von Schreib-, Start- oder Recovery-Befehlen; SSP3-Timeout bleibt ohne qualifizierten Synchronisationsnachweis ein Fehler. UID-/CRC-/NVM-Schutz unverändert; Hardwaretest ausstehend.
+
 ## v0.7.501 – 2026-12-11
 
 ## v0.7.503 – 11.12.2026
