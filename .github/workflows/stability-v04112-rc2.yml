@@ -1,0 +1,68 @@
+name: ESP32 v0.41.12 Stability RC2 (isolated)
+on:
+  push:
+    branches: [main]
+    paths: ['firmware/esp32c3_stability_v04112_rc2/**', '.github/workflows/stability-v04112-rc2.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: stability-v04112-rc2
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Compile isolated RC2
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.7 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "NimBLE-Arduino@2.6.0"
+          arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=huge_app --libraries firmware/libraries --output-dir build/stability firmware/esp32c3_stability_v04112_rc2
+      - name: Validate and package compiled binary
+        run: |
+          python3 - <<'PY'
+          import pathlib, hashlib, json, os
+          src=pathlib.Path('build/stability')
+          p='esp32c3_stability_v04112_rc2.ino'
+          merged=(src/(p+'.merged.bin')).read_bytes()
+          files={'bootloader.bin':(src/(p+'.bootloader.bin')).read_bytes(),'partitions.bin':(src/(p+'.partitions.bin')).read_bytes(),'boot_app0.bin':merged[0xe000:0x10000],'application.bin':(src/(p+'.bin')).read_bytes()}
+          offsets=[0,32768,57344,65536]
+          for (name,data),offset in zip(files.items(),offsets):
+              assert data and merged[offset:offset+len(data)]==data,name
+          assert b'v0.41.12 STABILITY RC2' in files['application.bin']
+          assert b'PLC_LAB_META_CRC_V1' in files['application.bin']
+          manifest={'name':'ELMOS ESP32-C3 Stability RC2','version':'0.41.12','native_plc_protocol':'plcn-lab-v1','electric_diag_protocol':'gpio-tx-rx-v1','meta_protocol':'crc32-pages-v1','lab_protocol':'rc2-live-gap-v1','source_commit':os.environ['GITHUB_SHA'],'new_install_prompt_erase':False,'builds':[{'chipFamily':'ESP32-C3','parts':[{'path':k,'offset':o} for k,o in zip(files,offsets)]}]}
+          files['manifest.json']=(json.dumps(manifest,separators=(',',':'))+'\n').encode()
+          files['SHA256SUMS.txt']=''.join(f'{hashlib.sha256(v).hexdigest()}  {k}\n' for k,v in files.items()).encode()
+          dest=pathlib.Path('build/package')
+          dest.mkdir(parents=True,exist_ok=True)
+          for k,v in files.items(): (dest/k).write_bytes(v)
+          PY
+          (cd build/package && sha256sum -c SHA256SUMS.txt)
+          node --test tests/plc-multisensor-lab.test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-v04112-stability-rc2
+          path: build/package/
+          if-no-files-found: error
+      - name: Publish immutable RC2 preview package only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B publish-rc2 origin/main
+          git diff --exit-code "$GITHUB_SHA" HEAD -- firmware/esp32c3_stability_v04112_rc2
+          dest=firmware/releases/esp32-c3/v0.41.12-stability-rc2
+          if [ -e "$dest/manifest.json" ]; then
+            diff -r build/package "$dest"
+            exit 0
+          fi
+          mkdir -p "$dest"
+          cp build/package/* "$dest/"
+          git add "$dest"
+          git commit -m "release(dev): verified ESP32-C3 v0.41.12 RC2 package"
+          git push origin HEAD:main
