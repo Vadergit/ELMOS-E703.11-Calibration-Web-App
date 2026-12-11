@@ -1,3 +1,9 @@
+## v0.7.480 – 2026-12-11
+
+- CTS: Temperatur 1 neben Temperatur 2/3; Hover-Hilfen zu Temperaturfenster, Stabilitätsdauer und Durchwärmzeit.
+- Separate Prüftemperaturen, Druckprüfkurve und Temperaturtoleranz im Autoabgleich. CTS übernimmt die Matrix inklusive Hysterese. Bestehende Schutzprüfpunkte bleiben erhalten und werden bei Bedarf ergänzt. Zusätzliche Messpunkte in RAM und nach Neustart prüfen; Fehler vor NVM verwerfen die Freigabe.
+- JavaScript-Syntax und vier Prüfmatrix-Fälle bestanden. Browser-, Hardware- und Pages-Validierung ausstehend.
+
 ## v0.7.479 – 2026-12-11
 
 - Zentrale DEV-/Beta-Testliste ausschliesslich unter Einstellungen → Neue Features · DEV / Beta. Duplikate auf Home und in der klassischen Navigation entfernt; bestehende Diagnosewerkzeuge und Testlinks bleiben erhalten.
