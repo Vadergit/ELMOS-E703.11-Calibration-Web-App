@@ -1,3 +1,7 @@
+## v0.7.496 – 2026-12-11
+
+- Main-Hotfix: Ein neuer, geprüfter Ausgangsänderungsplan setzt den Abschlussstatus des vorherigen NVM-Schreibvorgangs zurück. Der Schreibbutton bleibt sichtbar und der Abschluss ist erst nach einem neuen bestätigten Schreibvorgang möglich. Original-NVM, UID-/CRC-Prüfungen und Schreibschutz bleiben unverändert. Regressionstest für wiederholte Ausgangsänderungen ergänzt; Hardwaretest ausstehend.
+
 ## v0.7.495 – 2026-12-11
 
 - Main-Hotfix: «Nur Ausgang ändern» öffnet nach erfolgreichem NVM-Lesen auch bei aktivierter Automatisierungs-Beta. Geführte Status-API liefert den bestehenden UID-/Port-/Session-gebundenen NVM-Nachweis wie in der Standardlaufzeit. CRC- und Schreibschutz bleiben unverändert. Regressionstest ergänzt; Hardwaretest ausstehend.
