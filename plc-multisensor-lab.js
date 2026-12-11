@@ -61,28 +61,38 @@ const ELMOSMultiSensorCore=(function makeCore(){
     let a=2166136261;for(const e of part){a=Math.imul(a^e[1],16777619);a=Math.imul(a^e[2],16777619)}if((a>>>0)!==parseInt(hash[1],16))throw Error('Trace-Prüfsumme falsch');return part;
   }
   function command(p){if(!valid(p))throw Error('Profil ausserhalb Firmware-Grenzen');return 'PLC LAB RUN '+key(p)}
-  return {fields,standard,reference,profiles,plan,valid,parseRun,parseMeta,classify,parseBlock,command,key};
+  function automaticPlan(seed){
+    // Identical coverage on every DUT, randomized order; standard control every 12 profiles.
+    const base=[...new Map([...profiles('deep',true,false),...profiles('screen',true,false),...profiles('cold',true,false)].map(p=>[key(p),p])).values()];
+    let state=seed>>>0;for(let i=base.length-1;i>0;i--){state=(Math.imul(1664525,state)+1013904223)>>>0;const j=Math.floor(state/4294967296*(i+1));[base[i],base[j]]=[base[j],base[i]]}
+    const out=[{p:standard.slice(),rep:1,control:true}];base.forEach((p,i)=>{out.push({p:p.slice(),rep:1,control:false});if((i+1)%12===0)out.push({p:standard.slice(),rep:1,control:true})});out.push({p:standard.slice(),rep:1,control:true});return out;
+  }
+  return {fields,standard,reference,profiles,plan,automaticPlan,valid,parseRun,parseMeta,classify,parseBlock,command,key};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOSMultiSensorCore;
 if(typeof document!=='undefined')(function browserMain(C){
  const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
- const version='1.0.1',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false;
- let report={schema:'ELMOS-PLC-MULTISENSOR-v1',toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; external VDD confirmation required',nvmPolicy:'No NVM programming commands. Volatile startup/RAM writes and resets are permitted.',runs:[],connections:[],events:[]};
+ const version='1.1.0',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false;
+ let report={schema:'ELMOS-PLC-MULTISENSOR-v1',toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:'No NVM programming commands. Volatile startup/RAM writes and resets are permitted.',runs:[],connections:[],events:[]};
  const status=s=>{$('status').textContent=s};
- const fieldIds=['fixture','print','condition','pressure','temp','vdd','notes','mode','repeat','ram','trace','consent','power'];
  function controls(){
-  $('connect').disabled=restoring||!!port||busy||connecting||finished;$('disconnect').disabled=!port||busy||connecting;$('start').disabled=!port||busy||broken||connecting||finished;$('stop').disabled=!busy;$('finish').disabled=finished||(!report.runs.length&&!busy)||connecting;$('download').disabled=!report.runs.length;$('new').disabled=restoring||busy||connecting||!finished;
-  for(const x of fieldIds)$(x).disabled=restoring||busy||connecting||finished;
-  $('preview').textContent=(()=>{try{return C.plan($('mode').value,$('ram').checked,$('trace').value!=='none',Number($('repeat').value),1).length+' Versuche pro Prüfzustand inkl. Referenzstarts'}catch{return 'Ungültige Einstellungen'}})();
+  const locked=restoring||busy||connecting;
+  $('start').hidden=busy||finished;$('start').disabled=locked;
+  $('start').textContent=connecting?'ESP32 verbinden …':report.runs.length?'Nächsten Sensor testen':'Test starten';
+  $('stop').hidden=!busy;$('stop').disabled=!busy||stop;
+  $('download').hidden=!report.runs.length||busy;$('download').disabled=locked;
+  $('new').hidden=!finished;$('new').disabled=locked;
+  $('prompt').textContent=finished?'Serie abgeschlossen.':busy?'Sensor angeschlossen lassen – Test läuft.':report.runs.length?'Nächsten Sensor oder Print anschliessen. Danach erneut testen oder JSON herunterladen.':'Sensor anschliessen und Test starten.';
+  $('preview').textContent=C.automaticPlan(1).length+' automatische Versuche pro Sensor · inkl. volatiler RAM-Profile und Referenzstarts';
  }
  function cell(tr,v){const td=document.createElement('td');td.textContent=String(v??'–');tr.append(td)}
  function render(){
   let count=0,pass=0,fail=0,incomplete=0;const uids=new Set(),body=$('runs');body.replaceChildren();
   for(const run of report.runs){const a=run.attempts||[],ok=a.filter(t=>t.outcome==='PASS').length,bad=a.filter(t=>t.outcome==='FAIL').length;count+=a.length;pass+=ok;fail+=bad;incomplete+=a.length-ok-bad;if(run.uid)uids.add(run.uid);
-   const tr=document.createElement('tr');[run.number,run.fixture,run.print,run.condition,run.uid||'nicht erkannt',a.length+'/'+run.plan.length,ok,bad,a.length-ok-bad,run.status].forEach(v=>cell(tr,v));body.append(tr);
+   const tr=document.createElement('tr');[run.number,run.uid||'nicht erkannt',a.length+'/'+run.plan.length,ok,bad,a.length-ok-bad,run.status].forEach(v=>cell(tr,v));body.append(tr);
   }
   $('kRuns').textContent=report.runs.length;$('kUids').textContent=uids.size;$('kTotal').textContent=count;$('kPass').textContent=pass;$('kFail').textContent=fail;$('kOther').textContent=incomplete;
-  const run=active||report.runs.at(-1);if(!run){$('results').replaceChildren();$('window').replaceChildren();return}
+  const run=active||report.runs.at(-1);if(!run){$('results').replaceChildren();$('window').replaceChildren();$('progress').max=1;$('progress').value=0;$('progressText').textContent='0 / 0';return}
   $('progress').max=Math.max(1,run.plan.length);$('progress').value=run.attempts.length;$('progressText').textContent=run.attempts.length+' / '+run.plan.length;
   const rows=$('results');rows.replaceChildren();for(const a of run.attempts.slice(-100).reverse()){const tr=document.createElement('tr');tr.dataset.result=a.outcome;[a.index,a.control?'Referenz':C.key(a.profile),a.outcome,a.head?.uid||'–',a.head?a.head.fields.FIRST+'/'+a.head.fields.LATE:'–',a.head?.live,a.head?.powerCount,a.error||'',Math.round(a.durationMs||0)].forEach(v=>cell(tr,v));rows.append(tr)}
   const groups=new Map();for(const a of run.attempts){if(a.control||a.profile[8]!==0||a.profile[4]!==0||a.profile[3]!==100||a.profile[6]!==4)continue;const k=a.profile.slice(0,3).join('/')+' · RAM '+a.profile[5];const g=groups.get(k)||{p:a.profile,n:0,ok:0,bad:0,other:0};g.n++;if(a.outcome==='PASS')g.ok++;else if(a.outcome==='FAIL')g.bad++;else g.other++;groups.set(k,g)}
@@ -95,7 +105,7 @@ if(typeof document!=='undefined')(function browserMain(C){
  function header(){const {runs,...rest}=report;return {...rest,runNumbers:runs.map(r=>r.number),finished}}
  function runHeader(r){const {attempts,...rest}=r;return {...rest,attemptCount:attempts.length}}
  function saveRun(r,a){const prefix=report.sessionId+'/'+r.number;const entries=[[storageKey,header()],[prefix,runHeader(r)]];if(a)entries.push([prefix+'/'+a.index,a]);return persist(entries)}
- async function restore(){try{db=await openDb();const previous=await dbGet(storageKey);if(previous?.sessionId&&previous.schema===report.schema){const {runNumbers,finished:done,...rest}=previous;report={...rest,runs:[]};finished=!!done;
+ async function restore(){try{db=await openDb();const previous=await dbGet(storageKey);if(previous?.sessionId&&previous.schema===report.schema){const {runNumbers,finished:done,...rest}=previous;report={...rest,toolVersion:version,runs:[]};finished=!!done;
    for(const n of runNumbers||[]){const prefix=report.sessionId+'/'+n,r=await dbGet(prefix);if(!r)throw Error('Lokaler Lauf fehlt');const {attemptCount,...meta}=r;const attempts=[];for(let i=1;i<=attemptCount;i++){const a=await dbGet(prefix+'/'+i);if(!a)throw Error('Lokaler Versuch fehlt');attempts.push(a)}report.runs.push({...meta,attempts,status:r.status==='running'?'unterbrochen (Seite neu geladen)':r.status})}status('Gesicherte Serie geladen – bei Bedarf ESP32 neu verbinden.')}
    $('storage').textContent='Lokale Sicherung nach jedem Versuch aktiv';
   }catch(e){storageFailed();status('Lokales Laden nicht vollständig: '+e.message)}restoring=false;render();controls()}
@@ -111,11 +121,13 @@ if(typeof document!=='undefined')(function browserMain(C){
  }
  async function checked(cmd,expected,timeout){const raw=await exchange(cmd,timeout);if(!raw.includes(expected))throw Error('Firmwareantwort für '+cmd+' unerwartet: '+raw.slice(0,250));return raw}
  async function close(){try{await reader?.cancel()}catch{}try{reader?.releaseLock()}catch{}try{writer?.releaseLock()}catch{}try{await port?.close()}catch{}port=reader=writer=pending=null;buffer='';device=null;controls()}
- $('connect').onclick=async()=>{if(restoring||connecting||busy)return;connecting=true;controls();try{if(!navigator.serial)throw Error('Web Serial: Chrome oder Edge auf Desktop erforderlich');port=await navigator.serial.requestPort();await port.open({baudRate:115200});reader=port.readable.getReader();writer=port.writable.getWriter();dec=new TextDecoder();pending=null;buffer='';broken=false;
+ async function connect(){
+   if(!navigator.serial)throw Error('Web Serial: Chrome oder Edge auf Desktop erforderlich');
+   // Called directly from a user click before the first await, for Web Serial permission.
+   port=await navigator.serial.requestPort();await port.open({baudRate:115200});reader=port.readable.getReader();writer=port.writable.getWriter();dec=new TextDecoder();pending=null;buffer='';broken=false;
    const fw=await checked('.VERSION','ESP32-C3'),caps=await checked('BRIDGE_INFO','PLC_LAB_V3');if(!caps.includes('POWER_GPIO_10'))throw Error('Firmware ohne GPIO10-Power-Capability');if(!/\bv0\.41\.11\b/.test(fw))throw Error('Für dieses Labor ist v0.41.11 erforderlich. Gefunden: '+fw.trim());
-   const disarm=await checked('NVM DISARM','# NVM DISARMED');const io=await checked('PLC IO GPIO4','# PLC IO GPIO4');device={at:now(),firmware:fw,capabilities:caps,usb:port.getInfo(),disarm,io};report.connections.push(device);$('connection').textContent=fw.trim();$('power').checked=false;await persist([[storageKey,header()]]);status('ESP32 verbunden. Prüfzustand eintragen.');
-  }catch(e){status(String(e.message||e));await close();$('connection').textContent='Getrennt'}finally{connecting=false;controls()}};
- $('disconnect').onclick=async()=>{if(busy||connecting)return;connecting=true;controls();await close();$('connection').textContent='Getrennt';connecting=false;controls()};
+   const disarm=await checked('NVM DISARM','# NVM DISARMED');const io=await checked('PLC IO GPIO4','# PLC IO GPIO4');device={at:now(),firmware:fw,capabilities:caps,usb:port.getInfo(),disarm,io};report.connections.push(device);$('connection').textContent=fw.trim();await persist([[storageKey,header()]]);
+ }
  async function attempt(run,item){
   const p=item.p,a={index:run.attempts.length+1,at:now(),profile:p,control:item.control,repeat:item.rep,outcome:'INCOMPLETE',commands:[],trace:[],traceBlocks:[],durationMs:null};run.attempts.push(a);const start=performance.now();
   async function cmd(command,timeout){const r={command,at:now()};a.commands.push(r);try{r.raw=await exchange(command,timeout);return r.raw}catch(e){r.error=String(e.message||e);r.partial=buffer;throw e}}
@@ -133,25 +145,31 @@ if(typeof document!=='undefined')(function browserMain(C){
   }catch(e){a.error=String(e.message||e);a.outcome=broken?'USB_ERROR':'INCOMPLETE';if(broken)stop=true}
   finally{a.durationMs=performance.now()-start;a.endedAt=now();await saveRun(run,a);render()}
  }
- const optionalNum=id=>$(id).value.trim()===''?null:Number($(id).value);
  $('start').onclick=async()=>{
-  if(busy||connecting||broken||!device||finished)return;
-  if(!$('consent').checked||!$('power').checked){status('Datensicherung und physisch wirksame GPIO10-Versorgungsabschaltung bestätigen.');return}
-  const fixture=$('fixture').value.trim(),print=$('print').value.trim(),pressure=optionalNum('pressure'),temp=optionalNum('temp'),vdd=optionalNum('vdd');
-  if(!fixture||!print||!$('condition').value||[pressure,temp,vdd].some(x=>x!==null&&!Number.isFinite(x))||vdd!==null&&vdd<=0){status('Sensor, Print, Zustand und gültige Messwerte eingeben.');return}
-  const seed=crypto.getRandomValues(new Uint32Array(1))[0];let plan;try{plan=C.plan($('mode').value,$('ram').checked,$('trace').value!=='none',Number($('repeat').value),seed)}catch(e){status(e.message);return}
-  const run={number:report.runs.length+1,startedAt:now(),fixture,print,condition:$('condition').value,pressurePercentFS:pressure,temperatureC:temp,externalVddV:vdd,notes:$('notes').value,mode:$('mode').value,repeats:Number($('repeat').value),ramExtra:$('ram').checked,trace:$('trace').value,seed,plan,device,physicalPowerConfirmedByOperator:true,uid:null,status:'running',attempts:[]};
-  active=run;report.runs.push(run);busy=true;stop=false;finishRequested=false;controls();render();await saveRun(run);
-  try{for(const item of plan){if(stop)break;status('Prüfzustand '+run.number+' · Versuch '+(run.attempts.length+1)+' / '+plan.length+' · '+(item.control?'Standardstart':C.key(item.p)));await attempt(run,item)}}
-  finally{run.status=stop?'gestoppt':'abgeschlossen';run.endedAt=now();if(!broken){try{run.finalDisarm=await checked('NVM DISARM','# NVM DISARMED')}catch(e){run.cleanupError=e.message;broken=true}}busy=false;active=null;$('consent').checked=false;$('power').checked=false;await saveRun(run);render();controls();if(finishRequested){await finishSeries();return}status(broken?'USB-Fehler: JSON sichern und neu verbinden.':stop?'Gestoppt. Daten gesichert. Nächster Prüfzustand oder Serie abschliessen.':'Prüfzustand abgeschlossen. Sensor/Print/Druck wechseln oder Serie abschliessen.')}
+  if(restoring||busy||connecting||finished)return;
+  connecting=true;controls();
+  try{
+   if(!port||!device){await connect()}
+   else if(broken)throw Error('USB nicht synchron; Verbindung neu öffnen.');
+  }catch(e){report.events.push({at:now(),type:'connectionError',error:String(e.message||e)});await close();$('connection').textContent='Nicht verbunden';status('Verbindung nicht möglich: '+String(e.message||e)+'. Erneut starten.');connecting=false;controls();return}
+  connecting=false;
+  const seed=crypto.getRandomValues(new Uint32Array(1))[0],plan=C.automaticPlan(seed),number=report.runs.length+1;
+  const run={number,toolVersion:version,startedAt:now(),fixture:'Sensor '+number,print:null,condition:null,pressurePercentFS:null,temperatureC:null,externalVddV:null,notes:null,mode:'automatic-full-v1',repeats:1,ramExtra:true,trace:'none',seed,plan,device,physicalPowerConfirmedByOperator:null,startConsent:'Start action acknowledges displayed test setup and RAM reset conditions; actual supply not measured',uid:null,status:'running',attempts:[]};
+  active=run;report.runs.push(run);busy=true;stop=false;controls();render();await saveRun(run);
+  try{for(const item of plan){if(stop)break;status('Sensor '+run.number+' · Versuch '+(run.attempts.length+1)+' / '+plan.length+' · '+(item.control?'Referenzstart':C.key(item.p)));await attempt(run,item)}}
+  catch(e){stop=true;run.error=String(e.message||e)}
+  finally{
+   run.status=stop?'gestoppt':'abgeschlossen';run.endedAt=now();
+   if(!broken){try{run.finalDisarm=await checked('NVM DISARM','# NVM DISARMED')}catch(e){run.cleanupError=e.message;broken=true}}
+   if(broken){await close();$('connection').textContent='USB getrennt – beim nächsten Start neu verbinden'}
+   active=null;await saveRun(run);busy=false;render();controls();
+   status(run.cleanupError?'Test beendet; USB-Abschluss nicht bestätigt. JSON enthält den Fehler.':run.attempts.some(a=>a.outcome==='USB_ERROR')?'USB-Fehler. Bisherige Daten bleiben erhalten.':stop?'Test gestoppt. Bisherige Daten bleiben erhalten.':('Sensor '+run.number+' fertig · '+run.attempts.filter(a=>a.outcome==='PASS').length+' erfolgreiche Versuche. '+(run.uid?'UID '+run.uid:'Keine UID erkannt.')))
+  }
  };
- $('stop').onclick=()=>{stop=true;status('Stopp nach dem laufenden Firmwareversuch und dessen Datentransfer.')};
- async function finishSeries(){finished=true;finishRequested=false;report.finishedAt=now();await persist([[storageKey,header()]]);controls();download();status('Serie abgeschlossen. JSON-Download ausgelöst. Neue Serie möglich.')}
- $('finish').onclick=async()=>{if(busy){stop=true;finishRequested=true;status('Serie wird nach aktuellem Versuch und Datensicherung abgeschlossen.');return}await finishSeries()};
+ $('stop').onclick=()=>{stop=true;controls();status('Stopp nach dem laufenden Firmwareversuch und dessen Datentransfer.')};
  function download(){const payload={...report,exportedAt:now(),seriesFinished:finished,physicalPowerVerifiedByFirmware:false,summary:{runs:report.runs.length,attempts:report.runs.reduce((n,r)=>n+r.attempts.length,0)}};const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));a.href=url;a.download='ELMOS_PLC_Multisensor_'+report.sessionId+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
- $('download').onclick=download;
- $('new').onclick=async()=>{if(busy||!finished)return;if(!confirm('Neue Serie beginnen? Vorher JSON der bisherigen Serie sichern.'))return;const old=report;report={schema:old.schema,toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:old.powerMeasurement,nvmPolicy:old.nvmPolicy,runs:[],connections:device?[device]:[],events:[]};finished=false;active=null;$('consent').checked=false;await persist([[storageKey,header()]]);render();controls();status('Neue Serie bereit.')};
- for(const id of ['mode','repeat','ram','trace'])$(id).addEventListener('change',controls);
+ $('download').onclick=()=>{if(busy||connecting||restoring)return;download();status('Gesamtes JSON exportiert. Du kannst weitere Sensoren testen.');};
+ $('new').onclick=async()=>{if(busy||connecting||restoring||!finished)return;const old=report;report={schema:old.schema,toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:old.nvmPolicy,runs:[],connections:device?[device]:[],events:[]};finished=false;active=null;await persist([[storageKey,header()]]);render();controls();status('Neue Serie bereit.')};
  window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=''}});
  controls();restore();
 })(ELMOSMultiSensorCore);

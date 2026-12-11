@@ -1,5 +1,9 @@
 ## v0.7.480 – 2026-12-11
 
+- Multi-Sensor PLC Lab v1.1.0: Start mit automatischer USB-Auswahl, feste vollständige diskrete Testmatrix, keine Metadaten-Eingaben. Nächsten Sensor direkt testen oder kumulatives JSON herunterladen. Bestehende Serien und Rohdaten bleiben erhalten. Firmware unverändert; Hardware-/Pages-Prüfung offen.
+
+## v0.7.480 – 2026-12-11
+
 - CTS: Temperatur 1 neben Temperatur 2/3; Hover-Hilfen zu Temperaturfenster, Stabilitätsdauer und Durchwärmzeit.
 - Separate Prüftemperaturen, Druckprüfkurve und Temperaturtoleranz im Autoabgleich. CTS übernimmt die Matrix inklusive Hysterese. Bestehende Schutzprüfpunkte bleiben erhalten und werden bei Bedarf ergänzt. Zusätzliche Messpunkte in RAM und nach Neustart prüfen; Fehler vor NVM verwerfen die Freigabe.
 - JavaScript-Syntax und vier Prüfmatrix-Fälle bestanden. Browser-, Hardware- und Pages-Validierung ausstehend.
