@@ -1,3 +1,7 @@
+## v0.7.500 – 2026-12-11
+
+- Sensorsuche: Fortschrittsdialog mit rechts ausgerichtetem Abbruchbutton, sofortiges Schliessen nach Abbruch, getrennte Anzeige für auslaufenden Programmer-Befehl und abgeschlossene Suche. Standard- und Beta-Runtime unterbinden weitere Suchbefehle und Auto-Connect, ohne den Port zu schliessen. USB-Firmware mit PLC_START_CANCEL_V1 erhält das kooperative Abbruchsignal; v0.42 bleibt kompatibel und beendet den bereits laufenden Befehl. Regression für beide Laufzeiten und Fähigkeitsfälle simuliert; Hardwaretest ausstehend.
+
 ## v0.7.498 – 2026-12-11
 
 - Sensor-Suchabbruch zusätzlich im Beta-Runtime; Separater v0.42.11 RC2 unterstützt kooperativen USB-Abbruch laufender PLC-Starts. Bestehende v0.42 beendet das aktuelle Kommando. Recovery-Protokolltests an die expliziten Firmware-Fähigkeiten angepasst; Smart USB akzeptiert die v0.42-Familie nur mit den erforderlichen Fähigkeiten.
