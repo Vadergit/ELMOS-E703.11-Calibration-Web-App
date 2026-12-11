@@ -112,8 +112,10 @@ static const char *labPromoteColdStart(){
   struct PromoteProfile{unsigned rate,start,gap,off,form,strategy;int readGap;};
   const PromoteProfile candidates[]={{125000,1500,50,100,0,4,-1},{125000,1500,50,1000,0,4,-1},{100000,750,50,100,0,1,-1},{100000,750,50,500,0,3,-1},{100000,350,250,100,0,0,3500},{100000,350,250,100,0,0,1000},{125000,1500,400,100,1,0,1000}};
   for(const auto &p:candidates){
+    if(startCancelCheck())break;
     const unsigned off=p.off;
     labRun(p.rate,p.start,p.gap,off,p.form,1,p.strategy==0?4:0,0,p.strategy,true,p.readGap);
+    if(startCancelCheck())break;
     ble::out.printf("# PLC_LAB_PROMOTE OFF_MS=%u LAB_PASS=%u FIRST_PROFILE=%u/%u/%u STRATEGY=%u RAM_ENABLE=1 UID=%04X%04X%04X LIVE=%u NVM_WRITES=0\r\n",off,unsigned(labPass),p.rate,p.start,p.gap,p.strategy,unsigned(labUid[0]),unsigned(labUid[1]),unsigned(labUid[2]),labLive);
     if(!labPass)continue;
     // labRun restores firmware state by design. Promote only the already
@@ -131,7 +133,7 @@ static const char *labPromoteColdStart(){
     disarmNvm();coldStartVerified=false;plcBaud=oldRate;activeSlave=oldSlave;plc::gapOverrideUs=oldGap;
   }
   plcBaud=oldRate;activeSlave=oldSlave;plc::gapOverrideUs=oldGap;disarmNvm();coldStartVerified=false;recoveryUsed=true;
-  return "!BRIDGE PLC_NO_VALID_FRAME";
+  return startCancelCheck()?"!BRIDGE PLC_START_CANCELLED":"!BRIDGE PLC_NO_VALID_FRAME";
 }
 
 static void labDump(unsigned id,unsigned offset){
