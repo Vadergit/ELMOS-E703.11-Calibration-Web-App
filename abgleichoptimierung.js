@@ -384,7 +384,7 @@ function seriesName(r){const order={2:'linear',3:'quadratisch',4:'kubisch'};retu
 function cancelSeriesRun(){seriesToken++;seriesRunning=false;if($('series-run'))$('series-run').disabled=false;if($('series-cancel'))$('series-cancel').hidden=true}
 function seriesNote(s,error=false){if($('series-status')){$('series-status').textContent=s;$('series-status').style.color=error?'var(--red)':'var(--muted)'}}
 function catalogInfo(){const archive=window.ELMOS_ARCHIVE;const entries=new Map((archive?.optimizationCatalog?.()||[]).filter(Boolean).map(i=>[i.id,i]));for(const r of seriesRecords.values()){const i=ELMOS_ARCHIVE_CORE.optimizationInfo(r);if(i)entries.set(i.id,i)}return [...entries.values()].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))}
-const catalogKey=i=>[i.product||'(Produkt nicht erfasst)',i.rangeKey,i.sensorType||'?'].join(' | ');
+const catalogKey=i=>[i.product||'(Produkt nicht erfasst)',i.rangeKey,i.sensorType||'?',i.referenceKind||'?'].join(' | ');
 function renderCatalog(){
  if(!$('series-catalog'))return;
  const all=catalogInfo(),group=$('series-product'),prior=group.value,keys=[...new Set(all.filter(i=>i.fitReady&&!i.demo).map(catalogKey))].sort();
@@ -400,6 +400,7 @@ async function reloadCatalog(choose=false){if(seriesCatalogBusy)return;seriesCat
 function compactSeriesRow(r){return {id:r.id,p:r.p,t:r.t,y:r.y,a:r.a,kind:r.kind,profile:r.profile,nominalP:r.nominalP,nominalT:r.nominalT,originalOutputPercent:r.originalOutputPercent,product:r.product,sourceKey:r.sourceKey,sourceRecord:r.sourceRecord,evidence:r.evidence?{usable:r.evidence.usable}:undefined,manualEdit:r.manualEdit}}
 function setSeriesInput(data,current=false){
  if(data.length>30000)throw Error('Maximal 30’000 Messpunkte pro Serienanalyse; grössere Serien aufteilen.');
+ const ranges=new Set(data.filter(r=>r.provenance&&Number.isFinite(r.provenance.rangeMin)&&Number.isFinite(r.provenance.rangeMax)).map(r=>JSON.stringify([r.provenance.rangeMin,r.provenance.rangeMax,r.provenance.pressureUnit])));if(ranges.size>1)throw Error('Aktuelle Daten enthalten unterschiedliche Messbereiche/Einheiten. Archivwahl verwenden oder getrennt auswerten.');
  const products=new Set(data.map(r=>String(r.product||'').trim().toLowerCase()).filter(Boolean));if(products.size>1)throw Error('Unterschiedliche Produkttypen. Getrennte Serien bilden.');
  const d=seriesData(data);
  seriesInput=data.map(compactSeriesRow);seriesCurrent=current;seriesResult=null;seriesVisible.clear();seriesChosen='';
@@ -414,9 +415,9 @@ function loadSelectedSeries(){
  const infos=catalogInfo().filter(i=>seriesSelected.has(i.id));if(infos.length!==seriesSelected.size)throw Error('Ein ausgewähltes Protokoll ist nicht mehr verfügbar. Auswahl neu setzen.');if(!infos.length)throw Error('Protokolle auswählen');
  if(infos.some(i=>!i.fitReady||i.demo))throw Error('Nicht geeignete Protokolle entfernen');
  if(new Set(infos.map(i=>i.rangeKey)).size>1)throw Error('Unterschiedliche Druckmessbereiche. Pro Produktmessbereich getrennt auswerten.');
- const products=new Set(infos.map(i=>i.product.trim().toLowerCase()).filter(Boolean)),types=new Set(infos.map(i=>i.sensorType).filter(Boolean));
- if(products.size>1||types.size>1)throw Error('Unterschiedliche Produkttypen oder Druckreferenzarten. Separate Serien bilden.');
- if(infos.some(i=>!i.product||!i.sensorType)&&!$('series-sameproduct').checked)throw Error('Bei fehlender Produkt-/Sensorartangabe bestätigen, dass alle Sensoren derselben Sorte sind.');
+ const products=new Set(infos.map(i=>i.product.trim().toLowerCase()).filter(Boolean)),types=new Set(infos.map(i=>i.sensorType).filter(Boolean)),refs=new Set(infos.map(i=>i.referenceKind).filter(Boolean));
+ if(products.size>1||types.size>1||refs.size>1)throw Error('Unterschiedliche Produkttypen oder Druckreferenzarten. Separate Serien bilden.');
+ if(infos.some(i=>!i.product||!i.sensorType||!i.referenceKind)&&!$('series-sameproduct').checked)throw Error('Bei fehlender Produkt-/Sensorartangabe bestätigen, dass alle Sensoren derselben Sorte sind.');
  const out=[],keys=new Set();let skipped=0;
  for(const i of infos){const record=seriesRecords.get(i.id)||window.ELMOS_ARCHIVE?.optimizationRecord?.(i.id);if(!record)throw Error('Protokoll nicht mehr verfügbar: '+i.id);
   const d=ELMOS_ARCHIVE_CORE.optimizationRows(record,'raw');skipped+=d.skipped;
@@ -434,6 +435,7 @@ function renderSeriesResults(){
  const rs=v.results,rank=rs.filter(r=>r.cv&&r.cv.passed===r.cv.total&&r.mode!=='global').sort((a,b)=>a.n-b.n||a.cv.peak-b.cv.peak);
  $('series-recommend').textContent=rank.length?'Kandidat mit wenigsten Temperaturstufen in der sensorweisen Kreuzvalidierung: '+seriesName(rank[0])+' · ±'+seriesMetric(rank[0].cv.peak)+' % FS.':'Keine Strategie mit vollständig bestandener sensorweiser Kreuzvalidierung für diese Toleranz. Bei einem Sensor ist keine Serienvalidierung möglich.';
  const global=rs.filter(r=>r.mode==='global'&&r.cv?.passed===r.cv?.total&&r.cv?.total).sort((a,b)=>a.n-b.n||a.cv.peak-b.cv.peak)[0];if(global)$('series-recommend').textContent+=' Identische Koeffizienten ohne individuellen Abgleich sind in der mathematischen Validierung ebenfalls Kandidat: '+seriesName(global)+'.';
+ if(v.raw){const valid=rank.filter(r=>r.dsp?.valid===r.dsp?.total&&r.dsp?.total&&r.dsp.peak<=v.tolerance);$('series-recommend').textContent+=valid.length?' Auch im Druck-DSP-Modell innerhalb der Toleranz: '+seriesName(valid[0])+' (keine Hardwarefreigabe).':' Keine der empfohlenen Strategien ist zugleich vollständig im gewählten Druck-DSP-Modell innerhalb der Toleranz.';}
  const baseline=v.baseline;const all=baseline?[baseline,...rs]:rs;
  $('series-resultrows').innerHTML=all.map(r=>'<tr><td><label class="ao-curve-check"><input type="checkbox" data-series-visible="'+seriesId(r)+'" '+(seriesVisible.has(seriesId(r))?'checked ':'')+' '+(!r.curves?.length?'disabled':'')+'><span class="ao-swatch" style="border-top-color:'+seriesColors[r.mode]+'"></span>'+esc(seriesName(r))+'</label></td><td>'+esc(r.ts?.join(' / ')||'–')+'</td><td>'+seriesMetric(r.peak)+'</td><td>'+seriesMetric(r.rms)+'</td><td>'+ (r.cv?seriesMetric(r.cv.peak):'–')+'</td><td>'+(r.cv?r.cv.passed+' / '+r.cv.total:'–')+'</td><td>'+ (r.total?r.passed+' / '+r.total:'–')+'</td><td>'+(r.dsp?(r.dsp.valid===r.dsp.total?'±'+seriesMetric(r.dsp.peak)+' %':'Nicht vollständig umsetzbar')+' ('+r.dsp.valid+'/'+r.dsp.total+')':'–')+'</td></tr>').join('');
  const prev=$('series-model').value;$('series-model').innerHTML=rs.map(r=>'<option value="'+seriesId(r)+'">'+esc(seriesName(r))+'</option>').join('');
