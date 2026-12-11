@@ -1,3 +1,7 @@
+## v0.7.483 – 2026-12-11
+
+- Multi-Sensor PLC Lab v1.2.1: eindeutiger Handshake-Marker, zusätzliche USB-TX-/RX- und Browser-Diagnose, UID-Abdeckung im Prozessfenster und Installationssperre während Paketprüfung. Simulierter USB-META-Timeout mit Wiederanlauf erfolgreich, Hardware-/Pages-Test offen.
+
 ## v0.7.482 – 2026-12-11
 
 - Multi-Sensor PLC Lab v1.2.0: USB-Rohdaten/Chunk-Timing, Timeout-Nachlauf, begrenzte Wiederverbindung mit UID-Prüfung und Profilfortsetzung, gespeicherter Cursor, Kandidaten-Nachtests und gemeinsame Profilauswertung. Integrierter SHA-256-geprüfter Installer für bestehende v0.41.11, nur manuell und ohne parallele Testverbindung. Hardware-/Pages-Prüfung offen.
