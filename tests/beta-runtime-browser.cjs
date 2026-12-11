@@ -12,7 +12,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  for(const flags of [{autoCalibration:true,dpi:true},{autoCalibration:true,dpi:true,climateCal:true,cts:true}]){
   const page=await browser.newPage(),errors=[],dialogs=[];
   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss()});
-  await page.addInitScript(f=>localStorage.setItem('elmos.beta.flags.v1',JSON.stringify({master:true,flags:f})),flags);
+  await page.addInitScript(f=>{if(window.top!==window||location.origin!=='http://127.0.0.1:8765')return;localStorage.setItem('elmos.beta.flags.v1',JSON.stringify({master:true,flags:f}))},flags);
   await page.goto('http://127.0.0.1:8765/',{waitUntil:'load'});
   await page.locator('#acTile').click();
   await page.locator('#acDialog').waitFor({state:'visible'});

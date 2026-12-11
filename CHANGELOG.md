@@ -1,3 +1,7 @@
+## v0.7.490 – 2026-12-11
+
+- RC4 als prüfsummengeprüfte Testfirmware in beiden Installern verfügbar; Hinweis für bestätigte ältere ESP32-Versionen via USB/BLE, Flash nur über USB. Produktive v0.41 bleibt Rückfall-/Standardversion bis Hardware- und NVM-Regressionsfreigabe. Cache-Version und zwei veraltete Testannahmen korrigiert; vollständige CI noch offen.
+
 ## v0.7.489 – 2026-12-11
 
 - Lab v1.6.0: gezielter RC4-Ein-Klick-Test mit 30 echten PLC START und Live-Prüfung, 30 Recovery-Bestätigungen, 15 Vergleichsstarts, Dauer- und unabhängigen Leerlauftests auf beiden Startpfaden. Fehlerzähler und UID-Wechsel getrennt; keine breite Matrix. RC4 separat, keine produktive Freigabe.
