@@ -8771,18 +8771,24 @@ if(typeof document!=='undefined') (function UI(){
    renderFlowState();
    if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||pressureUnit()!=='bar'||(thermalMode?pressureOnlyCalibration():!pressureOnlyCalibration())||calibrationPointCount()!==2+extraPoints.length)throw Error('Kalibrierplan nicht übernommen');
   },
-  autoClimatePlan:async(expected,{lo,hi,temps,limit,samples,tolerance,fitMode,verifyCount=6,output='keep',vdd=5,s0=.5,s1=4.5,userId=null})=>{
+  autoClimatePlan:async(expected,{lo,hi,temps,limit,samples,tolerance,fitMode,pressureCount=2,orderS=1,orderT=1,steps=null,verifyCount=6,output='keep',vdd=5,s0=.5,s1=4.5,userId=null})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.nvmDone||st.calpoints.length||st.calStaged)throw Error('Neuen freien Sensor für kombinierten Abgleich verbinden');
-   if(![lo,hi,limit,samples,tolerance,...temps].every(Number.isFinite)||hi<=lo||temps.length!==2||Math.abs(temps[1]-temps[0])<10||temps.some(t=>t< -40||t>125)||!['full','tk0'].includes(fitMode)||!Number.isInteger(limit)||limit<1000||limit>30000||!Number.isInteger(samples)||samples<1||samples>100||tolerance<=0)throw Error('Kombinierter Abgleichplan ungültig');
+   if(![lo,hi,limit,samples,tolerance,...temps].every(Number.isFinite)||hi<=lo||![2,3].includes(temps.length)||temps.some((t,j)=>t< -40||t>125||j>0&&t-temps[j-1]<10)||!['full','tk0'].includes(fitMode)||!Number.isInteger(pressureCount)||pressureCount<2||pressureCount>5||pressureCount*temps.length>10||orderS!==Math.min(3,pressureCount-1)||orderT!==temps.length-1||fitMode==='tk0'&&(pressureCount!==2||temps.length!==2)||!Number.isInteger(limit)||limit<1000||limit>30000||!Number.isInteger(samples)||samples<1||samples>100||tolerance<=0||verifyCount!==temps.length*3)throw Error('Kombinierter Abgleichplan ungültig');
+   const matrix=[];let extra=0;
+   for(let j=0;j<temps.length;j++)for(let k=0;k<pressureCount;k++){
+    if(fitMode==='tk0'&&j===1&&k===1)continue;
+    matrix.push({temperature:temps[j],pressure:lo+(hi-lo)*k/(pressureCount-1),slot:j===0&&k===0?'lo':j===0&&k===pressureCount-1?'hi':++extra});
+   }
+   if(steps&&(!Array.isArray(steps)||steps.length!==matrix.length||steps.some((pt,j)=>pt.slot!==matrix[j].slot||pt.temperature!==matrix[j].temperature||Math.abs(pt.pressure-matrix[j].pressure)>1e-8)))throw Error('Kalibrierpunktmatrix stimmt nicht mit SSC-Messplan überein');
    if(!hasCurrentNvmBackup()||(st.nvmBackup[29]&3)!==0)throw Error('Interne Temperaturquelle und bestätigtes NVM erforderlich');
    const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
-   f('calPointCount',fitMode==='tk0'?3:4);f('calUnit','bar');f('pmin',lo);f('pmax',hi);f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',1);f('calTOrder',1);f('calFitMode',fitMode);f('calTempSource','internal');f('calLoTemp',temps[0]);f('calHiTemp',temps[0]);f('calDspLimit',limit);f('calVerifyCount',verifyCount);f('calVerifyTolerance',tolerance);
-   for(const [i,p] of (fitMode==='tk0'?[lo]:[lo,hi]).entries()){f('calExtra'+(i+1)+'Pressure',p);f('calExtra'+(i+1)+'Temp',temps[1]);}
+   f('calPointCount',matrix.length);f('calUnit','bar');f('pmin',lo);f('pmax',hi);f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',orderS);f('calTOrder',orderT);f('calFitMode',fitMode);f('calTempSource','internal');f('calLoTemp',temps[0]);f('calHiTemp',temps[0]);f('calDspLimit',limit);f('calVerifyCount',verifyCount);f('calVerifyTolerance',tolerance);
+   for(const pt of matrix){if(typeof pt.slot==='number'){f('calExtra'+pt.slot+'Pressure',pt.pressure);f('calExtra'+pt.slot+'Temp',pt.temperature);}}
    const original=(st.nvmBackup[16]>>9)&7;f('expertOutputMode',[1,2,3].includes(original)?original:'keep');
    if(output==='analog'){if(![1,2,3].includes(original)||![vdd,s0,s1].every(Number.isFinite)||vdd<2.7||vdd>5.5||s0<0||s1<=s0||s1>vdd)throw Error('Analogausgang / Skalierung ungültig; bestehende Schnittstelle bleibt erhalten');f('psscVdd',vdd);f('psscS0',s0);f('psscS1',s1);$('expertScaleEnable').checked=true;$('expertScaleEnable').dispatchEvent(new Event('change',{bubbles:true}));}
    if(userId!==null){if(!Number.isInteger(userId)||userId<0||userId>65535)throw Error('Sensor-ID ungültig');if($('nvmUserId').dataset.format==='hex')switchNvmUserIdFormat();f('nvmUserId',userId);if(requestedNvmUserId()!==userId)throw Error('Sensor-ID nicht bestätigt');}
    renderFlowState();
-   if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||Number($('calTOrder').value)!==1||$('calFitMode').value!==fitMode)throw Error('Kombinierter Plan nicht bestätigt');
+   if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||Number($('calTOrder').value)!==orderT||Number($('calSOrder').value)!==orderS||calibrationPointCount()!==matrix.length||$('calFitMode').value!==fitMode)throw Error('Kombinierter Plan nicht bestätigt');
   },
   autoClimateTemperature:raw=>Number.isFinite(raw)&&raw>-32768&&raw<32767?CAL.dspTemperatureCelsius(raw):null,
   autoClimateExtra:async(expected,slot)=>{

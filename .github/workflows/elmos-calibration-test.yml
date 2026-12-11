@@ -55,6 +55,11 @@ jobs:
           node --check dev/app.js
           node --check dev/guided-auto-afe.js
           node --test tests/dev-differential-pressure.test.cjs tests/dev-differential-auto-afe.test.cjs
+      - name: Check automatic CTS calibration and pressure integration
+        run: |
+          node --check auto-calibration.js
+          node --check climate-automation.js
+          node --test tests/auto-calibration.test.js tests/climate-automation.test.js
       - name: Run feature flag registry tests
         run: node --test tests/feature-flags.test.cjs
       - name: Run sensor-ID input and format regression

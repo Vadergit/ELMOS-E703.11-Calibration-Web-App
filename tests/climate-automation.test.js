@@ -41,3 +41,17 @@ test('six independent pressure checks at both temperatures and strict temperatur
  assert.equal(climate.verificationResult({...base,postBoot:true,status:8}).pass,true);
  assert.equal(climate.verificationResult({...base,postBoot:true,status:0x408}).pass,false);
 });
+
+test('expanded CTS calibration matrices match SSC slot order and verification limits',()=>{
+ const opts={...base,axis:'combined',task:'calibrate',min:15,max:60,temps:'20,40',fit:'full'};
+ const p=climate.buildPlan({...opts,pressureCount:3},core);
+ assert.equal(p.steps.length,6);assert.equal(p.orderS,2);assert.equal(p.orderT,1);
+ assert.deepEqual(p.steps.map(x=>x.slot),['lo',1,'hi',2,3,4]);
+ assert.deepEqual(p.steps.map(x=>x.pressure),[0,3,6,0,3,6]);
+ assert.equal(climate.buildPlan({...opts,pressureCount:5},core).steps.length,10);
+ const three=climate.buildPlan({...opts,pressureCount:3,temps:'20,40,60'},core);
+ assert.equal(three.steps.length,9);assert.equal(three.orderT,2);
+ assert.equal(climate.verificationMatrix(three.temps,6).length,9);
+ assert.throws(()=>climate.buildPlan({...opts,pressureCount:4,temps:'20,40,60'},core),/max. 10/);
+ assert.throws(()=>climate.buildPlan({...opts,pressureCount:3,fit:'tk0'},core));
+});
