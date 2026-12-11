@@ -1,3 +1,7 @@
+## v0.7.486 – 2026-12-11
+
+- Lab v1.4.1: META-Timeout versucht gezielt den identischen CRC-Block nach USB-Reconnect abzurufen, ohne neuen Sensorstart; Fallback und Rohlog bleiben erhalten. Firmware RC2 separat.
+
 ## v0.7.485 – 2026-12-11
 
 - Lab v1.4.0: RC2 mit 30 Referenzstarts, 100 festen Bestätigungen, separatem Lesetiming und 60 s Dauerkommunikation. USB-Rohdaten/Recovery und NVM-Sicherheitsgrenzen bleiben erhalten. RC2-Build separat, Hardwaretest offen.

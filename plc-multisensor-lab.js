@@ -141,7 +141,7 @@ const ELMOSMultiSensorCore=(function makeCore(){
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOSMultiSensorCore;
 if(typeof document!=='undefined')(function browserMain(C){
  const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
- const version='1.4.0',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false,flashing=false,flashPreparing=false,traceTarget=null,lastPort=null;
+ const version='1.4.1',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false,flashing=false,flashPreparing=false,traceTarget=null,lastPort=null;
  let report={schema:'ELMOS-PLC-MULTISENSOR-v1',toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:'No NVM programming commands. Volatile startup/RAM writes and resets are permitted.',runs:[],connections:[],events:[]};
  const status=s=>{$('status').textContent=s};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -227,10 +227,28 @@ if(typeof document!=='undefined')(function browserMain(C){
    device={at:now(),firmware:fw,capabilities:caps,usb:syncInfo(),disarm,io};report.connections.push(device);$('connection').textContent=fw.trim();
    await checked('BRIDGE_STATS','# BRIDGE_STATS');await persist([[storageKey,header()]]);
  }
+ async function reopenMeta(){
+   const old=port||lastPort,fw=device?.firmware,cap=device?.capabilities;
+   if(!old||!fw||!cap?.includes('PLC_LAB_RC2'))throw Error('META-Recovery ohne eindeutigen Programmer nicht möglich');
+   log('metaRecoveryStart',{usb:old.getInfo?.()||null});
+   await close();await sleep(300);await connect(old);
+   if(device.firmware!==fw||device.capabilities!==cap){broken=true;throw Error('Programmer/Firmware nach META-Recovery geändert')}
+   log('metaRecoveryReopened',{usb:syncInfo(),cachedOnly:true});
+ }
  async function readMeta(head,send){
    if(!device?.capabilities?.includes('PLC_LAB_META_CRC_V1'))return C.parseMeta(await send('PLC LAB META '+head.id,25000),head);
    const total=head.frames*2+head.reads,rows=[];
-   for(let offset=0;offset<total;offset+=4){let block,last;for(let retry=0;retry<3;retry++){try{block=C.parsePage(await send('PLC LAB PAGE '+head.id+' '+offset,10000),head.id,offset,total);break}catch(e){last=e;log('metaPageError',{id:head.id,offset,retry,error:e.message});if(broken)throw e}}if(!block)throw last;rows.push(...block)}
+   for(let offset=0;offset<total;offset+=4){
+    let block,last;
+    for(let retry=0;retry<3;retry++){
+     try{block=C.parsePage(await send('PLC LAB PAGE '+head.id+' '+offset,10000),head.id,offset,total);if(retry)log('metaPageRecovered',{id:head.id,offset,retry});break}
+     catch(e){last=e;log('metaPageError',{id:head.id,offset,retry,error:e.message});
+      if(broken&&retry<2&&!stop){try{await reopenMeta()}catch(re){broken=true;log('metaRecoveryFailed',{id:head.id,offset,error:re.message});throw re}}
+      else if(broken)throw e;
+     }
+    }
+    if(!block)throw last;rows.push(...block);
+   }
    return C.parseMeta(rows.join('\n')+'\n# LAB META END\n',head);
  }
  async function verifyIdentity(run,allowUnknown=false){
@@ -288,7 +306,7 @@ if(typeof document!=='undefined')(function browserMain(C){
    }
    if(item.control&&!critical(a)){try{a.bridgeStats=await cmd('BRIDGE_STATS',10000)}catch(e){a.statsError=e.message}}
    if(critical(a)){a.error='Sicherheits-/Konsistenzprüfung: '+a.outcome;if(a.outcome==='UID_CHANGED')run.identityConflict=true;}
-  }catch(e){a.error=String(e.message||e);a.outcome=broken?'USB_ERROR':'INCOMPLETE_TRANSPORT'}
+  }catch(e){a.error=String(e.message||e);a.outcome=broken?'USB_ERROR':'INCOMPLETE_TRANSPORT';if(item.phase==='soak')run.soakStatus='transport interrupted'}
   finally{a.diagnosis=C.diagnose(a);traceTarget=null;a.durationMs=performance.now()-start;a.endedAt=now();await saveRun(run,a);render()}return a;
  }
  $('start').onclick=async()=>{
