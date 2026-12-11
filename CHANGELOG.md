@@ -1,3 +1,7 @@
+## v0.7.485 – 2026-12-11
+
+- Lab v1.4.0: RC2 mit 30 Referenzstarts, 100 festen Bestätigungen, separatem Lesetiming und 60 s Dauerkommunikation. USB-Rohdaten/Recovery und NVM-Sicherheitsgrenzen bleiben erhalten. RC2-Build separat, Hardwaretest offen.
+
 ## v0.7.484 – 2026-12-11
 
 - Lab v1.3.0: adaptive Prozessfenstersuche, feste Vergleichsprofile, 20 Wiederholungen pro Kandidat, getrennte Diagnoseklassen und Firmwarevergleich. RC1-Installer nur mit verifiziertem Paket. Firmware-Build, Hardware und Pages offen.
