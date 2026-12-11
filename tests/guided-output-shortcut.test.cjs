@@ -21,7 +21,7 @@ test('standalone output requires automatic verified NVM read before entering for
  assert.match(g,/gw-output-no-reread',\(calibration\|\|task==='output'\)&&s\.currentNvmBackup/);
 });
 
-function taskStartHarness(task,prepareFolder,currentUid='sensor'){
+function taskStartHarness(task,prepareFolder,currentUid='sensor',autoPresentation=false){
  const events=[];
  let uid='sensor';
  const archive={
@@ -34,8 +34,8 @@ function taskStartHarness(task,prepareFolder,currentUid='sensor'){
   prepareStandaloneOutput:async()=>{events.push('nvm')}
  };
  const code=g.slice(g.indexOf(' async function next(seriesSettings'),g.indexOf(' async function returnToTasks('));
- const run=new Function('stage','task','fixedFitBusy','window','state','msg','offerCalibrationRecovery','showStartRecovery','goto','preparationPhase','startWaitCancelled',code+';return next;')(
-  0,task,false,{ELMOS_ARCHIVE:archive,ELMOS_GUIDED_API:api},()=>({chip:true,uid,currentNvmBackup:true}),
+ const run=new Function('stage','task','fixedFitBusy','autoPresentation','window','state','msg','offerCalibrationRecovery','showStartRecovery','goto','preparationPhase','startWaitCancelled',code+';return next;')(
+  0,task,false,autoPresentation,{ELMOS_ARCHIVE:archive,ELMOS_GUIDED_API:api},()=>({chip:true,uid,currentNvmBackup:true}),
   (message,kind)=>{if(kind==='error')events.push(message)},async()=>false,()=>{},step=>{events.push('step:'+step)},()=>{},false
  );
  return {events,run};
@@ -65,5 +65,13 @@ test('cancelled archive access and sensor changes stop guided startup before tou
   await other.run();
   assert.equal(other.events.length,2);
   assert.match(other.events[1],/Sensorverbindung hat sich geändert/);
+ }
+});
+
+test('automatic calibration blocks guided task startup before archive or sensor operations',async()=>{
+ for(const task of ['calibration','output']){
+  const start=taskStartHarness(task,async()=>{},'sensor',true);
+  await start.run();
+  assert.deepEqual(start.events,[]);
  }
 });
