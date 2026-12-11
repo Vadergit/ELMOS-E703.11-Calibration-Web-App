@@ -994,7 +994,7 @@ const ELMOS_ARCHIVE=(()=>{
    '<label>Kalibrierter Druckbereich bis<input id="arCalMax" type="number" step="any" value="10"></label>';
   group.before(range);
   const purpose=el('div',null,'ar-wizard-card');purpose.style.margin='0 0 12px';purpose.innerHTML='<label>Messaufgabe<select id="arPurpose"><option value="verification">Nachmessung / Prüfung</option><option value="characterization">Charakterisierung (Roh-ADC)</option></select></label><p id="arPurposeHint" class="ar-inline-tip"></p><label class="ar-check"><input id="arExtendedRaw" type="checkbox" checked> Rohdaten für spätere Abgleichoptimierung vollständig sichern</label><small>ADC/DSP, Referenzwerte und Register je Messpunkt. Zusätzliche Lesezeit.</small><label id="arRawLimitLabel" hidden>Max. ADC-Schwankung pro Punkt (Digits)<input id="arRawLimit" type="number" min="1" step="1" value="30"></label>'; $('arMode').closest('label').before(purpose);
-  const syncPurpose=()=>{const raw=characterizationMode();$('arExtendedRaw').disabled=raw;if(raw)$('arExtendedRaw').checked=true;$('arRawLimitLabel').hidden=!extendedRawMode();$('arEnableTolerance').disabled=raw;if(raw)$('arEnableTolerance').checked=false;$('arEnableTolerance').dispatchEvent(new Event('change'));text('arPurposeHint',raw?'Unabgeglichene oder abgeglichene Sensoren · ADC_S / ADC_T erfassen, keine Toleranzbewertung.':'Ausgang prüfen, Toleranz optional. Rohdaten werden ebenfalls gespeichert.');text('arStart',raw?'Charakterisierung starten':'Nachmessung starten');range.querySelectorAll('label').forEach((l,i)=>{if(i<2)l.firstChild.textContent=(raw?'Produkt-Messbereich ':'Kalibrierter Druckbereich ')+(i===0?'von':'bis')});modeUI();preview()};$('arPurpose').addEventListener('change',syncPurpose);$('arExtendedRaw').addEventListener('change',syncPurpose);
+  const syncPurpose=()=>{const raw=characterizationMode();$('arExtendedRaw').disabled=raw;if(raw)$('arExtendedRaw').checked=true;$('arRawLimitLabel').hidden=!extendedRawMode();$('arEnableTolerance').disabled=raw;if(raw)$('arEnableTolerance').checked=false;$('arEnableTolerance').dispatchEvent(new Event('change'));text('arPurposeHint',raw?'Unabgeglichene oder abgeglichene Sensoren · ADC_S / ADC_T erfassen, keine Toleranzbewertung.':'Ausgang prüfen, Toleranz optional. Rohdaten werden ebenfalls gespeichert.');text('arStart',raw?'Charakterisierung starten':'Nachmessung starten');range.querySelectorAll('label').forEach((l,i)=>{if(i<2)l.firstChild.textContent=(extendedRawMode()?'Produkt-Messbereich (FS) ':'Kalibrierter Druckbereich ')+(i===0?'von':'bis')});modeUI();preview()};$('arPurpose').addEventListener('change',syncPurpose);$('arExtendedRaw').addEventListener('change',syncPurpose);
   const unit=$('arPressureUnit'),label=unit.closest('label');
   label.firstChild.textContent='Druckeinheit';
   unit.querySelector('option[value="%"]')?.remove();
@@ -1096,7 +1096,7 @@ const ELMOS_ARCHIVE=(()=>{
  }
  function modeUI(){
   const mode=$('arMode').value;
-  const hasPressure=mode!=='temperature'||characterizationMode();
+  const hasPressure=mode!=='temperature'||extendedRawMode();
   $('arPressurePathLabel').hidden=mode==='temperature';
   $('arTempPathLabel').hidden=mode==='pressure';
   $('arFixedPressureLabel').hidden=mode!=='temperature';
@@ -1118,7 +1118,7 @@ const ELMOS_ARCHIVE=(()=>{
  function effectivePressure(reference,mode){
   const sensorType=$('arSensorType')?.value||'gauge',referenceKind=$('arReferenceKind')?.value||'gauge';
   const pressureUnit=$('arPressureUnit')?.value||'bar';
-  const needAmbient=(mode!=='temperature'||characterizationMode())&&sensorType!==referenceKind;
+  const needAmbient=(mode!=='temperature'||extendedRawMode())&&sensorType!==referenceKind;
   const ambient=Number($('arAmbientPressure')?.value);
   if(needAmbient&&(!Number.isFinite(ambient)||ambient<=0||pressureUnit==='%'))throw Error(ui('Für diesen Sensortyp ist ein gültiger gemessener Umgebungsdruck in derselben Druckeinheit erforderlich.','A valid measured ambient pressure in the same pressure unit is required for this sensor type.'));
   const delta=needAmbient?(sensorType==='absolute'?ambient:-ambient):0;
@@ -1159,10 +1159,10 @@ const ELMOS_ARCHIVE=(()=>{
   const cycles=Number($('arCycles').value);
   if(!validNumber('arCycles')||!Number.isInteger(cycles)||cycles<1||cycles>30)
    add('arCycles',ui('Ganze Zahl zwischen 1 und 30 erforderlich.','Enter a whole number from 1 to 30.'));
-  if((mode!=='temperature'||characterizationMode())&&$('arSensorType').value!==$('arReferenceKind').value&&
+  if((mode!=='temperature'||extendedRawMode())&&$('arSensorType').value!==$('arReferenceKind').value&&
     (!validNumber('arAmbientPressure')||Number($('arAmbientPressure').value)<=0))
    add('arAmbientPressure',ui('Gemessener Umgebungsdruck grösser als 0 erforderlich.','Measured ambient pressure greater than zero required.'));
-  if(extendedRawMode()&&mode==='pressure'&&!validNumber('arFixedTemp'))add('arFixedTemp','Für die Charakterisierung ist die Referenztemperatur erforderlich.');
+  if(extendedRawMode()&&mode==='pressure'&&!validNumber('arFixedTemp'))add('arFixedTemp','Für die spätere Abgleichoptimierung ist die Referenztemperatur erforderlich. Alternativ erweiterte Rohdatensicherung deaktivieren.');
   if(extendedRawMode()&&(!validNumber('arRawLimit')||Number($('arRawLimit').value)<=0))add('arRawLimit','Positiven ADC-Schwankungsgrenzwert eingeben.');
   if($('arEnableTolerance').checked)
    for(const id of (mode==='pressure'?['arToleranceP']:mode==='temperature'?['arToleranceT']:['arToleranceP','arToleranceT']))
@@ -1604,7 +1604,7 @@ const ELMOS_ARCHIVE=(()=>{
    const raw=tolerance.characterization===true;
    const temperatureShown=(mode!=='pressure'||raw||tolerance.extendedRaw===true)&&point.temperature!==null;
    $('arRefTempLabel').hidden=!temperatureShown;
-   $('arRefPressureLabel').hidden=mode==='temperature'&&!raw;
+   $('arRefPressureLabel').hidden=mode==='temperature'&&!raw&&tolerance.extendedRaw!==true;
    $('arTargetPressure').hidden=false;
    const unit=r.verificationConfig?.pressureUnit||$('arPressureUnit').value||'bar';
    $('arRefPressureLabel').firstChild.textContent=ui('Referenzdruck (','Reference pressure (')+unit+')';
@@ -1670,7 +1670,7 @@ const ELMOS_ARCHIVE=(()=>{
   // Pressure tolerance is expressed in % FS; a zero-pressure reference is valid.
   const toleranceP=mode==='temperature'||!toleranceEnabled?null:pressureSpan*tolerancePercent/100;
   let pressureReference;
-  try{const cfg=r.verificationConfig||{};pressureReference=rawMode?{value:p+(cfg.correctionApplied?(cfg.sensorType==='absolute'?1:-1)*cfg.ambientPressure:0),ambientPressure:cfg.ambientPressure,pressureUnit:cfg.pressureUnit,sensorType:cfg.sensorType,referenceKind:cfg.referenceKind,correctionApplied:cfg.correctionApplied,correction:cfg.correctionApplied?(cfg.sensorType==='absolute'?1:-1)*cfg.ambientPressure:0}:effectivePressure(p,mode)}
+  try{const cfg=r.verificationConfig||{};pressureReference=(rawMode||extended)?{value:p+(cfg.correctionApplied?(cfg.sensorType==='absolute'?1:-1)*cfg.ambientPressure:0),ambientPressure:cfg.ambientPressure,pressureUnit:cfg.pressureUnit,sensorType:cfg.sensorType,referenceKind:cfg.referenceKind,correctionApplied:cfg.correctionApplied,correction:cfg.correctionApplied?(cfg.sensorType==='absolute'?1:-1)*cfg.ambientPressure:0}:effectivePressure(p,mode)}
   catch(error){return note(error.message,true)}
   if(!$('arRefPressure').value.trim()||!Number.isFinite(p)||((mode!=='pressure'||rawMode||extended)&&!Number.isFinite(t))||
    (toleranceEnabled&&((mode!=='temperature'&&(!Number.isFinite(tolerancePercent)||tolerancePercent<0))||
@@ -1792,7 +1792,7 @@ const ELMOS_ARCHIVE=(()=>{
   preview();
   if(!S.draft)throw Error(ui('Bitte den Prüfplan korrigieren.','Please correct the test plan.'));
   const calibrated=calRange(),span=calibrated.span;
-  if(S.draft.mode!=='temperature'||characterizationMode())effectivePressure(0,S.draft.mode);
+  if(S.draft.mode!=='temperature'||extendedRawMode())effectivePressure(0,S.draft.mode);
   if(S.draft.mode!=='temperature'&&(!Number.isFinite(span)||span<=0))
    throw Error(ui('Eine positive Druck-Messspanne ist für die Prozenttoleranz erforderlich.','A positive full-scale pressure span is required for the percentage tolerance.'));
   refreshDetectedCalibrationTool();
