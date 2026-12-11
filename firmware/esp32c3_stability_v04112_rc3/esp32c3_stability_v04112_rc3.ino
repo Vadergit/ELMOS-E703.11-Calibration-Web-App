@@ -19,6 +19,7 @@
 #include <ElmosI2c.h>
 #include "ble_transport.h"
 #include "recovery_lab.h"
+#include "adaptive_start_profile.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32C3)
 #error "This sketch is specifically for ESP32-C3 SuperMini. Select ESP32C3 Dev Module."
@@ -262,7 +263,7 @@ static const char *probeAddresses() {
 }
 
 // Bounded, volatile-only cold-start fallback derived from R5 recovery.
-struct AdaptiveStartProfile { unsigned baud, delayUs, gapUs, offMs; bool ramEnable; };
+
 static constexpr AdaptiveStartProfile adaptiveProfiles[] = {
   {125000,1500,50,100,false}, {125000,1500,50,100,true},
   {125000,1500,50,100,true}, {125000,1250,50,100,true},
