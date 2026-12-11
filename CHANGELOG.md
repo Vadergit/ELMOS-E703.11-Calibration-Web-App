@@ -1,3 +1,7 @@
+## v0.7.488 – 2026-12-11
+
+- Lab v1.5.1: getrennte Ergebnisübersicht für echte PLC STARTs, Dauer- und Leerlauftests; Lesetiming in Prozessfenster getrennt; adressierter Startkandidat zusätzlich mit ursprünglichem Timing. RC3 in zentralem DEV-Einstieg korrekt angegeben.
+
 ## v0.7.487 – 2026-12-11
 
 - Lab v1.5.0: RC3-Preview mit tatsächlichem PLC START, separat geprüftem Host-Status, festen Lesetiming-Vergleichen, mehreren Dauertests, Leerlaufprüfung, schnellerem META-Timeout und Live-Retry-Zählern. Neue Firmware separat gebaut; NVM-Sicherheitsgrenzen unverändert. Hardware/Pages offen.

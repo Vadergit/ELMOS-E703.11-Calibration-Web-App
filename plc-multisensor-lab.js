@@ -75,7 +75,7 @@ const ELMOSMultiSensorCore=(function makeCore(){
   function fullPlan(seed){
     const out=[];for(let rep=1;rep<=30;rep++){out.push({p:standard.slice(),rep,control:true,phase:'host-start'},{p:standard.slice(),rep,control:true,phase:'baseline'});if(rep<=5)for(const p of shuffle(sentinels,seed+rep))out.push({p:p.slice(),rep,control:false,phase:'screen'})}
     // Include the observed addressed recovery candidate before the wide fallback.
-    for(let rep=1;rep<=5;rep++)out.push({p:[125000,1500,400,100,1,1,4,0,0,1000],rep,control:false,phase:'screen'});
+    for(let rep=1;rep<=5;rep++)for(const p of [[125000,1500,400,100,1,1,4,0,0],[125000,1500,400,100,1,1,4,0,0,1000]])out.push({p,rep,control:false,phase:'screen'});
     return out;
   }
   function refinementPlan(run){
@@ -159,7 +159,7 @@ const ELMOSMultiSensorCore=(function makeCore(){
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOSMultiSensorCore;
 if(typeof document!=='undefined')(function browserMain(C){
  const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
- const version='1.5.0',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false,flashing=false,flashPreparing=false,traceTarget=null,lastPort=null;
+ const version='1.5.1',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false,flashing=false,flashPreparing=false,traceTarget=null,lastPort=null;
  let report={schema:'ELMOS-PLC-MULTISENSOR-v1',toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:'No NVM programming commands. Volatile startup/RAM writes and resets are permitted.',runs:[],connections:[],events:[]};
  const status=s=>{$('status').textContent=s};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -182,17 +182,17 @@ if(typeof document!=='undefined')(function browserMain(C){
  }
  function cell(tr,v){const td=document.createElement('td');td.textContent=String(v??'–');tr.append(td)}
  function render(){
-  let count=0,pass=0,fail=0,incomplete=0;const uids=new Set(),body=$('runs');body.replaceChildren();
-  for(const run of report.runs){const a=run.attempts||[],ok=a.filter(t=>t.outcome==='PASS').length,bad=a.filter(t=>t.outcome==='FAIL').length;count+=a.length;pass+=ok;fail+=bad;incomplete+=a.length-ok-bad;if(run.uid)uids.add(run.uid);
+  let count=0,pass=0,fail=0,incomplete=0,hostOk=0,hostBlank=0,hostFail=0,soakOk=0,soakTotal=0,idleOk=0,idleTotal=0;const uids=new Set(),body=$('runs');body.replaceChildren();
+  for(const run of report.runs){const a=run.attempts||[],ok=a.filter(t=>t.outcome==='PASS').length,bad=a.filter(t=>t.outcome==='FAIL').length;count+=a.length;pass+=ok;fail+=bad;incomplete+=a.length-ok-bad;if(run.uid)uids.add(run.uid);hostOk+=a.filter(t=>t.outcome==='HOST_PASS').length;hostBlank+=a.filter(t=>t.outcome==='HOST_BLANK').length;hostFail+=a.filter(t=>t.outcome==='HOST_FAIL').length;soakOk+=a.filter(t=>t.outcome==='LIVE_PASS').length;soakTotal+=a.filter(t=>t.phase==='soak').length;idleOk+=a.filter(t=>t.outcome==='IDLE_PASS').length;idleTotal+=a.filter(t=>t.phase==='idle').length;
    const tr=document.createElement('tr');[run.number,run.uid||'nicht erkannt',C.nextSlot(run)+'/'+run.plan.length,ok,bad,a.length-ok-bad,run.status].forEach(v=>cell(tr,v));body.append(tr);
   }
-  $('kRuns').textContent=report.runs.length;$('kUids').textContent=uids.size;$('kTotal').textContent=count;$('kPass').textContent=pass;$('kFail').textContent=fail;$('kOther').textContent=incomplete;
+  $('kRuns').textContent=report.runs.length;$('kUids').textContent=uids.size;$('kTotal').textContent=count;$('kPass').textContent=pass;$('kFail').textContent=fail;$('kOther').textContent=incomplete;$('specialSummary').textContent='PLC START: '+hostOk+' OK · '+hostBlank+' blank erkannt · '+hostFail+' Fehler | Dauer: '+soakOk+'/'+soakTotal+' | Leerlauf: '+idleOk+'/'+idleTotal;
   const run=active||report.runs.at(-1);if(!run){$('results').replaceChildren();$('window').replaceChildren();$('best').replaceChildren();$('progress').max=1;$('progress').value=0;$('progressText').textContent='0 / 0';return}
   $('progress').max=Math.max(1,run.plan.length);$('progress').value=C.nextSlot(run);$('progressText').textContent=C.nextSlot(run)+' / '+run.plan.length+' Profile · '+run.attempts.length+' protokollierte Versuche';
-  const rows=$('results');rows.replaceChildren();for(const a of run.attempts.slice(-100).reverse()){const tr=document.createElement('tr');tr.dataset.result=a.outcome;[a.index,a.control?'Referenz':C.key(a.profile),a.outcome,a.head?.uid||'–',a.head?a.head.fields.FIRST+'/'+a.head.fields.LATE:'–',a.head?.live,a.head?.powerCount,(a.diagnosis||C.diagnose(a))+(a.error?' · '+a.error:''),Math.round(a.durationMs||0)].forEach(v=>cell(tr,v));rows.append(tr)}
-  const groups=new Map();for(const a of run.attempts){if(a.control||a.profile[8]!==0||a.profile[4]!==0||a.profile[3]!==100||a.profile[6]!==4)continue;const k=a.profile.slice(0,3).join('/')+' · RAM '+a.profile[5];const g=groups.get(k)||{p:a.profile,n:0,ok:0,bad:0,other:0};g.n++;if(a.outcome==='PASS')g.ok++;else if(a.outcome==='FAIL')g.bad++;else g.other++;groups.set(k,g)}
+  const rows=$('results');rows.replaceChildren();for(const a of run.attempts.slice(-100).reverse()){const tr=document.createElement('tr');tr.dataset.result=a.outcome;[a.index,a.phase==='host-start'?'PLC START':a.control?'Referenz':a.phase==='soak'||a.phase==='idle'?a.phase+' · '+C.key(a.profile):C.key(a.profile),a.outcome,a.head?.uid||a.host?.uid||'–',a.head?a.head.fields.FIRST+'/'+a.head.fields.LATE:'–',a.head?.live,a.head?.powerCount,(a.diagnosis||C.diagnose(a))+(a.error?' · '+a.error:''),Math.round(a.durationMs||0)].forEach(v=>cell(tr,v));rows.append(tr)}
+  const groups=new Map();for(const a of run.attempts){if(a.control||a.phase==='soak'||a.phase==='idle'||a.profile[8]!==0||a.profile[4]!==0||a.profile[3]!==100||a.profile[6]!==4)continue;const k=a.profile.slice(0,3).join('/')+' · RAM '+a.profile[5]+' · Read '+(a.profile[9]??'default');const g=groups.get(k)||{p:a.profile,n:0,ok:0,bad:0,other:0};g.n++;if(a.outcome==='PASS')g.ok++;else if(a.outcome==='FAIL')g.bad++;else g.other++;groups.set(k,g)}
   const best=$('best');best.replaceChildren();for(const g of C.rankProfiles(report.runs.filter(r=>r.toolVersion===run.toolVersion&&r.device?.firmware===run.device?.firmware)).slice(0,12)){const tr=document.createElement('tr');[C.key(g.p),g.ok,g.bad,g.runs,g.allPassRuns,g.uids.length,g.failedUids.length,g.testedUids+'/'+g.knownUids].forEach(v=>cell(tr,v));best.append(tr)}
-  const win=$('window');win.replaceChildren();for(const g of [...groups.values()].sort((a,b)=>a.p[5]-b.p[5]||a.p[0]-b.p[0]||a.p[1]-b.p[1]||a.p[2]-b.p[2])){const tr=document.createElement('tr');tr.dataset.result=g.other?'INCOMPLETE':g.ok===g.n?'PASS':g.bad===g.n?'FAIL':'MIXED';[g.p[0],g.p[1],g.p[2],g.p[5],g.ok,g.bad,g.other,g.n].forEach(v=>cell(tr,v));win.append(tr)}
+  const win=$('window');win.replaceChildren();for(const g of [...groups.values()].sort((a,b)=>a.p[5]-b.p[5]||a.p[0]-b.p[0]||a.p[1]-b.p[1]||a.p[2]-b.p[2])){const tr=document.createElement('tr');tr.dataset.result=g.other?'INCOMPLETE':g.ok===g.n?'PASS':g.bad===g.n?'FAIL':'MIXED';[g.p[0],g.p[1],g.p[2],g.p[9]??'Standard',g.p[5],g.ok,g.bad,g.other,g.n].forEach(v=>cell(tr,v));win.append(tr)}
  }
  function openDb(){return new Promise((resolve,reject)=>{const r=indexedDB.open('ELMOS-PLC-MULTISENSOR-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
  function dbGet(key){return new Promise((resolve,reject)=>{const r=db.transaction('records').objectStore('records').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
