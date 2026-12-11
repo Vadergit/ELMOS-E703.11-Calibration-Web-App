@@ -11,7 +11,7 @@ Die produktive Web-App bleibt stabil. Neue Ideen, Designänderungen und experime
 
 ## Neue Features – verbindlicher zentraler Testeinstieg
 
-**[Main öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/)** → Home / Aufgabenauswahl → ganz unten **Neue Features · DEV / Beta**. Dieselben direkten Links sind in der klassischen Navigation ganz unten sowie unter Einstellungen → Neue Features erreichbar.
+**[Main öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/)** → **Einstellungen → Neue Features · DEV / Beta**. Die zentrale Testliste erscheint ausschliesslich in den Einstellungen, nicht auf Home oder in der klassischen Navigation. Reguläre Verbindungstools bleiben in Verbindung & Diagnose.
 
 - Jede neue eigenständige Testseite, DEV-Variante oder noch nicht freigegebene Funktion muss im selben Änderungspaket in der zentralen Liste `#newFeaturesLinks` in `index.html` des Main-Zugangs eingetragen werden. Keine nur im Chat genannten, versteckten oder schwer auffindbaren Test-URLs.
 - Eintrag: eindeutiger Name, kurzer Zweck, tatsächlicher Versions-/Teststatus, bei Bedarf Firmware und Sicherheitsvoraussetzungen. Nur existierende bzw. zusammen mit dem Eintrag veröffentlichte Zielpfade verlinken. Der öffentliche Main-Einstieg bleibt konstant; stabile Zielpfade bei Updates bevorzugen.

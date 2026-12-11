@@ -1,3 +1,8 @@
+## v0.7.479 – 2026-12-11
+
+- Zentrale DEV-/Beta-Testliste ausschliesslich unter Einstellungen → Neue Features · DEV / Beta. Duplikate auf Home und in der klassischen Navigation entfernt; bestehende Diagnosewerkzeuge und Testlinks bleiben erhalten.
+- Entwicklungsvorgaben angepasst; Cache-Revision der geführten Navigation aktualisiert. Keine Änderungen an Kommunikation, Firmware oder NVM-Schutz. Browser-/Pages-Prüfung ausstehend.
+
 ## v0.7.476 – 2026-12-11
 
 - Zentrale Navigation «Neue Features · DEV / Beta» am Ende der geführten Aufgabenauswahl, in der klassischen Navigation und in den Einstellungen. Direkte Links aus einer gemeinsamen Liste; bestehender DEV-Link bleibt erhalten.
