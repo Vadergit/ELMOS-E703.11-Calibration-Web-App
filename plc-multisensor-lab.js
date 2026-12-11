@@ -68,9 +68,42 @@ const ELMOSMultiSensorCore=(function makeCore(){
     const out=[{p:standard.slice(),rep:1,control:true}];base.forEach((p,i)=>{out.push({p:p.slice(),rep:1,control:false});if((i+1)%12===0)out.push({p:standard.slice(),rep:1,control:true})});out.push({p:standard.slice(),rep:1,control:true});return out;
   }
   const candidate=[100000,750,50,100,0,1,0,0,3];
+  const favorite=[100000,750,50,100,0,1,0,0,1];
+  const sentinels=[favorite,candidate,[100000,750,50,500,0,1,0,0,3],[100000,1000,400,100,0,1,4,0,0],[100000,350,250,100,0,1,4,0,0],[125000,1500,50,100,0,1,0,0,4],[125000,1500,50,100,0,1,4,0,0],[187500,1500,50,100,0,1,4,0,0],[100000,750,50,100,0,0,0,0,1],[125000,1500,50,100,0,0,4,0,0]];
+  function shuffle(items,seed){let s=seed>>>0;const out=items.slice();for(let i=out.length-1;i>0;i--){s=(Math.imul(1664525,s)+1013904223)>>>0;const j=Math.floor(s/4294967296*(i+1));[out[i],out[j]]=[out[j],out[i]]}return out}
   function fullPlan(seed){
-    const early=[candidate,[100000,500,50,100,0,1,0,0,3],[100000,1000,50,100,0,1,0,0,3],[100000,750,50,500,0,1,0,0,3],[125000,750,50,100,0,1,0,0,3]];
-    return [ ...early.flatMap(p=>[1,2,3].map(rep=>({p:p.slice(),rep,control:false,phase:'candidate'}))), ...automaticPlan(seed).map(x=>({...x,phase:'matrix'})) ];
+    const out=[];for(let rep=1;rep<=5;rep++){out.push({p:standard.slice(),rep,control:true,phase:'baseline'});for(const p of shuffle(sentinels,seed+rep))out.push({p:p.slice(),rep,control:false,phase:'screen'})}return out;
+  }
+  function refinementPlan(run){
+    const seen=new Set(run.attempts.map(x=>key(x.profile))),base=[];
+    const ranked=rankProfiles([run]).slice(0,3).map(g=>g.p);
+    if(!ranked.length)return automaticPlan(run.seed).filter(x=>!x.control&&!seen.has(key(x.p))).map(x=>({...x,phase:'fallback-wide'}));
+    const add=p=>{if(valid(p)&&!seen.has(key(p))){seen.add(key(p));base.push(p)}};
+    for(const p of [favorite,...ranked]){for(const d of [-250,-150,-100,100,150,250]){let q=p.slice();q[1]+=d;add(q)}for(const gap of [25,50,75,100,150,250,400]){let q=p.slice();q[2]=gap;add(q)}for(const off of [100,250,500,1000]){let q=p.slice();q[3]=off;add(q)}}
+    for(const t of [500,650,750,850,1000])for(const g of [25,50,75,100,150]){const q=favorite.slice();q[1]=t;q[2]=g;add(q)}
+    return shuffle(base,run.seed).map(p=>({p,rep:1,control:false,phase:'refinement'}));
+  }
+  function diagnose(a){
+    if(['USB_ERROR','INCOMPLETE_TRANSPORT'].includes(a.outcome))return 'TRANSPORT_ERROR';
+    const h=a.head;if(!h)return 'NO_EVIDENCE';
+    if(['UID_CHANGED','NO_POWER_EVENT','UNEXPECTED_POWER_COUNT','INCONSISTENT_PASS'].includes(a.outcome))return a.outcome;
+    const rows=(a.meta?.reads||[]).filter(l=>l.endsWith(' CRC_OK')).map(l=>l.split(/\s+/));
+    const afe=rows.filter(r=>r[6]==='1C'),adc=rows.filter(r=>r[6]==='2A');
+    if(h.uid&&h.live===5&&afe.length===5&&adc.length===5&&afe.every(r=>r[7]==='0000')&&adc.every(r=>r[7]==='0000'))return 'BLANK_EVIDENCE';
+    if(h.fields.OVERFLOW!=='0'||h.fields.FRAME_OVERFLOW!=='0')return 'DIAG_OVERFLOW';
+    if(a.outcome==='PASS')return 'VERIFIED';
+    if(h.fields.FIRST==='0'&&h.uid&&h.live===5)return 'EARLY_READ_FAIL';
+    if(h.fields.FIRST==='1'&&h.fields.LATE==='0')return 'CONNECTION_LOST';
+    if(h.uid&&h.live<5)return 'LIVE_UNSTABLE';
+    if(!rows.length)return 'NO_CONNECTION';
+    return 'PARTIAL';
+  }
+  function crc32(s){let c=0xffffffff;for(let i=0;i<s.length;i++){c^=s.charCodeAt(i);for(let b=0;b<8;b++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0}
+  function parsePage(raw,id,offset,total){
+    const h=/# LAB META PAGE (\d+) (\d+) (\d+) (\d+)/.exec(raw),crc=/# LAB META CRC ([A-F0-9]{8})/.exec(raw);
+    const rows=raw.split(/\r?\n/).filter(x=>/^# [FWR] /.test(x));const end=Math.min(offset+4,total);
+    if(!h||!crc||!raw.includes('# LAB META PAGE END')||+h[1]!==id||+h[2]!==offset||+h[3]!==end||+h[4]!==total||rows.length!==end-offset||crc32(rows.join('\n')+(rows.length?'\n':''))!==parseInt(crc[1],16))throw Error('META-Seite ungültig (ID/Offset/CRC)');
+    return rows;
   }
   function rankProfiles(runs){
     const all=new Map();
@@ -87,21 +120,21 @@ const ELMOSMultiSensorCore=(function makeCore(){
   }
   function confirmationPlan(run,allRuns){
     const local=rankProfiles([run]),global=rankProfiles(allRuns);
-    const selected=new Map([[key(candidate),candidate]]);
-    for(const g of [...global.slice(0,4),...local.slice(0,5)])if(selected.size<7)selected.set(key(g.p),g.p);
-    const out=[];for(let rep=1;rep<=5;rep++)for(const p of selected.values())out.push({p:p.slice(),rep,control:false,phase:'confirmation'});return out;
+    const selected=new Map([[key(favorite),favorite],[key(candidate),candidate]]);
+    for(const g of [...global.slice(0,4),...local.slice(0,5)])if(selected.size<4)selected.set(key(g.p),g.p);
+    const out=[];for(let rep=1;rep<=20;rep++)for(const p of selected.values())out.push({p:p.slice(),rep,control:false,phase:'confirmation'});return out;
   }
   function nextSlot(run){
     if(Number.isInteger(run.nextPlanIndex))return Math.max(0,Math.min(run.plan.length,run.nextPlanIndex));
     const last=run.attempts?.at(-1);return Math.min(run.plan.length,Math.max(0,(run.attempts?.length||0)-(last?.outcome==='USB_ERROR'?1:0)));
   }
   function retryable(outcome){return ['USB_ERROR','INCOMPLETE_TRANSPORT'].includes(outcome)}
-  return {fields,standard,reference,profiles,plan,automaticPlan,fullPlan,rankProfiles,confirmationPlan,candidate,nextSlot,retryable,valid,parseRun,parseMeta,classify,parseBlock,command,key};
+  return {fields,standard,reference,profiles,plan,automaticPlan,fullPlan,refinementPlan,diagnose,crc32,parsePage,favorite,rankProfiles,confirmationPlan,candidate,nextSlot,retryable,valid,parseRun,parseMeta,classify,parseBlock,command,key};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOSMultiSensorCore;
 if(typeof document!=='undefined')(function browserMain(C){
  const $=id=>document.getElementById(id), now=()=>new Date().toISOString();
- const version='1.2.1',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false,flashing=false,flashPreparing=false,traceTarget=null,lastPort=null;
+ const version='1.3.0',storageKey='active',enc=new TextEncoder();let dec=new TextDecoder(),port=null,reader=null,writer=null,pending=null,buffer='',busy=false,connecting=false,stop=false,broken=false,finished=false,device=null,db=null,active=null,saveError=false,restoring=true,finishRequested=false,flashing=false,flashPreparing=false,traceTarget=null,lastPort=null;
  let report={schema:'ELMOS-PLC-MULTISENSOR-v1',toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:'No NVM programming commands. Volatile startup/RAM writes and resets are permitted.',runs:[],connections:[],events:[]};
  const status=s=>{$('status').textContent=s};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -120,7 +153,7 @@ if(typeof document!=='undefined')(function browserMain(C){
   $('skip').hidden=!p||busy||finished||flashing;$('skip').disabled=locked;
   $('flashPrepare').disabled=locked||!!p;$('flashDone').disabled=!flashing||flashPreparing;$('flashPanel').hidden=!flashing;
   $('prompt').textContent=finished?'Serie abgeschlossen – JSON erneut laden oder neue Serie starten.':busy?'Sensor angeschlossen lassen – Test läuft.':p?'Test pausiert – gleichen Sensor angeschlossen lassen.':report.runs.length?'Nächsten Sensor oder Print anschliessen.':'Sensor anschliessen und Test starten.';
-  $('preview').textContent=C.fullPlan(1).length+' Basisversuche + automatische Bestätigungsversuche · USB-Recovery aktiv';
+  $('preview').textContent=C.fullPlan(1).length+' Vergleichsstarts · adaptive Suche · bis zu 80 Bestätigungen · USB-Recovery aktiv';
  }
  function cell(tr,v){const td=document.createElement('td');td.textContent=String(v??'–');tr.append(td)}
  function render(){
@@ -131,9 +164,9 @@ if(typeof document!=='undefined')(function browserMain(C){
   $('kRuns').textContent=report.runs.length;$('kUids').textContent=uids.size;$('kTotal').textContent=count;$('kPass').textContent=pass;$('kFail').textContent=fail;$('kOther').textContent=incomplete;
   const run=active||report.runs.at(-1);if(!run){$('results').replaceChildren();$('window').replaceChildren();$('best').replaceChildren();$('progress').max=1;$('progress').value=0;$('progressText').textContent='0 / 0';return}
   $('progress').max=Math.max(1,run.plan.length);$('progress').value=C.nextSlot(run);$('progressText').textContent=C.nextSlot(run)+' / '+run.plan.length+' Profile · '+run.attempts.length+' protokollierte Versuche';
-  const rows=$('results');rows.replaceChildren();for(const a of run.attempts.slice(-100).reverse()){const tr=document.createElement('tr');tr.dataset.result=a.outcome;[a.index,a.control?'Referenz':C.key(a.profile),a.outcome,a.head?.uid||'–',a.head?a.head.fields.FIRST+'/'+a.head.fields.LATE:'–',a.head?.live,a.head?.powerCount,a.error||'',Math.round(a.durationMs||0)].forEach(v=>cell(tr,v));rows.append(tr)}
+  const rows=$('results');rows.replaceChildren();for(const a of run.attempts.slice(-100).reverse()){const tr=document.createElement('tr');tr.dataset.result=a.outcome;[a.index,a.control?'Referenz':C.key(a.profile),a.outcome,a.head?.uid||'–',a.head?a.head.fields.FIRST+'/'+a.head.fields.LATE:'–',a.head?.live,a.head?.powerCount,(a.diagnosis||C.diagnose(a))+(a.error?' · '+a.error:''),Math.round(a.durationMs||0)].forEach(v=>cell(tr,v));rows.append(tr)}
   const groups=new Map();for(const a of run.attempts){if(a.control||a.profile[8]!==0||a.profile[4]!==0||a.profile[3]!==100||a.profile[6]!==4)continue;const k=a.profile.slice(0,3).join('/')+' · RAM '+a.profile[5];const g=groups.get(k)||{p:a.profile,n:0,ok:0,bad:0,other:0};g.n++;if(a.outcome==='PASS')g.ok++;else if(a.outcome==='FAIL')g.bad++;else g.other++;groups.set(k,g)}
-  const best=$('best');best.replaceChildren();for(const g of C.rankProfiles(report.runs).slice(0,12)){const tr=document.createElement('tr');[C.key(g.p),g.ok,g.bad,g.runs,g.allPassRuns,g.uids.length,g.failedUids.length,g.testedUids+'/'+g.knownUids].forEach(v=>cell(tr,v));best.append(tr)}
+  const best=$('best');best.replaceChildren();for(const g of C.rankProfiles(report.runs.filter(r=>r.toolVersion===run.toolVersion&&r.device?.firmware===run.device?.firmware)).slice(0,12)){const tr=document.createElement('tr');[C.key(g.p),g.ok,g.bad,g.runs,g.allPassRuns,g.uids.length,g.failedUids.length,g.testedUids+'/'+g.knownUids].forEach(v=>cell(tr,v));best.append(tr)}
   const win=$('window');win.replaceChildren();for(const g of [...groups.values()].sort((a,b)=>a.p[5]-b.p[5]||a.p[0]-b.p[0]||a.p[1]-b.p[1]||a.p[2]-b.p[2])){const tr=document.createElement('tr');tr.dataset.result=g.other?'INCOMPLETE':g.ok===g.n?'PASS':g.bad===g.n?'FAIL':'MIXED';[g.p[0],g.p[1],g.p[2],g.p[5],g.ok,g.bad,g.other,g.n].forEach(v=>cell(tr,v));win.append(tr)}
  }
  function openDb(){return new Promise((resolve,reject)=>{const r=indexedDB.open('ELMOS-PLC-MULTISENSOR-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
@@ -182,10 +215,16 @@ if(typeof document!=='undefined')(function browserMain(C){
    // Ignore stale complete replies only during handshake; never accept them as LAB replies.
    await checked('BRIDGE_PING','# PONG ESP32-C3',15000,true);
    const fw=await checked('.VERSION','# ESP32-C3 SuperMini ELMOS PLC/I2C bridge',15000,true),caps=await checked('BRIDGE_INFO','PLC_LAB_V3',15000,true);
-   if(!caps.includes('POWER_GPIO_10'))throw Error('Firmware ohne GPIO10-Power-Capability');if(!/\bv0\.41\.11\b/.test(fw))throw Error('Für dieses Labor ist v0.41.11 erforderlich. Gefunden: '+fw.trim());
+   if(!caps.includes('POWER_GPIO_10'))throw Error('Firmware ohne GPIO10-Power-Capability');if(!/\bv0\.41\.(11|12)\b/.test(fw))throw Error('Für dieses Labor ist v0.41.11 oder v0.41.12 RC1 erforderlich. Gefunden: '+fw.trim());
    const disarm=await checked('NVM DISARM','# NVM DISARMED'),io=await checked('PLC IO GPIO4','# PLC IO GPIO4');
    device={at:now(),firmware:fw,capabilities:caps,usb:syncInfo(),disarm,io};report.connections.push(device);$('connection').textContent=fw.trim();
    await checked('BRIDGE_STATS','# BRIDGE_STATS');await persist([[storageKey,header()]]);
+ }
+ async function readMeta(head,send){
+   if(!device?.capabilities?.includes('PLC_LAB_META_CRC_V1'))return C.parseMeta(await send('PLC LAB META '+head.id,25000),head);
+   const total=head.frames*2+head.reads,rows=[];
+   for(let offset=0;offset<total;offset+=4){let block,last;for(let retry=0;retry<3;retry++){try{block=C.parsePage(await send('PLC LAB PAGE '+head.id+' '+offset,10000),head.id,offset,total);break}catch(e){last=e;log('metaPageError',{id:head.id,offset,retry,error:e.message});if(broken)throw e}}if(!block)throw last;rows.push(...block)}
+   return C.parseMeta(rows.join('\n')+'\n# LAB META END\n',head);
  }
  async function verifyIdentity(run,allowUnknown=false){
    if(!run.uid){log('identityUnverified',{reason:'no previous UID',operatorConfirmed:allowUnknown});return allowUnknown}
@@ -194,7 +233,7 @@ if(typeof document!=='undefined')(function browserMain(C){
    for(const p of choices){
     if(stop)return false;
     const h=C.parseRun(await exchange(C.command(p),p[8]===5?60000:25000),p);
-    const m=C.parseMeta(await exchange('PLC LAB META '+h.id,25000),h);
+    const m=await readMeta(h,exchange);
     const outcome=C.classify(h,m,run.uid,p,true);log('identityProbe',{expected:run.uid,actual:h.uid,profile:p,outcome});
     if(h.uid&&h.uid!==run.uid){run.identityConflict=true;throw Error('Sensor-UID geändert: '+h.uid+' statt '+run.uid)}
     if(outcome==='PASS')return true;
@@ -220,7 +259,7 @@ if(typeof document!=='undefined')(function browserMain(C){
    a.head=C.parseRun(await cmd(C.command(p),p[8]===5?60000:25000),p);
    const previous=run.uid;
    if(a.head.uid&&previous&&a.head.uid!==previous){a.outcome='UID_CHANGED';a.error='Sensor-UID geändert: '+previous+' → '+a.head.uid;run.identityConflict=true;return}
-   a.meta=C.parseMeta(await cmd('PLC LAB META '+a.head.id),a.head);
+   a.meta=await readMeta(a.head,cmd);
    if(a.head.uid&&!run.uid)run.uid=a.head.uid;
    const capture=run.trace==='all'||(run.trace==='fail'&&(!a.head.firmwarePass||a.head.fields.OVERFLOW!=='0'||a.head.fields.FRAME_OVERFLOW!=='0'));let complete=true;
    if(capture&&p[7]){if(a.head.edges===0)complete=false;for(let offset=0;offset<a.head.edges;){let part=null;for(let retry=0;retry<3&&!part;retry++){try{part=C.parseBlock(await cmd('PLC LAB DUMP '+a.head.id+' '+offset),a.head.id,offset,a.head.edges)}catch(e){a.traceBlocks.push({offset,retry,error:e.message});if(broken)throw e}}if(!part){complete=false;break}a.trace.push(...part);offset+=part.length}}
@@ -229,7 +268,7 @@ if(typeof document!=='undefined')(function browserMain(C){
    if(item.control&&!critical(a)){try{a.bridgeStats=await cmd('BRIDGE_STATS',10000)}catch(e){a.statsError=e.message}}
    if(critical(a)){a.error='Sicherheits-/Konsistenzprüfung: '+a.outcome;if(a.outcome==='UID_CHANGED')run.identityConflict=true;}
   }catch(e){a.error=String(e.message||e);a.outcome=broken?'USB_ERROR':'INCOMPLETE_TRANSPORT'}
-  finally{traceTarget=null;a.durationMs=performance.now()-start;a.endedAt=now();await saveRun(run,a);render()}return a;
+  finally{a.diagnosis=C.diagnose(a);traceTarget=null;a.durationMs=performance.now()-start;a.endedAt=now();await saveRun(run,a);render()}return a;
  }
  $('start').onclick=async()=>{
   if(restoring||busy||connecting||finished||flashing)return;
@@ -244,14 +283,15 @@ if(typeof document!=='undefined')(function browserMain(C){
   }catch(e){log('connectionError',{error:String(e.message||e)});await close();$('connection').textContent='Nicht verbunden';status('Verbindung nicht möglich: '+String(e.message||e)+'. Daten bleiben erhalten.');connecting=false;await persist([[storageKey,header()]]);controls();return}
   connecting=false;
   if(!run){const seed=crypto.getRandomValues(new Uint32Array(1))[0],plan=C.fullPlan(seed),number=report.runs.length+1;
-   run={number,toolVersion:version,startedAt:now(),fixture:'Sensor '+number,print:null,condition:null,pressurePercentFS:null,temperatureC:null,externalVddV:null,notes:null,mode:'automatic-recovery-v2',repeats:1,ramExtra:true,trace:'none',seed,plan,device,physicalPowerConfirmedByOperator:null,startConsent:'Start action acknowledges displayed test setup and RAM reset conditions; actual supply not measured',uid:null,status:'running',attempts:[],nextPlanIndex:0,confirmationAdded:false,recovery:[]};report.runs.push(run);
+   run={number,toolVersion:version,startedAt:now(),fixture:'Sensor '+number,print:null,condition:null,pressurePercentFS:null,temperatureC:null,externalVddV:null,notes:null,mode:'adaptive-v3',repeats:1,ramExtra:true,trace:'none',seed,plan,device,physicalPowerConfirmedByOperator:null,startConsent:'Start action acknowledges displayed test setup and RAM reset conditions; actual supply not measured',uid:null,status:'running',attempts:[],nextPlanIndex:0,confirmationAdded:false,refinementAdded:false,recovery:[]};report.runs.push(run);
   }
   run.status='running';run.nextPlanIndex=C.nextSlot(run);active=run;busy=true;controls();render();await saveRun(run);
   let pauseReason=null;
   try{
    while(!stop){
     if(run.nextPlanIndex>=run.plan.length){
-     if(!run.confirmationAdded){run.plan.push(...C.confirmationPlan(run,report.runs));run.confirmationAdded=true;await saveRun(run);render();continue}break;
+     if(run.mode==='adaptive-v3'&&!run.refinementAdded){run.plan.push(...C.refinementPlan(run));run.refinementAdded=true;await saveRun(run);render();continue}
+     if(!run.confirmationAdded){run.plan.push(...C.confirmationPlan(run,report.runs.filter(r=>r.device?.firmware===run.device?.firmware&&r.toolVersion===run.toolVersion)));run.confirmationAdded=true;await saveRun(run);render();continue}break;
     }
     if(broken){if(!await recover(run)){pauseReason='USB-Recovery oder UID-Verifikation nicht erfolgreich';break}}
     if(stop)break;
@@ -278,26 +318,26 @@ if(typeof document!=='undefined')(function browserMain(C){
  };
  $('stop').onclick=()=>{stop=true;controls();status('Stopp nach dem laufenden Firmwareversuch und dessen Datentransfer.')};
  $('skip').onclick=async()=>{const r=paused();if(!r||busy||connecting||!confirm('Diesen Sensorlauf bewusst unvollständig abschliessen? Alle Daten bleiben im JSON.'))return;r.status='übersprungen (unvollständig)';await saveRun(r);render();controls();status('Sensorlauf gespeichert. Nächsten Sensor anschliessen.')};
- function download(){const payload={...report,exportedAt:now(),seriesFinished:finished,physicalPowerVerifiedByFirmware:false,processWindow:C.rankProfiles(report.runs),summary:{runs:report.runs.length,attempts:report.runs.reduce((n,r)=>n+r.attempts.length,0)}};const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));a.href=url;a.download='ELMOS_PLC_Multisensor_'+report.sessionId+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ function download(){const payload={...report,exportedAt:now(),seriesFinished:finished,physicalPowerVerifiedByFirmware:false,processWindowByFirmware:Object.fromEntries([...new Set(report.runs.map(r=>r.device?.firmware||'unknown'))].map(f=>[f,C.rankProfiles(report.runs.filter(r=>(r.device?.firmware||'unknown')===f))])),summary:{runs:report.runs.length,attempts:report.runs.reduce((n,r)=>n+r.attempts.length,0)}};const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));a.href=url;a.download='ELMOS_PLC_Multisensor_'+report.sessionId+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  $('download').onclick=async()=>{if(busy||connecting||restoring||flashing)return;finished=true;report.finishedAt=now();try{download()}catch(e){finished=false;delete report.finishedAt;status('JSON-Export fehlgeschlagen: '+e.message);controls();return}controls();await persist([[storageKey,header()]]);status('Serie abgeschlossen. JSON-Download ausgelöst.');};
  $('new').onclick=async()=>{if(busy||connecting||restoring||flashing||!finished)return;const old=report;report={schema:old.schema,toolVersion:version,createdAt:now(),sessionId:crypto.randomUUID(),profileFields:C.fields,powerMeasurement:'GPIO10 command evidence only; no measured VDD',nvmPolicy:old.nvmPolicy,runs:[],connections:device?[device]:[],events:[]};finished=false;active=null;await persist([[storageKey,header()]]);render();controls();status('Neue Serie bereit.')};
  // The firmware updater is intentionally manual and mutually exclusive with test USB ownership.
  $('flashPrepare').onclick=async()=>{
   if(busy||connecting||restoring||flashing||paused())return;
-  if(!confirm('Sensor abstecken und Kalibrierassistent vom USB trennen. ESP32-Flash nur für Testhardware. Firmware v0.41.11 erneut installieren?'))return;
+  if(!confirm('Sensor abstecken und Kalibrierassistent vom USB trennen. ESP32-Flash nur für Testhardware. Firmware v0.41.12 RC1 installieren, sofern das geprüfte Paket verfügbar ist?'))return;
   flashing=true;flashPreparing=true;controls();await close();$('connection').textContent='USB für Firmware-Installer freigegeben';const el=$('flashStatus'),installer=$('installer');
   try{
    el.textContent='Firmware-Paket und SHA-256 prüfen …';
    if(!isSecureContext||!navigator.serial)throw Error('Chrome oder Edge über HTTPS erforderlich');
-   const dir='./firmware/releases/esp32-c3/v0.41.11-electric-diag-dev/',names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin','manifest.json'],offsets=[0,32768,57344,65536];
+   const dir='./firmware/releases/esp32-c3/v0.41.12-stability-rc1/',names=['bootloader.bin','partitions.bin','boot_app0.bin','application.bin','manifest.json'],offsets=[0,32768,57344,65536];
    const files=await Promise.all(names.map(async n=>{const r=await fetch(dir+n,{cache:'no-store'});if(!r.ok)throw Error(n+': HTTP '+r.status);return r.arrayBuffer()}));
    const m=JSON.parse(new TextDecoder().decode(files[4]));
-   if(m.version!=='0.41.11'||m.native_plc_protocol!=='plcn-lab-v1'||m.electric_diag_protocol!=='gpio-tx-rx-v1'||m.builds?.[0]?.chipFamily!=='ESP32-C3'||m.builds[0].parts?.length!==4||!m.builds[0].parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))throw Error('Manifest ungültig');
+   if(m.version!=='0.41.12'||m.native_plc_protocol!=='plcn-lab-v1'||m.electric_diag_protocol!=='gpio-tx-rx-v1'||m.meta_protocol!=='crc32-pages-v1'||m.builds?.[0]?.chipFamily!=='ESP32-C3'||m.builds[0].parts?.length!==4||!m.builds[0].parts.every((p,i)=>p.path===names[i]&&p.offset===offsets[i]))throw Error('Manifest ungültig');
    const r=await fetch(dir+'SHA256SUMS.txt',{cache:'no-store'});if(!r.ok)throw Error('Prüfsummen fehlen');
    const sums=Object.fromEntries((await r.text()).trim().split(/\r?\n/).map(l=>{const [hash,name]=l.trim().split(/\s+/);return [name,hash]}));
    for(let i=0;i<names.length;i++){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',files[i])),x=>x.toString(16).padStart(2,'0')).join('');if(!files[i].byteLength||hash!==sums[names[i]])throw Error(names[i]+': SHA-256 ungültig')}
    await import('https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module');if(!customElements.get('esp-web-install-button'))throw Error('Web-Installer nicht geladen');
-   installer.hidden=false;installer.querySelector('button').disabled=false;el.textContent='Paket geprüft. Jetzt Installation manuell starten.';log('firmwarePackageVerified',{version:'0.41.11',sums});
+   installer.hidden=false;installer.querySelector('button').disabled=false;el.textContent='Paket geprüft. Jetzt Installation manuell starten.';log('firmwarePackageVerified',{version:'0.41.12',sums});
   }catch(e){el.textContent='Nicht installierbar: '+e.message;log('firmwareInstallerError',{error:e.message})}
   flashPreparing=false;controls();await persist([[storageKey,header()]]);
  };

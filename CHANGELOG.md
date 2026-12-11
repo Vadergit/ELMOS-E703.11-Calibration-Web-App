@@ -1,3 +1,7 @@
+## v0.7.484 – 2026-12-11
+
+- Lab v1.3.0: adaptive Prozessfenstersuche, feste Vergleichsprofile, 20 Wiederholungen pro Kandidat, getrennte Diagnoseklassen und Firmwarevergleich. RC1-Installer nur mit verifiziertem Paket. Firmware-Build, Hardware und Pages offen.
+
 ## v0.7.483 – 2026-12-11
 
 - Multi-Sensor PLC Lab v1.2.1: eindeutiger Handshake-Marker, zusätzliche USB-TX-/RX- und Browser-Diagnose, UID-Abdeckung im Prozessfenster und Installationssperre während Paketprüfung. Simulierter USB-META-Timeout mit Wiederanlauf erfolgreich, Hardware-/Pages-Test offen.
