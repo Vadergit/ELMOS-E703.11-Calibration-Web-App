@@ -1091,6 +1091,9 @@ const ELMOS_EXPERT=(()=>{
      if(changes.some(c=>![16,22,57,58,59,60,63,...(values.timedOneWire?[17,18]:[])].includes(c.index)))throw Error('Nicht erlaubtes Ausgangsregister im Änderungsplan');
      const plan={uid:st.uid.hex,outputOnly:true,limit,before:before.slice(),after,changes};
      st.outputOnlyPlan=plan;st.restorePlan=null;st.calImage=plan;
+     // A newly staged output change is not the previous completed write.
+     // Keep the verified original NVM and all hardware/write safety gates intact.
+     st.nvmDone=false;st.postBootProof=null;st.programmedSnapshot=null;
      st.expertOutputPlan=values;
      $('nvmDiff').textContent=changes.map(({index,address,from,to})=>{
       const prefix=values.timedOneWire&&index===17?'One-Wire dauerhaft → nur beim Sensorstart · ':
