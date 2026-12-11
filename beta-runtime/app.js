@@ -248,7 +248,7 @@ if(typeof document!=='undefined') (function UI(){
   return (!st.port||st.programmerConfirmed)&&uiReady&&autoReconnectEnabled&&!autoReconnectSuppressed&&!demoEnabled&&transportReady;
  }
  function autoReconnectBlocked(){
-  return !!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
+  return !!window.ELMOS_AUTO_RUN?.isBusy?.()||!!window.ELMOS_BETA?.otherBusy?.('sensor')||!!window.ELMOS_ONEWIRE_LAB_ACTIVE||st.closing||st.reinitRunning||st.startupRunning||st.magicRunning||
    st.powerCycleRunning||st.diagRunning||st.writing||st.nvmWorking||
    st.nvmAttempting||st.calTask||st.afeWriteActive||st.ramMeasurementStarting||
    st.bridgeReadBusy||usbConnectBusy||window.ELMOS_TEST_LOGGER?.isBusy();
@@ -3104,6 +3104,17 @@ if(typeof document!=='undefined') (function UI(){
   offset:(w>>>2)&31,pga2:(w>>>7)&15,reservedHigh:(w>>>12)&15
  });
  async function readReg(addr,timeoutMs=2500){
+  const port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  try{return await readRegOnce(addr,timeoutMs)}catch(e){
+   // Retry only an identical, side-effect-free register read. Never repeat a write.
+   if(!autoRunLease||st.iface!=='plc'||![4,6,8,10,12,16,0x1C,0x38,0x50,0x52].includes(addr)||!/antwortet nicht auf/.test(e.message)||st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip||!st.readerAlive||st.closing||st.sensorLost)throw e;
+   logging('Autoabgleich: einmaliger Lese-Retry 0x'+h(addr)+' nach '+e.message);
+   await sleep(200);
+   if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||st.closing||st.sensorLost)throw Error('Sensorverbindung vor Lese-Retry geändert');
+   return readRegOnce(addr,timeoutMs);
+  }
+ }
+ async function readRegOnce(addr,timeoutMs=2500){
   if(!st.port)throw Error('SSP3-Port nicht verbunden');
   if(!Number.isInteger(addr)||addr<0||addr>0xFE||addr%2)throw Error('Ungültige Registeradresse');
   let result;
@@ -4665,8 +4676,9 @@ if(typeof document!=='undefined') (function UI(){
   }
   return s;
  }
+ let autoRunLease=null;
  function startLive(){
-  if(window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
+  if(autoRunLease||window.ELMOS_ONEWIRE_LAB_ACTIVE||st.live||st.calTask||!st.chip||st.powerCycleRunning||st.closing||!st.port||initialProfilePort===st.port)return;
   st.live=true;st.consecutiveErrors=0;const generation=++liveLoopGeneration;
   livePacing?.reset();
   logging('Live-Messung gestartet: ADC_S zyklisch, ADC_T/ADC_TC/DSP_S/DSP_T verteilt; kein NVM-Schreiben.');
@@ -4990,7 +5002,7 @@ if(typeof document!=='undefined') (function UI(){
  // Never pop up in the 250 ms live loop. Keep existing visible warnings as well.
  function showDspRiskPopup({key,type,title,description,advice,suggestedLimit}){
   const dlg=$('dspRiskDialog');
-  if(!dlg||!key||shownDspRiskWarnings.has(key))return;
+  if(!dlg||!key||shownDspRiskWarnings.has(key)||autoRunLease)return; // Inline diagnostics remain visible; never interrupt active automatic pressure control with a modal.
   shownDspRiskWarnings.add(key);
   $('dspRiskType').textContent=type||'DSP-Warnung';
   $('dspRiskTitle').textContent=title;
@@ -5018,7 +5030,7 @@ if(typeof document!=='undefined') (function UI(){
   window.setTimeout(openWhenReady,0);
  }
  let guidedFitArchivePromise=null;
- function calcCoefficients(){
+ function calcCoefficients({returnDspProposal=false}={}){
   guidedFitArchivePromise=null;
   $('calDspProposal').hidden=true;
   $('calTempFallback').hidden=true;
@@ -5107,6 +5119,7 @@ if(typeof document!=='undefined') (function UI(){
       ' Digits ist numerisch möglich (mit Koeffizientenreserve). Die aufgenommenen Messpunkte bleiben erhalten. Anschliessend RAM und DSP prüfen.';
      $('calDspProposalApply').textContent='±'+fmt(proposal.outputLimit)+' Digits übernehmen und neu berechnen'+(guidedDspRetryAvailable()?' und ins RAM schreiben':'');
      $('calDspProposal').hidden=false;
+     if(returnDspProposal)return proposal;
      showDspRiskPopup({
       key:'coefficient-overflow:'+e.coefficient.name+':'+fitRequest.outputLimit,
       type:'Koeffizient ausserhalb des Bereichs',
@@ -5530,7 +5543,7 @@ if(typeof document!=='undefined') (function UI(){
    if(required!==verificationRequiredCount()||tol!==Number($('calVerifyTolerance').value)||(devPtcFit()&&(!Number.isFinite(temperatureErrorC)||Math.abs(temperatureErrorC)>Number($('devTemperatureTolerance')?.value??2))))
     throw Error('Prüfeinstellungen wurden während der Messung geändert');
    st.calValidation=st.calValidation.filter(point=>point.slot!==slot);
-   st.calValidation.push({slot,pressure:p,actual:got,expected:target,errorBar,temperature:temp,measuredTemp,...(devPtcFit()?{temperatureErrorC}:{})});
+   st.calValidation.push({slot,pressure:p,actual:got,expected:target,errorBar,statusSync:stat,temperature:temp,measuredTemp,...(devPtcFit()?{temperatureErrorC}:{})});
    st.calValidation.sort((a,b)=>a.slot-b.slot);
    visualAttempt.status='passed';
    // Single-point verification is a valid scope selected by the user, even
@@ -8509,7 +8522,76 @@ if(typeof document!=='undefined') (function UI(){
   runGuidedFixedFit,
   isSensorPort:port=>!!port&&st.port===port,
   exportFullDebug,
+  autoEnsureSensor:async()=>{
+   if(st.chip&&st.uid?.hex&&st.readerAlive&&!st.closing)return {uid:st.uid.hex,reused:true};
+   if(demoEnabled||!uiReady||autoRunLease||usbConnectBusy||autoReconnectBusy||bleRetryBusy||st.closing||st.calTask||st.writing||st.nvmWorking||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.diagRunning||st.readOnlySensor||st.calpoints.length||st.calStaged||st.nvmDone||window.ELMOS_ARCHIVE?.active)throw Error('Sensorverbindung nicht frei für automatische Wiederverbindung');
+   cancelAutoReconnect();cancelBleRetry();
+   if(st.port&&st.readerAlive&&st.programmerConfirmed&&!st.adapterNoReply){
+    await reinitializeSensor();
+   }else{
+    const ble=preferredTransport()==='ble';
+    let port=ble?await window.ELMOS_BLE?.known?.(lsGet(bleRememberKey)):null;
+    if(!ble&&webSerialAvailable()){const ports=await (window.ELMOS_AUTO_CAL?.sensorPorts?.()??Promise.resolve([]));if(ports.length===1)port=ports[0];}
+    if(!port)throw Error('Kein eindeutig zugeordneter, freigegebener Programmer. Einmal manuell verbinden.');
+    if(st.port&&!await disconnect())throw Error('Alter Programmer-Port konnte nicht geschlossen werden');
+    if(st.port||usbConnectBusy)throw Error('Anderer Verbindungsaufbau läuft');
+    await connect(port,{background:true});
+   }
+   if(!st.chip||!st.uid?.hex||!st.readerAlive)throw Error($('connMsg')?.textContent||'Sensor nicht erkannt');
+   return {uid:st.uid.hex,reused:false};
+  },
+  autoDraftInfo:()=>{
+   const uid=st.uid?.hex;if(!uid)return null;
+   const token=lsGet(checkpointKey(uid));if(!token)return null;
+   const draft=storedCalibrationCheckpoint(uid);
+   return {uid,token,at:draft?.at||null,count:draft?.points?.length||0,valid:!!(draft&&draft.uid===uid&&Array.isArray(draft.points))};
+  },
+  autoArchiveDraft:async(expected,token)=>{
+   const lease=autoRunLease,uid=expected.uid;
+   if(!lease||lease.uid!==uid||lease.port!==st.port||lease.session!==st.sessionIndex||st.uid?.hex!==uid||!st.chip||st.calpoints.length||st.calStaged||st.nvmDone||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Entwurf: Sensor nicht frei oder Sitzung geändert');
+   const key=checkpointKey(uid),raw=lsGet(key);
+   if(!raw){if(token)throw Error('Entwurf seit Bestätigung geändert; erneut starten');return null}
+   if(!token||token!==raw)throw Error('Gesicherte Messpunkte vorhanden: neuen Abgleich zuerst ausdrücklich bestätigen');
+   if(await readCalibrationUid()!==uid||st.port!==lease.port||st.sessionIndex!==lease.session||lsGet(key)!==raw)throw Error('Entwurf oder Sensor während der Prüfung geändert');
+   // Preserve the original bytes even when the saved JSON is malformed.
+   const archiveKey='elmos-calibration-draft-archived-v1:'+uid+':'+new Date().toISOString();
+   if(localStorage.getItem(archiveKey)!==null)throw Error('Entwurfssicherung existiert bereits; erneut starten');
+   localStorage.setItem(archiveKey,raw);
+   if(localStorage.getItem(archiveKey)!==raw)throw Error('Entwurf konnte nicht gesichert werden; Original bleibt erhalten');
+   if(lsGet(key)!==raw)throw Error('Entwurf inzwischen geändert; Original bleibt erhalten');
+   localStorage.removeItem(key);
+   if(lsGet(key))throw Error('Aktiver Entwurf konnte nicht freigegeben werden');
+   st.calibrationPreflight=null;renderFlowState();
+   return {uid,archiveKey,raw,archivedAt:new Date().toISOString()};
+  },
+  autoBeginRun:async(expected)=>{
+   if(autoRunLease||demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor nicht frei für exklusiven Autoabgleich');
+   const lease={port:st.port,uid:expected.uid,session:expected.session,resume:st.live&&!st.manualLivePause};
+   autoRunLease=lease;stopLive();
+   try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});await st.cmdQueue;if(st.port!==lease.port||st.sessionIndex!==lease.session||await readCalibrationUid()!==lease.uid)throw Error('Sensoridentität vor Autoabgleich geändert');logging('Autoabgleich: Live-Polling pausiert');return true}
+   catch(e){autoRunLease=null;if(lease.resume&&st.port===lease.port&&st.chip&&!st.closing)startLive();throw e}
+  },
+  autoEndRun:()=>{
+   const lease=autoRunLease;autoRunLease=null;if(!lease)return;
+   logging('Autoabgleich: exklusiver Messbetrieb beendet');
+   if(lease.resume&&st.port===lease.port&&st.uid?.hex===lease.uid&&st.chip&&!st.closing&&!st.sensorLost&&!st.manualLivePause)startLive();
+  },
+  autoCommunicationDebug:()=>debugValue({usb:debugTrace.usb,events:debugTrace.events,errors:debugTrace.errors,dropped:debugTrace.dropped,firmware:st.firmware,adapter:st.adapterKind,iface:st.iface,lastPlcReply:st.lastPlcReply,livePaused:!!autoRunLease}),
   autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
+  autoSetFilter:async(expected,index)=>{
+   const lease=autoRunLease,profile=filterProfiles[index];
+   const same=()=>!!lease&&autoRunLease===lease&&st.chip&&st.port===lease.port&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing;
+   if(!profile||!same()||!hasCurrentNvmBackup()||st.calTask||st.writing||st.nvmWorking||st.calpoints.length||st.calStaged)throw Error('ADC-Filter: freie, gesicherte Sensorsession erforderlich.');
+   if(await readCalibrationUid()!==expected.uid||!same())throw Error('Sensor geändert.');
+   const before=await readFilterProfile();if(!same())throw Error('Sensor geändert.');
+   if(!profile[1].every((word,i)=>word===before[i])){
+    if($('afeFilterProfile').disabled)throw Error('ADC-Filterauswahl mit dieser Verbindung/Firmware nicht freigegeben.');
+    await applyFilterProfile(index);
+   }
+   const actual=await readFilterProfile();
+   if(!same()||!profile[1].every((word,i)=>word===actual[i]))throw Error('ADC-Filter nicht bestätigt. Sensorzustand prüfen.');
+   st.filterWords=actual;return index;
+  },
   autoSetSupply:async(expected,code)=>{
    if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!hasCurrentNvmBackup()||st.calTask||st.writing||st.nvmWorking||st.calpoints.length||st.calStaged)throw Error('Auto-AFE: freie, gesicherte Sensorsession erforderlich.');
    const port=st.port;
@@ -8572,19 +8654,43 @@ if(typeof document!=='undefined') (function UI(){
     const adc=P.sign16(await readReg(0x2A)),dsp=P.sign16(await readReg(0x30)),status=await readReg(0x32);
     if(st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor gewechselt');
     let dspT=null;try{dspT=P.sign16(await readReg(0x2E))}catch(_){}
+    if(autoRunLease&&window.ELMOS_GUIDED?.isAutoPresentation?.())updateADC({s:adc,t:null,tc:null},'usb');
     return {at:new Date().toISOString(),adc,dsp,dspT,status,afe:{...st.staged}};
    }finally{if(resume&&st.chip&&!st.closing)startLive()}
   },
-  autoBackup:async(expected)=>{
+  autoBackup:async(expected,{reuseSessionImage=false}={})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   // The RAM-only path can reuse a verified image from this exact connection.
+   // NVM programming still requires independent control reads and full comparison.
+   if(reuseSessionImage&&autoRunLease&&hasCurrentNvmBackup()&&CAL.crc16(st.nvmBackup)===st.nvmBackup[63]&&CAL.crc8(st.nvmBackup)===(st.nvmBackup[15]>>>8)&&await readCalibrationUid()===expected.uid&&hasCurrentNvmBackup())return {uid:expected.uid,words:[...st.nvmBackup],verified:true,reused:true,sessionImageOnly:true};
+   // Reuse only a session-bound, CRC-verified image after independent NVM control reads.
+   // Final NVM programming still reads and compares the entire original image.
+   if(autoRunLease&&hasCurrentNvmBackup()&&!st.calTask&&!st.writing&&!st.nvmWorking&&CAL.crc16(st.nvmBackup)===st.nvmBackup[63]&&CAL.crc8(st.nvmBackup)===(st.nvmBackup[15]>>>8)){
+    const port=st.port,words=st.nvmBackup,indices=[0,1,15,16,17,18,19,20,22,CAL.SVDD_INDEX,28,63];
+    let reuse=false;st.calTask=true;st.writing=true;st.ramWriteScope='backup';
+    try{
+     if(await readCalibrationUid()!==expected.uid)throw Error('Sensoridentität vor NVM-Kontrolllesung geändert');
+     const before=await bootSnapshot();await ramGrant();
+     reuse=true;for(const i of indices){if(await nvmReadWord(i*2)!==words[i]){reuse=false;break}}
+     if(!sameBoot(before,await bootSnapshot())||await readCalibrationUid()!==expected.uid||st.port!==port||st.sessionIndex!==expected.session||!hasCurrentNvmBackup())throw Error('Sensor oder Bootregister während NVM-Kontrolle geändert');
+    }finally{await ramLock();st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus()}
+    if(reuse){logging('Autoabgleich: bestehendes NVM-Backup mit 12 Kontrollworten bestätigt');return {uid:expected.uid,words:[...words],verified:true,reused:true,checkedIndices:indices}}
+    logging('Autoabgleich: NVM-Kontrollwort abweichend; vollständiges Backup erforderlich');
+   }
    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM nicht vollständig verifiziert');
    if(await readCalibrationUid()!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
-   return {uid:expected.uid,words:[...st.nvmBackup],verified:true};
+   return {uid:expected.uid,words:[...st.nvmBackup],verified:true,reused:false};
   },
   autoSetGain:async(expected,target)=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
    const port=st.port;
    if(await readCalibrationUid(readReg,true)!==expected.uid||st.port!==port||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
+   if(autoRunLease){
+    if(!P.goodG(target))throw Error('Ungültiger AFE-Stufencode');
+    const word=await readReg(R_AFE),actual=decodeSafeAFE(word);
+    if(st.port!==port||st.sessionIndex!==expected.session||st.uid?.hex!==expected.uid)throw Error('Sensor geändert');
+    if(P.encAFE(word,target)===word){st.afe=word;st.staged={...actual};logging('Autoabgleich: vorhandene AFE per RAM-Lesung bestätigt, kein Schreibzugriff');return {...actual}}
+   }
    if(!await commitGain(target))throw Error($('writeMsg').textContent||'AFE-RAM-Übernahme fehlgeschlagen');
    return {...st.staged};
   },
@@ -8657,10 +8763,23 @@ if(typeof document!=='undefined') (function UI(){
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor geändert');
    await captureCalPoint(slot);const point=st.calpoints.find(x=>x.kind==='extra'&&x.slot===slot);if(!point||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calPointsMsg').textContent||'Zusatzpunkt fehlt');return debugValue(point);
   },
-  autoFitRam:async(expected)=>{
-   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!calEndpointsReady())throw Error('Messplan oder Sensor nicht bestätigt');
-   calcCoefficients();if(guidedFitArchivePromise&&!await guidedFitArchivePromise)throw Error('Archivierung fehlgeschlagen');
+  autoFitRam:async(expected,{autoReduceDsp=false,check=null,onDspRetry=null}={})=>{
+   const sameSensor=()=>!!st.chip&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&calEndpointsReady();
+   if(!sameSensor())throw Error('Messplan oder Sensor nicht bestätigt');
+   const lease=autoRunLease,requested=Number($('calDspLimit').value),context=dspRiskContext();
+   const mayReduce=autoReduceDsp&&!!lease&&pressureOnlyCalibration();
+   const proposal=calcCoefficients({returnDspProposal:mayReduce});
+   if(mayReduce&&proposal){
+    check?.();
+    const limit=proposal.outputLimit;
+    if(!sameSensor()||autoRunLease!==lease||!dspRiskContextMatches(context)||!Number.isInteger(limit)||limit<1000||limit>=requested||!(proposal.maxCoefficient<=0.98))throw Error('Automatischer DSP-Korrekturvorschlag nicht bestätigt');
+    $('calDspLimit').value=String(limit);$('calDspLimit').dataset.userEdited='1';$('calDspLimit').dispatchEvent(new Event('change',{bubbles:true}));
+    onDspRetry?.({requested,limit,maxCoefficient:proposal.maxCoefficient});
+    check?.();calcCoefficients();
+   }
+   if(guidedFitArchivePromise&&!await guidedFitArchivePromise)throw Error('Archivierung fehlgeschlagen');
    if(!st.calfit||!coefficientSettingsCurrent()||$('calFitMsg').classList.contains('warn')||$('calFitMsg').classList.contains('error')||$('dspRiskDialog')?.open)throw Error($('calFitMsg').textContent||'DSP-Berechnung nicht freigegeben');
+   check?.();if(!sameSensor())throw Error('Sensor vor RAM-Übertragung geändert');
    await applyCalRam();if(!st.calStaged||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error($('calRamStageMsg').textContent||'RAM nicht bestätigt');return debugValue(st.calfit);
   },
   autoVerify:async(expected,slot,reference,temp)=>{
