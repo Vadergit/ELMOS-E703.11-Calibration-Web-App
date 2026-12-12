@@ -1,3 +1,7 @@
+## v0.7.508 – 12.12.2026
+
+- Abgleichoptimierung: Mehrfachimport per Dateiauswahl/Drag-and-drop, kompakter Dateneinstieg mit aufklappbaren Details. Best-Fit ohne Zieltoleranz, optimierte Modelle nach Maximalfehler vergleichbar; Standard und Referenz optional. Toleranzband nur optional in Simulation. Bestehende Fit- und Hardwarelogik unverändert; Browserprüfung offen.
+
 ## v0.7.507 – 12.12.2026
 
 - Abgleichoptimierung: kompakte Einführung zu Kennlinien, Druck-/Temperatur-Best-Fit, Abgleichpunkten, Serienoptimierung und Ergebnisgrössen im ersten Schritt. Bestehende Berechnung und Sensorzugriffe unverändert; Browserprüfung ausstehend.
