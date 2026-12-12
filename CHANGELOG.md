@@ -1,3 +1,7 @@
+## v0.7.506 – 12.12.2026
+
+- Nachmessung: Start- und Fortsetzen-Buttons mit horizontalem und vertikalem Abstand; auf kleinen Displays untereinander. Keine Änderung der Mess- oder Archivlogik. Browserprüfung ausstehend.
+
 ## v0.7.505 – 12.12.2026
 
 - Verbindung / Diagnose ohne Abgleich-Seitenleiste und Schrittfortschritt; volle Inhaltsbreite. Rückkehr zum vorherigen Abgleichschritt und bestehende USB-/BLE-Verbindung unverändert. Browser- und Hardwareprüfung ausstehend.

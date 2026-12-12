@@ -42,6 +42,10 @@
 #archiveWorkspace.ar-guided-verification .ar-check.ar-confirm{border-radius:10px;background:#edf7f9;border:1px solid #c8e2e7;padding:11px;margin:14px 0;font-weight:650;color:#24586c}
 #archiveWorkspace.ar-guided-verification .ar-check.ar-confirm input{width:17px;height:17px}
 #archiveWorkspace.ar-guided-verification .ar-action-primary{font-size:14px;min-height:45px;padding:12px 18px}
+/* Keep the two start/resume actions distinct, including when they wrap. */
+#archiveWorkspace.ar-guided-verification #arResumeVerification,#archiveWorkspace.ar-guided-verification #arStart{max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-block-end:8px;vertical-align:middle}
+#archiveWorkspace.ar-guided-verification #arResumeVerification{margin-inline-end:12px;max-width:calc(100% - 12px)}
+@media(max-width:600px){#archiveWorkspace.ar-guided-verification #arResumeVerification,#archiveWorkspace.ar-guided-verification #arStart{display:block;width:100%;max-width:100%;margin-inline-end:0}}
 #archiveWorkspace.ar-guided-verification .ar-point-actionbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:13px}
 #archiveWorkspace.ar-guided-verification .ar-point-actionbar button{flex:1}
 #archiveWorkspace.ar-guided-verification .ar-muted-explain{font-size:11px;color:#73899d;line-height:1.45}
