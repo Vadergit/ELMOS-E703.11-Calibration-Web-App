@@ -26,7 +26,7 @@
   const html = await response.text();
   if (!html.includes('id="newFeaturesLinks"') || !html.includes('</head>')) throw Error('Layout');
   document.open();
-  document.write(html.replace('</head>', '<link rel="stylesheet" href="dev/design/layout.css?v=1"><script defer src="dev/design/view.js?v=1"></script></head>'));
+  document.write(html.replace('</head>', '<link rel="stylesheet" href="dev/design/layout.css?v=2"><script defer src="dev/design/view.js?v=2"></script></head>'));
   document.close();
 })().catch(() => {
   document.getElementById('loading').textContent = 'Design DEV konnte nicht geladen werden. Bitte Browser-Speicher und Verbindung prüfen und neu laden.';
