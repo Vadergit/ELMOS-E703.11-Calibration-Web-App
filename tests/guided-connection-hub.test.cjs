@@ -17,5 +17,13 @@ test('guided connection hub reuses guarded programmer and expert PLC tools',()=>
  assert.ok(!g.includes('id="gwConnectionClose"'));
  assert.ok(!g.includes('id="gwConnectionBackTop"'));
  assert.ok(css.includes('.gw-connection-diagnostics{grid-column:1/-1}'));
- assert.ok(html.includes('connection=hub1'));
+ assert.ok(html.includes('guided.css?v=0.7.505'));
+});
+
+ test('connection workspace hides calibration navigation and restores it on return',()=>{
+ const g=read('guided.js'),css=read('guided.css');
+ assert.match(g,/root\.classList\.toggle\('gw-connection-mode',connectionOpen\)/);
+ assert.match(g,/connectionOpen=false;\s*render\(\);/);
+ assert.match(css,/#guidedWorkspace\.gw-connection-mode \.gw-shell\{grid-template-columns:minmax\(0,1fr\)\}/);
+ assert.match(css,/#guidedWorkspace\.gw-connection-mode \.gw-sidebar,#guidedWorkspace\.gw-connection-mode \.gw-progressbar\{display:none\}/);
 });

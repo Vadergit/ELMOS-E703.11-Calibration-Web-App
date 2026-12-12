@@ -688,6 +688,9 @@ html[data-theme="dark"] #guidedWorkspace .gw-task-diagnostics{--task-bg:#293442;
 @media(max-width:790px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#guidedWorkspace.gw-home-mode .gw-main{padding:10px 12px}#guidedWorkspace .gw-task-group-head>div{display:block}}
 @media(max-width:520px){#guidedWorkspace .gw-task-group .gw-task-grid{grid-template-columns:minmax(0,1fr)}#guidedWorkspace .gw-task-group{padding:9px}#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice{min-height:56px;padding:6px 9px}}
 
+/* Connection hub: standalone workspace, without calibration step navigation. */
+#guidedWorkspace.gw-connection-mode .gw-shell{grid-template-columns:minmax(0,1fr)}
+#guidedWorkspace.gw-connection-mode .gw-sidebar,#guidedWorkspace.gw-connection-mode .gw-progressbar{display:none}
 /* Connection hub: keep firmware access visible, diagnostics compact. */
 #guidedWorkspace .gw-connection-layout{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start;gap:12px}
 #guidedWorkspace .gw-connection-diagnostics{grid-column:1/-1}

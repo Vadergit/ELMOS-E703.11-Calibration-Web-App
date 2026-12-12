@@ -1358,6 +1358,7 @@ const ELMOS_GUIDED=(()=>{
   $('gwStartPreparation').hidden=true;
   const homePage=stage===0&&!connectionOpen&&!swapping;
   root.classList.toggle('gw-home-mode',homePage);
+  root.classList.toggle('gw-connection-mode',connectionOpen);
   $('gwLogPage').hidden=connectionOpen||!loggerPage;
   for(let i=0;i<steps.length;i++){
    $('gwPage'+i).hidden=connectionOpen||swapping||i!==stage;
