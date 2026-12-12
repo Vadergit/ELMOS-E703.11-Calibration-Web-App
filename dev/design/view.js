@@ -1,7 +1,7 @@
 (() => {
   const brand = document.querySelector('.brand .eyebrow');
-  brand.textContent = 'E703.11 · Design DEV 2 · v' + document.body.dataset.appVersion;
-  brand.title = 'Design DEV 2 · Basis fba8cd5 · eigener Browser-Speicher';
+  brand.textContent = 'E703.11 · Design DEV 3 · v' + document.body.dataset.appVersion;
+  brand.title = 'Design DEV 3 · Basis e4a6643 · eigener Browser-Speicher';
   const paths = {
     calibration:'M3 18a10 10 0 1 1 18 0H3Zm9-4 5-6M7 12H6m6-5v1',
     output:'M3 18h5V6h8v12h5',

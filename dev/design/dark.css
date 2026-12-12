@@ -1,0 +1,106 @@
+/* Design DEV: keep existing preset IDs so stored choices continue to work. */
+@media screen {
+  html:root[data-theme="dark"] {
+    --bg:#101319; --paper:#1a2029; --panel-subtle:#212a36; --theme-input:#101720;
+    --theme-raised:#293543; --blue:#8ed0ff; --preset-action:#1762a9;
+    --ink:#f6f8fe; --muted:#ced8e5; --control-border:#8697ae; --line:#526175;
+    --accent:var(--blue); --theme-surface:var(--paper); --theme-strong:var(--ink);
+    --wash:color-mix(in srgb,var(--blue) 14%,var(--paper));
+    --blue-soft:var(--wash); --theme-hover:var(--wash); --preset-selected:var(--wash);
+    --preset-action-hover:color-mix(in srgb,var(--preset-action) 84%,black);
+    --preset-chart:var(--blue); --focus:#ffe499; --edge:var(--line);
+  }
+  html:root[data-theme="dark"][data-theme-preset="graphite-dark"] {
+    --bg:#121212; --paper:#1d1e20; --panel-subtle:#27282b; --theme-input:#101113;
+    --theme-raised:#323337; --blue:#ffcf84; --preset-action:#905011;
+    --ink:#fffdfa; --muted:#dad7d2; --control-border:#a6a49f; --line:#5f6063;
+  }
+  html:root[data-theme="dark"][data-theme-preset="midnight-blue"] {
+    --bg:#080f21; --paper:#101c34; --panel-subtle:#1a2a47; --theme-input:#09132a;
+    --theme-raised:#23385c; --blue:#a4c8ff; --preset-action:#3158bd;
+    --ink:#fafbff; --muted:#cddbf5; --control-border:#899fc8; --line:#4d648b;
+  }
+  html:root[data-theme="dark"][data-theme-preset="deep-ocean-dark"] {
+    --bg:#081718; --paper:#102326; --panel-subtle:#192f33; --theme-input:#091b1d;
+    --theme-raised:#223e42; --blue:#80efe4; --preset-action:#006b68;
+    --ink:#f1fffe; --muted:#c7e2e3; --control-border:#86acad; --line:#496b70;
+  }
+  html:root[data-theme="dark"][data-theme-preset="obsidian-violet"] {
+    --bg:#15121d; --paper:#211d2d; --panel-subtle:#2d273d; --theme-input:#161320;
+    --theme-raised:#3b324e; --blue:#d8baff; --preset-action:#7542b0;
+    --ink:#fdfaff; --muted:#e0d5ef; --control-border:#ab97c9; --line:#68597e;
+  }
+
+  html[data-theme="dark"] {
+    & :is(.top,.gw-footer) {background:var(--bg)}
+    & :is(.live-overview,.live-kpi,.gw-shell,.settings-panel,.gw-sidebar) {
+      background:var(--paper);border-color:var(--line);color:var(--ink)
+    }
+    & .top .live-kpi-primary, & #settingsPanel .settings-archive-box {
+      background:var(--wash);border-color:var(--line)
+    }
+    & .top :is(.live-kpi-label,.live-kpi-unit,.live-meta), & #settingsArchiveAccess {color:var(--muted)}
+    & .top .live-kpi-reading, & #settingsArchiveFolder {color:var(--ink)}
+    & #guidedWorkspace #gwPage0 .gw-task-group {background:var(--panel-subtle);border-color:var(--line)}
+    & #guidedWorkspace #gwPage0 .gw-choice small {color:var(--muted)}
+    & #guidedWorkspace .gw-sideitem:not(.is-active) {color:var(--muted);background:transparent}
+    & #guidedWorkspace .gw-sideitem:not(.is-active):hover {background:var(--theme-raised);color:var(--ink)}
+    & #guidedWorkspace .gw-sideitem.is-done .gw-no {color:#beffe0;background:#174938}
+    & #guidedWorkspace .gw-sideitem.is-active, & #guidedWorkspace .gw-preset[aria-pressed=true] {
+      background:var(--wash);color:var(--ink);border-color:var(--blue);box-shadow:inset 3px 0 var(--blue)
+    }
+    & #guidedWorkspace .gw-sideitem.is-active .gw-no, & #gwProgress {
+      background:var(--blue);color:var(--theme-input)
+    }
+    & #guidedWorkspace :is(.gw-kicker,.gw-subheading,.gw-section-no,.gw-finish-number strong) {color:var(--blue)}
+    & #guidedWorkspace .gw-section-no {background:var(--wash)}
+    & #guidedWorkspace :is(.gw-tile,.gw-connection-card,.gw-afe-kpis>div,.gw-finish-kpis>div):not(.is-warning,.is-danger) {
+      background:var(--panel-subtle);border-color:var(--line)
+    }
+    & #guidedWorkspace :is(.gw-connection-hint,.afe-step-subtitle,.gw-desc,.gw-footer small,.gw-finish-caption,.gw-finish-limits) {
+      color:var(--muted)
+    }
+    & #guidedWorkspace :is(label,label>span,.gw-connection-consent,.afe-step-description strong,.afe-step-title) {color:var(--ink)}
+    & #guidedWorkspace :is(.afe-step-value,#gwBleId) {
+      background:var(--theme-input);border-color:var(--control-border);color:var(--ink);font-weight:700
+    }
+    & #guidedWorkspace .afe-stepper {background:var(--theme-input)}
+    & #guidedWorkspace :is(.gw-transport-switch,.gw-afe-mode-switch,.afe-polarity-control) button[aria-pressed=true] {
+      background:var(--preset-action);border-color:var(--blue);color:white
+    }
+    & #guidedWorkspace :is(#gwQuickConnectButton,#gwNext,#capLo,#capHi):enabled {
+      background:var(--preset-action);border-color:var(--blue);color:white
+    }
+    & #guidedWorkspace :is(#gwQuickConnectButton,#gwNext,#capLo,#capHi):enabled:hover {background:var(--preset-action-hover)}
+    & #guidedWorkspace .gw-footer :is(#gwNext,#gwOutputSkipAlarm,#gwPrevious):disabled {
+      opacity:1;background:var(--panel-subtle);color:#acb6c6;border:1px dashed #788698
+    }
+    & #guidedWorkspace #gwChipStatus.is-offline {background:#392c17;color:#ffe3a6;border-color:#ac884b}
+    & #guidedWorkspace #gwChipStatus:not(.is-offline) {background:#153932;color:#b8ffe0;border-color:#579681}
+    & #guidedWorkspace .gw-finish-checklist .gw-finish-warning {color:#ffda8b!important}
+    & :is(button,select,input,textarea,a,summary):focus-visible {outline:3px solid var(--focus);outline-offset:2px}
+  }
+}
+@media screen {
+  html[data-theme="dark"] {
+    & #gwBleId {--surface-2:var(--theme-raised)}
+    & #gwPage7 label:has(#psscVdd), & #personalProfilePage :is(label,label>span),
+    & .fieldrow>label {color:var(--ink)!important}
+    & #archiveCount {color:var(--muted)}
+    & .output-preview:not(.pending,.warning,.invalid) {background:#13372e;color:#b8ffe0;border-color:#579681}
+    & .output-preview.invalid {background:#45202a;color:#ffced6;border-color:#cf7d8c}
+    & #gwConnectionToggle, & #guidedWorkspace .gw-secondary-btn, & #guidedWorkspace #gwAfeLiveActions button {
+      background:var(--theme-raised);color:var(--ink);border-color:var(--control-border)
+    }
+    & #gwConnectionToggle:hover, & #guidedWorkspace .gw-secondary-btn:hover, & #guidedWorkspace #gwAfeLiveActions button:hover {
+      background:var(--wash);border-color:var(--blue)
+    }
+    & #guidedWorkspace #gwPage0 .gw-choice small, & #guidedWorkspace .afe-step-subtitle,
+    & #guidedWorkspace .gw-footer small, & #guidedWorkspace .gw-sideitem {font-size:12px}
+    & #guidedWorkspace :is(.gw-afe-kpis span,.gw-chart-legend,.gw-finish-kpis span) {font-size:11px;color:var(--muted)}
+    & #guidedWorkspace .gw-afe-kpis strong {color:var(--ink)}
+    & #guidedWorkspace .gw-finish-signal {background:var(--panel-subtle);border-color:var(--line)}
+    & #guidedWorkspace .gw-finish-kpis>div {background:var(--theme-input)}
+    & #guidedWorkspace .gw-finish-bar>span {background:var(--blue)}
+  }
+}
