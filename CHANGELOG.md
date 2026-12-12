@@ -1,3 +1,7 @@
+## v0.7.509 – 12.12.2026
+
+- Abgleichoptimierung: Diagramm zuerst, dynamische Legende mit Linienart, Maximalfehler für lineare/quadratische/kubische Temperaturmodelle rechts, reduzierte Standarddarstellung. Manuelle Einstellungen und Referenzvarianten optional. Nicht berechenbare Simulation zeigt Fehler, übrige Vergleichskurven bleiben sichtbar. Browser- und Hardwareprüfung offen.
+
 ## v0.7.508 – 12.12.2026
 
 - Abgleichoptimierung: Mehrfachimport per Dateiauswahl/Drag-and-drop, kompakter Dateneinstieg mit aufklappbaren Details. Best-Fit ohne Zieltoleranz, optimierte Modelle nach Maximalfehler vergleichbar; Standard und Referenz optional. Toleranzband nur optional in Simulation. Bestehende Fit- und Hardwarelogik unverändert; Browserprüfung offen.
