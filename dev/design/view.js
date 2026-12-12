@@ -1,8 +1,12 @@
 (() => {
   const brand = document.querySelector('.brand .eyebrow');
-  brand.textContent = 'E703.11 · Design DEV 4 · v' + document.body.dataset.appVersion;
-  brand.title = 'Design DEV 4 · Basis 09079c7 · eigener Browser-Speicher';
+  brand.textContent = 'E703.11 · Design DEV 5 · v' + document.body.dataset.appVersion;
+  brand.title = 'Design DEV 5 · Basis 7fb579a · eigener Browser-Speicher';
   const paths = {
+    acTile:"M3 18a10 10 0 1 1 18 0H3Zm7-11v8l6-4Z",
+    clTile:"M9 14V5a3 3 0 1 1 6 0v9a5 5 0 1 1-6 0Zm3-5v9m6-12h3m-3 4h2",
+    autoVerifyHome:"M4 4v16h16M7 14l4-4 3 3 6-7",
+    autoLoggingHome:"M2 12h5l3-8 4 16 3-8h5",
     calibration:'M3 18a10 10 0 1 1 18 0H3Zm9-4 5-6M7 12H6m6-5v1',
     output:'M3 18h5V6h8v12h5',
     alarms:'M5 17h14l-2-4V9a5 5 0 0 0-10 0v4Zm5 3h4M12 4V2',
@@ -15,7 +19,15 @@
     compare:'M3 8h17l-4-4M21 16H4l4 4',
     recovery:'M4 5v6h6M4 11a8 8 0 1 1 2 7'
   };
-  function icons() {
+  function refreshTasks() {
+    // Beta modules insert their buttons next to related actions. Move the
+    // original nodes once per insertion so tab order follows the visible list.
+    for (const grid of document.querySelectorAll('#gwPage0 .gw-task-grid')) {
+      const beta = grid.querySelectorAll(':scope > .automation-marked');
+      if (grid.querySelector(':scope > .automation-marked ~ .gw-choice:not(.automation-marked)')) {
+        grid.append(...beta);
+      }
+    }
     for (const icon of document.querySelectorAll('.gw-task-grid .gw-choice-icon:not([data-drawn])')) {
       const button = icon.closest('button');
       const path = paths[button.dataset.gwTask || (button.hasAttribute('data-sensor-compare') ? 'compare' : button.hasAttribute('data-ssc-recovery') ? 'recovery' : button.id)];
@@ -42,7 +54,7 @@
     }, true);
     picker.addEventListener('change', () => {
       if (neutral) picker.value = key;
-      brand.textContent = neutral ? 'Design DEV 4 · ChatGPT Dark' : caption;
+      brand.textContent = neutral ? 'Design DEV 5 · ChatGPT Dark' : caption;
       localStorage.setItem(key, neutral ? '1' : '0');
     });
     if (requested || stored) {
@@ -75,8 +87,8 @@
     document.querySelector("#settingsPanel .settings-panel-head").append(jump);
     new MutationObserver(options).observe(document.querySelector("#settingsPanel"), {attributes:true, subtree:true, attributeFilter:["hidden"]});
     options();
-    icons();
+    refreshTasks();
     const tasks = document.querySelector('.gw-task-groups');
-    if (tasks) new MutationObserver(icons).observe(tasks,{childList:true,subtree:true});
+    if (tasks) new MutationObserver(refreshTasks).observe(tasks,{childList:true,subtree:true});
   });
 })();
