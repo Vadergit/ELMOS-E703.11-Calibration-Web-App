@@ -1,0 +1,151 @@
+/* Design DEV. Keep semantic warning, error and interlock colours from the app. */
+@media screen {
+  :root {
+    --accent: #1459ba;
+    --wash: color-mix(in srgb, var(--accent) 8%, var(--paper));
+    --edge: color-mix(in srgb, var(--ink) 17%, var(--paper));
+  }
+  :root[data-theme="dark"] { --accent:#8bc0ff }
+  html[data-theme-preset="light"] body { background:#f3f6fa; color:#162c47 }
+  html body .wrap {padding-block:8px}
+  html body header.top {padding:5px 0 9px;margin-bottom:10px}
+  .top .brand .eyebrow {color:var(--accent);letter-spacing:.07em}
+  .top .brand h1 {font-size:21px;letter-spacing:-.04em}
+  .top .live-overview .live-kpi {padding:4px 8px}
+  body :is(button,select,input:not([type=checkbox],[type=radio],[type=range]),.settings-resource-link),
+  #guidedWorkspace button {border-radius:7px}
+  body :is(button,a,summary,input,select):focus-visible {outline:3px solid var(--accent);outline-offset:2px}
+  body :is(dialog,.gw-tile,.panel,.card,.settings-section) {border-radius:11px}
+  body #demoNotice {padding:4px 12px;margin:4px 0 8px}
+  #guidedWorkspace {scroll-margin-top:165px}
+  #guidedWorkspace .gw-shell {
+    border-radius:14px;border:1px solid var(--edge);box-shadow:0 3px 12px #182d4810;
+    overflow:clip;min-height:0
+  }
+  #guidedWorkspace .gw-main {padding:12px 18px 8px}
+  #guidedWorkspace .gw-title {font-size:21px;line-height:1.2;letter-spacing:-.035em}
+  #guidedWorkspace .gw-heading-row {margin:4px 0 10px}
+  #guidedWorkspace .gw-progressbar {margin:5px 0 7px;height:3px}
+  #guidedWorkspace .gw-desc {margin-top:3px}
+  #guidedWorkspace .gw-tile {padding:12px;border-radius:10px}
+  #guidedWorkspace .gw-sideitem {padding:5px 8px;min-height:34px;gap:8px}
+  #guidedWorkspace .gw-sideitem.is-active {background:var(--wash);color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+  #guidedWorkspace .gw-sideitem.is-active .gw-no {background:var(--accent);color:var(--paper)}
+  #guidedWorkspace .gw-footer {padding:8px 0 4px;background:var(--paper);margin-top:auto}
+  #guidedWorkspace .gw-footer button {min-width:96px}
+  #guidedWorkspace #gwNext:enabled, #guidedWorkspace #gwQuickConnectButton:enabled {background:#1459ba;color:white;border-color:#1459ba}
+  #guidedWorkspace :is(#gwNext,#gwQuickConnectButton):enabled:hover {background:#0d4494}
+  #guidedWorkspace .gw-page {padding-bottom:8px}
+  #guidedWorkspace #gwQuickConnect {background:var(--wash);border-color:var(--edge);padding:10px 14px;border-radius:10px;margin-bottom:16px}
+  #guidedWorkspace #gwQuickConnect .gw-quick-copy :is(strong,p,small) {color:var(--ink)}
+  #guidedWorkspace .gw-task-group {background:none;padding:0;border:0}
+  #guidedWorkspace .gw-task-group-head {padding:0 2px;margin-bottom:10px}
+  #guidedWorkspace .gw-task-group-head h3 {font-size:15px;color:var(--ink)}
+  #guidedWorkspace .gw-task-group-head :is(p,.gw-task-group-icon),
+  #guidedWorkspace.gw-home-mode #gwDesc {display:none}
+  #guidedWorkspace .gw-task-groups {gap:18px}
+  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice {
+    border:1px solid var(--edge);background:var(--paper);border-radius:9px;
+    padding:10px 12px;min-height:74px;column-gap:11px;box-shadow:0 2px 3px #102b4605
+  }
+  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice strong {color:var(--ink);font-size:14px}
+  #guidedWorkspace #gwPage0 .gw-choice .gw-choice-icon {
+    color:var(--accent);background:var(--wash);width:32px;height:32px;align-self:center;border-radius:8px
+  }
+  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:is(:hover,:focus-visible,[aria-pressed=true]) {
+    background:var(--wash);border-color:var(--accent);box-shadow:inset 3px 0 var(--accent)
+  }
+  #guidedWorkspace .gw-preset-grid {gap:7px;margin-bottom:10px}
+  #guidedWorkspace .gw-preset-grid .gw-preset {min-height:62px;padding:8px 12px;border-radius:8px}
+  #guidedWorkspace .gw-preset-grid small {margin-top:3px;line-height:1.3}
+  #guidedWorkspace .gw-preset-grid [aria-pressed=true] {box-shadow:inset 3px 0 var(--accent)}
+  #guidedWorkspace #gwPage1 .gw-tile {margin:0;padding:9px 12px}
+  #guidedWorkspace #gwPage1 .gw-inline-help {margin-top:5px}
+  #guidedWorkspace #gwPlanPreview {margin:0;padding:8px 0}
+}
+@media screen and (min-width:980px) {
+  #guidedWorkspace #gwPage0 .gw-task-groups {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+  #guidedWorkspace #gwPage0 .gw-task-group .gw-task-grid {grid-template-columns:minmax(0,1fr)}
+  #guidedWorkspace #gwPage1:not([hidden]) {
+    display:grid;grid-template-columns:1.45fr 1fr;gap:10px 14px;align-content:start
+  }
+  #guidedWorkspace #gwPage1 .gw-preset-grid,
+  #guidedWorkspace #gwSeriesIdHost {grid-column:1/-1;margin:0}
+  #guidedWorkspace #gwPlanPreview {border:1px solid var(--edge);border-radius:10px;padding:10px 12px}
+  #guidedWorkspace .gw-sidebar {padding:12px 10px}
+  #guidedWorkspace .gw-sidebar-footer {padding-top:8px}
+}
+@media screen and (min-width:791px) and (min-height:540px) {
+  html {scroll-padding-bottom:80px}
+  #guidedWorkspace:not(.gw-home-mode) .gw-main .gw-footer {
+    position:sticky;bottom:0;z-index:8;padding-block:9px;box-shadow:0 -5px 8px #17375706
+  }
+}
+@media screen and (max-height:800px) and (min-width:980px) {
+  #guidedWorkspace .gw-main {padding-block:8px 4px}
+  #guidedWorkspace .gw-heading-row {margin:2px 0 7px}
+  #guidedWorkspace .gw-tile h3 {margin-bottom:5px}
+  #guidedWorkspace .gw-page :is(input,select):not([type=checkbox],[type=radio],[type=range]) {min-height:32px;padding-block:5px}
+  #guidedWorkspace .gw-tile {padding:9px}
+  #guidedWorkspace .gw-sideitem {min-height:31px;padding-block:4px}
+}
+@media screen {
+  #guidedWorkspace {min-height:0}
+  #guidedWorkspace #gwPage0 .gw-choice .gw-choice-icon {grid-row:1 / span 2}
+  #guidedWorkspace #gwQuickHint {color:var(--ink)}
+  #guidedWorkspace .gw-task-group .gw-choice {grid-template-columns:32px 1fr;align-content:center}
+  #guidedWorkspace .gw-choice small {margin-top:0}
+  #guidedWorkspace .gw-heading-actions #gwWorkspaceHome {display:none}
+  .top {background:var(--bg)}
+}
+@media screen and (min-width:980px) {
+  #guidedWorkspace:not(.gw-home-mode,.gw-connection-mode,.gw-logger-mode) .gw-shell {
+    min-height:calc(100dvh - 116px)
+  }
+  body:has(#demoNotice:not([hidden])) #guidedWorkspace .gw-shell {min-height:calc(100dvh - 168px)}
+}
+@media screen and (min-width:980px) and (max-height:920px) {
+  #guidedWorkspace #gwPage3 .afe-step-row {padding:2px;min-height:0}
+  #guidedWorkspace #gwPage3 .afe-step-row :is(button,.afe-step-value,.afe-polarity-control,select) {min-height:30px;height:32px;padding-block:2px}
+  #guidedWorkspace #gwPage3 :is(.gw-section-head,.gw-monitor-head,.gw-afe-mode,.gw-afe-current,.gw-monitor-actions,.gw-afe-quality,.gw-chart-legend,.gw-afe-guide,.callout,.kpiNote) {margin-block:3px;row-gap:4px}
+  #guidedWorkspace #gwPage3 :is(.callout,.kpiNote,.gw-afe-kpis>div,.gw-afe-quality) {padding-block:4px}
+  #guidedWorkspace #gwPage3 .gw-afe-chart {height:clamp(130px,18vh,170px)}
+  #guidedWorkspace #gwPage3 .gw-afe-current strong {font-size:24px}
+  #guidedWorkspace #gwPage3 .gw-tile p {margin:2px 0}
+}
+@media screen and (min-width:1100px) and (max-height:850px) {
+  #guidedWorkspace:not(.gw-home-mode,.gw-connection-mode) .gw-heading-row>div:first-child {
+    display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;row-gap:2px
+  }
+  #guidedWorkspace .gw-heading-row {min-height:0}
+  #guidedWorkspace #gwPage3 :is(.gw-section-head,.gw-monitor-head) p {margin:0}
+  #guidedWorkspace #gwPage3 .gw-afe-controls .afe-stepper {height:32px;min-height:0}
+  #guidedWorkspace #gwPage3 .gw-afe-controls .afe-step-row {padding-block:1px}
+  #guidedWorkspace #gwPage3 :is(#gwGain,#gwAFEMsg,#gwAfeMessage) {margin-block:1px}
+  #guidedWorkspace #gwPage3 .gw-afe-guide {padding:1px}
+  #guidedWorkspace #gwPage3 .gw-chart-legend {gap:3px 8px}
+}
+@media screen {
+  #settingsPanel .settings-group {padding:12px 15px}
+  #settingsPanel .settings-panel-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  #settingsPanel #designJump {width:auto;max-width:100%;font-size:13px;min-height:34px}
+  #guidedWorkspace #gwPage0 .gw-task-groups {margin-top:12px}
+  #guidedWorkspace :is(#capLo,#capHi).primary:enabled {background:#1459ba;color:white}
+}
+@media screen and (min-width:1220px) and (max-width:1320px) {
+  html body header.top {grid-template-columns:225px minmax(460px,1fr) minmax(405px,1fr);gap:8px}
+  html body header.top .live-overview {grid-column:2;grid-row:1}
+  html body header.top .live-connection {grid-column:3;grid-row:1}
+  html body header.top .connection-actions {gap:4px}
+  html body header.top .live-kpi {padding-inline:5px}
+}
+@media screen and (min-width:980px) and (max-height:740px) {
+  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice {min-height:65px;padding-block:7px}
+}
+@media screen {
+  #guidedWorkspace #gwQuickConnect .gw-quick-actions label {color:var(--ink)}
+  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:hover:not([aria-pressed=true]) {
+    box-shadow:0 2px 6px #16365014;background:var(--paper)
+  }
+  .top .brand .eyebrow {font-size:11px}
+}
