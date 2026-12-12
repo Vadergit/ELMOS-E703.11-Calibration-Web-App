@@ -1,3 +1,7 @@
+## v0.7.510 – 12.12.2026
+
+- Abgleichoptimierung: einheitliche physikalische Skalen für Temperatur- und Druckregler, Nachbarabstände bleiben geschützt. Dynamische Referenzdruck-/Temperaturfilter mit Erklärung, kompakter manueller Abgleich und ein gemeinsamer erweiterter Optionsbereich. Keine Änderung des Fitkerns; Browserprüfung offen.
+
 ## v0.7.509 – 12.12.2026
 
 - Abgleichoptimierung: Diagramm zuerst, dynamische Legende mit Linienart, Maximalfehler für lineare/quadratische/kubische Temperaturmodelle rechts, reduzierte Standarddarstellung. Manuelle Einstellungen und Referenzvarianten optional. Nicht berechenbare Simulation zeigt Fehler, übrige Vergleichskurven bleiben sichtbar. Browser- und Hardwareprüfung offen.

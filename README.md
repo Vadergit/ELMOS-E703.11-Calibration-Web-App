@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.510 (12.12.2026):** Gemeinsame Reglerskalen, verständliche Diagrammfilter und kompaktere Simulationsbedienung.
+
 **UI v0.7.509 (12.12.2026):** Vereinfachter Fitvergleich mit Fehlerübersicht, Legende und optionaler manueller Simulation.
 
 **UI v0.7.508 (12.12.2026):** Mehrfachimport und Best-Fit-Vergleich ohne vorgegebene Zieltoleranz; optionale Simulationsgrenze.
