@@ -1,3 +1,7 @@
+## v0.7.507 – 12.12.2026
+
+- Abgleichoptimierung: kompakte Einführung zu Kennlinien, Druck-/Temperatur-Best-Fit, Abgleichpunkten, Serienoptimierung und Ergebnisgrössen im ersten Schritt. Bestehende Berechnung und Sensorzugriffe unverändert; Browserprüfung ausstehend.
+
 ## v0.7.506 – 12.12.2026
 
 - Nachmessung: Start- und Fortsetzen-Buttons mit horizontalem und vertikalem Abstand; auf kleinen Displays untereinander. Keine Änderung der Mess- oder Archivlogik. Browserprüfung ausstehend.
