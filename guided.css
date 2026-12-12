@@ -678,7 +678,6 @@ html[data-theme="dark"] #guidedWorkspace .gw-quick-connect{background:#382e1d;co
 #guidedWorkspace .gw-task-group .gw-choice strong{color:var(--task-ink);font-size:14px}
 #guidedWorkspace .gw-task-group .gw-task-grid .gw-choice small{color:var(--muted);font-size:12px;line-height:1.4}
 #guidedWorkspace .gw-task-group .gw-choice .gw-choice-icon{color:var(--task-accent);background:var(--task-icon)}
-#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice[data-gw-task="calibration"]{background:var(--task-primary)}
 #guidedWorkspace .gw-task-group .gw-task-grid .gw-choice:hover,#guidedWorkspace .gw-task-group .gw-task-grid .gw-choice[aria-pressed="true"]{border-color:var(--task-accent);background:var(--task-hover)}
 #guidedWorkspace .gw-task-group .gw-choice:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 #guidedWorkspace .gw-task-group .gw-choice[hidden]{display:none!important}

@@ -1106,9 +1106,6 @@ const ELMOS_GUIDED=(()=>{
    return;
   }
   setText('gwFooterHint','E703.11 · Kalibrierassistent');
-  if(stage===0)document.querySelectorAll('[data-gw-task]').forEach(x=>{
-   x.setAttribute('aria-pressed',String(x.dataset.gwTask===task));
-  });
   if(stage===1)renderPlan();
   if(stage===2){renderPlan();window.ELMOS_PTC_DEV_UI?.refresh?.();}
   if(stage===3){$('gwAfeChartHost').appendChild($('chart'));startAfeWindow();window.ELMOS_PTC_DEV_UI?.refresh?.();window.ELMOS_GUIDED_API?.redraw?.();}

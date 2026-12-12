@@ -1,3 +1,9 @@
+## v0.7.516 – 12.12.2026
+
+- Das freigegebene Design mit gruppierten Aufgaben, kompakter Abschlussprüfung und überarbeiteten Farbmodi ist jetzt Standard.
+- Alle Aufgaben starten ohne Vorauswahl. Die Einstellungen öffnen direkt ohne Bereichsauswahl.
+- Beta-Aufgaben erscheinen am Ende ihrer Gruppe. Die bisherigen Main-Einstellungen und Archivzuordnungen bleiben erhalten.
+
 ## v0.7.510 – 12.12.2026
 
 - Abgleichoptimierung: einheitliche physikalische Skalen für Temperatur- und Druckregler, Nachbarabstände bleiben geschützt. Dynamische Referenzdruck-/Temperaturfilter mit Erklärung, kompakter manueller Abgleich und ein gemeinsamer erweiterter Optionsbereich. Keine Änderung des Fitkerns; Browserprüfung offen.

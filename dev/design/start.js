@@ -26,7 +26,11 @@
   const html = await response.text();
   if (!html.includes('id="newFeaturesLinks"') || !html.includes('</head>')) throw Error('Layout');
   document.open();
-  document.write(html.replace('</head>', '<link rel="stylesheet" href="dev/design/layout.css?v=5"><link rel="stylesheet" href="dev/design/dark.css?v=5"><link rel="stylesheet" href="dev/design/chat-dark.css?v=5"><script defer src="dev/design/view.js?v=5"></script></head>'));
+  // The shared design is now standard. Old preview bookmarks retain isolated storage.
+  if (localStorage.getItem('chat-dark') === '1' && localStorage.getItem('elmos-ui-chat-dark-v1') === null) {
+    localStorage.setItem('elmos-ui-chat-dark-v1', '1');
+  }
+  document.write(html.replace('E703.11 · PSSC · v', 'E703.11 · DEV · v'));
   document.close();
 })().catch(() => {
   document.getElementById('loading').textContent = 'Design DEV konnte nicht geladen werden. Bitte Browser-Speicher und Verbindung prüfen und neu laden.';

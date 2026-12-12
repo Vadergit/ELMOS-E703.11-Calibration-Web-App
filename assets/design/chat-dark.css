@@ -1,4 +1,4 @@
-/* Neutral preview. Status surfaces, warnings and destructive actions retain
+/* Neutral dark mode. Status surfaces, warnings and destructive actions retain
    their semantic colours. */
 @media screen {
   html:root[data-theme="dark"][data-chat-dark] {
@@ -32,9 +32,6 @@
     & #guidedWorkspace #gwPage0 .gw-task-group {background:#252525;border-color:#454545}
     & #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice {
       background:#303030;border-color:transparent;box-shadow:none;color:var(--ink)
-    }
-    & #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice[aria-pressed=true] {
-      background:#383838;border-color:#898989;box-shadow:none
     }
     & #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:hover {
       background:#404040;border-color:#898989;box-shadow:none

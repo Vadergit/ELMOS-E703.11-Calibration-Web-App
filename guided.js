@@ -1279,7 +1279,13 @@ const ELMOS_GUIDED=(()=>{
   const detail=info?((info.count?info.count+(info.total?' / '+info.total:'')+' Messpunkte gesichert':'AFE-Zwischenstand gesichert')+' · '+(steps[info.stage]?.[0]||'Messpunkte')+' · Sensor '+info.uid+' · prüfen und fortsetzen.'):'Geführte Kalibrierung von AFE bis NVM.';
   if(tile.querySelector('strong').textContent!==title)tile.querySelector('strong').textContent=title;
   if(tile.querySelector('small').textContent!==detail)tile.querySelector('small').textContent=detail;
-  tile.querySelector('.gw-choice-icon').textContent=info?'↻':'◉';
+  const icon=tile.querySelector('.gw-choice-icon');
+  if(info&&!tile.classList.contains('gw-recovery-available')){
+   icon.textContent='↻';
+  }else if(!info&&tile.classList.contains('gw-recovery-available')){
+   delete icon.dataset.drawn;
+   icon.textContent='◉';
+  }
   tile.classList.toggle('gw-recovery-available',!!info);
   if(stage===0&&!connectionOpen)tile.disabled=taskOpening;
  }
@@ -1390,9 +1396,6 @@ const ELMOS_GUIDED=(()=>{
    return;
   }
   setText('gwFooterHint',homePage?'E703.11 · Kalibrierassistent · Laborversion · keine Hardwarefreigabe für NVM':'E703.11 · Kalibrierassistent');
-  if(stage===0)document.querySelectorAll('[data-gw-task]').forEach(x=>{
-   x.setAttribute('aria-pressed',String(x.dataset.gwTask===task));
-  });
   if(stage===1)renderPlan();
   if(stage===2){renderPlan();window.ELMOS_PTC_DEV_UI?.refresh?.();}
   if(stage===3){$('gwAfeChartHost').appendChild($('chart'));startAfeWindow();window.ELMOS_PTC_DEV_UI?.refresh?.();window.ELMOS_GUIDED_API?.redraw?.();}

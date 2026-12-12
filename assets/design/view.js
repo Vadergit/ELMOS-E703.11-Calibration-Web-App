@@ -1,7 +1,5 @@
 (() => {
   const brand = document.querySelector('.brand .eyebrow');
-  brand.textContent = 'E703.11 · Design DEV 5 · v' + document.body.dataset.appVersion;
-  brand.title = 'Design DEV 5 · Basis 7fb579a · eigener Browser-Speicher';
   const paths = {
     acTile:"M3 18a10 10 0 1 1 18 0H3Zm7-11v8l6-4Z",
     clTile:"M9 14V5a3 3 0 1 1 6 0v9a5 5 0 1 1-6 0Zm3-5v9m6-12h3m-3 4h2",
@@ -30,6 +28,7 @@
     }
     for (const icon of document.querySelectorAll('.gw-task-grid .gw-choice-icon:not([data-drawn])')) {
       const button = icon.closest('button');
+      if (button.classList.contains('gw-recovery-available')) continue;
       const path = paths[button.dataset.gwTask || (button.hasAttribute('data-sensor-compare') ? 'compare' : button.hasAttribute('data-ssc-recovery') ? 'recovery' : button.id)];
       if (!path) continue;
       icon.dataset.drawn = '1';
@@ -38,12 +37,14 @@
   }
   window.addEventListener('load', () => {
     // The application handles chart colours and storage through its native dark
-    // preset. Keep the neutral variant local to this preview.
+    // preset. Track the additional neutral palette independently.
     const picker = document.getElementById('settingsTheme');
     const key = 'chat-dark';
+    const preference = 'elmos-ui-chat-dark-v1';
     const url = new URL(location.href);
     const requested = url.searchParams.get('theme') === key;
-    const stored = localStorage.getItem(key) === '1' && picker.value === 'dark';
+    let stored = false;
+    try { stored = localStorage.getItem(preference) === '1' && picker.value === 'dark'; } catch {}
     const caption = brand.textContent;
     picker.add(new Option('ChatGPT Dark', key), picker.querySelector('option[value="dark"]'));
     let neutral = false;
@@ -54,8 +55,8 @@
     }, true);
     picker.addEventListener('change', () => {
       if (neutral) picker.value = key;
-      brand.textContent = neutral ? 'Design DEV 5 · ChatGPT Dark' : caption;
-      localStorage.setItem(key, neutral ? '1' : '0');
+      brand.textContent = neutral ? caption + ' · ChatGPT Dark' : caption;
+      try { localStorage.setItem(preference, neutral ? '1' : '0'); } catch {}
     });
     if (requested || stored) {
       picker.value = key;
@@ -66,27 +67,6 @@
       }
     }
 
-    const jump = document.createElement("select");
-    jump.id = "designJump";
-    jump.setAttribute("aria-label", "Einstellungsbereich öffnen");
-    const groups = [...document.querySelectorAll("#settingsPanel .settings-group")];
-    function options() {
-      jump.replaceChildren(new Option("Zum Bereich …", ""));
-      groups.forEach((group, index) => {
-        if (group.getClientRects().length) jump.add(new Option(group.querySelector("h3")?.textContent || group.ariaLabel, index));
-      });
-    }
-    jump.onchange = () => {
-      const group = groups[jump.value];
-      if (!group) return;
-      group.scrollIntoView({block:"start"});
-      group.tabIndex = -1;
-      group.focus({preventScroll:true});
-      jump.value = "";
-    };
-    document.querySelector("#settingsPanel .settings-panel-head").append(jump);
-    new MutationObserver(options).observe(document.querySelector("#settingsPanel"), {attributes:true, subtree:true, attributeFilter:["hidden"]});
-    options();
     refreshTasks();
     const tasks = document.querySelector('.gw-task-groups');
     if (tasks) new MutationObserver(refreshTasks).observe(tasks,{childList:true,subtree:true});

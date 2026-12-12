@@ -1,4 +1,4 @@
-/* Design DEV. Keep semantic warning, error and interlock colours from the app. */
+/* Keep semantic warning, error and interlock colours from the app. */
 @media screen {
   :root {
     --accent: #1459ba;
@@ -56,7 +56,7 @@
   #guidedWorkspace #gwPage0 .gw-choice .gw-choice-icon {
     color:var(--accent);background:var(--wash);width:32px;height:32px;align-self:center;border-radius:8px
   }
-  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:is(:hover,:focus-visible,[aria-pressed=true]) {
+  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:is(:hover,:focus-visible) {
     background:var(--wash);border-color:var(--accent);box-shadow:inset 3px 0 var(--accent)
   }
   #guidedWorkspace .gw-preset-grid {gap:7px;margin-bottom:10px}
@@ -130,8 +130,6 @@
 }
 @media screen {
   #settingsPanel .settings-group {padding:12px 15px}
-  #settingsPanel .settings-panel-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-  #settingsPanel #designJump {width:auto;max-width:100%;font-size:13px;min-height:34px}
   #guidedWorkspace #gwPage0 .gw-task-groups {margin-top:12px}
   #guidedWorkspace :is(#capLo,#capHi).primary:enabled {background:#1459ba;color:white}
 }
@@ -147,7 +145,7 @@
 }
 @media screen {
   #guidedWorkspace #gwQuickConnect .gw-quick-actions label {color:var(--ink)}
-  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:hover:not([aria-pressed=true]) {
+  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:hover {
     box-shadow:0 2px 6px #16365014;background:var(--paper)
   }
   .top .brand .eyebrow {font-size:11px}
@@ -162,7 +160,7 @@
   }
   #guidedWorkspace #gwPage0 .gw-task-group-head {margin:0 0 8px}
   #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice {min-height:68px;padding:8px 10px}
-  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:not(:hover,:focus-visible,[aria-pressed=true]) {
+  #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:not(:hover,:focus-visible) {
     border-color:color-mix(in srgb,var(--ink) 10%,var(--paper));box-shadow:none
   }
   #guidedWorkspace #gwPage10 .gw-finish-signal {padding:10px 14px;border-radius:10px}

@@ -1,4 +1,4 @@
-/* Design DEV: keep existing preset IDs so stored choices continue to work. */
+/* Keep existing preset IDs so stored choices continue to work. */
 @media screen {
   html:root[data-theme="dark"] {
     --bg:#101319; --paper:#1a2029; --panel-subtle:#212a36; --theme-input:#101720;
