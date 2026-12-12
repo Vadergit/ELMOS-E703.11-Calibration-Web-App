@@ -1,7 +1,7 @@
 (() => {
   const brand = document.querySelector('.brand .eyebrow');
-  brand.textContent = 'E703.11 · Design DEV 3 · v' + document.body.dataset.appVersion;
-  brand.title = 'Design DEV 3 · Basis e4a6643 · eigener Browser-Speicher';
+  brand.textContent = 'E703.11 · Design DEV 4 · v' + document.body.dataset.appVersion;
+  brand.title = 'Design DEV 4 · Basis 09079c7 · eigener Browser-Speicher';
   const paths = {
     calibration:'M3 18a10 10 0 1 1 18 0H3Zm9-4 5-6M7 12H6m6-5v1',
     output:'M3 18h5V6h8v12h5',
@@ -25,6 +25,35 @@
     }
   }
   window.addEventListener('load', () => {
+    // The application handles chart colours and storage through its native dark
+    // preset. Keep the neutral variant local to this preview.
+    const picker = document.getElementById('settingsTheme');
+    const key = 'chat-dark';
+    const url = new URL(location.href);
+    const requested = url.searchParams.get('theme') === key;
+    const stored = localStorage.getItem(key) === '1' && picker.value === 'dark';
+    const caption = brand.textContent;
+    picker.add(new Option('ChatGPT Dark', key), picker.querySelector('option[value="dark"]'));
+    let neutral = false;
+    picker.addEventListener('change', () => {
+      neutral = picker.value === key;
+      if (neutral) picker.value = 'dark';
+      document.documentElement.toggleAttribute('data-chat-dark', neutral);
+    }, true);
+    picker.addEventListener('change', () => {
+      if (neutral) picker.value = key;
+      brand.textContent = neutral ? 'Design DEV 4 · ChatGPT Dark' : caption;
+      localStorage.setItem(key, neutral ? '1' : '0');
+    });
+    if (requested || stored) {
+      picker.value = key;
+      picker.dispatchEvent(new Event('change', {bubbles:true}));
+      if (requested) {
+        url.searchParams.delete('theme');
+        history.replaceState(history.state, '', url);
+      }
+    }
+
     const jump = document.createElement("select");
     jump.id = "designJump";
     jump.setAttribute("aria-label", "Einstellungsbereich öffnen");

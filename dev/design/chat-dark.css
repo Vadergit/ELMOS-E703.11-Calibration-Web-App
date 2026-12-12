@@ -1,0 +1,72 @@
+/* Neutral preview. Status surfaces, warnings and destructive actions retain
+   their semantic colours. */
+@media screen {
+  html:root[data-theme="dark"][data-chat-dark] {
+    --bg:#212121; --paper:#212121; --panel-subtle:#292929; --theme-input:#191919;
+    --theme-raised:#303030; --theme-hover:#414141; --ink:#f5f5f5; --muted:#c9c9c9;
+    --line:#484848; --edge:#484848; --control-border:#828282; --wash:#373737;
+    --blue:#f0f0f0; --accent:#f0f0f0; --blue-soft:#393939; --focus:#b5d8ff;
+    --preset-action:#505050; --preset-action-hover:#616161; --preset-selected:#393939;
+    --preset-chart:#eee;
+
+    & .top .logo {background:#f5f5f5;color:#161616;border-radius:50%}
+    & .top .brand .eyebrow {color:var(--muted)}
+    & .top :is(.live-overview,.live-kpi) {background:#262626;border-color:#454545}
+    & .top .live-kpi-primary {background:#363636}
+    & .top .connection-actions :is(button,a), & #gwConnectionToggle {
+      background:transparent;color:var(--ink);border:1px solid #555;border-radius:18px
+    }
+    & .top .connection-actions :is(button,a):hover, & #gwConnectionToggle:hover {background:#383838}
+    & #guidedWorkspace .gw-shell {box-shadow:none;background:var(--paper);border-color:var(--line)}
+    & #guidedWorkspace .gw-sidebar {background:#181818}
+    & #guidedWorkspace .gw-sideitem .gw-no {background:#313131;color:var(--ink)}
+    & #guidedWorkspace .gw-sideitem.is-done .gw-no {background:#393939;color:var(--ink)}
+    & #guidedWorkspace .gw-sideitem.is-active .gw-no {background:#f5f5f5;color:#171717}
+    & #guidedWorkspace .gw-sideitem.is-active {box-shadow:none;background:#373737}
+    & #guidedWorkspace :is(.gw-backlogo>span,.gw-voltage-endpoint,.gw-afe-controls #gainInfo,.gw-finish-kpis>div,.gw-live-badge) {background:#373737;border-color:#555;color:var(--ink)}
+    & #guidedWorkspace .gw-preset-grid .gw-preset[aria-pressed=true] {box-shadow:inset 3px 0 white;border-color:#bcbcbc;background:#393939}
+    & #guidedWorkspace #gwAutoAfeMode button[aria-pressed=true] {background:#f5f5f5;color:#171717;border-color:white}
+    & #guidedWorkspace .gw-progressbar {background:#424242}
+    & #guidedWorkspace .gw-footer {background:var(--paper)}
+    & #guidedWorkspace #gwQuickConnect {background:#2b2b2b;border-color:#494949}
+    & #guidedWorkspace #gwPage0 .gw-task-group {background:#252525;border-color:#454545}
+    & #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice {
+      background:#303030;border-color:transparent;box-shadow:none;color:var(--ink)
+    }
+    & #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice[aria-pressed=true] {
+      background:#383838;border-color:#898989;box-shadow:none
+    }
+    & #guidedWorkspace #gwPage0 .gw-task-grid .gw-choice:hover {
+      background:#404040;border-color:#898989;box-shadow:none
+    }
+    & #guidedWorkspace #gwPage0 .gw-choice .gw-choice-icon {background:transparent;color:#f5f5f5}
+    & #guidedWorkspace :is(.gw-preset,.gw-secondary-btn,.gw-tile,.gw-afe-kpis>div,.gw-finish-kpis>div,.gw-finish-signal,.gw-afe-chart,.gw-finish-chart,.gw-point-nav button,.gw-next-point,.cal-point-row:not(.is-captured),.gw-summary):where(:not(.is-danger,.is-warning,.warn,.success,.error)) {
+      background:var(--panel-subtle);border-color:var(--line);color:var(--ink)
+    }
+    & #guidedWorkspace :is(.gw-preset[aria-pressed=true],.gw-point-nav .gw-selected,.gw-next-point) {
+      background:var(--wash);border-color:#ababab;box-shadow:none
+    }
+    & #guidedWorkspace :is(.gw-preset strong,.gw-preset small,.gw-next-point h3,.gw-section-head h3,.gw-finish-top h3,.gw-point-nav strong,.gw-afe-current strong,.gw-afe-step-title,.gw-next-heading) {color:var(--ink)}
+    & #guidedWorkspace :is(.gw-connection-link,.gw-section-no,.gw-afe-mode-switch,.gw-afe-mode-switch button[aria-pressed=false],.afe-step-btn,.gw-preset-launch,.gw-point-nav button,.gw-secondary-btn,#gwPrevious,#gwTasks) {
+      background:var(--theme-raised);color:var(--ink);border-color:#585858
+    }
+    & #guidedWorkspace :is(.gw-afe-mode-switch,.afe-polarity-control,.gw-transport-switch) button[aria-pressed=true],
+    & #guidedWorkspace :is(#gwQuickConnectButton,#gwNext,#capLo,#capHi):enabled,
+    & :is(#settingsPanel,#personalProfilePage) button.primary:enabled:not(.danger) {
+      background:#f5f5f5;color:#171717;border-color:#f5f5f5;border-radius:22px
+    }
+    & #guidedWorkspace :is(#gwQuickConnectButton,#gwNext,#capLo,#capHi):enabled:hover,
+    & :is(#settingsPanel,#personalProfilePage) button.primary:enabled:not(.danger):hover {
+      background:#d9d9d9;color:#111
+    }
+    & #guidedWorkspace .gw-afe-mode-switch button[aria-pressed=true] small {color:inherit}
+    & #guidedWorkspace :is(.gw-secondary-btn,.gw-preset,.afe-step-btn,.gw-point-nav button,#gwPrevious):enabled:hover {
+      background:#424242;border-color:#999;color:white
+    }
+    & #settingsPanel :is(.settings-panel-head,.settings-panel-foot,.settings-fields,.settings-archive-box),
+    & #personalProfilePage .personal-section {background:#292929;border-color:var(--line)}
+    & #guidedWorkspace .gw-alert:not(.success,.warn,.error,.danger,.warning):not([class*="is-"]) {
+      background:#2d2d2d;border-color:#555;color:var(--ink)
+    }
+  }
+}
