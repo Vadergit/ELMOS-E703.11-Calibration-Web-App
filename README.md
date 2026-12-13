@@ -43,7 +43,7 @@
 - **Logs:** Startlog-Dateiname benennt den tatsächlich bestätigten Programmer, ohne Bestätigung UNKNOWN; zusätzliche Programmer-Metadaten im JSON.
 - **Navigation:** EEPROM Viewer ohne klassische Seitenleiste, wenn aus Geführt geöffnet. Home zur Aufgabenauswahl; expliziter Moduswechsel stellt klassische Navigation wieder her.
 
-[Wiki v4.25](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html) · [Änderungsverlauf](CHANGELOG.md). Hardwareprüfung der neuen Editor-Schreibvorgänge, vollständige Browser-/Hardwarevalidierung und Desktop-BLE-Prüfung stehen weiterhin aus.
+[Wiki v4.27](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html) · [Änderungsverlauf](CHANGELOG.md). Hardwareprüfung der neuen Editor-Schreibvorgänge, vollständige Browser-/Hardwarevalidierung und Desktop-BLE-Prüfung stehen weiterhin aus.
 
 ## Development Roadmap – geplante Weiterentwicklungen
 
@@ -176,7 +176,9 @@
 **Wiki v4.15:** 57 Artikel auf Deutsch und Englisch mit identischen Kapitel-Links, Auto-AFE Schritt für Schritt, automatisierte Prüfplatzabläufe (Beta), geführter RAM-Fit, Ausgangs-Istwerte, Sensor-ID, NVM-Abschluss, Brückenrechner V2 Beta 45 und Bridge-Firmware. Bestehende Formeln, Modelle, Registersuche, Favoriten und Druckansicht bleiben erhalten.
 
 
-**[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 57 Artikel, alle 64 NVM-Wörter, 84 Formelpaare, Glossar und interaktive Modellrechner.
+**Wiki v4.27 (13.12.2026):** Deutsche und englische Dokumentation zu Main v0.7.516 sowie CTS DEV 0.2.1, Smart Recovery, Suchabbruch, sicheren Lesewiederholungen, Abgleichoptimierung, Desktop-Beta und aktuellen Bedienabläufen. Hardwareprüfungen separat gekennzeichnet.
+
+**[Wiki & Nachschlagewerk öffnen](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html)** – Volltextsuche, 59 Artikel, alle 64 NVM-Wörter, 81 Formelpaare, Glossar und interaktive Modellrechner.
 
 **[Elmos-Grenzrechner v1.4](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html#afe-grenzen)** – nomineller und optionaler Eckwert-Druck-AFE-Rechner; zulässiger Nullpunkt, maximaler Druckhub, maximale TK0-Abweichung, automatische oder feste PGA1/PGA2-Auswahl, 17 DAC-Stufen, separate PGA1-/ADC-Grenzen. Live-Signalfluss, Nullpunktfenster, PGA1-/ADC-Grenzgrafiken, Temperatur-Hüllkurve, Eingabekacheln mit Einheiten und acht dynamische Formel-/Beispielpaare, Standard-Druckhub 1.75 mV/V sowie explizite DAC-Verschiebung und Restoffset. Keine Hardware- oder DSP-Freigabe. Numerischer Regressionstest: `node wiki-afe-limits.test.cjs`.
 
