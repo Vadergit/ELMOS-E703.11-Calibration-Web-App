@@ -12542,5 +12542,5 @@ function createR5RecordVerifier(limit=71){
   return;
  }
  // Start automatic USB access only after all modules and the initial UI are ready.
- if(!demoEnabled){if(preferredTransport()==='ble'){if(autoReconnectEnabled&&lsGet(bleRememberKey))scheduleBleRetry();}else if(webSerialAvailable())setTimeout(()=>{if(preferredTransport()==='usb')auto().catch(()=>{});},350);}
+ if(!demoEnabled&&new URLSearchParams(location.search).get('dev')!=='1'){if(preferredTransport()==='ble'){if(autoReconnectEnabled&&lsGet(bleRememberKey))scheduleBleRetry();}else if(webSerialAvailable())setTimeout(()=>{if(preferredTransport()==='usb')auto().catch(()=>{});},350);}
 })();
