@@ -1,13 +1,13 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('index.html','utf8');
-function run(master,flags={},failed=false){
- const writes=[],window={localStorage:{getItem:()=>JSON.stringify({master,flags})}};
+function run(master,flags={},failed=false,search=''){
+ const writes=[],keys=[],window={location:{search},localStorage:{getItem:key=>{keys.push(key);return JSON.stringify({master,flags})}}};
  const document={readyState:'loading',addEventListener:()=>{},write:x=>writes.push(x)};
- const ctx=vm.createContext({window,document,sessionStorage:{getItem:()=>failed?'1':null}});
+ const ctx=vm.createContext({window,document,URLSearchParams,sessionStorage:{getItem:key=>{keys.push(key);return failed?'1':null}}});
  for(const file of ['feature-flags.js','beta-runtime.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx);
  for(const m of html.matchAll(/<script>(if\(window\.ELMOS_BETA[^]*?)<\/script>/g))vm.runInContext(m[1],ctx);
- return {writes,api:window.ELMOS_BETA}
+ return {writes,keys,api:window.ELMOS_BETA}
 }
 const all=Object.fromEntries(['autoCalibration','pressureVerify','pressureLog','climateCal','climateVerify','climateLog','dpi','pace','cts'].map(k=>[k,true]));
 test('master off loads only original application scripts',()=>{const r=run(false,all);assert.equal(r.api.active,false);assert.equal(r.writes.length,6);assert.ok(r.writes.every(x=>!x.includes('beta-runtime/')));assert.ok(r.writes.some(x=>x.includes('src="app.js?')));assert.match(html,/<script src="guided\.js\?v=/);assert.match(html,/<script src="guided-auto-afe\.js\?v=/)});
@@ -89,4 +89,15 @@ test('new standalone output proposal clears previous write completion without in
  const guided=fs.readFileSync('guided.js','utf8');
  assert.match(guided,/page\.classList\.toggle\('gw-nvm-done',!!s\.nvmDone&&!busy\)/);
  assert.match(guided,/if\(stage===9\)\{if\(!s\.nvmDone\)/);
+});
+
+
+test('DEV flags and fallback state are separate from Main',()=>{
+ const main=run(false),dev=run(false,{},false,'?dev=1&demo=1');
+ assert.ok(main.keys.includes('elmos.beta.flags.v1'));
+ assert.ok(main.keys.includes('elmos.beta.startup-failed.v1'));
+ assert.ok(dev.keys.includes('elmos.dev.beta.flags.v1'));
+ assert.ok(dev.keys.includes('elmos.dev.beta.startup-failed.v1'));
+ assert.ok(!dev.keys.some(k=>k.startsWith('elmos.beta.')));
+ assert.equal(dev.api.active,false);
 });

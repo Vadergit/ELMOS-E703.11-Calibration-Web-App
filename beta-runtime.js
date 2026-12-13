@@ -1,6 +1,6 @@
 'use strict';
 (function(){
- const dev=new URLSearchParams(location.search).get('dev')==='1';
+ const dev=!!window.location&&new URLSearchParams(window.location.search).get('dev')==='1';
  const prefix=dev?'elmos.dev.beta.':'elmos.beta.';
  const key=prefix+'flags.v1',fallbackKey=prefix+'startup-failed.v1',detailKey=prefix+'startup-error.v1',loadRevision='0.7.504-r1';
  const labels={autoCalibration:'Automatischer Sensorabgleich',pressureVerify:'Automatisierte Druck-Nachmessung',pressureLog:'Automatisiertes Druck-Test / Logging',climateCal:'Temperatur- / kombinierter Abgleich',climateVerify:'Temperatur- / kombinierte Nachmessung',climateLog:'Temperatur- / kombiniertes Logging',dpi:'DPI 520',pace:'PACE 5000 / 6000',cts:'CTS Klimaschrank'};
