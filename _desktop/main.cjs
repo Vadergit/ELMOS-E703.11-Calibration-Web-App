@@ -19,7 +19,7 @@ const webPreferences={contextIsolation:true,sandbox:true,nodeIntegration:false,w
 function externalFor(url){
  try{
   const u=new URL(url);
-  if(trusted(url)&&(/^\/dev(?:\/|$)/.test(u.pathname)||u.pathname==='/feedback.html'))return ONLINE+u.pathname.slice(1)+u.search+u.hash;
+  if(trusted(url)&&((/^\/dev(?:\/|$)/.test(u.pathname)&&u.pathname!=='/dev/cts-fast-diagnostic.html')||u.pathname==='/feedback.html'))return ONLINE+u.pathname.slice(1)+u.search+u.hash;
   if(!trusted(url)&&u.protocol==='https:')return u.href;
  }catch{}
  return null;
@@ -125,6 +125,25 @@ function configureSession(s){
  s.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!trusted(d.url)&&!(/^(data:|blob:|about:)/.test(d.url))}));
 }
 // Only the trusted top-level archive page can use this deliberately narrow IPC API.
+function configureCTS(){
+ const cts=require('./cts-lan.cjs');let approved=null,active=null;
+ const allowed=e=>!!main&&!main.isDestroyed()&&e.sender===main.webContents&&e.senderFrame===main.webContents.mainFrame&&trusted(e.senderFrame.url)&&new URL(e.senderFrame.url).pathname==='/dev/cts-fast-diagnostic.html';
+ ipcMain.handle('elmos:cts-lan',async(e,op,ip,cmd,timeout)=>{
+  try{
+   if(!allowed(e))throw Error('Nicht autorisierter CTS-Zugriff');
+   if(op==='cancel'){active?.abort();return {ok:true,value:true}}
+   if(op==='approve'){
+    if(active||!cts.privateIP(ip))throw Error('Private IPv4-Adresse des CTS erforderlich');
+    const choice=await dialog.showMessageBox(main,{type:'question',title:'CTS LAN',message:'Verbindung zum CTS-Klimaschrank freigeben?',detail:ip+':1080 · Nur beaufsichtigter Betrieb am Prüfplatz.',buttons:['Abbrechen','Freigeben'],defaultId:0,cancelId:0});
+    if(choice.response!==1||!allowed(e))throw Error('LAN-Freigabe abgebrochen');
+    approved={ip,frame:e.senderFrame};return {ok:true,value:true}
+   }
+   if(op!=='query'||active||approved?.ip!==ip||approved.frame!==e.senderFrame||!cts.permitted(cmd))throw Error('CTS-Ziel nicht freigegeben oder Befehl gesperrt');
+   const a=new AbortController();active=a;try{return {ok:true,value:await cts.exchange(ip,cmd,timeout,a.signal)}}finally{if(active===a)active=null}
+  }catch(err){return {ok:false,message:String(err.message||err)}}
+ });
+ return ()=>{approved=null;active?.abort()}
+}
 function configureArchive(){
  const store=createArchiveStorage(path.join(app.getPath('userData'),'desktop-archive-folder.json'));
  let tail=Promise.resolve();
@@ -273,8 +292,9 @@ else{
   server=await start(root);
   const s=session.fromPartition('persist:elmos-desktop-v1');configureSession(s);
   app.on('web-contents-created',(_,wc)=>configureContents(wc));
-  configureArchive();
+  configureArchive();const clearCTS=configureCTS();
   main=new BrowserWindow({width:1350,height:900,minWidth:760,minHeight:540,show:!smoke,title:'ELMOS Calibration Studio · BETA',webPreferences:{...webPreferences,session:s,preload:path.join(__dirname,'archive-preload.cjs')}});
+  main.webContents.on('did-start-navigation',(_e,_url,_inPlace,isMainFrame)=>{if(isMainFrame)clearCTS()});
   main.on('page-title-updated',(event,title)=>{event.preventDefault();if(main&&!main.isDestroyed())main.setTitle(title.replace(/ · BETA$/,'')+' · BETA');});
   main.on('closed',()=>{main=null;app.quit();});
   if(!smoke){awake(true);loadUpdatePrefs();buildMenu();}

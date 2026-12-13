@@ -8,7 +8,7 @@
   "main": "main.cjs",
   "scripts": {
     "stage": "node stage.cjs",
-    "test": "node --test server.test.cjs updates.test.cjs archive-storage.test.cjs",
+    "test": "node --test server.test.cjs updates.test.cjs archive-storage.test.cjs cts-lan.test.cjs",
     "smoke": "node smoke.cjs",
     "dist": "electron-builder --publish never"
   },
@@ -30,7 +30,8 @@
       "updates.cjs",
       "package.json",
       "archive-storage.cjs",
-      "archive-preload.cjs"
+      "archive-preload.cjs",
+      "cts-lan.cjs"
     ],
     "extraResources": [
       {

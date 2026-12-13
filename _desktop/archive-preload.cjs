@@ -6,6 +6,8 @@ if(process.isMainFrame){
   if(!r?.ok){const e=new Error(r?.message||'Desktop-Archivzugriff fehlgeschlagen.');e.name=r?.name||'Error';throw e;}
   return r.value;
  };
+ const cts=async(op,...args)=>{const r=await ipcRenderer.invoke('elmos:cts-lan',op,...args);if(!r?.ok)throw Error(r?.message||'CTS LAN Fehler');return r.value};
+ contextBridge.exposeInMainWorld('ELMOS_CTS_LAN',{approve:ip=>cts('approve',ip),query:(ip,cmd,timeout)=>cts('query',ip,cmd,timeout),cancel:()=>cts('cancel')});
  contextBridge.exposeInMainWorld('ELMOS_DESKTOP_ARCHIVE',{
   restore:()=>call('restore'),choose:()=>call('choose'),
   permission:(id,write,verify)=>call('permission',id,write,verify),
