@@ -23,7 +23,7 @@ test('CTS preview uses shared Main design and has a real explicit serial test',(
  assert.match(html,/\.\.\/assets\/design\/chat-dark\.css/);
  assert.match(html,/href="\.\.\/\?dev=1"/);
  assert.match(ui,/navigator\.serial\.requestPort\(\)/);
- assert.match(ui,/port\.open\(/);
- assert.match(ui,/d\.request\(cfg\.address\)/);
- assert.match(ui,/confirm\('CTS-ASCII/);
+ assert.match(read('dev/cts-manual-core.js'),/port\.open\(/);
+ assert.match(ui,/x\.query\('S'\)/);
+ assert.match(html,/CTS-ASCII und dedizierter CTS-Anschluss bestätigt/);
 });

@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_pro
 const root=path.resolve(__dirname,'..'),out=path.join(__dirname,'web');
 const git=(...args)=>cp.execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
 const dirs=['assets/','docs/','examples/','beta-runtime/','temperature-beta/','firmware/releases/'];
-const selected=p=>!p.startsWith('.')&&(!p.includes('/')?/\.(html|css|js|mjs|json|md|txt|svg|png|ico|wasm)$/i.test(p)&&!['package.json','package-lock.json'].includes(p):dirs.some(d=>p.startsWith(d)));
+const selected=p=>!p.startsWith('.')&&(["dev/index.html","dev/cts-fast-diagnostic.html","dev/cts-fast-diagnostic-ui.js","dev/cts-manual-core.js","dev/cts-fast-diagnostic.js"].includes(p)||!p.includes('/')?/\.(html|css|js|mjs|json|md|txt|svg|png|ico|wasm)$/i.test(p)&&!['package.json','package-lock.json'].includes(p):dirs.some(d=>p.startsWith(d)));
 const sha=git('rev-parse','HEAD');
 const expectedSha=process.env.DESKTOP_SOURCE_SHA||process.env.GITHUB_SHA;
 if(expectedSha&&sha!==expectedSha)throw Error('Source commit mismatch');
@@ -39,7 +39,7 @@ patch('programmer-integrated.js',[
 patch('firmware-update.html',[
  ['https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module','./desktop-vendor/esp-install.js']
 ]);
-for(const f of ['index.html','wiki.html','app.js','programmer-integrated.js','ble-transport.js','firmware/releases/esp32-c3/v0.41-ble-test/manifest.json']){
+for(const f of ['dev/cts-fast-diagnostic.html','dev/cts-fast-diagnostic-ui.js','dev/cts-manual-core.js','index.html','wiki.html','app.js','programmer-integrated.js','ble-transport.js','firmware/releases/esp32-c3/v0.41-ble-test/manifest.json']){
  if(!fs.existsSync(path.join(out,f)))throw Error('Required asset missing: '+f);
 }
 const manifest={channel:'beta',webVersion:version,sourceCommit:sha,desktopBuild:process.env.GITHUB_RUN_NUMBER||'local',runId:process.env.GITHUB_RUN_ID||null,electron:pkg.devDependencies.electron,builder:pkg.devDependencies['electron-builder'],files:tracked.length,stagedPatches:['programmer-integrated.js','firmware-update.html']};

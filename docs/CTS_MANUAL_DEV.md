@@ -1,0 +1,3 @@
+# CTS Manual DEV 0.2.0
+
+Schnittstellen: RS-232, RS-485 mit Auto-Direction, USB-Serial. CTS-ASCII Standard 19200 8O1, Adresse 1; Herstellerdokument Abschnitte 2.1, 3.3, 3.5, 3.7–3.9, 3.11, 3.15, 3.20. Temperatur/Feuchtekanäle anhand Gerätekonfiguration bestätigen. Nur beaufsichtigte Bedienung, keine automatische Schreibwiederholung, keine Fremdprogramme, kein automatischer Start beim Sollwert. Diagnose ausschliesslich lesend; 30 s Parametersuche + bis 30 s Kanaltests; keine Garantie für vollständige Matrix. Export lokal, auch bei abgebrochener Portwahl. LAN, modellabhängige Softkeys und physischer Hardwaretest offen. Bei Kommunikationsverlust Schrank am Gerät kontrollieren.\n

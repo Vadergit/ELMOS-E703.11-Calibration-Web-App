@@ -1,0 +1,53 @@
+(function(root){
+'use strict';
+const C=typeof module!=='undefined'&&module.exports?require('../temperature-controller.js'):root.ELMOS_CTS;
+const channels=Array.from({length:16},(_,i)=>String.fromCharCode(48+i));
+const readOnly=/^(?:S|P|F|O|T|Aa|[AGUR E][0-9:;<=>?])$/;
+function isRead(cmd){return readOnly.test(cmd)&&!cmd.includes(' ')}
+function parse(cmd,reply){
+ if(cmd==='S')return C.state(reply);
+ if(cmd==='P'){if(!/^P\d{3}$/.test(reply))throw Error('Programmantwort ungültig');return Number(reply.slice(1))}
+ if(/^[AGU][0-9:;<=>?]$/.test(cmd)){const m=reply.match(/^([AGU][0-9:;<=>?]) ([+-]?\d{2,3}\.\d) ([+-]?\d{2,3}\.\d)$/);if(!m||m[1]!==cmd)throw Error('Kanal nicht bestätigt: '+JSON.stringify(reply));return {first:Number(m[2]),second:Number(m[3])}}
+ if(cmd==='F'){if(!reply.startsWith('F')||reply.length!==33)throw Error('Fehlertext nicht bestätigt');return reply.slice(1).trim()}
+ if(cmd==='O'){if(!/^O[01]{3,}$/.test(reply))throw Error('Digitalstatus nicht bestätigt');return reply.slice(1)}
+ if(cmd==='T'){if(!/^T\d{12}$/.test(reply))throw Error('Uhrzeit nicht bestätigt');return reply.slice(1)}
+ if(cmd==='Aa'){if(!/^A.{2,}/.test(reply))throw Error('Sammelantwort nicht bestätigt');return reply}
+ if(/^[RE][0-9:;<=>?]$/.test(cmd)){if(!reply.startsWith(cmd+' '))throw Error('Rampenstatus nicht bestätigt');return reply}
+ if(/^a[0-9:;<=>?] /.test(cmd)&&reply==='a')return true;
+ if(/^s1 [01]$/.test(cmd)&&/^s1$/i.test(reply))return true;
+ throw Error('Unerwartete Antwort: '+JSON.stringify(reply))
+}
+function candidates(cfg,wide=false){
+ const a=[],seen=new Set();function add(baudRate,parity,stopBits,address){const v={...cfg,baudRate,parity,stopBits,address};const k=[baudRate,parity,stopBits,address].join('/');if(!seen.has(k)){seen.add(k);a.push(v)}}
+ add(cfg.baudRate,cfg.parity,cfg.stopBits,cfg.address);add(19200,'odd',1,cfg.address);add(19200,'odd',1,1);
+ for(const b of [19200,9600,38400,4800,2400,1200])for(const p of ['odd','even','none'])add(b,p,1,cfg.address);
+ for(const b of [19200,9600,38400])for(const p of ['odd','even','none'])add(b,p,2,cfg.address);
+ if(wide)for(let i=1;i<=32;i++)add(19200,'odd',1,i);
+ return a
+}
+function checkedValue(channel,value,limits,operator,humidity=false){
+ if(!channels.includes(channel)||!limits||!operator||![value,limits.first,limits.second,operator.min,operator.max].every(Number.isFinite)||operator.min>=operator.max||limits.first>=limits.second||operator.min<limits.first||operator.max>limits.second||value<operator.min||value>operator.max||Math.abs(value*10-Math.round(value*10))>1e-7||(humidity&&(operator.min<0||operator.max>100)))throw Error('Sollwert oder bestätigte Prüfgrenzen ungültig');
+ return 'a'+channel+' '+C.temperatureField(value)
+}
+async function guard(io,owned){const p=parse('P',await io.query('P'));const s=parse('S',await io.query('S'));if(p!==0||s.fault||s.running&&!owned)throw Error('Fremdprogramm, Fremdbetrieb oder Gerätestörung – Bedienung gesperrt');return s}
+async function setValue(io,{channel,value,operator,humidity,owned=false}){
+ await guard(io,owned);const limits=parse('G'+channel,await io.query('G'+channel));const before=parse('A'+channel,await io.query('A'+channel));if(before.first<operator.min||before.first>operator.max)throw Error('Istwert ausserhalb bestätigter Prüfgrenzen');
+ const cmd=checkedValue(channel,value,limits,operator,humidity);
+ parse(cmd,await io.query(cmd));const after=parse('A'+channel,await io.query('A'+channel));
+ return {before,after,verified:Math.abs(after.second-value)<.11}
+}
+async function start(io,checks){if(!checks.length)throw Error('Keine bestätigten Kanäle');const s=await guard(io,false);if(s.running)throw Error('Gerät läuft bereits');for(const c of checks){const g=parse('G'+c.channel,await io.query('G'+c.channel)),a=parse('A'+c.channel,await io.query('A'+c.channel));checkedValue(c.channel,a.second,g,c.operator,c.humidity);if(a.first<c.operator.min||a.first>c.operator.max)throw Error('Istwert ausserhalb Prüfgrenzen')}
+ parse('s1 1',await io.query('s1 1'));if(!parse('S',await io.query('S')).running)throw Error('Start nicht rückbestätigt');return true}
+async function stop(io,owned){if(!owned)throw Error('Keine bestätigte eigene Startsitzung – lokal am Gerät stoppen');if(parse('P',await io.query('P'))!==0)throw Error('Fremdprogramm – lokal stoppen');parse('s1 0',await io.query('s1 0'));if(parse('S',await io.query('S')).running)throw Error('Stopp nicht rückbestätigt');return true}
+const hex=b=>Array.from(b,n=>n.toString(16).padStart(2,'0').toUpperCase()).join(' ');
+const ascii=b=>Array.from(b,n=>{const c=n&127;return c>=32&&c<=126?String.fromCharCode(c):'['+n.toString(16)+']'}).join('');
+class Link{
+ constructor(port,cfg,log,signal){this.port=port;this.cfg=cfg;this.log=log;this.signal=signal;this.dead=false;this.pending=null;this.buf=[]}
+ async open(){if(this.signal?.aborted)throw Error('Abgebrochen');this.log('open',this.cfg);await this.port.open({baudRate:this.cfg.baudRate,dataBits:8,parity:this.cfg.parity,stopBits:this.cfg.stopBits,flowControl:'none'});this.opened=true;this.reader=this.port.readable.getReader();this.writer=this.port.writable.getWriter();this.loop=this.read();this.log('opened',{});try{if(this.port.getSignals)this.log('signals',await this.port.getSignals())}catch(e){this.log('signals-error',String(e))}}
+ async read(){try{while(!this.dead){const r=await this.reader.read();if(r.done)throw Error('Port getrennt');this.log('rx',{hex:hex(r.value),ascii:ascii(r.value),bytes:Array.from(r.value)});for(const b of r.value){if(b===2){this.buf=[2];continue}if(!this.buf.length){this.log('noise',{byte:b});continue}this.buf.push(b);if(this.buf.length>4096)throw Error('RX-Limit');if(b===3){const data=this.buf;this.buf=[];let reply;try{reply=C.decode(data,this.cfg.address)}catch(e){this.log('frame-error',{message:e.message,hex:hex(data)});continue}const p=this.pending;if(!p){this.log('unsolicited',reply);continue}if(reply===p.cmd){this.log('echo',reply);continue}try{parse(p.cmd,reply)}catch(e){this.log('unexpected',{command:p.cmd,reply,error:e.message});if(isRead(p.cmd))continue;this.finish(e);continue}this.finish(null,reply)}}}}catch(e){if(!this.dead){this.dead=true;this.finish(e);this.log('read-error',String(e))}}}
+ finish(e,r){const p=this.pending;if(!p)return;this.pending=null;clearTimeout(p.timer);this.signal?.removeEventListener('abort',p.abort);if(e){this.dead=true;this.log('query-error',{command:p.cmd,error:String(e),ms:Math.round(performance.now()-p.start)});p.reject(e)}else{this.log('reply',{command:p.cmd,reply,ms:Math.round(performance.now()-p.start)});p.resolve(r)}}
+ async query(cmd,timeout=this.cfg.timeout){if(this.dead||this.pending||!this.writer||this.signal?.aborted)throw Error('Verbindung geschlossen, belegt oder abgebrochen');const bytes=C.frame(this.cfg.address,cmd);const result=new Promise((resolve,reject)=>{const p={cmd,resolve,reject,start:performance.now(),abort:()=>this.finish(Error('Abgebrochen'))};this.pending=p;p.timer=setTimeout(()=>this.finish(Error('Antwort-Timeout')),timeout);this.signal?.addEventListener('abort',p.abort,{once:true})});this.log('tx',{command:cmd,hex:hex(bytes),ascii:ascii(bytes),bytes:Array.from(bytes)});this.writer.write(bytes).catch(e=>this.finish(e));return result}
+ async close(){this.dead=true;this.finish(Error('Verbindung geschlossen'));if(this.reader){await this.reader.cancel().catch(()=>{});await this.loop?.catch(()=>{});try{this.reader.releaseLock()}catch{}}if(this.writer){try{this.writer.releaseLock()}catch{}}if(this.opened){await this.port.close();this.log('closed',{})}}
+}
+const api={channels,isRead,parse,candidates,checkedValue,guard,setValue,start,stop,Link,hex,ascii};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.CTS_MANUAL=api
+})(typeof window==='undefined'?globalThis:window);
