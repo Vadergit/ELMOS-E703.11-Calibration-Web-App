@@ -8931,7 +8931,7 @@ if(typeof document!=='undefined') (function UI(){
    renderStatus();
   },
   autoCommunicationDebug:()=>debugValue({usb:debugTrace.usb,events:debugTrace.events,errors:debugTrace.errors,dropped:debugTrace.dropped,firmware:st.firmware,adapter:st.adapterKind,iface:st.iface,lastPlcReply:st.lastPlcReply,livePaused:!!autoRunLease}),
-  autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
+  autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,powerCycleAvailable:st.sensorPowerEnabled===true,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
   autoSetFilter:async(expected,index)=>{
    const lease=autoRunLease,profile=filterProfiles[index];
    const same=()=>!!lease&&autoRunLease===lease&&st.chip&&st.port===lease.port&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing;
