@@ -3,10 +3,12 @@
 const C=typeof module!=='undefined'&&module.exports?require('../temperature-controller.js'):root.ELMOS_CTS;
 const signalProfiles=[{name:'DTR/RTS an',dataTerminalReady:true,requestToSend:true},{name:'DTR an / RTS aus',dataTerminalReady:true,requestToSend:false},{name:'DTR aus / RTS an',dataTerminalReady:false,requestToSend:true},{name:'DTR/RTS aus',dataTerminalReady:false,requestToSend:false}];
 const channels=Array.from({length:16},(_,i)=>String.fromCharCode(48+i));
-const readOnly=/^(?:S|P|F|O|T|Aa|[AGURE][0-9:;<=>?])$/;
+const readOnly=/^(?:S|P|F|O|T|C|Aa|[AGURE][0-9:;<=>?])$/;
 function isRead(cmd){return readOnly.test(cmd)&&!cmd.includes(' ')}
 function parse(cmd,reply){
  if(cmd==='S')return C.state(reply);
+ if(cmd==='C'){if(!/^C[^;]*;[^;]*;[^;]*;?$/.test(reply))throw Error('Versionsantwort ungültig');return reply}
+ if(/^[AG][0-9:;<=>?]$/.test(cmd)&&reply===cmd[1])return {absent:true};
  if(cmd==='P'){if(!/^P\d{3}$/.test(reply))throw Error('Programmantwort ungültig');return Number(reply.slice(1))}
  if(/^[AGU][0-9:;<=>?]$/.test(cmd)){const m=reply.match(/^([AGU][0-9:;<=>?]) ([+-]?\d{2,3}\.\d) ([+-]?\d{2,3}\.\d)$/);if(!m||m[1]!==cmd)throw Error('Kanal nicht bestätigt: '+JSON.stringify(reply));return {first:Number(m[2]),second:Number(m[3])}}
  if(cmd==='F'){if(!reply.startsWith('F')||reply.length!==33)throw Error('Fehlertext nicht bestätigt');return reply.slice(1).trim()}
@@ -31,13 +33,15 @@ function checkedValue(channel,value,limits,operator,humidity=false){
  return 'a'+channel+' '+C.temperatureField(value)
 }
 async function guard(io,owned){const p=parse('P',await io.query('P'));const s=parse('S',await io.query('S'));if(p!==0||s.fault||s.running&&!owned)throw Error('Fremdprogramm, Fremdbetrieb oder Gerätestörung – Bedienung gesperrt');return s}
-async function setValue(io,{channel,value,operator,humidity,owned=false}){
- await guard(io,owned);const limits=parse('G'+channel,await io.query('G'+channel));const before=parse('A'+channel,await io.query('A'+channel));if(before.first<operator.min||before.first>operator.max)throw Error('Istwert ausserhalb bestätigter Prüfgrenzen');
+function localBounds(operator){if(!operator||![operator.min,operator.max].every(Number.isFinite)||operator.min>=operator.max)throw Error('Vor Ort bestätigte Prüfgrenzen fehlen');return {first:operator.min,second:operator.max}}
+async function verifiedLimits(io,c){if(c.manualLimits===true)return localBounds(c.operator);return parse('G'+c.channel,await io.query('G'+c.channel))}
+async function setValue(io,{channel,value,operator,humidity,owned=false,manualLimits=false}){
+ await guard(io,owned);const limits=await verifiedLimits(io,{channel,operator,manualLimits});const before=parse('A'+channel,await io.query('A'+channel));if(before.absent)throw Error('Kanal nicht vorhanden');if(!Number.isFinite(before.first)||before.first<operator.min||before.first>operator.max)throw Error('Istwert ausserhalb bestätigter Prüfgrenzen');
  const cmd=checkedValue(channel,value,limits,operator,humidity);
  parse(cmd,await io.query(cmd));const after=parse('A'+channel,await io.query('A'+channel));
  return {before,after,verified:Math.abs(after.second-value)<.11}
 }
-async function start(io,checks){if(!checks.length)throw Error('Keine bestätigten Kanäle');const s=await guard(io,false);if(s.running)throw Error('Gerät läuft bereits');for(const c of checks){const g=parse('G'+c.channel,await io.query('G'+c.channel)),a=parse('A'+c.channel,await io.query('A'+c.channel));checkedValue(c.channel,a.second,g,c.operator,c.humidity);if(a.first<c.operator.min||a.first>c.operator.max)throw Error('Istwert ausserhalb Prüfgrenzen')}
+async function start(io,checks){if(!checks.length)throw Error('Keine bestätigten Kanäle');const s=await guard(io,false);if(s.running)throw Error('Gerät läuft bereits');for(const c of checks){const g=await verifiedLimits(io,c),a=parse('A'+c.channel,await io.query('A'+c.channel));if(a.absent)throw Error('Kanal nicht vorhanden');checkedValue(c.channel,a.second,g,c.operator,c.humidity);if(!Number.isFinite(a.first)||a.first<c.operator.min||a.first>c.operator.max)throw Error('Istwert ausserhalb Prüfgrenzen')}
  parse('s1 1',await io.query('s1 1'));if(!parse('S',await io.query('S')).running)throw Error('Start nicht rückbestätigt');return true}
 async function stop(io,owned){if(!owned)throw Error('Keine bestätigte eigene Startsitzung – lokal am Gerät stoppen');if(parse('P',await io.query('P'))!==0)throw Error('Fremdprogramm – lokal stoppen');parse('s1 0',await io.query('s1 0'));if(parse('S',await io.query('S')).running)throw Error('Stopp nicht rückbestätigt');return true}
 const hex=b=>Array.from(b,n=>n.toString(16).padStart(2,'0').toUpperCase()).join(' ');
