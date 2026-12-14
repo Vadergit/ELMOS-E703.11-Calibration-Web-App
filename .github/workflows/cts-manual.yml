@@ -2,7 +2,7 @@ name: CTS manual DEV isolated tests
 on:
   push:
     branches: [main, 'integration/cts-manual-diagnostics']
-    paths: ['dev/cts-*', 'temperature-controller.js', 'tests/cts-*', '_desktop/cts-*', '_desktop/main.cjs', '_desktop/archive-preload.cjs', '_desktop/stage.cjs', '.github/workflows/cts-manual.yml']
+    paths: ['dev/cts-*', 'temperature-controller.js', 'climate-automation.js', 'tests/climate-automation.test.js', 'tests/cts-*', '_desktop/cts-*', '_desktop/main.cjs', '_desktop/archive-preload.cjs', '_desktop/stage.cjs', '.github/workflows/cts-manual.yml']
   pull_request:
     branches: [main]
 jobs:
@@ -20,4 +20,5 @@ jobs:
           node --check _desktop/main.cjs
           node --check _desktop/stage.cjs
           node --check _desktop/archive-preload.cjs
-          node --test tests/cts-fast-diagnostic.test.cjs tests/cts-manual.test.cjs tests/dev-main-preview.test.cjs _desktop/cts-lan.test.cjs
+          node --check climate-automation.js
+          node --test tests/climate-automation.test.js tests/cts-fast-diagnostic.test.cjs tests/cts-manual.test.cjs tests/dev-main-preview.test.cjs _desktop/cts-lan.test.cjs
