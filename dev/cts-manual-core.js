@@ -33,15 +33,16 @@ function checkedValue(channel,value,limits,operator,humidity=false){
  return 'a'+channel+' '+C.temperatureField(value)
 }
 async function guard(io,owned){const p=parse('P',await io.query('P'));const s=parse('S',await io.query('S'));if(p!==0||s.fault||s.running&&!owned)throw Error('Fremdprogramm, Fremdbetrieb oder Gerätestörung – Bedienung gesperrt');return s}
+function validHumidity(a){return !!a&&!a.absent&&[a.first,a.second].every(v=>Number.isFinite(v)&&v>=0&&v<=100)}
 function localBounds(operator){if(!operator||![operator.min,operator.max].every(Number.isFinite)||operator.min>=operator.max)throw Error('Vor Ort bestätigte Prüfgrenzen fehlen');return {first:operator.min,second:operator.max}}
 async function verifiedLimits(io,c){if(c.manualLimits===true)return localBounds(c.operator);return parse('G'+c.channel,await io.query('G'+c.channel))}
 async function setValue(io,{channel,value,operator,humidity,owned=false,manualLimits=false}){
- await guard(io,owned);const limits=await verifiedLimits(io,{channel,operator,manualLimits});const before=parse('A'+channel,await io.query('A'+channel));if(before.absent)throw Error('Kanal nicht vorhanden');if(!Number.isFinite(before.first)||before.first<operator.min||before.first>operator.max)throw Error('Istwert ausserhalb bestätigter Prüfgrenzen');
+ await guard(io,owned);const limits=await verifiedLimits(io,{channel,operator,manualLimits});const before=parse('A'+channel,await io.query('A'+channel));if(before.absent)throw Error('Kanal nicht vorhanden');if(humidity&&!validHumidity(before))throw Error('Feuchtekanal unplausibel');if(!Number.isFinite(before.first)||before.first<operator.min||before.first>operator.max)throw Error('Istwert ausserhalb bestätigter Prüfgrenzen');
  const cmd=checkedValue(channel,value,limits,operator,humidity);
  parse(cmd,await io.query(cmd));const after=parse('A'+channel,await io.query('A'+channel));
  return {before,after,verified:Math.abs(after.second-value)<.11}
 }
-async function start(io,checks){if(!checks.length)throw Error('Keine bestätigten Kanäle');const s=await guard(io,false);if(s.running)throw Error('Gerät läuft bereits');for(const c of checks){const g=await verifiedLimits(io,c),a=parse('A'+c.channel,await io.query('A'+c.channel));if(a.absent)throw Error('Kanal nicht vorhanden');checkedValue(c.channel,a.second,g,c.operator,c.humidity);if(!Number.isFinite(a.first)||a.first<c.operator.min||a.first>c.operator.max)throw Error('Istwert ausserhalb Prüfgrenzen')}
+async function start(io,checks){if(!checks.length)throw Error('Keine bestätigten Kanäle');const s=await guard(io,false);if(s.running)throw Error('Gerät läuft bereits');for(const c of checks){const g=await verifiedLimits(io,c),a=parse('A'+c.channel,await io.query('A'+c.channel));if(a.absent)throw Error('Kanal nicht vorhanden');if(c.humidity&&!validHumidity(a))throw Error('Feuchtekanal unplausibel');checkedValue(c.channel,a.second,g,c.operator,c.humidity);if(!Number.isFinite(a.first)||a.first<c.operator.min||a.first>c.operator.max)throw Error('Istwert ausserhalb Prüfgrenzen')}
  parse('s1 1',await io.query('s1 1'));if(!parse('S',await io.query('S')).running)throw Error('Start nicht rückbestätigt');return true}
 async function stop(io,owned){if(!owned)throw Error('Keine bestätigte eigene Startsitzung – lokal am Gerät stoppen');if(parse('P',await io.query('P'))!==0)throw Error('Fremdprogramm – lokal stoppen');parse('s1 0',await io.query('s1 0'));if(parse('S',await io.query('S')).running)throw Error('Stopp nicht rückbestätigt');return true}
 const hex=b=>Array.from(b,n=>n.toString(16).padStart(2,'0').toUpperCase()).join(' ');
@@ -60,5 +61,5 @@ class LanLink{
  async query(cmd,timeout=this.cfg.timeout){if(this.dead||this.signal?.aborted)throw Error('LAN getrennt');const abort=()=>{this.dead=true;this.api.cancel().catch(()=>{})};this.signal?.addEventListener('abort',abort,{once:true});try{const r=await this.api.query(this.cfg.ip,cmd,timeout);for(const e of r.events||[])this.log('lan-'+e.kind,e);if(!r.ok)throw Error(r.error||'LAN Fehler');parse(cmd,r.reply);this.log('reply',{command:cmd,reply:r.reply,ms:r.ms});return r.reply}catch(e){this.dead=true;this.log('lan-error',String(e));throw e}finally{this.signal?.removeEventListener('abort',abort)}}
  async close(){this.dead=true}
 }
-const api={LanLink,signalProfiles,channels,isRead,parse,candidates,checkedValue,guard,setValue,start,stop,Link,hex,ascii};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.CTS_MANUAL=api
+const api={LanLink,signalProfiles,validHumidity,channels,isRead,parse,candidates,checkedValue,guard,setValue,start,stop,Link,hex,ascii};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.CTS_MANUAL=api
 })(typeof window==='undefined'?globalThis:window);
