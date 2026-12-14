@@ -8,3 +8,7 @@ Der Hauptassistent verwendet CTS für Temperaturprofile und kombinierte Druck-/T
 
 ## Vollständiger Sensorabgleich (Main / Beta 8)
 Bei freigeschalteten Beta-Funktionen CTS, DPI 520 und Temperatur-/kombinierter Abgleich erscheint in der Aufgabenauswahl der Einstieg «Sensor komplett abgleichen · DPI 520 + CTS». Er wählt zwei Temperaturen, zwei Druckpunkte und NVM als expliziten Startmodus vor. Das Prüfprofil und die Ausgangskonfiguration müssen zum Sensor passen. Der vollständige Ablauf reserviert den Sensor exklusiv, sichert das Original-NVM, optimiert AFE, erfasst die Druck-/Temperaturmatrix, berechnet und prüft RAM, entlastet, bereitet den Ausgang vor und programmiert NVM nur nach vollständiger RAM-Prüfung. Ein bestätigter Lastschalter und die unabhängige Prüfung nach Neustart sind erforderlich. Die erweiterten Matrizen über vier Punkte bleiben RAM-only; derzeit interner Temperaturkanal und Druckbereich 0 bis FS. Hardwarevalidierung des gesamten Ablaufs steht aus.
+
+
+## Paralleler PTC (Main / Beta 9)
+Im kombinierten Abgleich Temperaturquelle «Brückenwiderstand / paralleler PTC» auswählen. Der erste stabilisierte CTS-Punkt dient der realen automatischen RPGA-Suche bei entlastetem Druck. Modellwerte dienen nur der Auslegung. ADC_T und ADC_TC, originale Factory-Trimmwörter und die bestehende PTC-Fit-/NVM-Logik werden verwendet. Nach Neustart werden Temperaturquelle, RAM-/NVM-Profil und Werkstrimm nochmals geprüft. Bestehende NVM- und Adaptergrenzen gelten unverändert. Vollständiger PTC-Hardwaretest ausstehend.

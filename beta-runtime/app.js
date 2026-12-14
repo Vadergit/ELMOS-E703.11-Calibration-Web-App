@@ -8931,7 +8931,7 @@ if(typeof document!=='undefined') (function UI(){
    renderStatus();
   },
   autoCommunicationDebug:()=>debugValue({usb:debugTrace.usb,events:debugTrace.events,errors:debugTrace.errors,dropped:debugTrace.dropped,firmware:st.firmware,adapter:st.adapterKind,iface:st.iface,lastPlcReply:st.lastPlcReply,livePaused:!!autoRunLease}),
-  autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,powerCycleAvailable:st.sensorPowerEnabled===true,mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
+  autoSession:()=>({uid:st.uid?.hex||null,session:st.sessionIndex,powerCycleAvailable:st.sensorPowerEnabled===true,climatePtcAvailable:ptcDev&&!demoEnabled&&st.mode==='usb'&&st.iface==='plc'&&(st.adapterKind==='ssp3'||(st.adapterKind==='bridge'&&st.bridgeGenericRam&&st.bridgeUserNvm)),mode:st.mode,chip:!!st.chip,demo:demoEnabled,afe:{...st.staged},filter:st.filterWords?.slice()??null,afeWord:st.afe,temperatureAfe2:st.regs[0x1E]??null,temperatureChannel:chipTemperatureChannel(st.regs[0x1E],st.regs[4]),svdd:bridgeSupplyCode(st.afe0),dspLimit:st.calfit?.outputLimit??null,nvmDone:!!st.nvmDone,backupVerified:hasCurrentNvmBackup()}),
   autoSetFilter:async(expected,index)=>{
    const lease=autoRunLease,profile=filterProfiles[index];
    const same=()=>!!lease&&autoRunLease===lease&&st.chip&&st.port===lease.port&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.closing;
@@ -8999,7 +8999,7 @@ if(typeof document!=='undefined') (function UI(){
     return {adc:clipped?(values.some(v=>v<=-32768)?-32768:32767):adc,spread,stable:spread<=Math.max(35,Math.abs(adc)*0.002),values,clipped};
    }finally{st.calTask=false;renderStatus();if(resume&&sameSession())startLive();}
   },
-  autoFreshSample:async(expected)=>{
+  autoFreshSample:async(expected,{climateTemperatureSource=null,postBoot=false}={})=>{
    if(demoEnabled||!st.chip||!st.port||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.closing)throw Error('Sensor/Session nicht frei oder geändert');
    const resume=st.live;stopLive();try{
     if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
@@ -9007,7 +9007,7 @@ if(typeof document!=='undefined') (function UI(){
     await triggerSingleMeasurement({capture:true});
     const adc=P.sign16(await readReg(0x2A)),dsp=P.sign16(await readReg(0x30)),status=await readReg(0x32);
     if(st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session)throw Error('Sensor gewechselt');
-    let dspT=null;try{dspT=P.sign16(await readReg(0x2E))}catch(_){}
+    let dspT=null;if(climateTemperatureSource==='bridge'){if(postBoot){if(!st.nvmDone||st.postBootProof?.uid!==expected.uid||st.postBootProof?.session!==expected.session||!hasCurrentNvmBackup()||await readReg(0x1E)!==st.nvmBackup[29]||CAL.temperatureSourceFromAfe2(st.nvmBackup[29])!=='bridge')throw Error('PTC-Quelle nach Neustart nicht bestätigt');}else await checkCalibrationTemperatureSource();const fresh=await readFreshDevTemperature(0x2E,0x0010);if(fresh.status&0x0400||fresh.value===32767||fresh.value===-32768)throw Error('PTC DSP_T ungültig / gesättigt');dspT=fresh.value;}else try{dspT=P.sign16(await readReg(0x2E))}catch(_){}
     if(autoRunLease&&window.ELMOS_GUIDED?.isAutoPresentation?.())updateADC({s:adc,t:null,tc:null},'usb');
     return {at:new Date().toISOString(),adc,dsp,dspT,status,afe:{...st.staged}};
    }finally{if(resume&&st.chip&&!st.closing)startLive()}
@@ -9091,7 +9091,25 @@ if(typeof document!=='undefined') (function UI(){
    renderFlowState();
    if(Number($('pmin').value)!==lo||Number($('pmax').value)!==hi||pressureUnit()!=='bar'||(thermalMode?pressureOnlyCalibration():!pressureOnlyCalibration())||calibrationPointCount()!==2+extraPoints.length)throw Error('Kalibrierplan nicht übernommen');
   },
-  autoClimatePlan:async(expected,{lo,hi,temps,limit,samples,tolerance,fitMode,pressureCount=2,orderS=1,orderT=1,steps=null,verifyCount=6,output='keep',vdd=5,s0=.5,s1=4.5,userId=null})=>{
+  autoClimatePrepareTemperature:async(expected,profile,referenceC,check=()=>{},onProgress=()=>{})=>{
+   const same=()=>!!autoRunLease&&st.chip&&st.port===autoRunLease.port&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.calTask&&!st.writing&&!st.nvmWorking&&!st.calpoints.length&&!st.calStaged&&hasCurrentNvmBackup();
+   check();if(!same()||!['internal','bridge'].includes(profile?.source)||!Number.isFinite(referenceC))throw Error('Temperatur-AFE: freie, gesicherte Sensorsession erforderlich');
+   if(selectedTemperatureSource()!==profile.source){if(st.temperatureBaseline)await restoreTemperatureRam();check();if(!same())throw Error('Sensor nach Temperaturprofilwechsel nicht bestätigt');$('calTempSource').value=profile.source;acceptedTemperatureSource=profile.source;st.ptcHardware=null;st.calibrationPreflight=null;invalidateCalculation('Temperaturquelle für automatischen Abgleich gewählt');renderCalibrationPlan();window.ELMOS_PTC_DEV_UI?.sourceChanged?.();renderStatus();}
+   if(profile.source==='internal'){const result=await checkCalibrationTemperatureSource();if(result.temperatureSource!=='internal')throw Error('Interne Temperaturquelle nicht bestätigt');return result;}
+   const svddCode=bridgeSupplyCode(await readReg(0x1A));if(![0,1,2].includes(svddCode)||!same())throw Error('PTC: SVDD oder Sensorsession ungültig');check();
+   const result=await configureHardwareTemperature({...profile,svddCode},null,referenceC,message=>{check();onProgress(message)});check();if(!same()||result?.uid!==expected.uid||result?.finalProbe?.valid!==true)throw Error('PTC-Temperatur-AFE nicht bestätigt');
+   // Confirm both temperature ADCs and original factory compensation before capturing points.
+   const source=await checkCalibrationTemperatureSource();if(source.temperatureSource!=='bridge')throw Error('PTC-Temperaturquelle nicht bestätigt');const tc=P.sign16(await readReg(0x26));if(tc===-32768||tc===32767)throw Error('PTC: ADC_TC gesättigt');return {...result,adcTC:tc,temperatureSource:'bridge'};
+  },
+  autoClimateCheckTemperature:async(expected,source,{postBoot=false}={})=>{
+   if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!autoRunLease)throw Error('Temperaturquellenprüfung: Sensor geändert');
+   if(!postBoot)return checkCalibrationTemperatureSource();
+   if(!st.nvmDone||!st.postBootProof||st.postBootProof.uid!==expected.uid||st.postBootProof.session!==expected.session||!hasCurrentNvmBackup())throw Error('Temperaturprofil nach Neustart nicht bestätigt');
+   const afe2=await readReg(0x1E),afe0=await readReg(0x1A),cfgEn=await readReg(4);if(CAL.temperatureSourceFromAfe2(afe2)!==source||afe2!==st.nvmBackup[29])throw Error('Temperaturquelle nach Neustart abweichend');
+   if(source==='bridge'){if((afe2&0x0fff)!==0x014a||((afe0^st.nvmBackup[27])&0xf3)!==0||((cfgEn^st.nvmBackup[16])&0x100c)!==0||await readReg(0x66)!==st.nvmBackup[11]||await readReg(0x68)!==st.nvmBackup[12])throw Error('PTC-Konfiguration / Werkstrimm nach Neustart abweichend');validateDevTemperatureConfiguration({source,afe0,afe2,cfgEn},await bootSnapshot(),0);}
+   return {temperatureSource:source,afe0,afe2,cfgEn,verified:true};
+  },
+  autoClimatePlan:async(expected,{lo,hi,temps,limit,samples,tolerance,fitMode,temperatureSource='internal',temperatureTolerance=2,pressureCount=2,orderS=1,orderT=1,steps=null,verifyCount=6,output='keep',vdd=5,s0=.5,s1=4.5,userId=null})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||st.calTask||st.writing||st.nvmWorking||st.nvmDone||st.calpoints.length||st.calStaged)throw Error('Neuen freien Sensor für kombinierten Abgleich verbinden');
    if(![lo,hi,limit,samples,tolerance,...temps].every(Number.isFinite)||hi<=lo||![2,3].includes(temps.length)||temps.some((t,j)=>t< -40||t>125||j>0&&t-temps[j-1]<10)||!['full','tk0'].includes(fitMode)||!Number.isInteger(pressureCount)||pressureCount<2||pressureCount>5||pressureCount*temps.length>10||orderS!==Math.min(3,pressureCount-1)||orderT!==temps.length-1||fitMode==='tk0'&&(pressureCount!==2||temps.length!==2)||!Number.isInteger(limit)||limit<1000||limit>30000||!Number.isInteger(samples)||samples<1||samples>100||tolerance<=0||verifyCount!==temps.length*3)throw Error('Kombinierter Abgleichplan ungültig');
    const matrix=[];let extra=0;
@@ -9100,9 +9118,10 @@ if(typeof document!=='undefined') (function UI(){
     matrix.push({temperature:temps[j],pressure:lo+(hi-lo)*k/(pressureCount-1),slot:j===0&&k===0?'lo':j===0&&k===pressureCount-1?'hi':++extra});
    }
    if(steps&&(!Array.isArray(steps)||steps.length!==matrix.length||steps.some((pt,j)=>pt.slot!==matrix[j].slot||pt.temperature!==matrix[j].temperature||Math.abs(pt.pressure-matrix[j].pressure)>1e-8)))throw Error('Kalibrierpunktmatrix stimmt nicht mit SSC-Messplan überein');
-   if(!hasCurrentNvmBackup()||(st.nvmBackup[29]&3)!==0)throw Error('Interne Temperaturquelle und bestätigtes NVM erforderlich');
+   if(!hasCurrentNvmBackup()||!['internal','bridge'].includes(temperatureSource)||!Number.isFinite(temperatureTolerance)||temperatureTolerance<=0||selectedTemperatureSource()!==temperatureSource||temperatureSource==='internal'&&(st.nvmBackup[29]&3)!==0||temperatureSource==='bridge'&&!devTemperatureReady('bridge'))throw Error('Temperaturquelle und bestätigtes NVM/AFe erforderlich');
+   const sourceProof=await checkCalibrationTemperatureSource();if(sourceProof.temperatureSource!==temperatureSource)throw Error('Temperaturquelle vor Abgleichplan nicht bestätigt');
    const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
-   f('calPointCount',matrix.length);f('calUnit','bar');f('pmin',lo);f('pmax',hi);f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',orderS);f('calTOrder',orderT);f('calFitMode',fitMode);f('calTempSource','internal');f('calLoTemp',temps[0]);f('calHiTemp',temps[0]);f('calDspLimit',limit);f('calVerifyCount',verifyCount);f('calVerifyTolerance',tolerance);
+   f('calPointCount',matrix.length);f('calUnit','bar');f('pmin',lo);f('pmax',hi);f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',orderS);f('calTOrder',orderT);f('calFitMode',fitMode);if(temperatureSource==='bridge')f('devTemperatureTolerance',temperatureTolerance);f('calLoTemp',temps[0]);f('calHiTemp',temps[0]);f('calDspLimit',limit);f('calVerifyCount',verifyCount);f('calVerifyTolerance',tolerance);
    for(const pt of matrix){if(typeof pt.slot==='number'){f('calExtra'+pt.slot+'Pressure',pt.pressure);f('calExtra'+pt.slot+'Temp',pt.temperature);}}
    const original=(st.nvmBackup[16]>>9)&7;f('expertOutputMode',[1,2,3].includes(original)?original:'keep');
    if(output==='analog'){if(![1,2,3].includes(original)||![vdd,s0,s1].every(Number.isFinite)||vdd<2.7||vdd>5.5||s0<0||s1<=s0||s1>vdd)throw Error('Analogausgang / Skalierung ungültig; bestehende Schnittstelle bleibt erhalten');f('psscVdd',vdd);f('psscS0',s0);f('psscS1',s1);$('expertScaleEnable').checked=true;$('expertScaleEnable').dispatchEvent(new Event('change',{bubbles:true}));}
