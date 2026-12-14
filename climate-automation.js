@@ -76,7 +76,7 @@ async function finishCombinedNvm({record,session,api,check,vent,verify,adoptSess
  record.nvm=await api.autoProgramNvm(session);if(record.nvm?.verified!==true)throw Error('NVM-Schreiben nicht bestätigt');record.nvmWritten=true;check();
  status('Sensor neu starten und NVM rücklesen');record.postBoot=await api.autoPostBoot(session);if(record.postBoot?.verified!==true)throw Error('Neustartprüfung nicht bestätigt');
  const next=api.autoSession();if(!next?.chip||next.uid!==session.uid||!next.nvmDone)throw Error('Sensoridentität oder NVM nach Neustart nicht bestätigt');
- record.initialSession=record.session;record.session=next;adoptSession(next);check();if(record.settings.temperatureSource==='bridge'){record.postBootTemperatureProfile=await api.autoClimateCheckTemperature(next,'bridge',{postBoot:true});check();}
+ record.initialSession=record.session;record.session=next;adoptSession(next);check();if(record.settings.temperatureSource==='bridge'){record.postBootTemperatureProfile=await api.autoClimateCheckTemperature(next,'bridge',{postBoot:true});if(record.postBootTemperatureProfile?.verified!==true||record.postBootTemperatureProfile?.temperatureSource!=='bridge')throw Error('PTC-Profil nach Neustart nicht bestätigt');check();}
  status('Druck und Temperatur nach Neustart prüfen');record.postBootVerification=await verify(true);assertCompleteVerification(record.postBootVerification,record.verificationPlan,'post-boot');check();record.status='nvm-and-postboot-verified';
 }
 if(typeof module!=='undefined'&&module.exports){module.exports={buildPlan,linearTemperature,verificationMatrix,combinedVerificationPlan,verificationResult,climateTemperatureProfile,assertClimateCapture,assertCompleteVerification,finishCombinedNvm};return}

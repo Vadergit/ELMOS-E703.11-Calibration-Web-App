@@ -1612,9 +1612,9 @@ if(typeof document!=='undefined') (function UI(){
    throw e;
   }finally{try{await ramLock();}finally{st.devTemperatureWrite=null;st.temperatureRestoring=false;st.ramWriteScope=null;st.calTask=false;st.writing=false;renderStatus();if(resume&&st.chip&&!st.closing)startLive();}}
  }
- async function checkCalibrationTemperatureSource(){
+ async function checkCalibrationTemperatureSource({forceTemperature=false}={}){
   const selected=selectedTemperatureSource();
-  if(pressureOnlyCalibration()){
+  if(!forceTemperature&&pressureOnlyCalibration()){
    if(demoEnabled)return {temperatureSource:'internal',afe2:null};
    if(!hasCurrentNvmBackup())throw Error('Druckabgleich: Original-NVM mit UID und CRC nicht bestätigt.');
    const afe2=await readReg(0x1E),cfgEn=await readReg(4),afe0=await readReg(0x1A);
@@ -9095,11 +9095,11 @@ if(typeof document!=='undefined') (function UI(){
    const same=()=>!!autoRunLease&&st.chip&&st.port===autoRunLease.port&&st.uid?.hex===expected.uid&&st.sessionIndex===expected.session&&!st.calTask&&!st.writing&&!st.nvmWorking&&!st.calpoints.length&&!st.calStaged&&hasCurrentNvmBackup();
    check();if(!same()||!['internal','bridge'].includes(profile?.source)||!Number.isFinite(referenceC))throw Error('Temperatur-AFE: freie, gesicherte Sensorsession erforderlich');
    if(selectedTemperatureSource()!==profile.source){if(st.temperatureBaseline)await restoreTemperatureRam();check();if(!same())throw Error('Sensor nach Temperaturprofilwechsel nicht bestätigt');$('calTempSource').value=profile.source;acceptedTemperatureSource=profile.source;st.ptcHardware=null;st.calibrationPreflight=null;invalidateCalculation('Temperaturquelle für automatischen Abgleich gewählt');renderCalibrationPlan();window.ELMOS_PTC_DEV_UI?.sourceChanged?.();renderStatus();}
-   if(profile.source==='internal'){const result=await checkCalibrationTemperatureSource();if(result.temperatureSource!=='internal')throw Error('Interne Temperaturquelle nicht bestätigt');return result;}
+   if(profile.source==='internal'){const result=await checkCalibrationTemperatureSource({forceTemperature:true});if(result.temperatureSource!=='internal')throw Error('Interne Temperaturquelle nicht bestätigt');return result;}
    const svddCode=bridgeSupplyCode(await readReg(0x1A));if(![0,1,2].includes(svddCode)||!same())throw Error('PTC: SVDD oder Sensorsession ungültig');check();
    const result=await configureHardwareTemperature({...profile,svddCode},null,referenceC,message=>{check();onProgress(message)});check();if(!same()||result?.uid!==expected.uid||result?.finalProbe?.valid!==true)throw Error('PTC-Temperatur-AFE nicht bestätigt');
    // Confirm both temperature ADCs and original factory compensation before capturing points.
-   const source=await checkCalibrationTemperatureSource();if(source.temperatureSource!=='bridge')throw Error('PTC-Temperaturquelle nicht bestätigt');const tc=P.sign16(await readReg(0x26));if(tc===-32768||tc===32767)throw Error('PTC: ADC_TC gesättigt');return {...result,adcTC:tc,temperatureSource:'bridge'};
+   const source=await checkCalibrationTemperatureSource({forceTemperature:true});if(source.temperatureSource!=='bridge')throw Error('PTC-Temperaturquelle nicht bestätigt');const tc=P.sign16(await readReg(0x26));if(tc===-32768||tc===32767)throw Error('PTC: ADC_TC gesättigt');return {...result,adcTC:tc,temperatureSource:'bridge'};
   },
   autoClimateCheckTemperature:async(expected,source,{postBoot=false}={})=>{
    if(!st.chip||st.uid?.hex!==expected.uid||st.sessionIndex!==expected.session||!autoRunLease)throw Error('Temperaturquellenprüfung: Sensor geändert');
@@ -9119,7 +9119,7 @@ if(typeof document!=='undefined') (function UI(){
    }
    if(steps&&(!Array.isArray(steps)||steps.length!==matrix.length||steps.some((pt,j)=>pt.slot!==matrix[j].slot||pt.temperature!==matrix[j].temperature||Math.abs(pt.pressure-matrix[j].pressure)>1e-8)))throw Error('Kalibrierpunktmatrix stimmt nicht mit SSC-Messplan überein');
    if(!hasCurrentNvmBackup()||!['internal','bridge'].includes(temperatureSource)||!Number.isFinite(temperatureTolerance)||temperatureTolerance<=0||selectedTemperatureSource()!==temperatureSource||temperatureSource==='internal'&&(st.nvmBackup[29]&3)!==0||temperatureSource==='bridge'&&!devTemperatureReady('bridge'))throw Error('Temperaturquelle und bestätigtes NVM/AFe erforderlich');
-   const sourceProof=await checkCalibrationTemperatureSource();if(sourceProof.temperatureSource!==temperatureSource)throw Error('Temperaturquelle vor Abgleichplan nicht bestätigt');
+   const sourceProof=await checkCalibrationTemperatureSource({forceTemperature:true});if(sourceProof.temperatureSource!==temperatureSource)throw Error('Temperaturquelle vor Abgleichplan nicht bestätigt');
    const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
    f('calPointCount',matrix.length);f('calUnit','bar');f('pmin',lo);f('pmax',hi);f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',orderS);f('calTOrder',orderT);f('calFitMode',fitMode);if(temperatureSource==='bridge')f('devTemperatureTolerance',temperatureTolerance);f('calLoTemp',temps[0]);f('calHiTemp',temps[0]);f('calDspLimit',limit);f('calVerifyCount',verifyCount);f('calVerifyTolerance',tolerance);
    for(const pt of matrix){if(typeof pt.slot==='number'){f('calExtra'+pt.slot+'Pressure',pt.pressure);f('calExtra'+pt.slot+'Temp',pt.temperature);}}
