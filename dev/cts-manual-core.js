@@ -37,9 +37,10 @@ function validHumidity(a){return !!a&&!a.absent&&[a.first,a.second].every(v=>Num
 function localBounds(operator){if(!operator||![operator.min,operator.max].every(Number.isFinite)||operator.min>=operator.max)throw Error('Vor Ort bestätigte Prüfgrenzen fehlen');return {first:operator.min,second:operator.max}}
 async function verifiedLimits(io,c){if(c.manualLimits===true)return localBounds(c.operator);return parse('G'+c.channel,await io.query('G'+c.channel))}
 async function setValue(io,{channel,value,operator,humidity,owned=false,manualLimits=false}){
+ const bounds=localBounds(operator);checkedValue(channel,value,bounds,operator,humidity);
  await guard(io,owned);const limits=await verifiedLimits(io,{channel,operator,manualLimits});const before=parse('A'+channel,await io.query('A'+channel));if(before.absent)throw Error('Kanal nicht vorhanden');if(humidity&&!validHumidity(before))throw Error('Feuchtekanal unplausibel');if(!Number.isFinite(before.first)||before.first<operator.min||before.first>operator.max)throw Error('Istwert ausserhalb bestätigter Prüfgrenzen');
  const cmd=checkedValue(channel,value,limits,operator,humidity);
- parse(cmd,await io.query(cmd));const after=parse('A'+channel,await io.query('A'+channel));
+ parse(cmd,await io.query(cmd));const after=parse('A'+channel,await io.query('A'+channel));if(after.absent||!Number.isFinite(after.second)||humidity&&!validHumidity(after))throw Error('Sollwert nach Schreiben nicht bestätigt');
  return {before,after,verified:Math.abs(after.second-value)<.11}
 }
 async function start(io,checks){if(!checks.length)throw Error('Keine bestätigten Kanäle');const s=await guard(io,false);if(s.running)throw Error('Gerät läuft bereits');for(const c of checks){const g=await verifiedLimits(io,c),a=parse('A'+c.channel,await io.query('A'+c.channel));if(a.absent)throw Error('Kanal nicht vorhanden');if(c.humidity&&!validHumidity(a))throw Error('Feuchtekanal unplausibel');checkedValue(c.channel,a.second,g,c.operator,c.humidity);if(!Number.isFinite(a.first)||a.first<c.operator.min||a.first>c.operator.max)throw Error('Istwert ausserhalb Prüfgrenzen')}
