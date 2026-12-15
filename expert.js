@@ -5,7 +5,7 @@ const ELMOS_EXPERT=(()=>{
  // Select the existing output without treating programmer transport as configuration.
  function existingOutputMode(en,spi,storedSpi,iface,oneWireOnly=false){
   const mode=(en>>>9)&7;
-  const i2c=(spi&3)===2||((storedSpi&3)===2&&iface==='i2c');
+  const i2c=(spi&3)===2||(iface==='i2c'&&([1,2].includes(spi&3)||(storedSpi&3)===2));
   if(i2c&&(iface==='i2c'||mode===0||mode===7))return 'i2c';
   if(oneWireOnly)return 'onewire';
   return String(mode);
@@ -206,7 +206,7 @@ const ELMOS_EXPERT=(()=>{
      if(!outputEdited){const vdd=Number($('psscVdd').value);if(Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5){$('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));}}
     }
     const proof=st.nvmBackupProof,stored=st.nvmBackupVerified&&proof?.uid===hex&&proof.port===port&&proof.session===session&&proof.words===st.nvmBackup&&st.nvmBackup?.length===64?st.nvmBackup:null;
-    const preserveStandalone=!standaloneOutput&&outputReadback?.standalone&&outputReadback.uid===hex&&outputReadback.port===port&&outputReadback.session===session;
+    const preserveStandalone=!standaloneOutput&&outputReadback?.standalone&&outputReadback.uid===hex&&outputReadback.port===port&&outputReadback.session===session&&window.ELMOS_ARCHIVE?.current?.type!=='calibration';
     outputReadback={uid:hex,port,session,en,ao,spi,pads1,storedSpi:stored?.[17]??null,storedEn:stored?.[16]??null,gainRaw,offsetRaw,lo,hi,standalone:standaloneOutput||preserveStandalone};
     const existing=existingOutputMode(en,spi,stored?.[17],st.iface,!!stored&&CAL.oneWireOnlyStatus(stored).ok);
     const select=$('expertOutputMode');
@@ -726,7 +726,7 @@ const ELMOS_EXPERT=(()=>{
    const clipping=d.limited?'aktiv':'inaktiv';
    const digital=(r.spi&3)===2,storedDigital=(r.storedSpi&3)===2;
    const address=Number.isInteger(r.spi)&&Number.isInteger(r.pads1)?(((r.spi>>8)&0x7E)|((r.pads1&0x1000)?0x80:0)):null;
-   const digitalInfo='Digitale Schnittstelle (RAM): '+(Number.isInteger(r.spi)?digital?'I²C aktiv':'Modus '+(r.spi&3):'nicht gelesen')+(Number.isInteger(r.storedSpi)?' · NVM: '+(storedDigital?'I²C aktiv':'Modus '+(r.storedSpi&3)):'')+(digital&&address!==null?' · Adressregister 0x'+hx(address):'');
+   const digitalInfo='Digitale Schnittstelle (RAM): '+(Number.isInteger(r.spi)?digital?'I²C aktiv':(r.spi&3)===1&&st.iface==='i2c'?'I²C über Start-/Pinwahl bestätigt (Modus 1)':'Modus '+(r.spi&3):'nicht gelesen')+(Number.isInteger(r.storedSpi)?' · NVM: '+(storedDigital?'I²C aktiv':'Modus '+(r.storedSpi&3)):'')+(digital&&address!==null?' · Adressregister 0x'+hx(address):'');
    if(actual)actual.textContent=digitalInfo+' · AODO (RAM): '+modeLabel[d.mode]+' · Scaling '+(d.scaled?'ein':'aus')+' · Clipping '+clipping+(d.clipping&&d.limited?' ('+d.clipping.map(v).join(' / ')+')':'')+(d.mode>=1&&d.mode<=3?endpoints:'');
    if(status)status.textContent=digitalInfo+(Number.isInteger(r.storedEn)?' · AODO (NVM): '+modeLabel[(r.storedEn>>>9)&7]:'')+' · CFG_SPI_I2C='+ (Number.isInteger(r.spi)?'0x'+hx(r.spi):'—')+' · RAM · '+modeLabel[d.mode]+' · scale_en '+(d.scaled?'ein':'aus')+' · AODO_F '+(d.gain===null?'—':d.gain.toFixed(6))+' · AODO_O '+(d.offset===null?'—':d.offset.toFixed(6))+' · CFG_EN=0x'+hx(r.en)+' · CFG_AODO=0x'+hx(r.ao)+' · LIMIT '+(d.clipping?d.clipping.map(v).join(' / '):'nicht gelesen')+' · Hysterese '+(d.hysteresis?.join(' / ')??'—')+'. Keine externe Spannungsmessung.';
    if(temporary&&actual)actual.textContent+=' · Temporäre Prüfskalierung (RAM); Ausgangssollwerte unverändert.';
@@ -883,7 +883,11 @@ const ELMOS_EXPERT=(()=>{
     panel.textContent=range?'I²C-Anzeige: 0–100 % · '+range.min+' bis '+range.max+' Digits · '+(range.kind==='i2c-profile'?'bestätigte DSP-Referenz':range.kind==='i2c-manual'?'gespeicherte Anzeigevorgabe':'Standard-Anzeigevorgabe, kein bestätigter Druckabgleich')+'. Keine Änderung am Sensor.':'I²C: digitale Prozentanzeige; DSP-Referenz nicht bestätigt. Keine Änderung am Sensor.';
     return;
    }
-   if(!isAnalog(mode))return;
+   if(!isAnalog(mode)){
+    const panel=$('psscScalingPreview');
+    if(['onewire','0','6','7'].includes(mode)){panel.classList.remove('pending','invalid','warning');panel.textContent='Bestehender geschützter Ausgang; keine analoge Zielspannung erforderlich.';}
+    return;
+   }
    const enabled=$('expertScaleEnable').checked;
    const vdd=$('psscVdd').valueAsNumber;
    const s0=$('psscS0').valueAsNumber,s1=$('psscS1').valueAsNumber;
