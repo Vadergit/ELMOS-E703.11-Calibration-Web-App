@@ -7620,17 +7620,26 @@ if(typeof document!=='undefined') (function UI(){
  $('tooltips').addEventListener('change',()=>{tipEnabled=$('tooltips').checked;lsSet('elmos7-tooltips',tipEnabled?'1':'0');tip.classList.remove('visible')});
  // Visual theme affects only presentation. Use persistent localStorage even in demo mode.
  const themeControl=$('settingsTheme');
- themeControl.value=document.documentElement.dataset.theme==='dark'?'dark':'light';
+ const themePresets=['light','dark','arctic-light','titanium-light','graphite-dark','midnight-blue','sandstone-light','lavender-light','deep-ocean-dark','obsidian-violet'];
+ const themeRoot=document.documentElement.dataset;
+ themeControl.value=themePresets.includes(themeRoot.themePreset)?themeRoot.themePreset:(themeRoot.theme==='dark'?'dark':'light');
  themeControl.addEventListener('change',()=>{
-  const selected=themeControl.value==='dark'?'dark':'light';
-  document.documentElement.dataset.theme=selected;
+  const selected=themePresets.includes(themeControl.value)?themeControl.value:'light';
+  themeRoot.themePreset=selected;
+  themeRoot.theme=['dark','graphite-dark','midnight-blue','deep-ocean-dark','obsidian-violet'].includes(selected)?'dark':'light';
+  themeControl.value=selected;
   try{localStorage.setItem('elmos-ui-theme-v1',selected)}catch(_){}
-  draw(); // Repaint ADC chart axes/trace for the chosen palette.
-  $('settingsMsg').textContent=selected==='dark'?
-   'Darkmode aktiviert. Die Auswahl bleibt lokal gespeichert.':
-   'Heller Modus mit höherem Kontrast aktiviert. Die Auswahl bleibt lokal gespeichert.';
+  draw();
+  $('settingsMsg').textContent='';
  });
  // The classic sidebar and guided tile are the sole entry points.
+ function restoreSharedTheme(){
+  let saved;try{saved=localStorage.getItem('elmos-ui-theme-v1')}catch(_){return}
+  const selected=themePresets.includes(saved)?saved:'light';
+  if(themeRoot.themePreset!==selected){themeControl.value=selected;themeControl.dispatchEvent(new Event('change'));}
+ }
+ window.addEventListener('storage',e=>{if(e.key==='elmos-ui-theme-v1'||e.key===null)restoreSharedTheme()});
+ window.addEventListener('pageshow',e=>{if(e.persisted)restoreSharedTheme()});
  // Keep the legacy element hidden for modules that still register its click handler.
  if($('verificationOpen')){
   $('verificationOpen').hidden=true;
