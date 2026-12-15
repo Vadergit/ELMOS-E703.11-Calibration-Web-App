@@ -1117,7 +1117,7 @@ const ELMOS_ARCHIVE=(()=>{
    if(!Number.isFinite(o.maximum)||o.maximum<=0||plan.steps.some(p=>!Number.isFinite(p.pressure)||p.pressure*factor<0||p.pressure*factor>o.maximum+1e-10))throw Error('Druckpunkte ausserhalb des bestätigten Prüflingsbereichs.');
    o.addressed=o.device==='dpi'&&$('arAutoProtocol').value==='addressed';
    const w=dpiVerificationWindow(o.maximum,o.pTolPct,o.addressed);o.pTol=w.effective;o.requestedPTol=w.requested;refreshAutoPressureWindow();
-   if(o.addressed&&(!window.ELMOS_DPI_AUTO||!window.ELMOS_DPI_ADDRESSED))throw Error('DPI Addressed Treiber nicht geladen. Seite aktualisieren und Beta-Gerätefreigabe prüfen.');
+   if(o.addressed&&(typeof window.ELMOS_DPI_AUTO!=='function'||typeof window.ELMOS_DPI_ADDRESSED?.ReadOnly!=='function'))throw Error('DPI Addressed Treiber nicht geladen. Seite aktualisieren und Beta-Gerätefreigabe prüfen.');
    if(o.addressed){const invalid=plan.steps.find(p=>Math.abs(p.pressure*factor*1000-Math.round(p.pressure*factor*1000))>1e-6);if(invalid)throw Error('Prüfpunkt '+(invalid.index+1)+': '+invalid.pressure+' '+range.unit+' liegt nicht auf der DPI-Sollwertauflösung von 1 mbar. Druckreihe anpassen; Sollwerte werden nicht automatisch gerundet.');}
    o.serial={baudRate:bounded('arAutoBaud',1200,115200,true),dataBits:get('arAutoBits'),parity:$('arAutoParity').value,stopBits:get('arAutoStopBits'),flowControl:$('arAutoFlow').value};
    o.term=$('arAutoTerm').value==='cr'?'\r':$('arAutoTerm').value==='crlf'?'\r\n':'\n';o.source.push(o.device==='dpi'?'DPI 520':'PACE');
@@ -1163,7 +1163,7 @@ const ELMOS_ARCHIVE=(()=>{
    const ref=b.measurementReference();if(!ref||ref.uid!==o.session.uid||ref.session!==o.session.session)throw Error('Sensorreferenz nicht bestätigt.');
    await b.startTelemetry();leased=true;check();
    autoLease={session:o.session,reference:ref,check,after:null};
-   if(o.hasP){autoStatus('Druckregler identifizieren …');pIO=new pApi.Transport(o.pressurePort,o.serial,()=>{});await pIO.open({addressedStartup:o.addressed});pressure=o.addressed?new window.ELMOS_DPI_AUTO(pIO,window.ELMOS_DPI_ADDRESSED,pApi):o.device==='pace'?new pApi.Pace(pIO,o.term):new pApi.Dpi(pIO);const id=await pressure.init(o.maximum);check();if(o.pressureIdentity&&String(id.id).trim()!==String(o.pressureIdentity).trim())throw Error('DPI-Identität geändert; Anschluss manuell neu wählen.');await event('automatic_pressure_controller',id);text('arAutoPressurePort','Gerät erkannt: '+id.id);await zero();if(o.addressed)window.ELMOS_AUTO_CAL.rememberDpi(o.pressurePort,o.serial,id.id)}
+   if(o.hasP){autoStatus('Druckregler identifizieren …');pIO=new pApi.Transport(o.pressurePort,o.serial,()=>{});await pIO.open({addressedStartup:o.addressed});pressure=o.addressed?new window.ELMOS_DPI_AUTO(pIO,window.ELMOS_DPI_ADDRESSED.ReadOnly,pApi):o.device==='pace'?new pApi.Pace(pIO,o.term):new pApi.Dpi(pIO);const id=await pressure.init(o.maximum);check();if(o.pressureIdentity&&String(id.id).trim()!==String(o.pressureIdentity).trim())throw Error('DPI-Identität geändert; Anschluss manuell neu wählen.');await event('automatic_pressure_controller',id);text('arAutoPressurePort','Gerät erkannt: '+id.id);await zero();if(o.addressed)window.ELMOS_AUTO_CAL.rememberDpi(o.pressurePort,o.serial,id.id)}
    if(o.hasT){autoStatus('CTS identifizieren …');tIO=new tApi.Serial(o.ctsPort,o.address,()=>{});await tIO.open();cts=new tApi.CTS(tIO,{channel:o.channel,min:o.min,max:o.max,allowLegacyLimits:o.legacy,allowManualRunning:o.adopt,check});const id=await cts.init();check();await event('automatic_cts_controller',id)}
    while(S.step<r.plan.steps.length){
     check();const index=S.step,step=r.plan.steps[index],target=step.pressure*o.factor;
@@ -1190,6 +1190,7 @@ const ELMOS_ARCHIVE=(()=>{
    // Cleanup deliberately bypasses cancellation but never commands an unidentified device.
    if(pressure?.verified)try{await zero()}catch(e){cleanup.push('Druckzustand unklar: '+e.message)}
    if(cts?.owned)try{await cts.stop()}catch(e){cleanup.push('CTS-Stopp nicht bestätigt: '+e.message)}
+   if(pressure?.cleanup&&!cleanup.some(x=>x.startsWith('Druckzustand unklar')))try{await pressure.cleanup()}catch(e){cleanup.push('DPI-Sitzung: '+e.message)}
    if(pIO)try{await pIO.close()}catch(e){cleanup.push('Druckport: '+e.message)}
    if(tIO)try{await tIO.close()}catch(e){cleanup.push('CTS-Port: '+e.message)}
    autoLease=null;if(leased)try{b.stopTelemetry()}catch(e){cleanup.push('Sensorfreigabe: '+e.message)}
