@@ -175,7 +175,7 @@ const ELMOS_EXPERT=(()=>{
    $('expertUidStatus').textContent=st.uid?'Chip-UID: '+st.uid.hex+' · VERSION 0x'+hx(st.uid.version)+' · '+backups.length+' Backup(s) lokal vorhanden':'48-Bit-Chipkennung noch nicht gelesen.';
    refreshFullRestoreBackups();
   }
-  async function identify(){
+  async function identify({standaloneOutput=false}={}){
    if(!st.chip||!st.port)throw Error('Kein echter Chip verbunden');
    const version=await readReg(0x38),ser0=await readReg(0x50),ser1=await readReg(0x52),hex=uidHex(version,ser1,ser0);
    if(!hex)throw Error('Chip-ID nicht plausibel');
@@ -187,7 +187,7 @@ const ELMOS_EXPERT=(()=>{
     try{gainRaw=await readReg(0xA2);offsetRaw=await readReg(0xA0)}catch(error){if(en&64)throw error;}
     // LIMIT registers are optional readback, not permission to change clipping.
     let lo=null,hi=null;
-    try{lo=await readReg(0xA4);hi=await readReg(0xA6)}catch(_){}
+    try{lo=await readReg(0xA4);hi=await readReg(0xA6)}catch(error){if(standaloneOutput&&(en&128))throw error;}
     if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==hex||!st.chip)throw Error('Sensorverbindung während Ausgangslesung geändert');
     if(lastOutputUid!==hex){
      if(lastOutputUid!==null){outputEdited=false;modeChoiceEdited=false;manualScaling=false;}
@@ -195,6 +195,19 @@ const ELMOS_EXPERT=(()=>{
      if(!outputEdited){const vdd=Number($('psscVdd').value);if(Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5){$('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));}}
     }
     outputReadback={uid:hex,port,session,en,ao,gainRaw,offsetRaw,lo,hi};
+    if(standaloneOutput){
+     outputEdited=false;modeChoiceEdited=false;manualScaling=true;targetHydrated=false;targetNote='';manualOutputReference=null;outputPreviewCheck=null;
+     if(st.calImage===st.outputOnlyPlan)st.calImage=null;
+     st.outputOnlyPlan=null;st.expertOutputPlan=null;
+     $('psscS0').value='';$('psscS1').value='';
+     const d=decodeOutputReadback(outputReadback,Number($('psscVdd').value),currentLimit());
+     const candidate=d.endpoint?null:getSuggestedOutputRange()?.limit;
+     const provisional=Number.isInteger(candidate)?decodeOutputReadback(outputReadback,Number($('psscVdd').value),candidate).endpoint:null;
+     const endpoints=d.endpoint||provisional;
+     if(endpoints){$('psscS0').value=String(Number(endpoints[0].toFixed(5)));$('psscS1').value=String(Number(endpoints[1].toFixed(5)));}
+     targetHydrated=true;
+     targetNote=d.endpoint?'S0/S1 aus aktuellen RAM-Registern berechnet; VDD ist Eingabereferenz.':provisional?'S0/S1 näherungsweise mit abgeleiteter DSP-Referenz ±'+candidate+' Digits; vor Änderung bestätigen.':'DSP-Referenz unbekannt: S0/S1 nicht auslesbar. Bitte Referenz bestätigen oder Zielwerte eingeben.';
+    }
     if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
      const d=decodeOutputReadback(outputReadback,Number($('psscVdd').value),currentLimit());
      $('expertOutputMode').value=d.mode>=1&&d.mode<=5?String(d.mode):'keep';
@@ -207,8 +220,8 @@ const ELMOS_EXPERT=(()=>{
     }
     refreshOutputReadback();
     renderOutputMode();
-    show('expertOutputMsg','Ausgangsregister gelesen. Istwerte und Zielwerte sind getrennt. Bitte Ausgangskonfiguration prüfen und vormerken.','success');
-   }catch(e){outputReadback=null;refreshOutputReadback();show('expertOutputMsg','Chip-UID erkannt. Ausgangsregister konnten noch nicht vollständig gelesen werden: '+e.message,'warn')}
+    show('expertOutputMsg',standaloneOutput?'Aktuelle Ausgangskonfiguration aus RAM übernommen. Bitte nur gewünschte Werte ändern.':'Ausgangsregister gelesen. Istwerte und Zielwerte sind getrennt. Bitte Ausgangskonfiguration prüfen und vormerken.','success');
+   }catch(e){outputReadback=null;refreshOutputReadback();show('expertOutputMsg','Chip-UID erkannt. Ausgangsregister konnten noch nicht vollständig gelesen werden: '+e.message,'warn');if(standaloneOutput)throw e;}
    return st.uid
   }
   async function onDetect(){try{await identify()}catch(e){st.uid=null;renderBackups();show('expertUidStatus','Chipkennung konnte nicht gelesen werden: '+e.message,'warn')}}
@@ -712,7 +725,7 @@ const ELMOS_EXPERT=(()=>{
      targetHydrated=true;
     }
     if(actual&&targetNote)actual.textContent+=' · '+targetNote;
-    if(actual&&!d.endpoint&&d.mode>=1&&d.mode<=3)actual.textContent+=' · S0/S1-Eingaben sind Sollwerte, keine ausgelesenen Spannungen.';
+    if(actual&&!targetNote&&!d.endpoint&&d.mode>=1&&d.mode<=3)actual.textContent+=' · S0/S1-Eingaben sind Sollwerte, keine ausgelesenen Spannungen.';
    }
   }
   const outputPendingText='Bitte «Ausgang berechnen, prüfen und vormerken» anklicken.';
@@ -988,6 +1001,10 @@ const ELMOS_EXPERT=(()=>{
   function applyOutputReference(candidate){
    if(outputProposalBusy()||st.calStaged||!Number.isInteger(candidate)||candidate<1000||candidate>32000)return false;
    manualOutputReference={uid:st.uid.hex,port:st.port,session:st.sessionIndex,limit:candidate};
+   if(isAnalog($('expertOutputMode').value)&&outputReadback){
+    const d=decodeOutputReadback(outputReadback,Number($('psscVdd').value),candidate);
+    if(d.endpoint){for(const [i,id] of ['psscS0','psscS1'].entries())if(!$(id).value.trim())$(id).value=String(Number(d.endpoint[i].toFixed(5)));}
+   }
    outputEdited=true;manualScaling=false;
    invalidateOutputPlan();
    if(isAnalog($('expertOutputMode').value)){
