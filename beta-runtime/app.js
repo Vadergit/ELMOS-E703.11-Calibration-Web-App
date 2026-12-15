@@ -8175,7 +8175,7 @@ if(typeof document!=='undefined') (function UI(){
   });
  }
  try{
-  expert=ELMOS_EXPERT.init({st,CAL,readReg,readRegisterList,readCalibrationUid,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,getActiveDSPRange});
+  expert=ELMOS_EXPERT.init({st,CAL,readReg,readRegisterList,readCalibrationUid,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
   ELMOS_ALARM_EDITOR.init({st,CAL,hasCurrentNvmBackup,applyAlarmRam,renderFlowState,show,nvmTransportSupported,getActiveDSPRange});
  }catch(error){
   show('connMsg','Softwareinitialisierung fehlgeschlagen: '+error.message+' · Bitte Seite vollständig neu laden (Ctrl+F5). USB wurde nicht geöffnet.','error');
@@ -9328,7 +9328,15 @@ if(typeof document!=='undefined') (function UI(){
   prepareNewCalibration,
   prepareStandaloneOutput:async()=>{
    if(!st.chip||!st.port||!st.uid?.hex)throw Error('Sensor und Chip-UID zuerst bestätigen.');
+   const port=st.port,session=st.sessionIndex,uid=st.uid.hex;
    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nicht vollständig verifiziert werden. Bitte erneut versuchen.');
+   const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
+   await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:current});
+   const resume=st.live&&!st.manualLivePause;st.calTask=true;stopLive();
+   try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});if(!current())throw Error('Sensorverbindung geändert.');
+    const actual=await expert.identify({standaloneOutput:true});
+    if(!current()||actual.hex!==uid)throw Error('Sensor-UID geändert.');
+   }finally{st.calTask=false;renderStatus();if(resume&&current()&&!st.manualLivePause)startLive();}
    return true;
   },
   prepareNextSensor,saveCompletedSensorPreset,
