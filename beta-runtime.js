@@ -18,7 +18,7 @@
  const hardware=pressureTasks||climateTasks;
  const active=hardware;
  const device=id=>(id==='dpi'||id==='pace')&&raw(id);
- const otherBusy=owner=>!!((owner!=='cal'&&window.ELMOS_AUTO_RUN?.isBusy?.())||(owner!=='test'&&window.ELMOS_AUTO_TEST?.isBusy?.())||(owner!=='climate'&&window.ELMOS_CLIMATE?.isBusy?.())||(owner!=='afe'&&window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())||window.ELMOS_TEST_LOGGER?.isBusy?.());
+ const otherBusy=owner=>!!((owner!=='verification'&&window.ELMOS_ARCHIVE?.isAutomaticBusy)||(owner!=='cal'&&window.ELMOS_AUTO_RUN?.isBusy?.())||(owner!=='test'&&window.ELMOS_AUTO_TEST?.isBusy?.())||(owner!=='climate'&&window.ELMOS_CLIMATE?.isBusy?.())||(owner!=='afe'&&window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())||window.ELMOS_TEST_LOGGER?.isBusy?.());
  function fail(src){if(!active||reloading)return;reloading=true;try{sessionStorage.setItem(detailKey,typeof src==='string'?src:'Unbekannte Beta-Datei');sessionStorage.setItem(fallbackKey,'1')}catch{return}location.reload()}
  function filterDevices(select){if(!select)return;for(const o of Array.from(select.options))if(!device(o.value))o.remove()}
  function emit(src,beta=false){if(beta)src+=(src.includes('?')?'&':'?')+'betaLoad='+loadRevision;document.write('<script src="'+src+'"'+(beta?' onerror="window.ELMOS_BETA.fail(this.src)"':'')+'><'+'/script>')}
