@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.517 (15.12.2026)** – Gemeinsame manuelle und automatische Nachmessung mit Moduswechsel, integriertem DPI-/CTS-Ablauf und an die DPI-Auflösung angepasstem Stabilitätsfenster. Software-Simulation geprüft; Hardwaretest ausstehend.
+
 **UI v0.7.516 (12.12.2026)** – Das kompakte Design ist Standard. Die Startseite öffnet ohne Vorauswahl. Die Farbmodi einschliesslich ChatGPT Dark sind unter den persönlichen Einstellungen verfügbar.
 
 **UI v0.7.510 (12.12.2026):** Gemeinsame Reglerskalen, verständliche Diagrammfilter und kompaktere Simulationsbedienung.
