@@ -1012,6 +1012,7 @@ const ELMOS_ARCHIVE=(()=>{
   const status=el('p','', 'ar-inline-tip');status.id='arAutoStatus';status.hidden=true;status.setAttribute('role','status');status.setAttribute('aria-live','polite');$('arActiveState').after(status);
   const style=el('style');style.textContent='#arAutoToggle{margin-left:auto;white-space:nowrap}#arAutoToggle[aria-pressed="true"]{border-color:var(--blue);color:var(--blue)}#arAutoSetup[hidden],#arAutoStatus[hidden],#arAutoPressureSetup[hidden],#arAutoCtsSetup[hidden]{display:none!important}.ar-auto-running{animation:ar-auto-pulse 1.5s ease-in-out infinite;border-color:var(--blue)!important}@keyframes ar-auto-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--blue) 40%,transparent)}50%{box-shadow:0 0 0 5px transparent}}@media(prefers-reduced-motion:reduce){.ar-auto-running{animation:none}}';document.head.append(style);
   window.ELMOS_BETA.filterDevices($('arAutoDevice'));
+  if($('arAutoDevice').value!=='dpi')$('arAutoParity').value='none';
   const sync=()=>{
    const mode=$('arMode').value;
    toggle.textContent=autoMode?'Modus: Automatisch':'Modus: Manuell';toggle.setAttribute('aria-pressed',String(autoMode));
@@ -1024,7 +1025,7 @@ const ELMOS_ARCHIVE=(()=>{
   };
   toggle.onclick=()=>{if(autoBusy||S.record)return;autoMode=!autoMode;box.open=autoMode;sync();if(autoMode&&!autoPorts.pressure&&$('arAutoDevice').value==='dpi')void restoreAutoPressure()};
   $('arMode').addEventListener('change',()=>{$('arAutoSafe').checked=false;sync()});
-  $('arAutoDevice').addEventListener('change',()=>{autoPorts.pressure=null;text('arAutoPressurePort','Nicht gewählt');$('arAutoParity').value=$('arAutoDevice').value==='dpi'&&$('arAutoProtocol').value==='addressed'?'odd':'none';$('arAutoSafe').checked=false;sync()});
+  $('arAutoDevice').addEventListener('change',()=>{autoPorts.pressure=null;autoPorts.pressureIdentity=null;text('arAutoPressurePort','Nicht gewählt');$('arAutoParity').value=$('arAutoDevice').value==='dpi'&&$('arAutoProtocol').value==='addressed'?'odd':'none';$('arAutoSafe').checked=false;sync()});
   $('arAutoProtocol').addEventListener('change',()=>{$('arAutoParity').value=$('arAutoProtocol').value==='addressed'?'odd':'none';$('arAutoSafe').checked=false});
   $('arAutoPickPressure').onclick=()=>pickAutoPort('pressure');
   $('arAutoPickCTS').onclick=()=>pickAutoPort('cts');
@@ -1033,7 +1034,7 @@ const ELMOS_ARCHIVE=(()=>{
  }
  async function restoreAutoPressure(){
   try{const remembered=await window.ELMOS_AUTO_CAL?.restoreDpi?.();if(!remembered||!autoMode||autoBusy||autoPorts.pressure||$('arAutoDevice').value!=='dpi')return;
-   autoPorts.pressure=remembered.port;const p=remembered.settings||{};
+   autoPorts.pressure=remembered.port;autoPorts.pressureIdentity=remembered.identity||null;const p=remembered.settings||{};
    for(const [id,v] of Object.entries({arAutoBaud:p.baudRate,arAutoBits:p.dataBits,arAutoParity:p.parity,arAutoStopBits:p.stopBits,arAutoFlow:p.flowControl}))if(v!=null)$(id).value=String(v);
    text('arAutoPressurePort','DPI-Anschluss vorgemerkt');$('arAutoSafe').checked=false;
   }catch(_){}
@@ -1044,7 +1045,7 @@ const ELMOS_ARCHIVE=(()=>{
    if(!navigator.serial||!window.isSecureContext)throw Error('Web Serial über HTTPS benötigt');
    const port=await navigator.serial.requestPort();
    if(port===autoPorts[role==='cts'?'pressure':'cts'])throw Error('Druckregler und CTS benötigen getrennte Ports.');
-   window.ELMOS_AUTO_CAL.reservePressurePort(port);autoPorts[role]=port;
+   window.ELMOS_AUTO_CAL.reservePressurePort(port);autoPorts[role]=port;if(role==='pressure')autoPorts.pressureIdentity=null;
    if(role==='cts'){try{const saved=JSON.parse(localStorage.getItem('elmos-cts-verified-connection-v1')||'null'),i=port.getInfo?.();if(saved?.config?.mode==='RS-232'&&saved.config.baudRate===19200&&saved.config.parity==='odd'&&saved.config.stopBits===1&&saved.config.signalProfile==null&&i?.usbVendorId===saved.port?.usbVendorId&&i?.usbProductId===saved.port?.usbProductId&&Number.isInteger(saved.config.address)&&saved.config.address>=1&&saved.config.address<=32)$('arAutoAddress').value=String(saved.config.address)}catch(_){}}
    text(role==='cts'?'arAutoCtsPort':'arAutoPressurePort','Anschluss gewählt');$('arAutoSafe').checked=false;
   }catch(e){note(e.message,true)}
@@ -1057,7 +1058,7 @@ const ELMOS_ARCHIVE=(()=>{
   if(!window.ELMOS_BETA.task('verify',mode)||window.ELMOS_BETA.otherBusy('verification'))throw Error('Automatische Prüfart nicht freigeschaltet oder anderer Vorgang aktiv.');
   if(!$('arAutoSafe').checked)throw Error('Prüfplatz und sichere Gerätegrenzen bestätigen.');
   const session=window.ELMOS_GUIDED_API?.autoSession?.();if(!session?.chip||!session.uid||session.demo||window.ELMOS_GUIDED_API?.state?.()?.connectionBusy)throw Error('Freien realen Sensor verbinden.');
-  const o={mode,hasP,hasT,factor,session,pressurePort:autoPorts.pressure,ctsPort:autoPorts.cts,device:$('arAutoDevice').value,source:[],range};
+  const o={mode,hasP,hasT,factor,session,pressurePort:autoPorts.pressure,pressureIdentity:autoPorts.pressureIdentity,ctsPort:autoPorts.cts,device:$('arAutoDevice').value,source:[],range};
   if(!Number.isInteger(Number($('arSamples').value))||Number($('arSamples').value)<1||Number($('arSamples').value)>100)throw Error('Samples pro Versuch: 1 bis 100.');
   if(hasP){
    if(!o.pressurePort||!window.ELMOS_PRESSURE||!window.ELMOS_BETA.device(o.device))throw Error('Druckregler zuerst verbinden.');
@@ -1110,7 +1111,7 @@ const ELMOS_ARCHIVE=(()=>{
    const ref=b.measurementReference();if(!ref||ref.uid!==o.session.uid||ref.session!==o.session.session)throw Error('Sensorreferenz nicht bestätigt.');
    await b.startTelemetry();leased=true;check();
    autoLease={session:o.session,reference:ref,check,after:null};
-   if(o.hasP){autoStatus('Druckregler identifizieren …');pIO=new pApi.Transport(o.pressurePort,o.serial,()=>{});await pIO.open({addressedStartup:o.addressed});pressure=o.addressed?new window.ELMOS_DPI_AUTO(pIO,window.ELMOS_DPI_ADDRESSED,pApi):o.device==='pace'?new pApi.Pace(pIO,o.term):new pApi.Dpi(pIO);const id=await pressure.init(o.maximum);check();await event('automatic_pressure_controller',id);await zero()}
+   if(o.hasP){autoStatus('Druckregler identifizieren …');pIO=new pApi.Transport(o.pressurePort,o.serial,()=>{});await pIO.open({addressedStartup:o.addressed});pressure=o.addressed?new window.ELMOS_DPI_AUTO(pIO,window.ELMOS_DPI_ADDRESSED,pApi):o.device==='pace'?new pApi.Pace(pIO,o.term):new pApi.Dpi(pIO);const id=await pressure.init(o.maximum);check();if(o.pressureIdentity&&String(id.id).trim()!==String(o.pressureIdentity).trim())throw Error('DPI-Identität geändert; Anschluss manuell neu wählen.');await event('automatic_pressure_controller',id);await zero();if(o.addressed)window.ELMOS_AUTO_CAL.rememberDpi(o.pressurePort,o.serial,id.id)}
    if(o.hasT){autoStatus('CTS identifizieren …');tIO=new tApi.Serial(o.ctsPort,o.address,()=>{});await tIO.open();cts=new tApi.CTS(tIO,{channel:o.channel,min:o.min,max:o.max,allowLegacyLimits:o.legacy,allowManualRunning:o.adopt,check});const id=await cts.init();check();await event('automatic_cts_controller',id)}
    while(S.step<r.plan.steps.length){
     check();const index=S.step,step=r.plan.steps[index],target=step.pressure*o.factor;
