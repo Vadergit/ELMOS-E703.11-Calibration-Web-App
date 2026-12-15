@@ -189,6 +189,17 @@ const ELMOS_EXPERT=(()=>{
    $('expertUidStatus').textContent=st.uid?'Chip-UID: '+st.uid.hex+' · VERSION 0x'+hx(st.uid.version)+' · '+backups.length+' Backup(s) lokal vorhanden':'48-Bit-Chipkennung noch nicht gelesen.';
    refreshFullRestoreBackups();
   }
+  function preferredExistingOutput(detected,stored,hex){
+    let saved=null;try{saved=JSON.parse(lsGet('elmos-output-choice-v1:'+hex)||'null')}catch(_){}
+    let remembered=rememberedOutput(stored,saved,hex);
+    if(!remembered&&stored&&!CAL.uncalibratedPressureBlank(stored)){
+     let previous=null;try{previous=JSON.parse(lsGet('elmos8-last-program')||'null')}catch(_){}
+     if(previous?.id===hex&&previous.calibration===true&&previous.outputTarget&&Array.isArray(previous.words)&&previous.words.length===64&&stored.every((w,i)=>w===previous.words[i])){
+      const t=previous.outputTarget;try{if(CAL.analogOutputStatus(stored,t.s0,t.s1,t.vdd,t.limit).ok)remembered=String((stored[16]>>>9)&7)}catch(_){}
+     }
+    }
+    return detected==='i2c'&&remembered&&remembered!=='i2c'?remembered:detected;
+  }
   async function identify({standaloneOutput=false,calibrationStart=false}={}){
    if(!st.chip||!st.port)throw Error('Kein echter Chip verbunden');
    const version=await readReg(0x38),ser0=await readReg(0x50),ser1=await readReg(0x52),hex=uidHex(version,ser1,ser0);
@@ -198,8 +209,8 @@ const ELMOS_EXPERT=(()=>{
     const port=st.port,session=st.sessionIndex;
     const en=await readReg(0x04),ao=await readReg(0x10);
     let spi=null,pads1=null;
-    try{spi=await readReg(0x06);pads1=await readReg(0x0A);}catch(error){if(standaloneOutput)throw error;}
-    if(standaloneOutput&&![en,ao,spi,pads1].every(w=>Number.isInteger(w)&&w>=0&&w<=65535))throw Error('Ausgangs-/Kommunikationsregister nicht vollständig bestätigt');
+    try{spi=await readReg(0x06);pads1=await readReg(0x0A);}catch(error){if(standaloneOutput||calibrationStart)throw error;}
+    if((standaloneOutput||calibrationStart)&&![en,ao,spi,pads1].every(w=>Number.isInteger(w)&&w>=0&&w<=65535))throw Error('Ausgangs-/Kommunikationsregister nicht vollständig bestätigt');
     let gainRaw=null,offsetRaw=null;
     try{gainRaw=await readReg(0xA2);offsetRaw=await readReg(0xA0)}catch(error){if(en&64)throw error;}
     // LIMIT registers are optional readback, not permission to change clipping.
@@ -215,21 +226,13 @@ const ELMOS_EXPERT=(()=>{
     const preserveStandalone=!standaloneOutput&&outputReadback?.standalone&&outputReadback.uid===hex&&outputReadback.port===port&&outputReadback.session===session&&window.ELMOS_ARCHIVE?.current?.type!=='calibration';
     outputReadback={uid:hex,port,session,en,ao,spi,pads1,storedSpi:stored?.[17]??null,storedEn:stored?.[16]??null,gainRaw,offsetRaw,lo,hi,standalone:standaloneOutput||preserveStandalone};
     const detected=existingOutputMode(en,spi,stored?.[17],st.iface,!!stored&&CAL.oneWireOnlyStatus(stored).ok);
-    let saved=null;try{saved=JSON.parse(lsGet('elmos-output-choice-v1:'+hex)||'null')}catch(_){}
-    let remembered=rememberedOutput(stored,saved,hex);
-    if(!remembered&&stored&&!CAL.uncalibratedPressureBlank(stored)){
-     let previous=null;try{previous=JSON.parse(lsGet('elmos8-last-program')||'null')}catch(_){}
-     if(previous?.id===hex&&previous.calibration===true&&previous.outputTarget&&Array.isArray(previous.words)&&previous.words.length===64&&stored.every((w,i)=>w===previous.words[i])){
-      const t=previous.outputTarget;try{if(CAL.analogOutputStatus(stored,t.s0,t.s1,t.vdd,t.limit).ok)remembered=String((stored[16]>>>9)&7)}catch(_){}
-     }
-    }
-    const existing=detected==='i2c'&&remembered&&remembered!=='i2c'?remembered:detected;
+    const existing=preferredExistingOutput(detected,stored,hex);
     const select=$('expertOutputMode');
     for(const [value,label] of [['i2c','I²C · bestehender digitaler Ausgang'],['7','SDA · bestehender AODO-Modus (geschützt)']]){
      if(!select.querySelector('[value="'+value+'"]')){const option=document.createElement('option');option.value=value;option.textContent=label;select.appendChild(option);}
      select.querySelector('[value="'+value+'"]').disabled=value==='7'||detected!=='i2c';
     }
-    if(standaloneOutput||calibrationStart){
+    if(standaloneOutput||(calibrationStart&&!modeChoiceEdited)){
      outputEdited=false;modeChoiceEdited=false;manualScaling=true;targetHydrated=false;targetNote='';manualOutputReference=null;outputPreviewCheck=null;
      if(st.calImage===st.outputOnlyPlan)st.calImage=null;
      st.outputOnlyPlan=null;st.expertOutputPlan=null;
@@ -255,7 +258,7 @@ const ELMOS_EXPERT=(()=>{
     refreshOutputReadback();
     renderOutputMode();
     show('expertOutputMsg',standaloneOutput?'Aktuelle Ausgangskonfiguration aus RAM übernommen. Bitte nur gewünschte Werte ändern.':'Ausgangsregister gelesen. Istwerte und Zielwerte sind getrennt. Bitte Ausgangskonfiguration prüfen und vormerken.','success');
-   }catch(e){outputReadback=null;refreshOutputReadback();show('expertOutputMsg','Chip-UID erkannt. Ausgangsregister konnten noch nicht vollständig gelesen werden: '+e.message,'warn');if(standaloneOutput)throw e;}
+   }catch(e){outputReadback=null;refreshOutputReadback();show('expertOutputMsg','Chip-UID erkannt. Ausgangsregister konnten noch nicht vollständig gelesen werden: '+e.message,'warn');if(standaloneOutput||calibrationStart)throw e;}
    return st.uid
   }
   async function onDetect(){try{await identify()}catch(e){st.uid=null;renderBackups();show('expertUidStatus','Chipkennung konnte nicht gelesen werden: '+e.message,'warn')}}
@@ -651,6 +654,14 @@ const ELMOS_EXPERT=(()=>{
    if(ok){
     const saved=save(st.nvmBackup,backupProgrammer(st)+'-EEPROM-Lesung');
     dump();refreshOutputReadOnly();
+    const r=outputReadback,proof=st.nvmBackupProof;
+    if(r&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex&&proof?.uid===r.uid&&proof.port===r.port&&proof.session===r.session&&proof.words===st.nvmBackup&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan&&!st.calStaged&&!st.nvmDone){
+     r.storedSpi=st.nvmBackup[17];r.storedEn=st.nvmBackup[16];
+     const detected=existingOutputMode(r.en,r.spi,r.storedSpi,st.iface,CAL.oneWireOnlyStatus(st.nvmBackup).ok);
+     const selected=preferredExistingOutput(detected,st.nvmBackup,r.uid);
+     const option=$('expertOutputMode').querySelector('[value="i2c"]');if(option)option.disabled=detected!=='i2c';
+     if($('expertOutputMode').value!==selected){$('expertOutputMode').value=selected;targetHydrated=false;targetNote='';renderOutputMode();}
+    }
     if(!saved)show('expertUidStatus','NVM gelesen, aber 48-Bit-UID nicht bestätigt. Backup nur manuell exportieren, nicht automatisch einem Chip zuordnen.','warn')
    }else dump()
   }
