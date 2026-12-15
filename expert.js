@@ -420,6 +420,7 @@ const ELMOS_EXPERT=(()=>{
     i===30?0x6A:i>=31&&i<=62?0x6C+(i-31)*2:null;
    overviewError=null;overviewReading=true;st.calTask=true;stopLive();
    $('eepromReadRam').disabled=true;
+   $('eepromOverviewStatus').textContent='Aktuelles RAM wird gelesen …';
    try{
     if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
     guard();
@@ -454,7 +455,7 @@ const ELMOS_EXPERT=(()=>{
   // Automatic opening is strictly read-only and never discards pending edits.
   async function openOverviewRam(){
    if(!ramConnected()||readBlocked()||draftCount('ram')||draftCount('saved'))return false;
-   return readOverviewRam(true,true);
+   return readOverviewRam(true,false);
   }
   // UI-only expansion state. It is cleared whenever the verified chip identity changes.
   const expandedEEPROM=new Set();
