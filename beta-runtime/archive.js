@@ -2164,13 +2164,18 @@ const ELMOS_ARCHIVE=(()=>{
   $('archiveWorkspace').hidden=false;
   renderActive();
  }
+ function openAutomaticVerification(axis='pressure'){
+  if(autoBusy||S.record||window.ELMOS_BETA.otherBusy('verification')||!window.ELMOS_BETA.task('verify',axis)||!$('arAutoToggle'))return false;
+  open('verification');if(S.view!=='verification'||$('archiveWorkspace').hidden)return false;
+  $('arMode').value=axis;$('arMode').dispatchEvent(new Event('change'));if(!autoMode)$('arAutoToggle').click();return true;
+ }
  function close(){
   if(autoBusy){note('Automatik zuerst sicher beenden.',true);return}
   document.documentElement.classList.remove('archive-active');
   $('archiveWorkspace').hidden=true;
   S.finishedReview=null;
  }
- return {init,open,openVerification:()=>open('verification'),close,begin,beginAutomaticVerification,beginAutomaticLogging,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,exportVerificationPdf,exportCalibrationPdf,setPhotos,flush,finalise,interrupted,
+ return {init,open,openVerification:()=>open('verification'),openAutomaticVerification,close,begin,beginAutomaticVerification,beginAutomaticLogging,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,exportVerificationPdf,exportCalibrationPdf,setPhotos,flush,finalise,interrupted,
   chooseFolder,grantFolderAccess,prepareCalibrationFolder,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
   optimizationCatalog:()=>S.records.filter(r=>r.type==='verification').map(r=>C.optimizationInfo(r)),
   optimizationRecord:id=>S.records.find(r=>r.id===id)||null,
