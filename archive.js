@@ -1188,6 +1188,8 @@ const ELMOS_ARCHIVE=(()=>{
   $('arTempPath').disabled=mode==='pressure';
   $('arFixedPressure').disabled=mode!=='temperature';
   $('arFixedTemp').disabled=mode!=='pressure';
+  let tempHint=$('arOptionalTempHint');if(!tempHint){tempHint=el('small');tempHint.id='arOptionalTempHint';$('arFixedTempLabel').append(tempHint)}
+  tempHint.hidden=mode!=='pressure';tempHint.textContent=extendedRawMode()?'Optional: Ohne Referenztemperatur werden alle Rohdaten gespeichert, aber diese Messpunkte sind nicht für die temperaturabhängige Abgleichoptimierung geeignet.':'Optional: Nur für die Dokumentation der Umgebungstemperatur.';
   const correction=hasPressure&&$('arSensorType').value!==$('arReferenceKind').value;
   $('arAmbientPressureLabel').hidden=!correction;
   const unit=$('arPressureUnit')?.value||'bar';
@@ -1244,7 +1246,6 @@ const ELMOS_ARCHIVE=(()=>{
   if((mode!=='temperature'||extendedRawMode())&&$('arSensorType').value!==$('arReferenceKind').value&&
     (!validNumber('arAmbientPressure')||Number($('arAmbientPressure').value)<=0))
    add('arAmbientPressure',ui('Gemessener Umgebungsdruck grösser als 0 erforderlich.','Measured ambient pressure greater than zero required.'));
-  if(extendedRawMode()&&mode==='pressure'&&!validNumber('arFixedTemp'))add('arFixedTemp','Für die spätere Abgleichoptimierung ist die Referenztemperatur erforderlich. Alternativ erweiterte Rohdatensicherung deaktivieren.');
   if(extendedRawMode()&&(!validNumber('arRawLimit')||Number($('arRawLimit').value)<=0))add('arRawLimit','Positiven ADC-Schwankungsgrenzwert eingeben.');
   if($('arEnableTolerance').checked)
    for(const id of (mode==='pressure'?['arToleranceP']:mode==='temperature'?['arToleranceT']:['arToleranceP','arToleranceT']))
@@ -1275,7 +1276,7 @@ const ELMOS_ARCHIVE=(()=>{
    pressure:$('arMode').value==='temperature'?[]:($('arPressureEntryMode').value==='percent'?
     C.points($('arPressurePath').value,'Druckreihe').map(v=>{const range=calRange();return range.min+range.span*v/100}):
     C.points($('arPressurePath').value,'Druckreihe')),temperature:$('arTempPath').value,
-   fixedPressure:$('arFixedPressure').value,fixedTemperature:$('arFixedTemp').value,
+   fixedPressure:$('arFixedPressure').value,fixedTemperature:$('arFixedTemp').value.trim(),
    cycles:$('arCycles').value};
  }
  function preview(){
@@ -1756,7 +1757,7 @@ const ELMOS_ARCHIVE=(()=>{
   let pressureReference;
   try{const cfg=r.verificationConfig||{};pressureReference=(rawMode||extended)?{value:p+(cfg.correctionApplied?(cfg.sensorType==='absolute'?1:-1)*cfg.ambientPressure:0),ambientPressure:cfg.ambientPressure,pressureUnit:cfg.pressureUnit,sensorType:cfg.sensorType,referenceKind:cfg.referenceKind,correctionApplied:cfg.correctionApplied,correction:cfg.correctionApplied?(cfg.sensorType==='absolute'?1:-1)*cfg.ambientPressure:0}:effectivePressure(p,mode)}
   catch(error){return note(error.message,true)}
-  if(!$('arRefPressure').value.trim()||!Number.isFinite(p)||((mode!=='pressure'||rawMode||extended)&&!Number.isFinite(t))||
+  if(!$('arRefPressure').value.trim()||!Number.isFinite(p)||((mode!=='pressure'||t!==null)&&!Number.isFinite(t))||
    (toleranceEnabled&&((mode!=='temperature'&&(!Number.isFinite(tolerancePercent)||tolerancePercent<0))||
     (mode!=='pressure'&&(!Number.isFinite(toleranceT)||toleranceT<0))))||
    (mode!=='temperature'&&(!Number.isFinite(pressureSpan)||pressureSpan<=0))||
@@ -1843,6 +1844,7 @@ const ELMOS_ARCHIVE=(()=>{
       (toleranceEnabled?' / '+tolerancePercent+' % FS':''))+
     (!matchingUnit&&mode!=='temperature'?' · '+ui('Einheiten nicht identisch: ','Units differ: ')+(sample.pressureUnit||'–')+' / '+(r.verificationConfig?.pressureUnit||'–'):''),
     pass===false);
+   if(extended&&t===null)note('Messung gespeichert. Keine Referenztemperatur angegeben; nicht für die temperaturabhängige Abgleichoptimierung geeignet.');
    if(extended&&(!evidence.usable||!evidence.registersConfirmed))note('Messung gespeichert. Für die Abgleichoptimierung nicht geeignet: '+[...evidence.issues,...(!evidence.registersConfirmed?['RAM-Profil unvollständig']:[])].join(' · '),true);
    // Advance only after the measurement event was persisted successfully. Keep final save explicit.
    S.step=Math.min(S.step+1,r.plan.steps.length);
