@@ -40,7 +40,7 @@ function loggingPoint(raw,{index,startedAt,endedAt,reference,profile,spacing=0,a
 if(typeof module!=='undefined'&&module.exports){module.exports={plan,evaluate,metrics,median,loggingPoint};return}
 const $=id=>document.getElementById(id),A=()=>window.ELMOS_ARCHIVE,B=()=>window.ELMOS_ARCHIVE_BRIDGE,S=()=>window.ELMOS_GUIDED_API,P=()=>window.ELMOS_PRESSURE,C=()=>window.ELMOS_ARCHIVE_CORE;
 let launchMode='verify',busy=false,abort=false,record=null,saved=null,driver=null,transport=null,archiveId=null,ownsSensor=false,seq=0;
-window.ELMOS_AUTO_TEST=Object.freeze({snapshot:()=>record,isBusy:()=>busy,open:(mode='verify')=>openDialog(mode),loggingPoint});
+window.ELMOS_AUTO_TEST=Object.freeze({snapshot:()=>record,isBusy:()=>busy,open:(mode='verify')=>mode==='verify'?A()?.openAutomaticVerification?.('pressure'):openDialog(mode),loggingPoint});
 const log=(kind,data)=>{if(!record)return;if(record.trace.length>=20000){record.trace.shift();record.dropped++}record.trace.push({seq:++seq,at:new Date().toISOString(),kind,data})};
 function status(s){$('atStatus').textContent=s;log('step',s)}
 const fmt=(n,d=4)=>Number.isFinite(n)?n.toFixed(d):'—';
