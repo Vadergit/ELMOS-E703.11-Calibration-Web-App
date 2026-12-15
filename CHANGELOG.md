@@ -1,3 +1,10 @@
+## v0.7.524 – 15.12.2026
+
+- PTC-Temperatur-AFE über CRC-fähige I²C-Bridge mit generischem RAM, I²C-NVM und bestätigtem direktem Kaltstart. Kontinuierliche und Einzelmessung, keine Freigabe bei unbestätigtem Idle/ADC-Update/STATUS_SYNC; begrenzte CMD-start-Freigabe im Temperatur-RAM-Transaktionskontext. One-Wire bleibt unverändert unterstützt.
+- Kombinierter CTS-Abgleich: PTC-RAM-Änderung vor Start bestätigen, ohne zusätzliche Popup-Bestätigung während der RPGA-Suche; NVM-Schreibschutz und bestehende Modellgrenzen bleiben erhalten.
+- Digital-I²C-Preset 10–90 %, ±26’214 Digits, symmetrische einstellbare Prozentgrenzen. Übernahme ins CTS-Profil; kein automatischer Schnittstellen-/Ausgangswechsel. Neue I²C-Einzelkonversion je Archivsample in manueller und automatischer Nachmessung.
+- 22 simulierte Konversions-/Sicherheitsfälle und fünf DSP-Berechnungen erfolgreich; Regressionstests ergänzt. Hardware-, Browser- und vollständige CI-Abnahme offen.
+
 ## v0.7.521 – 15.12.2026
 
 - Automatische Nachmessung: sichtbarer blauer Pulsrahmen nach Vorbild des automatischen Abgleichs; statischer blauer Rahmen bei reduzierter Bewegung.
