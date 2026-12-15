@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.524 (15.12.2026)** – PTC-Temperatur-AFE mit bestätigtem I²C-Kaltstart und frischer Einzelmessung; Digital-I²C-Preset 10–90 % (symmetrisch) für automatischen Druck- und kombinierten Abgleich. Neue Einzelmessungen in manueller/automatischer Nachmessung. Bestehende NVM-Gates bleiben aktiv. Mock- und Syntaxprüfungen erfolgreich, reale Hardwareabnahme offen.
+
 **UI v0.7.521 (15.12.2026)** – Automatische Nachmessung mit deutlich pulsierendem blauem Rahmen, aktuellem Prozessstatus und zuletzt erfasstem Sensorwert inklusive Prüfpunkt. Manuelle Messbuttons während der Automatik ausgeblendet. Syntax- und Statuslogik geprüft; Browser-/Hardwaretest offen.
 
 **UI v0.7.520 (15.12.2026)** – Umgebungstemperatur bei reiner Druck-Nachmessung und Charakterisierung auch mit vollständiger Rohdatensicherung optional (manuell und automatisch). Fehlende Referenz bleibt null; temperaturabhängige Optimierung benötigt weiterhin eine Referenz. Validierungstests erfolgreich, Hardwaretest offen.
