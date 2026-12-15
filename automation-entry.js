@@ -4,6 +4,7 @@
 const $=id=>document.getElementById(id);
 let task='verify',dialog;
 function launch(mode){
+ if(mode==='verify'){window.ELMOS_ARCHIVE?.openAutomaticVerification?.('pressure');return}
  if(!window.ELMOS_AUTO_CAL?.isEnabled()){alert('Automatisierung zuerst in den App-Einstellungen aktivieren.');return}
  if(window.ELMOS_ARCHIVE?.active||window.ELMOS_TEST_LOGGER?.isBusy()||window.ELMOS_AUTO_TEST?.isBusy()||window.ELMOS_CLIMATE?.isBusy()){alert('Bitte zuerst den laufenden Vorgang abschliessen.');return}
  task=mode;for(const b of dialog.querySelectorAll('[data-axis]'))b.hidden=!window.ELMOS_BETA.task(mode,b.dataset.axis);dialog.querySelector('h2').textContent=mode==='logging'?'Automatisches Test / Logging':'Automatische Nachmessung';
@@ -90,9 +91,9 @@ function mount(){
   const box=document.createElement('div');box.id=id;box.className='automation-entry';box.innerHTML='<div><strong>'+(mode==='logging'?'Automatisches Test / Logging':'Automatische Nachmessung')+'</strong><small>Druck, Temperatur oder beide automatisch anfahren.</small></div><button class="primary" type="button">Automatisch starten</button>';box.querySelector('button').onclick=()=>launch(mode);anchor.after(box)
  }
  function render(){
-  homeCard('autoVerifyHome','verify',document.querySelector('#gwPage0 [data-gw-task="verification"]'));
+  $('autoVerifyHome')?.remove();
   homeCard('autoLoggingHome','logging',document.querySelector('#gwPage0 [data-gw-task="testlog"]'));
-  entry('autoVerifyEntry','verify',$('arViewSubtitle'));
+  $('autoVerifyEntry')?.remove();
   entry('autoLoggingEntry','logging',document.querySelector('#tlConfig h3'));
   for(const id of ['acTile','clTile','autoVerifyHome','autoLoggingHome','autoVerifyEntry','autoLoggingEntry'])markAutomation(id);
   prioritizeAutomationCards();
