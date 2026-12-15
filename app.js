@@ -10390,6 +10390,7 @@ function createR5RecordVerifier(limit=71){
      registerSnapshot={at:new Date().toISOString(),uid:st.uid?.hex||null,words,complete:addresses.every(a=>Number.isInteger(words['0x'+h(a)])),errors:snapshotErrors};
     }
    for(let i=0;i<count;i++){
+    if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement({capture:true});
     if(homeNavigationAbortRequested){const error=Error('Messung für die Rückkehr zur Hauptseite abgebrochen.');error.rawSamples=samples.slice();throw error}
     // Every actual sample is retained; no averaging before archiving.
     const one={at:new Date().toISOString(),
