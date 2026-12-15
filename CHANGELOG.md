@@ -1,3 +1,9 @@
+## v0.7.517 – 15.12.2026
+
+- Automatische und manuelle Nachmessung in derselben Maske mit Moduswechsel und pulsierendem Rahmen; separate Nachmessungsdialoge entfallen.
+- DPI Addressed: effektives Stabilitätsfenster mindestens 1 mbar, unveränderte Prüftoleranz und Sollwerte; aussagekräftige Fehlerhinweise.
+- JavaScript-Syntax und simulierte Abläufe sowie Berechnungen geprüft; Hardwareprüfung ausstehend.
+
 ## v0.7.516 – 12.12.2026
 
 - Das freigegebene Design mit gruppierten Aufgaben, kompakter Abschlussprüfung und überarbeiteten Farbmodi ist jetzt Standard.
