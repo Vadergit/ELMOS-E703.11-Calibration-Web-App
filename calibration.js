@@ -593,6 +593,10 @@ const ELMOS_CAL = (() => {
   if(!Array.isArray(original)||original.length!==64)throw Error('Vollständiges NVM-Abbild erforderlich');
   const out=original.slice();
   if(!settings||settings.mode==='keep')return out;
+  if(settings.mode==='i2c'){
+   if(interfaceMode!=='i2c'&&(original[17]&3)!==2)throw Error('I²C-Ausgang erfordert bereits bestätigte I²C-Schnittstelle; keine automatische Umstellung.');
+   return out;
+  }
   if(settings.mode==='onewire'){
    const status=oneWireOnlyStatus(original);
    if(!status.ok)throw Error('One Wire only nicht verfügbar: '+status.errors.join('; ')+'. Boot-/Kommunikationsregister werden nicht automatisch verändert.');
