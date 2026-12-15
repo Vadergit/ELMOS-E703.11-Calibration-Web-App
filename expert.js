@@ -172,7 +172,7 @@ const ELMOS_EXPERT=(()=>{
   return candidates.find(x=>sameBackupImage(x.entry,previous.entry)&&x.entry.created===previous.entry.created)
    ||candidates.find(x=>sameBackupImage(x.entry,previous.entry))||null;
  }
- function init({st,CAL,readReg,readRegisterList=null,readCalibrationUid=null,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null,parameterRamWrite=null,parameterNvmWrite=null,parameterEditorEligible=factoryResetEligible}){
+ function init({st,CAL,readReg,readRegisterList=null,readCalibrationUid=null,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null,parameterRamWrite=null,parameterNvmWrite=null,parameterEditorEligible=factoryResetEligible,aodoSdaRamTest=null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -218,7 +218,7 @@ const ELMOS_EXPERT=(()=>{
     const en=await readReg(0x04),ao=await readReg(0x10);
     let spi=null,pads1=null,pads2=null;
     try{spi=await readReg(0x06);pads1=await readReg(0x0A);}catch(error){if(standaloneOutput||calibrationStart)throw error;}
-    if([1,2].includes(spi&3)){try{pads2=await readReg(0x0C)}catch(_){}}
+    if(window.location&&new URLSearchParams(window.location.search).get('dev')==='1'&&new URLSearchParams(window.location.search).get('aodoSda')==='1'&&[1,2].includes(spi&3)){try{pads2=await readReg(0x0C)}catch(_){}}
     if((standaloneOutput||calibrationStart)&&![en,ao,spi,pads1].every(w=>Number.isInteger(w)&&w>=0&&w<=65535))throw Error('Ausgangs-/Kommunikationsregister nicht vollständig bestätigt');
     let gainRaw=null,offsetRaw=null;
     try{gainRaw=await readReg(0xA2);offsetRaw=await readReg(0xA0)}catch(error){if(en&64)throw error;}
@@ -1350,8 +1350,9 @@ const ELMOS_EXPERT=(()=>{
    }
   }
   // Preview only: never stages st.calImage, writes RAM/NVM, or bypasses the existing gates.
-  let aodoSdaPreviewSession=null;
+  let aodoSdaPreviewSession=null,aodoSdaTestBusy=false;
   function renderAodoSdaPreview(){
+   if(!(window.location&&new URLSearchParams(window.location.search).get('dev')==='1'&&new URLSearchParams(window.location.search).get('aodoSda')==='1'))return;
    const host=$('outputModeHint');
    let box=$('aodoSdaPreview');
    if(!box){
@@ -1360,7 +1361,17 @@ const ELMOS_EXPERT=(()=>{
     check.type='checkbox';check.id='aodoSdaPreviewCheck';
     label.append(check,document.createTextNode(' AODO (Pin 14) als I²C-SDA · experimentelle Vorschau'));
     const info=document.createElement('p');info.id='aodoSdaPreviewInfo';info.className='small';info.style.whiteSpace='pre-line';
-    box.append(label,info);host.insertAdjacentElement('afterend',box);
+    const run=document.createElement('button');run.type='button';run.id='aodoSdaRamTest';run.textContent='Pin-Umlegung im RAM testen';
+    box.append(label,info,run);host.insertAdjacentElement('afterend',box);
+    run.addEventListener('click',async()=>{
+     if(run.disabled||aodoSdaTestBusy||!aodoSdaRamTest)return;
+     const r=outputReadback;
+     if(!window.confirm('Nur Testhardware: aktuelle I²C-SDA-Leitung muss auf Pin 11 liegen; Pin 14 darf nicht mit einem anderen aktiven Ausgang verbunden sein. Nach Aufforderung SDA bei weiterhin versorgtem Sensor auf AODO umstecken. NVM bleibt unverändert. RAM-Test starten?'))return;
+     aodoSdaTestBusy=true;run.disabled=true;
+     try{const res=await aodoSdaRamTest({uid:r.uid,port:r.port,session:r.session});show('expertOutputMsg',res,'success');}
+     catch(e){show('expertOutputMsg','AODO-SDA-Test: '+e.message,'error');}
+     finally{aodoSdaTestBusy=false;renderAodoSdaPreview();}
+    });
     check.addEventListener('change',()=>{if(check.checked)invalidateOutputPlan();renderAodoSdaPreview()});
    }
    const check=$('aodoSdaPreviewCheck'),info=$('aodoSdaPreviewInfo'),r=outputReadback;
@@ -1371,15 +1382,16 @@ const ELMOS_EXPERT=(()=>{
    aodoSdaPreviewSession=current?{uid:r.uid,port:r.port,session:r.session}:null;
    const proof=st.nvmBackupProof,words=st.nvmBackup;
    const verified=!!(current&&st.nvmBackupVerified&&proof?.uid===r.uid&&proof.port===r.port&&proof.session===r.session&&proof.words===words&&valid({uid:r.uid,words}));
-   check.disabled=!verified;
+   check.disabled=!verified||aodoSdaTestBusy;
    if(!verified)check.checked=false;
+   const run=$('aodoSdaRamTest');run.hidden=!check.checked;run.disabled=!verified||!aodoSdaRamTest||aodoSdaTestBusy||st.iface!=='i2c'||!Number.isInteger(r?.pads2)||((r.pads2>>9)&3)!==0||!!(r.spi&4)||((r.pads2>>7)&3)===3||!!(st.calTask||st.writing||st.nvmWorking);
    const actual=current&&Number.isInteger(r.pads2)?'RAM: '+['MISO/SDA (Pin 11)','MOSI (Pin 12)','EOC (Pin 13)','sel_sda=11 (AODO-Kandidat)'][(r.pads2>>9)&3]+'; aodo_en='+((r.en>>9)&7)+'; PLC='+((r.spi>>2)&1)+'. ':'';
-   info.textContent=actual+(verified?'Nur Registervorschau. Kein Schreiben: Datenblatt 25DS0170E.04 S.53 und S.59 widersprechen sich.':'Vollständiges, UID-/CRC-geprüftes Original-NVM lesen. Keine Änderung.');
+   info.textContent=actual+(verified?'Experimenteller RAM-Test; keine NVM-Freigabe. Datenblatt 25DS0170E.04 S.53 und S.59 widersprechen sich.':'Vollständiges, UID-/CRC-geprüftes Original-NVM lesen. Keine Änderung.');
    if(check.checked&&verified){
     try{
      const p=previewAodoSda(words);
      info.textContent+='\n'+(p.changes.length?p.changes.map(x=>names[x.index]+' (NVM '+x.index+'): 0x'+hx(x.from)+' → 0x'+hx(x.to)).join('\n'):'Register entsprechen bereits dem Kandidaten.');
-     info.textContent+='\nStartup-PLC='+p.startupWindow+'; Startup-COM='+p.startupSelection+'. Boot-Konfiguration bleibt in der Vorschau unverändert. Vor Freigabe: PSSC-/Herstellerbestätigung, RAM-Test, Anschlusswechsel, UID-Rücklesung und Kaltstart.';
+     info.textContent+='\nStartup-PLC='+p.startupWindow+'; Startup-COM='+p.startupSelection+'. Boot-Konfiguration bleibt unverändert. RAM-Test nur über bereits aktives I²C mit SDA auf Pin 11 und PLC=0. Anschliessend Kaltstart mit ursprünglicher Verdrahtung.';
     }catch(e){info.textContent+='\n'+e.message}
    }
   }
