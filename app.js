@@ -7791,6 +7791,7 @@ function createR5RecordVerifier(limit=71){
     if(Math.max(Math.abs(offset-gain*st.calfit.outputLimit),Math.abs(offset+gain*st.calfit.outputLimit))>32767)
      throw Error('Endgültige AODO-Skalierung würde nach Neustart sättigen. Ausgang passend zum neuen DSP-Zielbereich konfigurieren; keine NVM-Freigabe.');
    }
+   if(digitalOutput&&([17,22,57,58,59,60].some(i=>image.before[i]!==image.after[i])||((image.before[16]^image.after[16])&0x0ec0)!==0))throw Error('I²C-Ausgang: bestehende Kommunikations-/AODO-Konfiguration muss unverändert bleiben.');
    if(!digitalOutput&&selectedOutputMode!=='onewire'&&finalMode>=1&&finalMode<=3){
     const out=CAL.analogOutputStatus(image.after,
      Number($('psscS0').value),Number($('psscS1').value),
@@ -8538,10 +8539,13 @@ function createR5RecordVerifier(limit=71){
    if(st.iface==='plc'&&startup.requiresCookie&&!psscRecoveryProven()&&!bridgeColdStartVerified()&&!liveSsp3Calibration)
     throw Error('1-Wire-Startschutz: Für diesen NVM-Plan fehlt der Kaltstartnachweis.');
    if(CAL.crc16(initial)!==initial[63]||CAL.crc16(modified)!==modified[63])throw Error('CRC16-Prüfung fehlgeschlagen');
+   // Digital output is a preserve-only plan: prove the existing communication and AODO words are unchanged before writing.
+   const digitalPreserved=!tempOnly&&!restoring&&!outputOnly&&!alarmOnly&&st.expertOutputPlan?.mode==='i2c'&&$('expertOutputMode').value==='i2c'&&(st.iface==='i2c'||(initial[17]&3)===2);
+   if(digitalPreserved&&([17,22,57,58,59,60].some(i=>initial[i]!==modified[i])||((initial[16]^modified[16])&0x0ec0)!==0))throw Error('I²C-NVM-Schutz: bestehende Kommunikations-/AODO-Konfiguration muss unverändert bleiben.');
    // Repeat the target-voltage check immediately before any NVM write command.
    // A valid DSP fit alone is not proof of a correctly scaled AODO pin.
    if(!tempOnly&&!restoring&&!outputOnly&&!alarmOnly&&((modified[16]>>9)&7)>=1&&((modified[16]>>9)&7)<=3&&
-      st.expertOutputPlan?.mode!=='onewire'){
+      st.expertOutputPlan?.mode!=='onewire'&&!digitalPreserved){
     const out=CAL.analogOutputStatus(modified,
      Number($('psscS0').value),Number($('psscS1').value),
      Number($('psscVdd').value),st.calfit.outputLimit);
