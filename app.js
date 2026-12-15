@@ -7698,6 +7698,8 @@ function createR5RecordVerifier(limit=71){
    // the explicit NVM diff/confirmation remains required.
    const selectedOutputMode=$('expertOutputMode').value;
    const explicitOutputPlan=st.expertOutputPlan;
+   const digitalOutput=selectedOutputMode==='i2c'&&explicitOutputPlan?.mode==='i2c'&&(st.iface==='i2c'||(st.nvmBackup[17]&3)===2);
+   if(selectedOutputMode==='i2c'&&!digitalOutput)throw Error('I²C-Ausgang zuerst bestätigen. Keine automatische Kommunikationsänderung.');
    if(explicitOutputPlan?.timedOneWire&&(!$('outputTimedOneWire')?.checked||$('outputTimedOneWire').disabled))
     throw Error('4-ms-NVM-Umstellung im Schritt «Ausgang» erneut bestätigen.');
    let outputPlan=explicitOutputPlan;
@@ -7789,7 +7791,7 @@ function createR5RecordVerifier(limit=71){
     if(Math.max(Math.abs(offset-gain*st.calfit.outputLimit),Math.abs(offset+gain*st.calfit.outputLimit))>32767)
      throw Error('Endgültige AODO-Skalierung würde nach Neustart sättigen. Ausgang passend zum neuen DSP-Zielbereich konfigurieren; keine NVM-Freigabe.');
    }
-   if(selectedOutputMode!=='onewire'&&finalMode>=1&&finalMode<=3){
+   if(!digitalOutput&&selectedOutputMode!=='onewire'&&finalMode>=1&&finalMode<=3){
     const out=CAL.analogOutputStatus(image.after,
      Number($('psscS0').value),Number($('psscS1').value),
      Number($('psscVdd').value),st.calfit.outputLimit);
@@ -8796,12 +8798,17 @@ function createR5RecordVerifier(limit=71){
      .map(([word,address])=>[address,after[word]])));
    const temperatureBasis=tempOnly||!restoring&&!outputOnly&&!alarmOnly&&st.calfit?.orderT>0?
     'an0203-celsius-v1':carryTemperatureBasis?'an0203-celsius-v1':null;
-   const outputTarget=!restoring&&!alarmOnly&&!CAL.aodoPinBlocked(after)&&Number.isInteger(verifiedOutputLimit)&&((after[16]>>9)&7)>=1&&((after[16]>>9)&7)<=3?
+   const outputTarget=$('expertOutputMode').value!=='i2c'&&!restoring&&!alarmOnly&&!CAL.aodoPinBlocked(after)&&Number.isInteger(verifiedOutputLimit)&&((after[16]>>9)&7)>=1&&((after[16]>>9)&7)<=3?
     {s0:Number($('psscS0').value),s1:Number($('psscS1').value),
      vdd:Number($('psscVdd').value),limit:verifiedOutputLimit}:null;
    lsSet('elmos8-last-program',JSON.stringify({
     id,words:after,ts:new Date().toISOString(),restore:restoring,calibration:!restoring&&!outputOnly&&!alarmOnly,temperatureBasis,outputTarget
    }));
+   // Save the actual selected output only after complete verified NVM readback.
+   if(!demoEnabled&&!restoring&&!alarmOnly&&!tempOnly){
+    const mode=$('expertOutputMode').value;
+    if(['1','2','3','4','5','onewire','i2c'].includes(mode))lsSet('elmos-output-choice-v1:'+id,JSON.stringify({uid:id,mode,words:after.slice()}));
+   }
    // Record the temperature basis separately for every confirmed UID.
    const temperatureRecord={id,words:after,restore:restoring,temperatureBasis};
    writeTemperatureRecord('profile',id,temperatureRecord);
@@ -11169,6 +11176,8 @@ function createR5RecordVerifier(limit=71){
    retireCalibrationRecovery(priorUid,'new-calibration',true);
    localStorage.removeItem(checkpointKey(priorUid));
    resetNewCalibrationReference();
+   // Refresh the existing output from this exact sensor before offering series presets.
+   await expert.identify({calibrationStart:true});
    calibrationReady=true;
   }finally{
    newCalibrationBusy=false;
