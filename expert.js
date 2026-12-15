@@ -2,6 +2,14 @@
 /* E703.11 Expert tools: read-only factory/boot inspection and chip-bound backups.
    No unrestricted raw writes. Permanent changes remain in the main NVM transaction. */
 const ELMOS_EXPERT=(()=>{
+ // Experimental read-only proposal. Datasheet .04 p.53 and p.59 disagree on sel_sda=3.
+ function previewAodoSda(words){
+ if(!Array.isArray(words)||words.length!==64||words.some(w=>!Number.isInteger(w)||w<0||w>0xffff))throw Error('Vollständiges 64-Wort-NVM erforderlich.');
+ if(![1,2].includes(words[17]&3))throw Error('I²C ist im Original-NVM nicht eindeutig aktiv.');
+ if(((words[20]>>7)&3)===3)throw Error('AODO ist bereits als EOC-Ausgang belegt.');
+ const proposed=[[16,(words[16]&~0x0e00)|0x0e00],[17,words[17]&~4],[20,(words[20]&~0x0600)|0x0600]];
+ return {changes:proposed.filter(([index,to])=>words[index]!==to).map(([index,to])=>({index,from:words[index],to})),startupWindow:(words[18]>>12)&3,startupSelection:(words[18]>>14)&3};
+}
  // Select the existing output without treating programmer transport as configuration.
  function existingOutputMode(en,spi,storedSpi,iface,oneWireOnly=false){
   const mode=(en>>>9)&7;
@@ -208,8 +216,9 @@ const ELMOS_EXPERT=(()=>{
    try{
     const port=st.port,session=st.sessionIndex;
     const en=await readReg(0x04),ao=await readReg(0x10);
-    let spi=null,pads1=null;
+    let spi=null,pads1=null,pads2=null;
     try{spi=await readReg(0x06);pads1=await readReg(0x0A);}catch(error){if(standaloneOutput||calibrationStart)throw error;}
+    if([1,2].includes(spi&3)){try{pads2=await readReg(0x0C)}catch(_){}}
     if((standaloneOutput||calibrationStart)&&![en,ao,spi,pads1].every(w=>Number.isInteger(w)&&w>=0&&w<=65535))throw Error('Ausgangs-/Kommunikationsregister nicht vollständig bestätigt');
     let gainRaw=null,offsetRaw=null;
     try{gainRaw=await readReg(0xA2);offsetRaw=await readReg(0xA0)}catch(error){if(en&64)throw error;}
@@ -224,7 +233,7 @@ const ELMOS_EXPERT=(()=>{
     }
     const proof=st.nvmBackupProof,stored=st.nvmBackupVerified&&proof?.uid===hex&&proof.port===port&&proof.session===session&&proof.words===st.nvmBackup&&st.nvmBackup?.length===64?st.nvmBackup:null;
     const preserveStandalone=!standaloneOutput&&outputReadback?.standalone&&outputReadback.uid===hex&&outputReadback.port===port&&outputReadback.session===session&&window.ELMOS_ARCHIVE?.current?.type!=='calibration';
-    outputReadback={uid:hex,port,session,en,ao,spi,pads1,storedSpi:stored?.[17]??null,storedEn:stored?.[16]??null,gainRaw,offsetRaw,lo,hi,standalone:standaloneOutput||preserveStandalone};
+    outputReadback={uid:hex,port,session,en,ao,spi,pads1,pads2,storedSpi:stored?.[17]??null,storedEn:stored?.[16]??null,gainRaw,offsetRaw,lo,hi,standalone:standaloneOutput||preserveStandalone};
     const detected=existingOutputMode(en,spi,stored?.[17],st.iface,!!stored&&CAL.oneWireOnlyStatus(stored).ok);
     const existing=preferredExistingOutput(detected,stored,hex);
     const select=$('expertOutputMode');
@@ -762,6 +771,7 @@ const ELMOS_EXPERT=(()=>{
   }
   function refreshOutputReadback(){
    const status=$('psscCurrentOutputStatus'),actual=$('psscOutputActual');
+   if($('aodoSdaPreview'))renderAodoSdaPreview();
    const w=st.calibrationRamWorkspace,temporary=w?.outputApplied&&w.uid===st.uid?.hex&&w.port===st.port&&w.session===st.sessionIndex;
    const r=temporary&&outputReadback?{...outputReadback,gainRaw:0x0C00,offsetRaw:0}:outputReadback;
    const current=r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex;
@@ -1144,6 +1154,7 @@ const ELMOS_EXPERT=(()=>{
    }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.remove('pending','warning');$('psscScalingPreview').classList.add('invalid')}}
   }
   function propose(event,skipPopup=false){
+   if($('expertOutputMode').value==='i2c'&&$('aodoSdaPreviewCheck')?.checked){show('expertOutputMsg','AODO als SDA ist noch eine reine Registervorschau. Keine NVM-Freigabe. Häkchen entfernen, um I²C unverändert zu übernehmen.','warn');return;}
    const clippingError=syncClippingValidity();
    if(clippingError)return;
    if(!skipPopup&&requestOutputPopup(()=>propose(event)))return;
@@ -1338,6 +1349,40 @@ const ELMOS_EXPERT=(()=>{
     if(reset||field.value.trim()==='')field.value=String(Number((supply*ratio).toFixed(5)));
    }
   }
+  // Preview only: never stages st.calImage, writes RAM/NVM, or bypasses the existing gates.
+  let aodoSdaPreviewSession=null;
+  function renderAodoSdaPreview(){
+   const host=$('outputModeHint');
+   let box=$('aodoSdaPreview');
+   if(!box){
+    box=document.createElement('div');box.id='aodoSdaPreview';box.className='callout warn';
+    const label=document.createElement('label'),check=document.createElement('input');
+    check.type='checkbox';check.id='aodoSdaPreviewCheck';
+    label.append(check,document.createTextNode(' AODO (Pin 14) als I²C-SDA · experimentelle Vorschau'));
+    const info=document.createElement('p');info.id='aodoSdaPreviewInfo';info.className='small';info.style.whiteSpace='pre-line';
+    box.append(label,info);host.insertAdjacentElement('afterend',box);
+    check.addEventListener('change',()=>{if(check.checked)invalidateOutputPlan();renderAodoSdaPreview()});
+   }
+   const check=$('aodoSdaPreviewCheck'),info=$('aodoSdaPreviewInfo'),r=outputReadback;
+   box.hidden=$('expertOutputMode').value!=='i2c';
+   const current=!!(r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex);
+   const same=!!(current&&aodoSdaPreviewSession&&aodoSdaPreviewSession.uid===r.uid&&aodoSdaPreviewSession.port===r.port&&aodoSdaPreviewSession.session===r.session);
+   if(!same||box.hidden)check.checked=false;
+   aodoSdaPreviewSession=current?{uid:r.uid,port:r.port,session:r.session}:null;
+   const proof=st.nvmBackupProof,words=st.nvmBackup;
+   const verified=!!(current&&st.nvmBackupVerified&&proof?.uid===r.uid&&proof.port===r.port&&proof.session===r.session&&proof.words===words&&valid({uid:r.uid,words}));
+   check.disabled=!verified;
+   if(!verified)check.checked=false;
+   const actual=current&&Number.isInteger(r.pads2)?'RAM: '+['MISO/SDA (Pin 11)','MOSI (Pin 12)','EOC (Pin 13)','sel_sda=11 (AODO-Kandidat)'][(r.pads2>>9)&3]+'; aodo_en='+((r.en>>9)&7)+'; PLC='+((r.spi>>2)&1)+'. ':'';
+   info.textContent=actual+(verified?'Nur Registervorschau. Kein Schreiben: Datenblatt 25DS0170E.04 S.53 und S.59 widersprechen sich.':'Vollständiges, UID-/CRC-geprüftes Original-NVM lesen. Keine Änderung.');
+   if(check.checked&&verified){
+    try{
+     const p=previewAodoSda(words);
+     info.textContent+='\n'+(p.changes.length?p.changes.map(x=>names[x.index]+' (NVM '+x.index+'): 0x'+hx(x.from)+' → 0x'+hx(x.to)).join('\n'):'Register entsprechen bereits dem Kandidaten.');
+     info.textContent+='\nStartup-PLC='+p.startupWindow+'; Startup-COM='+p.startupSelection+'. Boot-Konfiguration bleibt in der Vorschau unverändert. Vor Freigabe: PSSC-/Herstellerbestätigung, RAM-Test, Anschlusswechsel, UID-Rücklesung und Kaltstart.';
+    }catch(e){info.textContent+='\n'+e.message}
+   }
+  }
   function renderOutputMode(){
    const mode=$('expertOutputMode').value;
    const clippingEnabled=isAnalog(mode)&&$('outputClippingMode').value==='on';
@@ -1355,7 +1400,7 @@ const ELMOS_EXPERT=(()=>{
    $('expertOutputPreset').hidden=!$('expertMode').checked;
    const hints={i2c:'I²C ist bereits konfiguriert. Digitale Messwerte in %; AODO und Kommunikationsregister bleiben unverändert. Für eine AODO-Änderung den gewünschten AODO-Modus ausdrücklich auswählen.',7:'SDA: bestehender AODO-Modus, schreibgeschützt.',keep:'Bisherigen AODO-Modus und Scaling unverändert lassen.',0:'Disabled (HighZ): AODO ausgeschaltet. Kein nachgewiesener One-Wire-only-Startmodus.',1:'Analog Ratiometric 0..5 V · linear 10–90 % VDD.',2:'Analog Ratiometric 0..5 V · DAC Correction 1.',3:'Analog Ratiometric 0..5 V · DAC Correction 2.',4:'PWM · Periode und positive DSP_AODO-Werte beachten.',5:'FM · positive DSP_AODO-Werte beachten.',6:'ALARM / End of Conversion · Fehler- und Grenzwerte bleiben unverändert.',onewire:'One Wire only: Permanenter PLC-Betrieb übernimmt den AODO-Pin. Diese Wahl ist nur zulässig, wenn plc_en bereits im Original-NVM aktiv ist; Bootregister bleiben geschützt.'};
    $('outputModeHint').textContent=(hints[mode]||'Unbekannter oder nicht freigegebener Modus')+' Nur verifizierte AODO-Werte werden für NVM vorgemerkt.';
-   refreshOutputReadOnly();renderOutputPreview();
+   refreshOutputReadOnly();renderOutputPreview();renderAodoSdaPreview();
   }
   $('outputReferenceEdit').addEventListener('click',()=>requestOutputPopup(null,true));
   $('outputManualDspLimit').addEventListener('input',()=>$('outputManualDspLimit').setCustomValidity(''));
