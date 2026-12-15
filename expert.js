@@ -288,6 +288,17 @@ const ELMOS_EXPERT=(()=>{
    const ramConnected=()=>!!(st.mode==='usb'&&st.port&&st.chip&&st.uid?.hex&&st.readerAlive&&!st.sensorLost&&!st.closing);
    const currentOverviewRam=()=>ramConnected()&&overviewRam&&overviewRamUid===st.uid.hex&&overviewRamSession===st.sessionIndex&&overviewRamPort===st.port&&overviewRamToken===st.regs?overviewRam:null;
    const editorOverviewRam=()=>overviewValid()&&overviewRamCrc===st.nvmBackup[63]?currentOverviewRam():null;
+   // Opening the editor only stages changes. Actual writes retain all NVM,
+   // UID, session, transport and readback safety requirements.
+   const editorOpenReason=()=>!ramConnected()?'Sensor mit bestätigter UID verbinden.':readBlocked()?'Ein Sensorvorgang läuft. Bitte zuerst abschliessen.':!parameterRamWrite&&!parameterNvmWrite?'Parameter-Schreibfunktionen nicht verfügbar. Bitte App vollständig neu laden.':'';
+   function parameterWriteReason(kind,valid,current){
+    if(readBlocked())return 'Ein Sensorvorgang läuft.';
+    if(!(kind==='saved'?parameterNvmWrite:parameterRamWrite))return 'Schreibfunktion nicht verfügbar.';
+    if(!valid)return 'Zuerst Original-EEPROM lesen und CRC prüfen.';
+    if(kind==='ram'&&!current)return 'RAM nach der EEPROM-Lesung aktualisieren.';
+    if(!parameterEditorEligible(kind==='saved'))return kind==='saved'?'NVM-Schreibfreigabe fehlt: One-Wire, Programmer, Kaltstart und freie Sensorsitzung prüfen.':'RAM-Schreibfreigabe fehlt: One-Wire, Programmer und freie Sensorsitzung prüfen.';
+    return '';
+   }
    function parameterControls(valid,current){
     if(!$('parameterEditorActions'))return null;
     const session=currentParameterSession(),key=valid?session+':'+st.nvmBackup.join(','):'';
@@ -300,24 +311,32 @@ const ELMOS_EXPERT=(()=>{
      parameterKey=key;
     }
     $('parameterEditorActions').hidden=false;
-    const supported=!!parameterRamWrite&&!!parameterNvmWrite;
-    const toggle=$('parameterEditorToggle');toggle.disabled=!valid||readBlocked()||!supported;
+    const reason=editorOpenReason(),toggle=$('parameterEditorToggle');
+    toggle.disabled=parameterEnabled?readBlocked():!!reason;
+    toggle.classList.toggle('primary',!parameterEnabled);
     toggle.textContent=parameterEnabled?'Bearbeitung beenden':'Bearbeitung freigeben';
+    toggle.title=reason||'RAM- und EEPROM-Werte zur Bearbeitung öffnen; Schreiben erfordert eine separate Bestätigung.';
+    const hint=$('parameterEditorAvailability');
+    if(hint){
+     const message=reason||(parameterEnabled?['RAM: '+(parameterWriteReason('ram',valid,current)||'Schreibfreigabe vorhanden.'),'EEPROM: '+(parameterWriteReason('saved',valid,current)||'Schreibfreigabe vorhanden.')].join(' · '):!valid?'Beim Freigeben wird das Original-EEPROM automatisch gelesen.':'');
+     if(hint.textContent!==message)hint.textContent=message;
+     hint.hidden=!message;
+    }
     $('parameterEditorButtons').hidden=!parameterEnabled;
-    const blocked=!valid||readBlocked();
+    const blocked=!!readBlocked();
     $('parameterReadNvm').disabled=!st.port||!st.chip||readBlocked();
     $('parameterReadRam').disabled=!ramConnected()||readBlocked();
     for(const kind of ['saved','ram']){
-     const n=draftCount(kind),eligible=parameterEditorEligible(kind==='saved');
+     const n=draftCount(kind),writeReason=parameterWriteReason(kind,valid,current);
      const write=$('parameter'+kind+'Write');
-     write.disabled=blocked||!n||(kind==='ram'&&!current)||!eligible;
-     write.title=!eligible?'Schreibfreigabe fehlt: laufenden Abgleich beenden, Sensor und Programmer prüfen; ESP32-NVM benötigt bestätigten Kaltstart.':'Nur vorgemerkte Werte dieser Spalte schreiben';
+     write.disabled=!!writeReason||!n;
+     write.title=writeReason||(!n?'Noch keine Änderungen vorgemerkt.':'Nur vorgemerkte Werte dieser Spalte schreiben');
      $('parameter'+kind+'Count').textContent=n+' Änderungen';
      $('parameter'+kind+'Discard').disabled=readBlocked()||!n;
     }
     const capturedKey=parameterKey,capturedEdits=parameterEdits;
-    const isCurrent=(kind,source)=>parameterEnabled&&!readBlocked()&&overviewValid()&&parameterKey===capturedKey&&parameterEdits===capturedEdits&&
-     (kind==='saved'?st.nvmBackup===source:editorOverviewRam()===source);
+    const isCurrent=(kind,source)=>parameterEnabled&&!readBlocked()&&ramConnected()&&currentParameterSession()===session&&parameterKey===capturedKey&&parameterEdits===capturedEdits&&
+     (kind==='saved'?!!parameterNvmWrite&&overviewValid()&&st.nvmBackup===source:!!parameterRamWrite&&currentOverviewRam()===source);
     return {enabled:parameterEnabled,busy:blocked,edits:capturedEdits,isCurrent,changeMany(kind,source,patch){
      if(!isCurrent(kind,source))return false;
      const next={...parameterEdits[kind]};for(const [key,value] of Object.entries(patch)){if(value===null)delete next[key];else next[key]=value;}
@@ -350,7 +369,7 @@ const ELMOS_EXPERT=(()=>{
     }finally{parameterReadBusy=false;refreshOverview();renderFlowState();}
    }
    async function writeParameters(kind){
-    if(!parameterEnabled||readBlocked()||!overviewValid()||!parameterEditorEligible(kind==='saved')||(kind==='ram'&&!editorOverviewRam()))return;
+    if(!parameterEnabled||parameterWriteReason(kind,overviewValid(),editorOverviewRam()))return;
     const before=kind==='saved'?st.nvmBackup.slice():{...overviewRam},edits={...parameterEdits[kind]};
     let plan;
     try{plan=kind==='saved'?ELMOS_EEPROM_OVERVIEW.nvmEditorPlan(CAL,before,edits):ELMOS_EEPROM_OVERVIEW.planEdits(before,edits);}
@@ -380,10 +399,13 @@ const ELMOS_EXPERT=(()=>{
    if($('parameterEditorToggle')){
     $('parameterEditorToggle').addEventListener('click',async()=>{
      if(parameterEnabled){if((draftCount('saved')||draftCount('ram'))&&!confirm('Ungeschriebene Änderungen verwerfen und Bearbeitung beenden?'))return;resetParameterEditor();refreshOverview();return;}
-     if(!overviewValid()||readBlocked()||!parameterRamWrite||!parameterNvmWrite)return;
+     if(editorOpenReason())return;
      if(!confirm('Manuelle Sensorparameteränderung: Kommunikation, Kalibrierung und Sensorfunktion können beeinträchtigt werden. Nur für gezielte Entwicklungsversuche auf eigene Verantwortung. Bearbeitung freigeben?'))return;
      parameterEnabled=true;refreshOverview();
-     if(!editorOverviewRam())await refreshParameterRam();
+     if(!overviewValid()){
+      const loaded=await refreshParameterNvm();
+      if(!loaded&&ramConnected()&&!currentOverviewRam())await refreshParameterRam();
+     }else if(!editorOverviewRam())await refreshParameterRam();
     });
     $('parameterReadNvm').addEventListener('click',refreshParameterNvm);
     $('parameterReadRam').addEventListener('click',refreshParameterRam);
@@ -411,7 +433,7 @@ const ELMOS_EXPERT=(()=>{
    button.disabled=!ramConnected()||readBlocked();
    const plan=valid?overviewPlan():null;
    const editor=parameterControls(valid,editorOverviewRam());
-   // RAM-only display never grants editing; a CRC-bound snapshot remains required.
+   // RAM-only preview can stage edits; a CRC-bound snapshot remains required for writing.
    ELMOS_EEPROM_OVERVIEW.render(target,valid?st.nvmBackup:null,current,plan,editor);
    const alarmCurrent=valid&&alarmStatusSnapshot&&alarmStatusSnapshot.uid===st.uid.hex&&
     alarmStatusSnapshot.session===st.sessionIndex&&alarmStatusSnapshot.crc===st.nvmBackup[63]?
