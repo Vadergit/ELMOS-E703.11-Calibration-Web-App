@@ -218,7 +218,7 @@ const ELMOS_EXPERT=(()=>{
     const en=await readReg(0x04),ao=await readReg(0x10);
     let spi=null,pads1=null,pads2=null;
     try{spi=await readReg(0x06);pads1=await readReg(0x0A);}catch(error){if(standaloneOutput||calibrationStart)throw error;}
-    if(window.location&&new URLSearchParams(window.location.search).get('dev')==='1'&&new URLSearchParams(window.location.search).get('aodoSda')==='1'&&[1,2].includes(spi&3)){try{pads2=await readReg(0x0C)}catch(_){}}
+    if([1,2].includes(spi&3)){try{pads2=await readReg(0x0C)}catch(_){}}
     if((standaloneOutput||calibrationStart)&&![en,ao,spi,pads1].every(w=>Number.isInteger(w)&&w>=0&&w<=65535))throw Error('Ausgangs-/Kommunikationsregister nicht vollständig bestätigt');
     let gainRaw=null,offsetRaw=null;
     try{gainRaw=await readReg(0xA2);offsetRaw=await readReg(0xA0)}catch(error){if(en&64)throw error;}
@@ -1154,7 +1154,7 @@ const ELMOS_EXPERT=(()=>{
    }catch(e){show('expertOutputMsg',e.message,'error');if(isAnalog($('expertOutputMode').value)){renderOutputProposals();$('psscScalingPreview').textContent=e.message;$('psscScalingPreview').classList.remove('pending','warning');$('psscScalingPreview').classList.add('invalid')}}
   }
   function propose(event,skipPopup=false){
-   if($('expertOutputMode').value==='i2c'&&$('aodoSdaPreviewCheck')?.checked){show('expertOutputMsg','AODO als SDA ist noch eine reine Registervorschau. Keine NVM-Freigabe. Häkchen entfernen, um I²C unverändert zu übernehmen.','warn');return;}
+   if($('expertOutputMode').value==='i2c'&&$('aodoSdaPreviewCheck')?.checked){show('expertOutputMsg','AODO als SDA: «Pin-Umlegung im RAM testen» verwenden. NVM-Freigabe noch gesperrt. Häkchen entfernen, um I²C unverändert zu übernehmen.','warn');return;}
    const clippingError=syncClippingValidity();
    if(clippingError)return;
    if(!skipPopup&&requestOutputPopup(()=>propose(event)))return;
@@ -1352,14 +1352,13 @@ const ELMOS_EXPERT=(()=>{
   // Preview only: never stages st.calImage, writes RAM/NVM, or bypasses the existing gates.
   let aodoSdaPreviewSession=null,aodoSdaTestBusy=false;
   function renderAodoSdaPreview(){
-   if(!(window.location&&new URLSearchParams(window.location.search).get('dev')==='1'&&new URLSearchParams(window.location.search).get('aodoSda')==='1'))return;
    const host=$('outputModeHint');
    let box=$('aodoSdaPreview');
    if(!box){
     box=document.createElement('div');box.id='aodoSdaPreview';box.className='callout warn';
     const label=document.createElement('label'),check=document.createElement('input');
     check.type='checkbox';check.id='aodoSdaPreviewCheck';
-    label.append(check,document.createTextNode(' AODO (Pin 14) als I²C-SDA · experimentelle Vorschau'));
+    label.append(check,document.createTextNode(' AODO (Pin 14) als I²C-SDA verwenden'));
     const info=document.createElement('p');info.id='aodoSdaPreviewInfo';info.className='small';info.style.whiteSpace='pre-line';
     const run=document.createElement('button');run.type='button';run.id='aodoSdaRamTest';run.textContent='Pin-Umlegung im RAM testen';
     box.append(label,info,run);host.insertAdjacentElement('afterend',box);

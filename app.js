@@ -6897,10 +6897,10 @@ function createR5RecordVerifier(limit=71){
   if(!st.calTask||!st.port||!st.chip||!st.ramWriteScope)throw Error('Technischer Wartungszugriff nur während gewählter Schreib-/Backup-Aktion erlaubt');
   if(!Number.isInteger(word)||word<0||word>65535||!Number.isInteger(addr)||addr%2)throw Error('Ungültige Registerdaten');
   if(nvmPendingWrite(st.uid?.hex)&&addr===0x4E&&(word&0xFF00)===0xA300&&(!st.nvmPendingActive||st.nvmPendingActive.port!==st.port||st.nvmPendingActive.session!==st.sessionIndex||st.nvmPendingActive.uid!==st.uid?.hex))throw Error('Ungeklärter NVM-Schreibversuch. Keine weitere Programmierung.');
-  if(st.ramWriteScope==='aodo-sda-dev'){
+  if(st.ramWriteScope==='aodo-sda-ram'){
    const grant=addr===0x22&&[0xF75A,0x0CC7,0xD21E,0x62A2].includes(word);
    const exact=st.aodoSdaExpected?.addr===addr&&st.aodoSdaExpected?.word===word&&[0x04,0x0C].includes(addr);
-   if(!(window.location&&new URLSearchParams(window.location.search).get('dev')==='1'&&new URLSearchParams(window.location.search).get('aodoSda')==='1')||st.iface!=='i2c'||!st.writing||st.nvmWorking||!(grant||exact))throw Error('AODO-SDA: nicht freigegebener RAM-Zugriff.');
+   if(st.iface!=='i2c'||!st.writing||st.nvmWorking||!(grant||exact))throw Error('AODO-SDA: nicht freigegebener RAM-Zugriff.');
    await exchange(i2cWriteCommand(addr,word),4000);return;
   }
   if(st.ramWriteScope==='parameter-editor'){
@@ -8110,7 +8110,6 @@ function createR5RecordVerifier(limit=71){
    return factoryResetEligible(requireCold)&&hasCurrentNvmBackup()&&st.readerAlive&&!st.nvmArmUnsafePort&&!recoveryBlocked()&&!programmerBusy&&!autoReconnectBusy&&!usbConnectBusy&&!postConnectProfileBusy&&!st.magicRunning&&!st.diagRunning&&!st.ramMeasurementStarting;
   }
  async function aodoSdaRamTest({uid,port,session}){
-  if(!(window.location&&new URLSearchParams(window.location.search).get('dev')==='1'&&new URLSearchParams(window.location.search).get('aodoSda')==='1'))throw Error('Nur DEV-Test.');
   const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&st.iface==='i2c';
   const guard=()=>{if(!same())throw Error('Sensorsitzung geändert.');};
   if(!same()||demoEnabled||st.mode!=='usb'||port.transport==='ble'||!st.programmerConfirmed||!hasCurrentNvmBackup()||
@@ -8118,9 +8117,9 @@ function createR5RecordVerifier(limit=71){
      st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.startupRunning||st.magicRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.calCapturePending||st.calImage||st.calStaged||st.calibrationRamWorkspace||st.calpoints?.length||st.testLogging||window.ELMOS_ARCHIVE?.active||window.ELMOS_BETA?.otherBusy?.('none')||programmerBusy||autoReconnectBusy||usbConnectBusy||postConnectProfileBusy||recoveryNeedsRefresh)
     throw Error('Freie USB-I²C-Sensorsitzung mit gesichertem NVM erforderlich. Nur separater Test ohne laufenden Abgleich.');
   if(!expert.archiveCurrentNvm('Vor AODO-SDA RAM-Test'))throw Error('Original-NVM konnte nicht gesichert werden.');
-  const rec={schema:'elmos-aodo-sda-dev-v1',uid,at:new Date().toISOString(),originalNvm:st.nvmBackup.slice(),before:{},target:{},written:[],state:'started',nvmWrite:false};
+  const rec={schema:'elmos-aodo-sda-ram-v1',uid,at:new Date().toISOString(),originalNvm:st.nvmBackup.slice(),before:{},target:{},written:[],state:'started',nvmWrite:false};
   let attempted=false,granted=false,verified=false;
-  stopLive();st.manualLivePause=true;st.calTask=true;st.writing=true;st.ramWriteScope='aodo-sda-dev';renderStatus();
+  stopLive();st.manualLivePause=true;st.calTask=true;st.writing=true;st.ramWriteScope='aodo-sda-ram';renderStatus();
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
@@ -8153,7 +8152,7 @@ function createR5RecordVerifier(limit=71){
    if(granted&&!attempted&&same())try{await ramLock();}catch(_){}
    st.aodoSdaExpected=null;st.ramWriteScope=null;st.writing=false;st.calTask=false;
    if(attempted&&same()){autoReconnectSuppressed=true;stabilityReconnectHold=true;cancelAutoReconnect();cancelBleRetry();markSensorUnavailable('AODO-SDA RAM-Test beendet. Originalverdrahtung und Kaltstart erforderlich.');}
-   logging('AODO-SDA DEV: '+rec.state);
+   logging('AODO-SDA RAM: '+rec.state);
    download('ELMOS_AODO_SDA_'+uid+'_'+Date.now()+'.json',JSON.stringify(rec,null,2));renderStatus();
   }
  }
