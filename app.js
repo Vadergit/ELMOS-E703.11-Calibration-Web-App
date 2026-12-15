@@ -1653,7 +1653,22 @@ if(typeof document!=='undefined') (function UI(){
  }
  function devTemperatureReady(source){return ptcDev&&(demoEnabled?!!demoPort?.ptcConfigured(source):!!hardwareTemperature(source));}
  function devTemperatureWords(){return demoEnabled?demoPort.ptcWords():hardwareTemperature();}
+ function temperatureAfeTransportReady(){
+  return ptcDev&&!demoEnabled&&st.mode==='usb'&&!!st.chip&&!!st.port&&!st.closing&&!st.sensorLost&&(
+   st.iface==='plc'&&(st.adapterKind==='ssp3'||(st.adapterKind==='bridge'&&st.bridgeGenericRam&&st.bridgeUserNvm))||
+   st.iface==='i2c'&&st.adapterKind==='bridge'&&st.bridgeI2c&&st.bridgeGenericRam&&i2cNvmSupported()&&!st.bridgeReadOnly&&bridgeColdStartVerified());
+ }
+ async function confirmTemperaturePeriod(){
+  const period=await readReg(0x0E);
+  if(period!==1&&!(period===2&&st.iface==='i2c'&&temperatureAfeTransportReady()))throw Error('Temperatur-AFE benötigt kontinuierliche Messung oder bestätigten I²C-Einzelmessmodus.');
+  st.measurementPeriod=period;return period;
+ }
  async function readFreshDevTemperature(addr,bit,read=readReg){
+  if(st.iface==='i2c'&&st.measurementPeriod===2){
+   if(![0x28,0x2A,0x2E,0x30].includes(addr)||!temperatureAfeTransportReady())throw Error('I²C-Temperaturmessung nicht freigegeben.');
+   const flags=await read(0x36);
+   if(!(flags&bit))await triggerSingleMeasurement({capture:true,temperatureTransaction:st.ramWriteScope==='dev-temperature'&&st.writing});
+  }
   for(let attempt=0;attempt<20;attempt++){
    if((await read(0x36))&bit){
     const value=P.sign16(await read(addr)),status=await read(0x32);
@@ -1669,7 +1684,7 @@ if(typeof document!=='undefined') (function UI(){
   return result.warnings;
  }
  async function configureHardwareTemperature(profile,code,temperature,onProgress,standalone=false){
-  if(!ptcDev||demoEnabled||st.mode!=='usb'||st.iface!=='plc'||!(st.adapterKind==='ssp3'||(st.adapterKind==='bridge'&&st.bridgeGenericRam&&st.bridgeUserNvm)))throw Error('Beta Temperatur-AFE: SSP3 oder generische RAM-/User-NVM-Bridge über One-Wire erforderlich.');
+  if(!temperatureAfeTransportReady())throw Error('Temperatur-AFE: bestätigter One-Wire-Programmer oder I²C-Bridge mit CRC, generischem RAM, I²C-NVM und direktem Kaltstart erforderlich.');
   if(!hasCurrentNvmBackup())await nvmScan({expertRead:true});
   if(!hasCurrentNvmBackup())throw Error('Original-NVM mit UID und CRC zuerst lesen.');
   await ensureCalibrationMeasurementReady();
@@ -1714,7 +1729,7 @@ if(typeof document!=='undefined') (function UI(){
    await ramGrant();
    if(bridge){
     if(code===null&&standalone&&profile.autoMeasured===true){
-     if(await readReg(0x0E)!==1)throw Error('Automatische RPGA-Suche benötigt kontinuierliche Messung (CFG_PERIOD=1).');
+     await confirmTemperaturePeriod();
      const order=A.probeOrder({svddCode});
      for(const c of order){
       onProgress?.('Auto-AFE: RPGA '+c+' · '+(probes.length+1)+' / '+order.length+' Messreihen …');
@@ -1733,7 +1748,7 @@ if(typeof document!=='undefined') (function UI(){
      warnings.push('RPGA aus realen Messungen ohne Widerstands-/TKR-Modell gewählt. Reserve bei aktueller Temperatur geprüft; vollständiger Temperaturbereich erst durch reale Messpunkte bestätigt.');
     }else if(code===null){
      if(!Number.isFinite(temperature)||temperature<profile.minTemp||temperature>profile.maxTemp)throw Error('Tatsächliche Referenztemperatur im Betriebsbereich eingeben.');
-     if(await readReg(0x0E)!==1)throw Error('Automatische RPGA-Suche benötigt kontinuierliche Messung (CFG_PERIOD=1).');
+     await confirmTemperaturePeriod();
      const nominal=PTC_PROFILE.range(profile).nominalOhm;
      const order=A.probeOrder({svddCode,resistanceOhm:nominal});let found=null;
      for(const c of order){onProgress?.('RPGA '+c+' wird gemessen ('+(probes.length+1)+' / 16) …');const result=await probe(bridgeTarget(c));if(result.valid){found=result;break;}}
@@ -1751,7 +1766,7 @@ if(typeof document!=='undefined') (function UI(){
      if(!finalProbe.valid&&code!==found.code){warnings.push('Vorgeschlagene RPGA-Stufe bei aktueller Temperatur ungeeignet; Rückkehr zur gültig gemessenen Stufe.');code=found.code;target=bridgeTarget(code);finalProbe=await probe(target);plan={...plan,selection:{...plan.selection,best:A.rpga(code)}};nominalOnly=true;}
      if(!finalProbe.valid)throw Error('Keine gültige stabile ADC_T-Messung nach Einstellung.');
      if(Math.abs(finalProbe.resistanceOhm/measurement.ohm-1)>Math.max(0.05,uncertainty/100))warnings.push('R-Schätzungen nach RPGA-Wechsel weichen ab. Modell nicht als präzise Widerstandsmessung verwenden; reale Temperaturpunkte prüfen.');
-    }else{target=bridgeTarget(A.rpga(code).code);if(await readReg(0x0E)!==1)throw Error('Temperatur-AFE-Prüfung benötigt kontinuierliche Messung (CFG_PERIOD=1).');finalProbe=await probe(target);if(!finalProbe.valid)throw Error('Manuelle RPGA-Auslegung liefert keinen gültigen stabilen ADC_T.');}
+    }else{target=bridgeTarget(A.rpga(code).code);await confirmTemperaturePeriod();finalProbe=await probe(target);if(!finalProbe.valid)throw Error('Manuelle RPGA-Auslegung liefert keinen gültigen stabilen ADC_T.');}
 
    }else{
     plan=ELMOS_EXTERNAL_AFE.plan(profile);
@@ -1782,7 +1797,7 @@ if(typeof document!=='undefined') (function UI(){
    st.boot=expectedBoot;st.afe0=target.afe0;st.regs[0x1A]=target.afe0;st.regs[0x1E]=target.afe2;st.regs[4]=target.cfgEn;
    st.ptcHardware={port,session,uid,source,biasMode:bridge?0:profile.eocBias,words:{source,...target}};
    st.calibrationPreflight=null;lsSet(checkpointKey(uid),'');erasePoints();st.trend=[];st.history=[];
-   renderAFEStepperState();await readADC();
+   renderAFEStepperState();await readADC({temperatureTransaction:true});
    if(measurement){try{await window.ELMOS_ARCHIVE?.event('dev_temperature_afe_auto',{uid,profile,measurement,finalProbe,probes,nominalOnly,registers:target});}catch(e){logging('DEV AFE-Protokoll: '+e.message);}}
    warnings.forEach(w=>logging('DEV Temperatur-AFE Hinweis: '+w));
    return {...target,uid,experimental:true,measurement,plan,nominalOnly,finalProbe,probes,warnings};
@@ -6235,9 +6250,10 @@ function createR5RecordVerifier(limit=71){
   }catch(e){logging('Bekannten USB-Port öffnen: '+String(e));show('connMsg',serialOpenError(e,port),'error')}
  }
  function updateADC(a,source){st.adc={...a,source,time:Date.now()};st.trend.push({x:Date.now(),y:a.s});st.trend=st.trend.filter(v=>Date.now()-v.x<60000);st.history.push({time:new Date().toISOString(),adc_s:a.s,adc_t:a.t,adc_tc:a.tc,source:demoEnabled?'Demo':source,gains:{...st.staged}});if(st.history.length>5000)st.history.shift();$('adc').textContent=fmt(a.s);$('adct').textContent=fmt(a.t);$('adctc').textContent=fmt(a.tc);show('adcMsg',(a.s<=-32768||a.s>=32767)?'ADC_S an der digitalen Darstellungsgrenze. Mögliche Sättigung; Gain, Offset und analogen Linearbereich prüfen.':`ADC_S ${fmt(a.s)} Digits · ${activeTransportLabel()} / E703.11 · ${new Date().toLocaleTimeString('de-CH')}`,(a.s<=-32768||a.s>=32767)?'warn':'success');if(st.live&&!st.calTask&&!st.writing)scheduleLiveRender();else{renderStatus();draw();}return a.s}
- async function triggerSingleMeasurement({capture=false}={}){
+ async function triggerSingleMeasurement({capture=false,temperatureTransaction=false}={}){
   if(st.measurementPeriod!==2)return;
-  if(st.writing||(!capture&&st.calTask)||st.nvmWorking||st.afeWriteActive||st.powerCycleRunning||st.closing)
+  const tempOwner=temperatureTransaction&&capture&&st.iface==='i2c'&&st.calTask&&st.writing&&st.ramWriteScope==='dev-temperature'&&!!st.devTemperatureWrite&&temperatureAfeTransportReady()&&hasCurrentNvmBackup();
+  if((st.writing&&!tempOwner)||(!capture&&st.calTask)||st.nvmWorking||st.afeWriteActive||st.powerCycleRunning||st.closing)
    throw Error('CMD start während eines anderen Chipvorgangs gesperrt.');
   const command=st.iface==='i2c'?i2cWriteCommand(0x22,0x8B93):
    P.plcHostCommand(P.plcWrite(0x22,0x8B93,st.plcAddress),st.plcHostFormat);
@@ -6252,9 +6268,9 @@ function createR5RecordVerifier(limit=71){
   }
   if(!fresh)throw Error('CMD start gesendet, aber STATUS.adc_s_up blieb 0: keine neue ADC-Konversion bestätigt.');
  }
- async function readADC({allowPartial=false}={}){
+ async function readADC({allowPartial=false,temperatureTransaction=false}={}){
   if(!st.chip)throw Error('Chip-Lesezugriff noch nicht bestätigt');
-  if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement({capture:true});
+  if(st.iface==='i2c'&&st.adapterKind==='bridge')await triggerSingleMeasurement({capture:true,temperatureTransaction});
   // ADC_S first: a missing temperature reply must never hide a valid pressure
   // live value. Strict callers (calibration/verification) still require both
   // temperature registers; the live loop uses allowPartial:true only.
