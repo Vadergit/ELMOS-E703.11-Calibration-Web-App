@@ -1,3 +1,9 @@
+## v0.7.527 – 15.12.2026
+
+- I²C-Ausgang wird bereits bei der Sensorerkennung und vor dem geführten Abgleich automatisch vorausgewählt. Bestätigte, bewusst gewählte Ausgangsart eines früher programmierten Sensors wird anhand UID und identischem NVM-Abbild wiederhergestellt; explizit gewählte Vorlagen bleiben vorrangig.
+- I²C-Ausgang in Abgleichprofilen und Recovery zugelassen, ausschliesslich bei bestehender bestätigter I²C-Konfiguration. NVM-Vorschau und Schreibprüfung verlangen unveränderte Kommunikations- und AODO-Konfiguration; keine automatische Schnittstellenumschaltung. Sicherheitsprüfungen bleiben aktiv.
+- JavaScript-Syntax für fünf Module und 13 simulierte Auswahl-/Identitäts-/Schutzfälle geprüft. Hardware-, Browser- und vollständige CI-Abnahme ausstehend.
+
 ## v0.7.526 – 15.12.2026
 
 - «Ausgang ändern»: frische UID-/sitzungsgebundene RAM- und NVM-Ausgangskonfiguration einschliesslich CFG_SPI_I2C auslesen. I²C und AODO getrennt anzeigen; bei bestätigtem I²C-Ausgang digitale Prozentanzeige statt analoger Spannungsfelder. Bestehende Kommunikations- und AODO-Register unverändert lassen, sofern keine ausdrücklich bestätigte Änderung vorliegt.
