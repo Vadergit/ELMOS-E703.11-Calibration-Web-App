@@ -1,3 +1,9 @@
+## v0.7.520 – 15.12.2026
+
+- Reine Druck-Nachmessung und Charakterisierung ohne Umgebungstemperatur starten, auch bei aktivierter vollständiger Rohdatensicherung. Standard- und Beta-Runtime korrigiert.
+- Fehlende Temperatur bleibt null, keine erfundene Referenz; Rohdaten bleiben erhalten. Hinweis zur temperaturabhängigen Abgleichoptimierung. Temperaturprüfungen benötigen weiterhin gültige Temperaturpunkte.
+- Syntax-, Prüfplan- und Validierungstests erfolgreich; Hardwareprüfung ausstehend.
+
 ## v0.7.519 – 15.12.2026
 
 - Fix für «Core is not a constructor»: DPI Addressed erhält die exportierte Treiberklasse ReadOnly statt des Modulobjekts. Betrifft Nachmessung und kombinierte CTS-Automatisierung.
