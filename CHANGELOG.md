@@ -1,3 +1,9 @@
+## v0.7.521 – 15.12.2026
+
+- Automatische Nachmessung: sichtbarer blauer Pulsrahmen nach Vorbild des automatischen Abgleichs; statischer blauer Rahmen bei reduzierter Bewegung.
+- Messstatus für Anfahren, Stabilisierung, Aufnahme und Beenden; zuletzt gespeicherter Sensorwert bleibt mit eindeutiger Prüfpunktzuordnung sichtbar. Manuelle Messbuttons während der Automatik ausgeblendet.
+- JavaScript-Syntax und Statuslogik geprüft; Browser- und Hardwareprüfung ausstehend.
+
 ## v0.7.520 – 15.12.2026
 
 - Reine Druck-Nachmessung und Charakterisierung ohne Umgebungstemperatur starten, auch bei aktivierter vollständiger Rohdatensicherung. Standard- und Beta-Runtime korrigiert.
