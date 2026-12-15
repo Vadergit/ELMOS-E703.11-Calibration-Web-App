@@ -235,6 +235,7 @@ const ELMOS_EEPROM_OVERVIEW=(()=>{
  }
  function editorCell(td,label,source,kind,editor,visibleText){
   if(!source||!editor?.enabled||!['saved','ram'].includes(kind))return;
+  if(!editor.busy&&!editor.isCurrent?.(kind,source))return;
   const list=fields.filter(f=>f.label===label&&available(f,source));
   if(!list.length)return;
   const edits=editor.edits[kind],pending=list.some(f=>Object.hasOwn(edits,f.key));
