@@ -9824,7 +9824,7 @@ function createR5RecordVerifier(limit=71){
    try{
     await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:current,timeout:45000});
     if(!current())throw Error('Sensorverbindung geändert.');
-    const snap=await readBridgeCalculationRam(true);
+    const snap=await readBridgeCalculationRam(false);
     if(!current())throw Error('Sensorverbindung geändert.');
     syncBridgeCalculatorContext();
     if(!ELMOS_NVM_RECON.setRamSnapshot(root,{...snap,token,readAt:new Date().toISOString()}))throw Error('RAM-Abbild konnte nicht der aktuellen Verbindung zugeordnet werden.');
