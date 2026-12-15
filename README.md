@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.521 (15.12.2026)** – Automatische Nachmessung mit deutlich pulsierendem blauem Rahmen, aktuellem Prozessstatus und zuletzt erfasstem Sensorwert inklusive Prüfpunkt. Manuelle Messbuttons während der Automatik ausgeblendet. Syntax- und Statuslogik geprüft; Browser-/Hardwaretest offen.
+
 **UI v0.7.520 (15.12.2026)** – Umgebungstemperatur bei reiner Druck-Nachmessung und Charakterisierung auch mit vollständiger Rohdatensicherung optional (manuell und automatisch). Fehlende Referenz bleibt null; temperaturabhängige Optimierung benötigt weiterhin eine Referenz. Validierungstests erfolgreich, Hardwaretest offen.
 
 **UI v0.7.519 (15.12.2026)** – Fehler beim Start der DPI-Nachmessung und kombinierten CTS-Automatik behoben: korrekte Addressed-Treiberklasse, Typprüfung vor dem Start und Freigabe der DPI-Sitzung. Konstruktor mit realen JS-Treibermodulen geprüft; Hardwaretest ausstehend.
