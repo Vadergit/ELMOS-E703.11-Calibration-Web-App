@@ -994,6 +994,18 @@ const ELMOS_ARCHIVE=(()=>{
 
  // One shared planner and acquisition pipeline. Automation only supplies the
  // verified bench references and advances the existing verification steps.
+ function dpiVerificationWindow(spanBar,percent,addressed){
+  const requested=spanBar*percent/100;
+  return {requested,effective:addressed?Math.max(requested,0.001):requested,limited:addressed&&requested<0.001-1e-12};
+ }
+ function refreshAutoPressureWindow(){
+  if(!$('arAutoWindowHint'))return;
+  const mode=$('arMode').value,addressed=$('arAutoDevice').value==='dpi'&&$('arAutoProtocol').value==='addressed';
+  const span=(Number($('arCalMax').value)-Number($('arCalMin').value))*UNIT_TO_BAR[$('arPressureUnit').value],pct=Number($('arAutoPTol').value);
+  if(mode==='temperature'||!Number.isFinite(span)||span<=0||!Number.isFinite(pct)||pct<=0){text('arAutoWindowHint','');return}
+  const w=dpiVerificationWindow(span,pct,addressed),fmt=n=>String(Number(n.toPrecision(7)));
+  text('arAutoWindowHint','Wirksames Druck-Stabilitätsfenster: ± '+fmt(w.effective*1000)+' mbar ('+fmt(w.effective/span*100)+' % FS).'+(w.limited?' DPI Addressed: Mindestfenster 1 mbar; die eingestellte Prüftoleranz bleibt unverändert.':''));
+ }
  function mountVerificationAutomation(){
   if(!window.ELMOS_BETA?.taskAvailable('verify'))return;
   const head=$('arPlanner').querySelector('.ar-wizard-head');
@@ -1007,6 +1019,8 @@ const ELMOS_ARCHIVE=(()=>{
    '<button type="button" id="arAutoPickCTS">CTS verbinden</button> <small id="arAutoCtsPort">Nicht gewählt</small><label class="ar-check"><input id="arAutoLegacy" type="checkbox"> CTS ohne auslesbare Gerätegrenzen: lokale Grenzwerte geprüft</label><label class="ar-check"><input id="arAutoAdopt" type="checkbox"> Laufenden manuellen CTS-Betrieb übernehmen</label></div>'+
    '<label class="ar-check"><input id="arAutoSafe" type="checkbox"> Prüfplatz, Prüflingsgrenzen und sichere Druckentlastung / Abschaltung geprüft.</label><p class="ar-inline-tip" id="arAutoHint"></p>';
   $('arMode').closest('label').after(box);
+  const windowHint=el('p',null,'ar-inline-tip');windowHint.id='arAutoWindowHint';$('arAutoPressurePort').after(windowHint);
+  for(const id of ['arCalMin','arCalMax','arPressureUnit','arAutoPTol','arAutoDevice','arAutoProtocol','arMode'])for(const type of ['input','change'])$(id).addEventListener(type,refreshAutoPressureWindow);
   for(const id of ['arAutoPressureSetup','arAutoCtsSetup']){const parent=$(id),advanced=el('details',null,'ar-more');advanced.append(el('summary',id==='arAutoPressureSetup'?'Druckregler · weitere Einstellungen':'CTS · weitere Einstellungen'));const grid=parent.querySelector('.ar-grid');parent.append(advanced);advanced.append(grid);if(id==='arAutoPressureSetup'){const serial=parent.querySelector(':scope > details:not(.ar-more)');if(serial)advanced.append(serial)}else{for(const field of ['arAutoLegacy','arAutoAdopt'])advanced.append($(field).closest('label'))}}
   $('arPlanner').addEventListener('input',e=>{if(e.target!==$('arAutoSafe'))$('arAutoSafe').checked=false});
   const status=el('p','', 'ar-inline-tip');status.id='arAutoStatus';status.hidden=true;status.setAttribute('role','status');status.setAttribute('aria-live','polite');$('arActiveState').after(status);
@@ -1016,7 +1030,7 @@ const ELMOS_ARCHIVE=(()=>{
   const sync=()=>{
    const mode=$('arMode').value;
    toggle.textContent=autoMode?'Modus: Automatisch':'Modus: Manuell';toggle.setAttribute('aria-pressed',String(autoMode));
-   box.hidden=!autoMode; $('arAutoPressureSetup').hidden=mode==='temperature';$('arAutoCtsSetup').hidden=mode==='pressure';
+   box.hidden=!autoMode; $('arAutoPressureSetup').hidden=mode==='temperature';$('arAutoCtsSetup').hidden=mode==='pressure';refreshAutoPressureWindow();
    $('arAutoProtocol').closest('label').hidden=$('arAutoDevice').value!=='dpi';
    text('arAutoHint',!window.ELMOS_BETA.task('verify',mode)?'Diese Prüfart zuerst unter Einstellungen / experimentelle Funktionen freischalten.':mode==='temperature'?'CTS fährt die Temperaturpunkte an. Den konstanten Referenzdruck manuell sicherstellen.':'Die gewählten Prüfpunkte werden automatisch angefahren. Die normale Nachmessung bleibt unverändert.');
    const intro=$('arPlanner').querySelector('.ar-plan-setup > section:last-child');
@@ -1036,7 +1050,7 @@ const ELMOS_ARCHIVE=(()=>{
   try{const remembered=await window.ELMOS_AUTO_CAL?.restoreDpi?.();if(!remembered||!autoMode||autoBusy||autoPorts.pressure||$('arAutoDevice').value!=='dpi')return;
    autoPorts.pressure=remembered.port;autoPorts.pressureIdentity=remembered.identity||null;const p=remembered.settings||{};
    for(const [id,v] of Object.entries({arAutoBaud:p.baudRate,arAutoBits:p.dataBits,arAutoParity:p.parity,arAutoStopBits:p.stopBits,arAutoFlow:p.flowControl}))if(v!=null)$(id).value=String(v);
-   text('arAutoPressurePort','DPI-Anschluss vorgemerkt');$('arAutoSafe').checked=false;
+   text('arAutoPressurePort','DPI-Anschluss vorgemerkt · Geräteprüfung beim Start');$('arAutoSafe').checked=false;
   }catch(_){}
  }
  async function pickAutoPort(role){
@@ -1047,7 +1061,7 @@ const ELMOS_ARCHIVE=(()=>{
    if(port===autoPorts[role==='cts'?'pressure':'cts'])throw Error('Druckregler und CTS benötigen getrennte Ports.');
    window.ELMOS_AUTO_CAL.reservePressurePort(port);autoPorts[role]=port;if(role==='pressure')autoPorts.pressureIdentity=null;
    if(role==='cts'){try{const saved=JSON.parse(localStorage.getItem('elmos-cts-verified-connection-v1')||'null'),i=port.getInfo?.();if(saved?.config?.mode==='RS-232'&&saved.config.baudRate===19200&&saved.config.parity==='odd'&&saved.config.stopBits===1&&saved.config.signalProfile==null&&i?.usbVendorId===saved.port?.usbVendorId&&i?.usbProductId===saved.port?.usbProductId&&Number.isInteger(saved.config.address)&&saved.config.address>=1&&saved.config.address<=32)$('arAutoAddress').value=String(saved.config.address)}catch(_){}}
-   text(role==='cts'?'arAutoCtsPort':'arAutoPressurePort','Anschluss gewählt');$('arAutoSafe').checked=false;
+   text(role==='cts'?'arAutoCtsPort':'arAutoPressurePort','Anschluss gewählt · Geräteprüfung beim Start');$('arAutoSafe').checked=false;
   }catch(e){note(e.message,true)}
  }
  function automationOptions(){
@@ -1063,10 +1077,12 @@ const ELMOS_ARCHIVE=(()=>{
   if(hasP){
    if(!o.pressurePort||!window.ELMOS_PRESSURE||!window.ELMOS_BETA.device(o.device))throw Error('Druckregler zuerst verbinden.');
    if($('arReferenceKind').value!=='gauge'||$('arSensorType').value!=='gauge'||Math.abs(range.min)>1e-12)throw Error('Automatik unterstützt Druckprüfungen ab 0 bar relativ; andere Druckbereiche manuell prüfen.');
-   o.maximum=range.max*factor;o.pTol=o.maximum*bounded('arAutoPTol',0.001,1)/100;o.pHold=bounded('arAutoPHold',1,60)*1000;o.pTimeout=bounded('arAutoPTimeout',10,600)*1000;
+   o.maximum=range.max*factor;o.pTolPct=bounded('arAutoPTol',0.001,1);o.pHold=bounded('arAutoPHold',1,60)*1000;o.pTimeout=bounded('arAutoPTimeout',10,600)*1000;
    if(!Number.isFinite(o.maximum)||o.maximum<=0||plan.steps.some(p=>!Number.isFinite(p.pressure)||p.pressure*factor<0||p.pressure*factor>o.maximum+1e-10))throw Error('Druckpunkte ausserhalb des bestätigten Prüflingsbereichs.');
    o.addressed=o.device==='dpi'&&$('arAutoProtocol').value==='addressed';
-   if(o.addressed&&(!window.ELMOS_DPI_AUTO||!window.ELMOS_DPI_ADDRESSED||o.pTol<0.001-1e-12||plan.steps.some(p=>Math.abs(p.pressure*factor*1000-Math.round(p.pressure*factor*1000))>1e-6)))throw Error('DPI Addressed benötigt Treiber, 1 mbar Sollwertauflösung und mindestens 1 mbar Stabilitätsfenster.');
+   const w=dpiVerificationWindow(o.maximum,o.pTolPct,o.addressed);o.pTol=w.effective;o.requestedPTol=w.requested;refreshAutoPressureWindow();
+   if(o.addressed&&(!window.ELMOS_DPI_AUTO||!window.ELMOS_DPI_ADDRESSED))throw Error('DPI Addressed Treiber nicht geladen. Seite aktualisieren und Beta-Gerätefreigabe prüfen.');
+   if(o.addressed){const invalid=plan.steps.find(p=>Math.abs(p.pressure*factor*1000-Math.round(p.pressure*factor*1000))>1e-6);if(invalid)throw Error('Prüfpunkt '+(invalid.index+1)+': '+invalid.pressure+' '+range.unit+' liegt nicht auf der DPI-Sollwertauflösung von 1 mbar. Druckreihe anpassen; Sollwerte werden nicht automatisch gerundet.');}
    o.serial={baudRate:bounded('arAutoBaud',1200,115200,true),dataBits:get('arAutoBits'),parity:$('arAutoParity').value,stopBits:get('arAutoStopBits'),flowControl:$('arAutoFlow').value};
    o.term=$('arAutoTerm').value==='cr'?'\r':$('arAutoTerm').value==='crlf'?'\r\n':'\n';o.source.push(o.device==='dpi'?'DPI 520':'PACE');
   }
@@ -1106,12 +1122,12 @@ const ELMOS_ARCHIVE=(()=>{
   const readT=async target=>{check();const v=await cts.read();if(!v.running||!tApi.matchesTarget(v.setpoint,target)||!Number.isFinite(v.c)||Math.abs(v.c-target)>o.tTol)throw Error('CTS Temperatur nicht stabil: '+v.c);return v};
   try{
    autoStatus('Prüfprotokoll vorbereiten …');await startVerification();r=S.record;if(!r||r.type!=='verification'||r.status!=='running')throw Error('Prüfprotokoll nicht bereit.');
-   r.verificationConfig.automatic=true;r.verificationConfig.samples=Number($('arSamples').value);r.verificationConfig.referenceSource=o.source.join(' + ');r.verificationConfig.automation={mode:o.mode,pressureToleranceBar:o.pTol??null,pressureHoldMs:o.pHold??null,temperatureToleranceC:o.tTol??null,temperatureHoldMs:o.tHold??null,soakMs:o.soak??null};
+   r.verificationConfig.automatic=true;r.verificationConfig.samples=Number($('arSamples').value);r.verificationConfig.referenceSource=o.source.join(' + ');r.verificationConfig.automation={mode:o.mode,pressureToleranceBar:o.pTol??null,requestedPressureToleranceBar:o.requestedPTol??null,requestedPressureTolerancePercent:o.pTolPct??null,pressureHoldMs:o.pHold??null,temperatureToleranceC:o.tTol??null,temperatureHoldMs:o.tHold??null,soakMs:o.soak??null};
    $('arReferenceSource').value=o.source.join(' + ')+(o.mode==='temperature'?' / konstanter Referenzdruck manuell':'');
    const ref=b.measurementReference();if(!ref||ref.uid!==o.session.uid||ref.session!==o.session.session)throw Error('Sensorreferenz nicht bestätigt.');
    await b.startTelemetry();leased=true;check();
    autoLease={session:o.session,reference:ref,check,after:null};
-   if(o.hasP){autoStatus('Druckregler identifizieren …');pIO=new pApi.Transport(o.pressurePort,o.serial,()=>{});await pIO.open({addressedStartup:o.addressed});pressure=o.addressed?new window.ELMOS_DPI_AUTO(pIO,window.ELMOS_DPI_ADDRESSED,pApi):o.device==='pace'?new pApi.Pace(pIO,o.term):new pApi.Dpi(pIO);const id=await pressure.init(o.maximum);check();if(o.pressureIdentity&&String(id.id).trim()!==String(o.pressureIdentity).trim())throw Error('DPI-Identität geändert; Anschluss manuell neu wählen.');await event('automatic_pressure_controller',id);await zero();if(o.addressed)window.ELMOS_AUTO_CAL.rememberDpi(o.pressurePort,o.serial,id.id)}
+   if(o.hasP){autoStatus('Druckregler identifizieren …');pIO=new pApi.Transport(o.pressurePort,o.serial,()=>{});await pIO.open({addressedStartup:o.addressed});pressure=o.addressed?new window.ELMOS_DPI_AUTO(pIO,window.ELMOS_DPI_ADDRESSED,pApi):o.device==='pace'?new pApi.Pace(pIO,o.term):new pApi.Dpi(pIO);const id=await pressure.init(o.maximum);check();if(o.pressureIdentity&&String(id.id).trim()!==String(o.pressureIdentity).trim())throw Error('DPI-Identität geändert; Anschluss manuell neu wählen.');await event('automatic_pressure_controller',id);text('arAutoPressurePort','Gerät erkannt: '+id.id);await zero();if(o.addressed)window.ELMOS_AUTO_CAL.rememberDpi(o.pressurePort,o.serial,id.id)}
    if(o.hasT){autoStatus('CTS identifizieren …');tIO=new tApi.Serial(o.ctsPort,o.address,()=>{});await tIO.open();cts=new tApi.CTS(tIO,{channel:o.channel,min:o.min,max:o.max,allowLegacyLimits:o.legacy,allowManualRunning:o.adopt,check});const id=await cts.init();check();await event('automatic_cts_controller',id)}
    while(S.step<r.plan.steps.length){
     check();const index=S.step,step=r.plan.steps[index],target=step.pressure*o.factor;
