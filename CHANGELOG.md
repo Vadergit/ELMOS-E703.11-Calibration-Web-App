@@ -1,3 +1,9 @@
+## v0.7.526 – 15.12.2026
+
+- «Ausgang ändern»: frische UID-/sitzungsgebundene RAM- und NVM-Ausgangskonfiguration einschliesslich CFG_SPI_I2C auslesen. I²C und AODO getrennt anzeigen; bei bestätigtem I²C-Ausgang digitale Prozentanzeige statt analoger Spannungsfelder. Bestehende Kommunikations- und AODO-Register unverändert lassen, sofern keine ausdrücklich bestätigte Änderung vorliegt.
+- Analog/PWM/FM/One-Wire und geschützte AODO-Modi anhand der Ist-Konfiguration anzeigen; keine erfundenen DSP-Endwerte. Wiederholte Registerlesung darf den Ausgang nicht auf Analog zurücksetzen.
+- JavaScript-Syntax und 14 simulierte Modusauswahlfälle geprüft. Browser-, Hardware- und vollständige CI-Abnahme ausstehend.
+
 ## v0.7.524 – 15.12.2026
 
 - PTC-Temperatur-AFE über CRC-fähige I²C-Bridge mit generischem RAM, I²C-NVM und bestätigtem direktem Kaltstart. Kontinuierliche und Einzelmessung, keine Freigabe bei unbestätigtem Idle/ADC-Update/STATUS_SYNC; begrenzte CMD-start-Freigabe im Temperatur-RAM-Transaktionskontext. One-Wire bleibt unverändert unterstützt.
