@@ -2,6 +2,14 @@
 /* E703.11 Expert tools: read-only factory/boot inspection and chip-bound backups.
    No unrestricted raw writes. Permanent changes remain in the main NVM transaction. */
 const ELMOS_EXPERT=(()=>{
+ // Select the existing output without treating programmer transport as configuration.
+ function existingOutputMode(en,spi,storedSpi,iface,oneWireOnly=false){
+  const mode=(en>>>9)&7;
+  const i2c=(spi&3)===2||((storedSpi&3)===2&&iface==='i2c');
+  if(i2c&&(iface==='i2c'||mode===0||mode===7))return 'i2c';
+  if(oneWireOnly)return 'onewire';
+  return String(mode);
+ }
  // Decode read-only AODO RAM values; never infer VDD or an unconfirmed DSP range.
  function decodeOutputReadback(r,vdd,limit){
   const word=v=>Number.isInteger(v)&&v>=0&&v<=65535;
@@ -183,6 +191,9 @@ const ELMOS_EXPERT=(()=>{
    try{
     const port=st.port,session=st.sessionIndex;
     const en=await readReg(0x04),ao=await readReg(0x10);
+    let spi=null,pads1=null;
+    try{spi=await readReg(0x06);pads1=await readReg(0x0A);}catch(error){if(standaloneOutput)throw error;}
+    if(standaloneOutput&&![en,ao,spi,pads1].every(w=>Number.isInteger(w)&&w>=0&&w<=65535))throw Error('Ausgangs-/Kommunikationsregister nicht vollständig bestätigt');
     let gainRaw=null,offsetRaw=null;
     try{gainRaw=await readReg(0xA2);offsetRaw=await readReg(0xA0)}catch(error){if(en&64)throw error;}
     // LIMIT registers are optional readback, not permission to change clipping.
@@ -194,7 +205,14 @@ const ELMOS_EXPERT=(()=>{
      lastOutputUid=hex;targetHydrated=false;targetNote='';
      if(!outputEdited){const vdd=Number($('psscVdd').value);if(Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5){$('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));}}
     }
-    outputReadback={uid:hex,port,session,en,ao,gainRaw,offsetRaw,lo,hi};
+    const proof=st.nvmBackupProof,stored=st.nvmBackupVerified&&proof?.uid===hex&&proof.port===port&&proof.session===session&&proof.words===st.nvmBackup&&st.nvmBackup?.length===64?st.nvmBackup:null;
+    outputReadback={uid:hex,port,session,en,ao,spi,pads1,storedSpi:stored?.[17]??null,storedEn:stored?.[16]??null,gainRaw,offsetRaw,lo,hi};
+    const existing=existingOutputMode(en,spi,stored?.[17],st.iface,!!stored&&CAL.oneWireOnlyStatus(stored).ok);
+    const select=$('expertOutputMode');
+    for(const [value,label] of [['i2c','I²C · bestehender digitaler Ausgang'],['7','SDA · bestehender AODO-Modus (geschützt)']]){
+     if(!select.querySelector('[value="'+value+'"]')){const option=document.createElement('option');option.value=value;option.textContent=label;select.appendChild(option);}
+     select.querySelector('[value="'+value+'"]').disabled=value==='7'||existing!=='i2c';
+    }
     if(standaloneOutput){
      outputEdited=false;modeChoiceEdited=false;manualScaling=true;targetHydrated=false;targetNote='';manualOutputReference=null;outputPreviewCheck=null;
      if(st.calImage===st.outputOnlyPlan)st.calImage=null;
@@ -203,14 +221,14 @@ const ELMOS_EXPERT=(()=>{
      const d=decodeOutputReadback(outputReadback,Number($('psscVdd').value),currentLimit());
      const candidate=d.endpoint?null:getSuggestedOutputRange()?.limit;
      const provisional=Number.isInteger(candidate)?decodeOutputReadback(outputReadback,Number($('psscVdd').value),candidate).endpoint:null;
-     const endpoints=d.endpoint||provisional;
+     const endpoints=existing==='i2c'||existing==='onewire'?null:d.endpoint||provisional;
      if(endpoints){$('psscS0').value=String(Number(endpoints[0].toFixed(5)));$('psscS1').value=String(Number(endpoints[1].toFixed(5)));}
      targetHydrated=true;
-     targetNote=d.endpoint?'S0/S1 aus aktuellen RAM-Registern berechnet; VDD ist Eingabereferenz.':provisional?'S0/S1 näherungsweise mit abgeleiteter DSP-Referenz ±'+candidate+' Digits; vor Änderung bestätigen.':'DSP-Referenz unbekannt: S0/S1 nicht auslesbar. Bitte Referenz bestätigen oder Zielwerte eingeben.';
+     targetNote=existing==='i2c'||existing==='onewire'||!isAnalog(existing)?'':d.endpoint?'S0/S1 aus aktuellen RAM-Registern berechnet; VDD ist Eingabereferenz.':provisional?'S0/S1 näherungsweise mit abgeleiteter DSP-Referenz ±'+candidate+' Digits; vor Änderung bestätigen.':'DSP-Referenz unbekannt: S0/S1 nicht auslesbar. Bitte Referenz bestätigen oder Zielwerte eingeben.';
     }
     if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
      const d=decodeOutputReadback(outputReadback,Number($('psscVdd').value),currentLimit());
-     $('expertOutputMode').value=d.mode>=1&&d.mode<=5?String(d.mode):'keep';
+     $('expertOutputMode').value=standaloneOutput?existing:d.mode>=1&&d.mode<=5?String(d.mode):'keep';
      $('expertScaleEnable').checked=d.scaled;
      $('expertScaleGain').value=d.gain===null?'':String(d.gain);
      $('expertScaleOffset').value=d.offset===null?'':String(d.offset);
@@ -705,8 +723,11 @@ const ELMOS_EXPERT=(()=>{
    const v=x=>Number.isFinite(x)?x.toFixed(4)+' V':'—';
    const endpoints=d.endpoint?' · S0/S1 rechnerisch '+d.endpoint.map(v).join(' / ')+' bei VDD '+vdd+' V, DSP ±'+limit+(manualReferenceCurrent()&&manualOutputReference.source!=='unchanged-aodo'?' (manuelle Referenz)':''):' · S0/S1 ohne bekannte DSP-Referenz nicht bestimmbar';
    const clipping=d.limited?'aktiv':'inaktiv';
-   if(actual)actual.textContent='Ist-Ausgang (RAM): '+modeLabel[d.mode]+' · Scaling '+(d.scaled?'ein':'aus')+' · Clipping '+clipping+(d.clipping&&d.limited?' ('+d.clipping.map(v).join(' / ')+')':'')+(d.mode>=1&&d.mode<=3?endpoints:'');
-   if(status)status.textContent='RAM · '+modeLabel[d.mode]+' · scale_en '+(d.scaled?'ein':'aus')+' · AODO_F '+(d.gain===null?'—':d.gain.toFixed(6))+' · AODO_O '+(d.offset===null?'—':d.offset.toFixed(6))+' · CFG_EN=0x'+hx(r.en)+' · CFG_AODO=0x'+hx(r.ao)+' · LIMIT '+(d.clipping?d.clipping.map(v).join(' / '):'nicht gelesen')+' · Hysterese '+(d.hysteresis?.join(' / ')??'—')+'. Keine externe Spannungsmessung.';
+   const digital=(r.spi&3)===2,storedDigital=(r.storedSpi&3)===2;
+   const address=Number.isInteger(r.spi)&&Number.isInteger(r.pads1)?(((r.spi>>8)&0x7E)|((r.pads1&0x1000)?0x80:0)):null;
+   const digitalInfo='Digitale Schnittstelle (RAM): '+(Number.isInteger(r.spi)?digital?'I²C aktiv':'Modus '+(r.spi&3):'nicht gelesen')+(Number.isInteger(r.storedSpi)?' · NVM: '+(storedDigital?'I²C aktiv':'Modus '+(r.storedSpi&3)):'')+(digital&&address!==null?' · Adressregister 0x'+hx(address):'');
+   if(actual)actual.textContent=digitalInfo+' · AODO (RAM): '+modeLabel[d.mode]+' · Scaling '+(d.scaled?'ein':'aus')+' · Clipping '+clipping+(d.clipping&&d.limited?' ('+d.clipping.map(v).join(' / ')+')':'')+(d.mode>=1&&d.mode<=3?endpoints:'');
+   if(status)status.textContent=digitalInfo+' · CFG_SPI_I2C='+ (Number.isInteger(r.spi)?'0x'+hx(r.spi):'—')+' · RAM · '+modeLabel[d.mode]+' · scale_en '+(d.scaled?'ein':'aus')+' · AODO_F '+(d.gain===null?'—':d.gain.toFixed(6))+' · AODO_O '+(d.offset===null?'—':d.offset.toFixed(6))+' · CFG_EN=0x'+hx(r.en)+' · CFG_AODO=0x'+hx(r.ao)+' · LIMIT '+(d.clipping?d.clipping.map(v).join(' / '):'nicht gelesen')+' · Hysterese '+(d.hysteresis?.join(' / ')??'—')+'. Keine externe Spannungsmessung.';
    if(temporary&&actual)actual.textContent+=' · Temporäre Prüfskalierung (RAM); Ausgangssollwerte unverändert.';
    if(keep)keep.textContent='Unverändert lassen ('+clipping+')';
    syncClippingDisplay(d);
@@ -725,7 +746,7 @@ const ELMOS_EXPERT=(()=>{
      targetHydrated=true;
     }
     if(actual&&targetNote)actual.textContent+=' · '+targetNote;
-    if(actual&&!targetNote&&!d.endpoint&&d.mode>=1&&d.mode<=3)actual.textContent+=' · S0/S1-Eingaben sind Sollwerte, keine ausgelesenen Spannungen.';
+    if(actual&&!targetNote&&!d.endpoint&&d.mode>=1&&d.mode<=3&&$('expertOutputMode').value!=='i2c')actual.textContent+=' · S0/S1-Eingaben sind Sollwerte, keine ausgelesenen Spannungen.';
    }
   }
   const outputPendingText='Bitte «Ausgang berechnen, prüfen und vormerken» anklicken.';
@@ -852,6 +873,13 @@ const ELMOS_EXPERT=(()=>{
    }
    $('psscDspS0').textContent=Number.isInteger(limit)?'−'+limit.toLocaleString('de-CH'):'—';
    $('psscDspS1').textContent=Number.isInteger(limit)?'+'+limit.toLocaleString('de-CH'):'—';
+   if(mode==='i2c'){
+    const r=outputReadback,words=r&&st.nvmBackupVerified&&st.nvmBackupProof?.uid===r.uid&&st.nvmBackupProof?.port===r.port&&st.nvmBackupProof?.session===r.session&&st.nvmBackupProof?.words===st.nvmBackup?st.nvmBackup:null;
+    const range=typeof ELMOS_NVM_RECON!=='undefined'?ELMOS_NVM_RECON.resolveDigitalRange(words,st.uid?.hex,lsGet,currentLimit()):null;
+    const panel=$('psscScalingPreview');panel.classList.remove('pending','invalid','warning');
+    panel.textContent=range?'I²C-Anzeige: 0–100 % · '+range.min+' bis '+range.max+' Digits · '+(range.kind==='i2c-profile'?'bestätigte DSP-Referenz':range.kind==='i2c-manual'?'gespeicherte Anzeigevorgabe':'Standard-Anzeigevorgabe, kein bestätigter Druckabgleich')+'. Keine Änderung am Sensor.':'I²C: digitale Prozentanzeige; DSP-Referenz nicht bestätigt. Keine Änderung am Sensor.';
+    return;
+   }
    if(!isAnalog(mode))return;
    const enabled=$('expertScaleEnable').checked;
    const vdd=$('psscVdd').valueAsNumber;
@@ -1076,6 +1104,14 @@ const ELMOS_EXPERT=(()=>{
     const diagnostic=renderOutputPreview();
     if(diagnostic?.kind==='error')throw Error(diagnostic.message);
    }
+    if(values.mode==='i2c'){
+     const r=outputReadback;
+     if(!r||r.uid!==st.uid?.hex||r.port!==st.port||r.session!==st.sessionIndex||existingOutputMode(r.en,r.spi,r.storedSpi,st.iface)!=='i2c')throw Error('I²C-Konfiguration nicht aktuell bestätigt. Ausgang erneut öffnen.');
+     if(st.calImage===st.outputOnlyPlan)st.calImage=null;
+     st.outputOnlyPlan=null;st.expertOutputPlan=null;
+     show('expertOutputMsg','I²C und bestehender AODO bleiben unverändert. Keine NVM-Änderung erforderlich.','success');renderFlowState();return;
+    }
+    if(['0','6','7'].includes(values.mode))throw Error('Dieser bestehende AODO-Modus ist schreibgeschützt. Keine Änderung vorgemerkt.');
     if(values.mode==='keep'){
      if(st.outputOnlyPlan&&st.calImage===st.outputOnlyPlan)st.calImage=null;
      st.outputOnlyPlan=null;st.expertOutputPlan=null;
@@ -1257,10 +1293,11 @@ const ELMOS_EXPERT=(()=>{
    syncClippingValidity();
    $('expertPwmPeriodField').hidden=mode!=='4';
    $('psscAnalogFields').hidden=!isAnalog(mode);
-   $('psscScalingSection').hidden=mode==='onewire';
+   $('psscScalingSection').hidden=['onewire','i2c','0','6','7'].includes(mode);
+   $('expertScaleEnable').closest('label').hidden=['onewire','i2c','0','6','7'].includes(mode);
    $('expertOutputPreset').disabled=!['1','2','3','4','5'].includes(mode);
    $('expertOutputPreset').hidden=!$('expertMode').checked;
-   const hints={keep:'Bisherigen AODO-Modus und Scaling unverändert lassen.',0:'Disabled (HighZ): AODO ausgeschaltet. Kein nachgewiesener One-Wire-only-Startmodus.',1:'Analog Ratiometric 0..5 V · linear 10–90 % VDD.',2:'Analog Ratiometric 0..5 V · DAC Correction 1.',3:'Analog Ratiometric 0..5 V · DAC Correction 2.',4:'PWM · Periode und positive DSP_AODO-Werte beachten.',5:'FM · positive DSP_AODO-Werte beachten.',6:'ALARM / End of Conversion · Fehler- und Grenzwerte bleiben unverändert.',onewire:'One Wire only: Permanenter PLC-Betrieb übernimmt den AODO-Pin. Diese Wahl ist nur zulässig, wenn plc_en bereits im Original-NVM aktiv ist; Bootregister bleiben geschützt.'};
+   const hints={i2c:'I²C ist bereits konfiguriert. Digitale Messwerte in %; AODO und Kommunikationsregister bleiben unverändert. Für eine AODO-Änderung den gewünschten AODO-Modus ausdrücklich auswählen.',7:'SDA: bestehender AODO-Modus, schreibgeschützt.',keep:'Bisherigen AODO-Modus und Scaling unverändert lassen.',0:'Disabled (HighZ): AODO ausgeschaltet. Kein nachgewiesener One-Wire-only-Startmodus.',1:'Analog Ratiometric 0..5 V · linear 10–90 % VDD.',2:'Analog Ratiometric 0..5 V · DAC Correction 1.',3:'Analog Ratiometric 0..5 V · DAC Correction 2.',4:'PWM · Periode und positive DSP_AODO-Werte beachten.',5:'FM · positive DSP_AODO-Werte beachten.',6:'ALARM / End of Conversion · Fehler- und Grenzwerte bleiben unverändert.',onewire:'One Wire only: Permanenter PLC-Betrieb übernimmt den AODO-Pin. Diese Wahl ist nur zulässig, wenn plc_en bereits im Original-NVM aktiv ist; Bootregister bleiben geschützt.'};
    $('outputModeHint').textContent=(hints[mode]||'Unbekannter oder nicht freigegebener Modus')+' Nur verifizierte AODO-Werte werden für NVM vorgemerkt.';
    refreshOutputReadOnly();renderOutputPreview();
   }
@@ -1893,6 +1930,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,openOverviewRam,refreshParameterButtons,parameterReadLocked,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,recoveryOutputTarget,restoreRecoveryOutputTarget,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection,directAnalogCommunicationPreview}
+ return {init,existingOutputMode,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection,directAnalogCommunicationPreview}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;
