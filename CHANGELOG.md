@@ -1,3 +1,9 @@
+## v0.7.518 – 15.12.2026
+
+- Automatische Nachmessung: Prüfart-Auswahl auf die freigeschalteten Achsen beschränkt; bei reiner Druckautomatik wird automatisch Nur Druck gewählt. Im manuellen Modus bleiben alle Prüfarten verfügbar.
+- Fehlende Freigaben und aktive Vorgänge werden getrennt gemeldet; Sicherheitsprüfungen bleiben bestehen.
+- JavaScript-Syntax und simulierte Moduswechsel geprüft; Hardware- und Browserprüfung ausstehend.
+
 ## v0.7.517 – 15.12.2026
 
 - Automatische und manuelle Nachmessung in derselben Maske mit Moduswechsel und pulsierendem Rahmen; separate Nachmessungsdialoge entfallen.
