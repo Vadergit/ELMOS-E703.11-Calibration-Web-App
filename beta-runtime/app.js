@@ -1423,8 +1423,11 @@ if(typeof document!=='undefined') (function UI(){
  async function readFreshDevTemperature(addr,bit,read=readReg){
   if(st.iface==='i2c'&&st.measurementPeriod===2){
    if(![0x28,0x2A,0x2E,0x30].includes(addr)||!temperatureAfeTransportReady())throw Error('I²C-Temperaturmessung nicht freigegeben.');
-   const flags=await read(0x36);
-   if(!(flags&bit))await triggerSingleMeasurement({capture:true,temperatureTransaction:st.ramWriteScope==='dev-temperature'&&st.writing});
+   // If a pressure conversion already started the paired temperature sample, let it finish.
+   // Only trigger another conversion when the chip is idle and the requested update is absent.
+   let flags=await read(0x36);
+   for(let i=0;i<20&&!(flags&bit)&&!(flags&1);i++){await sleep(25);flags=await read(0x36)}
+   if(!(flags&bit)){if(!(flags&1))throw Error('I²C-Einzelmessung: Idle nicht bestätigt.');await triggerSingleMeasurement({capture:true,temperatureTransaction:st.ramWriteScope==='dev-temperature'&&st.writing});}
   }
   for(let attempt=0;attempt<20;attempt++){
    if((await read(0x36))&bit){
@@ -1484,6 +1487,7 @@ if(typeof document!=='undefined') (function UI(){
     probes.push(result);logging('DEV RPGA '+result.code+' ADC_T '+result.adc+' · Streuung '+result.spread+' · '+(result.valid?'gültig':result.saturated?'Sättigung':'ausserhalb Bereich/instabil'));
     return result;
    };
+   await confirmTemperaturePeriod();
    await ramGrant();
    if(bridge){
     if(code===null){
@@ -4819,6 +4823,11 @@ if(typeof document!=='undefined') (function UI(){
   const tempOwner=temperatureTransaction&&capture&&st.iface==='i2c'&&st.calTask&&st.writing&&st.ramWriteScope==='dev-temperature'&&!!st.devTemperatureWrite&&temperatureAfeTransportReady()&&hasCurrentNvmBackup();
   if((st.writing&&!tempOwner)||(!capture&&st.calTask)||st.nvmWorking||st.afeWriteActive||st.powerCycleRunning||st.closing)
    throw Error('CMD start während eines anderen Chipvorgangs gesperrt.');
+  if(st.iface==='i2c'){
+   let flags=await readReg(0x36,1600);for(let i=0;i<20&&!(flags&1);i++){await sleep(25);flags=await readReg(0x36,1600)}
+   if(!(flags&1))throw Error('I²C-Einzelmessung: Idle vor CMD start nicht bestätigt.');
+   await readReg(0x2A,1600);if((await readReg(0x36,1600))&2)throw Error('I²C-Einzelmessung: altes ADC_S-Ereignis nicht gelöscht.');
+  }
   const command=st.iface==='i2c'?i2cWriteCommand(0x22,0x8B93):
    P.plcHostCommand(P.plcWrite(0x22,0x8B93,st.plcAddress),st.plcHostFormat);
   await exchange(command,1600);
@@ -9081,6 +9090,7 @@ if(typeof document!=='undefined') (function UI(){
    if(output==='analog'&&![1,2,3].includes(original))throw Error('Ratiometrisch erfordert bereits konfigurierten Analogmodus; Kommunikationswechsel separat prüfen.');
    if(output==='onewire'&&(st.iface!=='plc'||!CAL.oneWireOnlyStatus(st.nvmBackup).ok))throw Error('One-Wire-only muss bereits dauerhaft im NVM aktiv sein.');
    if(output==='i2c'&&st.iface!=='i2c')throw Error('I²C-Sensor muss bereits über I²C verbunden sein; kein automatischer Protokollwechsel.');
+   if(output==='i2c'&&programNvm&&[1,2,3].includes(original))throw Error('Analogausgang im Original-NVM: Für dauerhaftes NVM-Abgleichen den ratiometrischen Ausgang wählen. I²C als Programmierschnittstelle bleibt erhalten.');
    if(!['analog','onewire','i2c','keep'].includes(output))throw Error('Ausgang nicht unterstützt');
    return {output,interface:st.iface,originalMode:original};
   },
@@ -9150,7 +9160,7 @@ if(typeof document!=='undefined') (function UI(){
    const f=(id,v)=>{const el=$(id);el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
    f('calPointCount',matrix.length);f('calUnit','bar');f('pmin',lo);f('pmax',hi);f('calSampleCount',samples);f('calFitMode','full');f('calSOrder',orderS);f('calTOrder',orderT);f('calFitMode',fitMode);if(temperatureSource==='bridge')f('devTemperatureTolerance',temperatureTolerance);f('calLoTemp',temps[0]);f('calHiTemp',temps[0]);f('calDspLimit',limit);f('calVerifyCount',verifyCount);f('calVerifyTolerance',tolerance);
    for(const pt of matrix){if(typeof pt.slot==='number'){f('calExtra'+pt.slot+'Pressure',pt.pressure);f('calExtra'+pt.slot+'Temp',pt.temperature);}}
-   const original=(st.nvmBackup[16]>>9)&7;f('expertOutputMode',[1,2,3].includes(original)?original:'keep');
+   const original=(st.nvmBackup[16]>>9)&7;f('expertOutputMode',output==='i2c'?'keep':[1,2,3].includes(original)?original:'keep');
    if(output==='analog'){if(![1,2,3].includes(original)||![vdd,s0,s1].every(Number.isFinite)||vdd<2.7||vdd>5.5||s0<0||s1<=s0||s1>vdd)throw Error('Analogausgang / Skalierung ungültig; bestehende Schnittstelle bleibt erhalten');f('psscVdd',vdd);f('psscS0',s0);f('psscS1',s1);$('expertScaleEnable').checked=true;$('expertScaleEnable').dispatchEvent(new Event('change',{bubbles:true}));}
    if(userId!==null){if(!Number.isInteger(userId)||userId<0||userId>65535)throw Error('Sensor-ID ungültig');if($('nvmUserId').dataset.format==='hex')switchNvmUserIdFormat();f('nvmUserId',userId);if(requestedNvmUserId()!==userId)throw Error('Sensor-ID nicht bestätigt');}
    renderFlowState();
