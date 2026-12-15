@@ -705,8 +705,10 @@ const ELMOS_GUIDED=(()=>{
  }
  function renderOutputOptions(){
   if(!mode)return;
-  $('gwAdvancedOutput').hidden=!$('expertMode').checked;
-  const analog=['keep','1','2','3'].includes($('expertOutputMode').value);
+  const selected=$('expertOutputMode').value;
+  $('gwAdvancedOutput').hidden=!$('expertMode').checked||['i2c','onewire','0','6','7'].includes(selected);
+  $('expertScaleEnable').closest('label').hidden=['i2c','onewire','0','6','7'].includes(selected);
+  const analog=['keep','1','2','3'].includes(selected);
   $('gwOutputVoltage').hidden=!analog;
   updateOutputPresentation();
  }
