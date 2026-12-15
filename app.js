@@ -6897,6 +6897,12 @@ function createR5RecordVerifier(limit=71){
   if(!st.calTask||!st.port||!st.chip||!st.ramWriteScope)throw Error('Technischer Wartungszugriff nur während gewählter Schreib-/Backup-Aktion erlaubt');
   if(!Number.isInteger(word)||word<0||word>65535||!Number.isInteger(addr)||addr%2)throw Error('Ungültige Registerdaten');
   if(nvmPendingWrite(st.uid?.hex)&&addr===0x4E&&(word&0xFF00)===0xA300&&(!st.nvmPendingActive||st.nvmPendingActive.port!==st.port||st.nvmPendingActive.session!==st.sessionIndex||st.nvmPendingActive.uid!==st.uid?.hex))throw Error('Ungeklärter NVM-Schreibversuch. Keine weitere Programmierung.');
+  if(st.ramWriteScope==='aodo-sda-dev'){
+   const grant=addr===0x22&&[0xF75A,0x0CC7,0xD21E,0x62A2].includes(word);
+   const exact=st.aodoSdaExpected?.addr===addr&&st.aodoSdaExpected?.word===word&&[0x04,0x0C].includes(addr);
+   if(!(window.location&&new URLSearchParams(window.location.search).get('dev')==='1'&&new URLSearchParams(window.location.search).get('aodoSda')==='1')||st.iface!=='i2c'||!st.writing||st.nvmWorking||!(grant||exact))throw Error('AODO-SDA: nicht freigegebener RAM-Zugriff.');
+   await exchange(i2cWriteCommand(addr,word),4000);return;
+  }
   if(st.ramWriteScope==='parameter-editor'){
     if(st.parameterExpected?.addr!==addr||st.parameterExpected?.word!==word)throw Error('Parameter-Editor: nicht freigegebener RAM-Zugriff.');
     await exchange(P.plcHostCommand(P.plcWrite(addr,word,st.plcAddress),st.plcHostFormat),4000);return;
@@ -8103,6 +8109,54 @@ function createR5RecordVerifier(limit=71){
  function parameterEditorEligible(requireCold=true){
    return factoryResetEligible(requireCold)&&hasCurrentNvmBackup()&&st.readerAlive&&!st.nvmArmUnsafePort&&!recoveryBlocked()&&!programmerBusy&&!autoReconnectBusy&&!usbConnectBusy&&!postConnectProfileBusy&&!st.magicRunning&&!st.diagRunning&&!st.ramMeasurementStarting;
   }
+ async function aodoSdaRamTest({uid,port,session}){
+  if(!(window.location&&new URLSearchParams(window.location.search).get('dev')==='1'&&new URLSearchParams(window.location.search).get('aodoSda')==='1'))throw Error('Nur DEV-Test.');
+  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&st.iface==='i2c';
+  const guard=()=>{if(!same())throw Error('Sensorsitzung geändert.');};
+  if(!same()||demoEnabled||st.mode!=='usb'||port.transport==='ble'||!st.programmerConfirmed||!hasCurrentNvmBackup()||
+     !(st.adapterKind==='ssp3'||st.adapterKind==='bridge'&&st.bridgeI2c&&st.bridgeGenericRam)||nvmPendingWrite(st.uid?.hex)||recoveryBlocked()||
+     st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.startupRunning||st.magicRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.calCapturePending||st.calImage||st.calStaged||st.calibrationRamWorkspace||st.calpoints?.length||st.testLogging||window.ELMOS_ARCHIVE?.active||window.ELMOS_BETA?.otherBusy?.('none')||programmerBusy||autoReconnectBusy||usbConnectBusy||postConnectProfileBusy||recoveryNeedsRefresh)
+    throw Error('Freie USB-I²C-Sensorsitzung mit gesichertem NVM erforderlich. Nur separater Test ohne laufenden Abgleich.');
+  if(!expert.archiveCurrentNvm('Vor AODO-SDA RAM-Test'))throw Error('Original-NVM konnte nicht gesichert werden.');
+  const rec={schema:'elmos-aodo-sda-dev-v1',uid,at:new Date().toISOString(),originalNvm:st.nvmBackup.slice(),before:{},target:{},written:[],state:'started',nvmWrite:false};
+  let attempted=false,granted=false,verified=false;
+  stopLive();st.manualLivePause=true;st.calTask=true;st.writing=true;st.ramWriteScope='aodo-sda-dev';renderStatus();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
+   for(const a of [4,6,8,12]){guard();rec.before[a]=await readReg(a);}
+   const b=rec.before;
+   if(![1,2].includes(b[6]&3)||(b[6]&4)||((b[12]>>9)&3)!==0||((b[12]>>7)&3)===3)throw Error('Startzustand unzulässig: I²C SDA=Pin 11, PLC=0 und AODO nicht als EOC erforderlich.');
+   rec.target={4:(b[4]&~0x0e00)|0x0e00,6:b[6],8:b[8],12:(b[12]&~0x0600)|0x0600};
+   await ramGrant();granted=true;
+   for(const a of [4,6,8,12]){guard();if(await readReg(a)!==b[a])throw Error('RAM-Konfiguration seit Prüfung geändert.');}
+   guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
+   if(b[4]!==rec.target[4]){
+    st.aodoSdaExpected={addr:4,word:rec.target[4]};attempted=true;
+    try{await maintWrite(4,rec.target[4]);}finally{st.aodoSdaExpected=null;}
+    guard();if(await readReg(4)!==rec.target[4])throw Error('CFG_EN Rücklesung fehlgeschlagen. Keine weiteren Schreibversuche.');
+    rec.written.push(4);
+   }
+   guard();st.aodoSdaExpected={addr:12,word:rec.target[12]};attempted=true;
+   // SDA changes on this write. A lost acknowledgement is not grounds for a retry.
+   try{await maintWrite(12,rec.target[12]);rec.written.push(12);}
+   catch(e){rec.lastWriteAckError=e.message;}
+   finally{st.aodoSdaExpected=null;}
+   if(!window.confirm('SDA jetzt von Pin 11 auf AODO / Pin 14 umstecken. SCL bleibt Pin 10. Sensorversorgung NICHT unterbrechen. Pin 11 und Pin 14 nicht verbinden. Danach OK für UID- und Registerprüfung. Abbrechen: Test beenden und Sensor kaltstarten.'))throw Error('Test nach Umschaltversuch abgebrochen.');
+   guard();if(await readCalibrationUid()!==uid)throw Error('UID auf neuem SDA-Pin nicht bestätigt.');
+   rec.readback={};for(const a of [4,6,8,12]){guard();rec.readback[a]=await readReg(a);if(rec.readback[a]!==rec.target[a])throw Error('Register 0x'+h(a)+' stimmt nach Pinwechsel nicht überein.');}
+   guard();rec.dsp=await readReg(0x30);
+   await ramLock();granted=false;verified=true;rec.state='verified';
+   return 'RAM-Pinwechsel bestätigt: UID, CFG_EN, CFG_PADS2 und DSP gelesen. NVM unverändert. Sensorversorgung ausschalten, ursprüngliche SDA-Leitung auf Pin 11 zurückstecken, erneut einschalten und verbinden.';
+  }catch(e){rec.state=attempted?'unconfirmed':'failed-before-routing';rec.error=e.message;throw Error(e.message+(attempted?' Ursprüngliche Verdrahtung wiederherstellen und Sensor kaltstarten; kein automatischer Schreib-Retry.':' Keine Routing-Änderung ausgeführt.'));}
+  finally{
+   if(granted&&!attempted&&same())try{await ramLock();}catch(_){}
+   st.aodoSdaExpected=null;st.ramWriteScope=null;st.writing=false;st.calTask=false;
+   if(attempted&&same()){autoReconnectSuppressed=true;stabilityReconnectHold=true;cancelAutoReconnect();cancelBleRetry();markSensorUnavailable('AODO-SDA RAM-Test beendet. Originalverdrahtung und Kaltstart erforderlich.');}
+   logging('AODO-SDA DEV: '+rec.state);
+   download('ELMOS_AODO_SDA_'+uid+'_'+Date.now()+'.json',JSON.stringify(rec,null,2));renderStatus();
+  }
+ }
   async function parameterRamWrite(request){
    if(!parameterEditorEligible(false))throw Error('Freie Sensorsitzung und aktuelles NVM erforderlich.');
    const {uid,port,session,before,edits}=request;
@@ -10253,7 +10307,7 @@ function createR5RecordVerifier(limit=71){
   });
  }
  try{
-  expert=ELMOS_EXPERT.init({st,CAL,readReg,readRegisterList,readCalibrationUid,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,fullRestoreWrite,fullRestoreVerify,directAnalogWrite,parameterRamWrite,parameterNvmWrite,parameterEditorEligible,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
+  expert=ELMOS_EXPERT.init({st,CAL,readReg,readRegisterList,readCalibrationUid,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,fullRestoreWrite,fullRestoreVerify,directAnalogWrite,parameterRamWrite,parameterNvmWrite,parameterEditorEligible,aodoSdaRamTest,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
   ELMOS_ALARM_EDITOR.init({st,CAL,hasCurrentNvmBackup,applyAlarmRam,renderFlowState,show,nvmTransportSupported,getActiveDSPRange});
  }catch(error){
   show('connMsg','Softwareinitialisierung fehlgeschlagen: '+error.message+' · Bitte Seite vollständig neu laden (Ctrl+F5). USB wurde nicht geöffnet.','error');
