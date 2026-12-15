@@ -1666,8 +1666,11 @@ if(typeof document!=='undefined') (function UI(){
  async function readFreshDevTemperature(addr,bit,read=readReg){
   if(st.iface==='i2c'&&st.measurementPeriod===2){
    if(![0x28,0x2A,0x2E,0x30].includes(addr)||!temperatureAfeTransportReady())throw Error('I²C-Temperaturmessung nicht freigegeben.');
-   const flags=await read(0x36);
-   if(!(flags&bit))await triggerSingleMeasurement({capture:true,temperatureTransaction:st.ramWriteScope==='dev-temperature'&&st.writing});
+   // If a pressure conversion already started the paired temperature sample, let it finish.
+   // Only trigger another conversion when the chip is idle and the requested update is absent.
+   let flags=await read(0x36);
+   for(let i=0;i<20&&!(flags&bit)&&!(flags&1);i++){await sleep(25);flags=await read(0x36)}
+   if(!(flags&bit)){if(!(flags&1))throw Error('I²C-Einzelmessung: Idle nicht bestätigt.');await triggerSingleMeasurement({capture:true,temperatureTransaction:st.ramWriteScope==='dev-temperature'&&st.writing});}
   }
   for(let attempt=0;attempt<20;attempt++){
    if((await read(0x36))&bit){
@@ -1726,6 +1729,7 @@ if(typeof document!=='undefined') (function UI(){
     probes.push(result);logging('DEV RPGA '+result.code+' ADC_T '+result.adc+' · Streuung '+result.spread+' · '+(result.valid?'gültig':result.saturated?'Sättigung':'ausserhalb Bereich/instabil'));
     return result;
    };
+   await confirmTemperaturePeriod();
    await ramGrant();
    if(bridge){
     if(code===null&&standalone&&profile.autoMeasured===true){
@@ -6255,6 +6259,11 @@ function createR5RecordVerifier(limit=71){
   const tempOwner=temperatureTransaction&&capture&&st.iface==='i2c'&&st.calTask&&st.writing&&st.ramWriteScope==='dev-temperature'&&!!st.devTemperatureWrite&&temperatureAfeTransportReady()&&hasCurrentNvmBackup();
   if((st.writing&&!tempOwner)||(!capture&&st.calTask)||st.nvmWorking||st.afeWriteActive||st.powerCycleRunning||st.closing)
    throw Error('CMD start während eines anderen Chipvorgangs gesperrt.');
+  if(st.iface==='i2c'){
+   let flags=await readReg(0x36,1600);for(let i=0;i<20&&!(flags&1);i++){await sleep(25);flags=await readReg(0x36,1600)}
+   if(!(flags&1))throw Error('I²C-Einzelmessung: Idle vor CMD start nicht bestätigt.');
+   await readReg(0x2A,1600);if((await readReg(0x36,1600))&2)throw Error('I²C-Einzelmessung: altes ADC_S-Ereignis nicht gelöscht.');
+  }
   const command=st.iface==='i2c'?i2cWriteCommand(0x22,0x8B93):
    P.plcHostCommand(P.plcWrite(0x22,0x8B93,st.plcAddress),st.plcHostFormat);
   await exchange(command,1600);
