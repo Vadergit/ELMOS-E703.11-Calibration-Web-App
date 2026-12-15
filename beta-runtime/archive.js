@@ -1006,6 +1006,21 @@ const ELMOS_ARCHIVE=(()=>{
   const w=dpiVerificationWindow(span,pct,addressed),fmt=n=>String(Number(n.toPrecision(7)));
   text('arAutoWindowHint','Wirksames Druck-Stabilitätsfenster: ± '+fmt(w.effective*1000)+' mbar ('+fmt(w.effective/span*100)+' % FS).'+(w.limited?' DPI Addressed: Mindestfenster 1 mbar; die eingestellte Prüftoleranz bleibt unverändert.':''));
  }
+ function availableVerificationModes(beta){
+  return ['pressure','temperature','combined'].filter(mode=>beta?.task('verify',mode));
+ }
+ function chooseVerificationMode(mode,available){
+  return available.includes(mode)?mode:available[0]||null;
+ }
+ function verificationBusyReason(){
+  if(window.ELMOS_AUTO_RUN?.isBusy?.())return 'Automatischer Sensorabgleich läuft oder wartet auf Abschluss.';
+  if(window.ELMOS_AUTO_TEST?.isBusy?.())return 'Automatisches Test / Logging läuft.';
+  if(window.ELMOS_CLIMATE?.isBusy?.())return 'CTS-Automatisierung läuft oder ihr Dialog ist noch geöffnet.';
+  if(window.ELMOS_GUIDED_AUTO_AFE?.isBusy?.())return 'Automatische AFE-Optimierung läuft.';
+  if(window.ELMOS_TEST_LOGGER?.isBusy?.())return 'Testaufzeichnung läuft.';
+  if(window.ELMOS_BETA?.otherBusy('verification'))return 'Ein anderer automatischer Vorgang ist aktiv.';
+  return '';
+ }
  function mountVerificationAutomation(){
   if(!window.ELMOS_BETA?.taskAvailable('verify'))return;
   const head=$('arPlanner').querySelector('.ar-wizard-head');
@@ -1027,17 +1042,37 @@ const ELMOS_ARCHIVE=(()=>{
   const style=el('style');style.textContent='#arAutoToggle{margin-left:auto;white-space:nowrap}#arAutoToggle[aria-pressed="true"]{border-color:var(--blue);color:var(--blue)}#arAutoSetup[hidden],#arAutoStatus[hidden],#arAutoPressureSetup[hidden],#arAutoCtsSetup[hidden]{display:none!important}.ar-auto-running{animation:ar-auto-pulse 1.5s ease-in-out infinite;border-color:var(--blue)!important}@keyframes ar-auto-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--blue) 40%,transparent)}50%{box-shadow:0 0 0 5px transparent}}@media(prefers-reduced-motion:reduce){.ar-auto-running{animation:none}}';document.head.append(style);
   window.ELMOS_BETA.filterDevices($('arAutoDevice'));
   if($('arAutoDevice').value!=='dpi')$('arAutoParity').value='none';
+  const modeSelect=$('arMode'),baseOptions=Array.from(modeSelect.options).map(o=>({value:o.value,label:o.textContent}));
+  const available=availableVerificationModes(window.ELMOS_BETA);
+  let manualSelection=modeSelect.value,switchedAxis=false;
+  const syncOptions=()=>{
+   const before=modeSelect.value;
+   const allowed=autoMode?available:baseOptions.map(o=>o.value);
+   const signature=allowed.join(',');
+   if(modeSelect.dataset.automationOptions!==signature){
+    modeSelect.replaceChildren(...baseOptions.filter(o=>allowed.includes(o.value)).map(o=>{const option=el('option',o.label);option.value=o.value;return option}));
+    modeSelect.dataset.automationOptions=signature;
+   }
+   const requested=!autoMode&&switchedAxis?manualSelection:before;
+   const selected=chooseVerificationMode(requested,allowed);
+   if(selected)modeSelect.value=selected;
+   if(autoMode&&selected!==before)switchedAxis=true;
+   if(!autoMode)switchedAxis=false;
+   if(modeSelect.value!==before){modeUI();preview();$('arMode').dispatchEvent(new Event('change'));}
+  };
   const sync=()=>{
-   const mode=$('arMode').value;
+   syncOptions();
+   const mode=modeSelect.value;
    toggle.textContent=autoMode?'Modus: Automatisch':'Modus: Manuell';toggle.setAttribute('aria-pressed',String(autoMode));
    box.hidden=!autoMode; $('arAutoPressureSetup').hidden=mode==='temperature';$('arAutoCtsSetup').hidden=mode==='pressure';refreshAutoPressureWindow();
    $('arAutoProtocol').closest('label').hidden=$('arAutoDevice').value!=='dpi';
-   text('arAutoHint',!window.ELMOS_BETA.task('verify',mode)?'Diese Prüfart zuerst unter Einstellungen / experimentelle Funktionen freischalten.':mode==='temperature'?'CTS fährt die Temperaturpunkte an. Den konstanten Referenzdruck manuell sicherstellen.':'Die gewählten Prüfpunkte werden automatisch angefahren. Die normale Nachmessung bleibt unverändert.');
+   const availability=available.length===3?'': ' Automatisch verfügbar: '+baseOptions.filter(o=>available.includes(o.value)).map(o=>o.label).join(', ')+'. Weitere Prüfarten bei Bedarf unter Einstellungen / Experimentelle Funktionen aktivieren.';
+   text('arAutoHint',(mode==='temperature'?'CTS fährt die Temperaturpunkte an. Den konstanten Referenzdruck manuell sicherstellen.':'Die gewählten Prüfpunkte werden automatisch angefahren.')+availability);
    const intro=$('arPlanner').querySelector('.ar-plan-setup > section:last-child');
    const tips=intro?.querySelectorAll(':scope > .ar-inline-tip');if(tips?.length>=2){tips[0].textContent=autoMode?'1. Prüfgeräte verbinden und Prüfplan kontrollieren.':'1. Stelle Druck und Temperatur am Prüfstand ein.';tips[1].textContent=autoMode?'2. Automatik fährt die Punkte an, wartet auf Stabilität und misst.':'2. Wenn die Bedingungen stabil sind, nimm den Prüfpunkt auf.'}
    const foot=intro?.querySelector(':scope > .ar-muted-explain');if(foot)foot.textContent=autoMode?'Nachmessung ohne Änderung von AFE, DSP oder NVM.':'Druckkalibrator und Klimakammer werden nicht automatisch gesteuert. Die Sollwerte müssen manuell eingestellt werden.';
   };
-  toggle.onclick=()=>{if(autoBusy||S.record)return;autoMode=!autoMode;box.open=autoMode;sync();if(autoMode&&!autoPorts.pressure&&$('arAutoDevice').value==='dpi')void restoreAutoPressure()};
+  toggle.onclick=()=>{if(autoBusy||S.record)return;if(!autoMode){manualSelection=modeSelect.value;switchedAxis=false}autoMode=!autoMode;box.open=autoMode;sync();if(autoMode&&!autoPorts.pressure&&$('arAutoDevice').value==='dpi')void restoreAutoPressure()};
   $('arMode').addEventListener('change',()=>{$('arAutoSafe').checked=false;sync()});
   $('arAutoDevice').addEventListener('change',()=>{autoPorts.pressure=null;autoPorts.pressureIdentity=null;text('arAutoPressurePort','Nicht gewählt');$('arAutoParity').value=$('arAutoDevice').value==='dpi'&&$('arAutoProtocol').value==='addressed'?'odd':'none';$('arAutoSafe').checked=false;sync()});
   $('arAutoProtocol').addEventListener('change',()=>{$('arAutoParity').value=$('arAutoProtocol').value==='addressed'?'odd':'none';$('arAutoSafe').checked=false});
@@ -1069,7 +1104,8 @@ const ELMOS_ARCHIVE=(()=>{
   const mode=plan.mode,hasP=mode!=='temperature',hasT=mode!=='pressure',range=calRange(),factor=UNIT_TO_BAR[range.unit];
   const get=id=>{const v=$(id).value.trim();return v===''?NaN:Number(v)};
   const bounded=(id,min,max,integer=false)=>{const n=get(id);if(!Number.isFinite(n)||n<min||n>max||(integer&&!Number.isInteger(n)))throw Error('Ungültige Einstellung: '+$(id).closest('label').firstChild.textContent);return n};
-  if(!window.ELMOS_BETA.task('verify',mode)||window.ELMOS_BETA.otherBusy('verification'))throw Error('Automatische Prüfart nicht freigeschaltet oder anderer Vorgang aktiv.');
+  if(!window.ELMOS_BETA.task('verify',mode))throw Error(mode==='pressure'?'Automatische Druck-Nachmessung und DPI/PACE in den experimentellen Funktionen aktivieren.':mode==='temperature'?'Automatische Temperatur-Nachmessung und CTS in den experimentellen Funktionen aktivieren.':'Für die kombinierte Nachmessung CTS, DPI/PACE und Temperatur- / kombinierte Nachmessung aktivieren.');
+  const blocker=verificationBusyReason();if(blocker)throw Error(blocker);
   if(!$('arAutoSafe').checked)throw Error('Prüfplatz und sichere Gerätegrenzen bestätigen.');
   const session=window.ELMOS_GUIDED_API?.autoSession?.();if(!session?.chip||!session.uid||session.demo||window.ELMOS_GUIDED_API?.state?.()?.connectionBusy)throw Error('Freien realen Sensor verbinden.');
   const o={mode,hasP,hasT,factor,session,pressurePort:autoPorts.pressure,pressureIdentity:autoPorts.pressureIdentity,ctsPort:autoPorts.cts,device:$('arAutoDevice').value,source:[],range};
