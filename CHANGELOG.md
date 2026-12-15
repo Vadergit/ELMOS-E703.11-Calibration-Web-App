@@ -1,3 +1,9 @@
+## v0.7.519 – 15.12.2026
+
+- Fix für «Core is not a constructor»: DPI Addressed erhält die exportierte Treiberklasse ReadOnly statt des Modulobjekts. Betrifft Nachmessung und kombinierte CTS-Automatisierung.
+- Treibertypen vor dem Start prüfen; DPI-Sitzung nach sicherer Entlastung freigeben.
+- Ursprünglichen Fehler mit echten JavaScript-Treibermodulen reproduziert und korrigierte Konstruktion geprüft. Hardwareprüfung ausstehend.
+
 ## v0.7.518 – 15.12.2026
 
 - Automatische Nachmessung: Prüfart-Auswahl auf die freigeschalteten Achsen beschränkt; bei reiner Druckautomatik wird automatisch Nur Druck gewählt. Im manuellen Modus bleiben alle Prüfarten verfügbar.
