@@ -567,7 +567,7 @@ if(typeof document!=='undefined') (function UI(){
   const firmware=match?(st.adapterKind==='ssp3'?match.slice(1,5).join('.'):'v'+match[1]):null;
   return {name,firmware,status:'confirmed'};
  }
- function renderStatus(){let connected=!!st.port;
+ function renderStatus(){syncBridgeCalculatorContext();let connected=!!st.port;
   const preparing=usbConnectBusy||postConnectProfileBusy;
   if($('guidedHomeTop')){$('guidedHomeTop').disabled=preparing;$('guidedHomeTop').title=preparing?'Verbindungsaufbau läuft':'Zur Aufgabenauswahl';}
   if($('readBlePin'))$('readBlePin').disabled=connected||demoEnabled||usbConnectBusy||!webSerialAvailable();
@@ -2706,7 +2706,7 @@ if(typeof document!=='undefined') (function UI(){
    if(active)button.setAttribute('aria-current','step');
    else button.removeAttribute('aria-current');
   });
-  renderFlowState();if(next===5)expert.refreshOutputPreview();if(next===7||next===9||next===10)expert.refreshEEPROMViewer();draw();
+  renderFlowState();if(next===5)expert.refreshOutputPreview();if(next===7||next===9||next===10)expert.refreshEEPROMViewer();draw();if(next===7)void openEepromViewerRam();
   if(!st.manualLivePause&&st.chip&&!window.ELMOS_TEST_LOGGER?.isBusy())startLive()
  }
  function invalidateCalculation(reason){
@@ -7725,6 +7725,66 @@ if(typeof document!=='undefined') (function UI(){
   const r5=st.bridgeR5Access,r5Handoff=st.iface==="plc"&&st.psscRamRecovery===true&&st.plcAddressVerified===true&&!!r5&&r5.port===st.port&&r5.session===st.sessionIndex&&r5.address===st.plcAddress;
   return {...gate,r5Handoff,blankRamStart:blank,i2cRamStart:i2c,i2cLegacyStart:i2c&&st.bridgeV2I2cStart?.legacy===true,i2cAttempt};
  };
+ let eepromViewerRead=null;
+ async function openEepromViewerRam(){
+  if(eepromViewerRead||!st.port||!st.chip||!st.uid?.hex)return;
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,token=st.regs;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.regs===token&&st.chip&&!st.closing&&!st.sensorLost;
+  eepromViewerRead=(async()=>{
+   try{
+    await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:current,cancelled:()=>currentStep!==7,timeout:45000});
+    if(current()&&currentStep===7)await expert.openOverviewRam();
+   }catch(e){if(current()&&currentStep===7)show('eepromOverviewStatus','RAM konnte nicht automatisch gelesen werden: '+e.message,'warn');}
+   finally{eepromViewerRead=null;}
+  })();
+  return eepromViewerRead;
+ }
+ function bridgeCalculatorContext(){
+  const connected=!!(st.port&&st.chip&&st.uid?.hex&&!st.closing&&!st.sensorLost&&st.mode==='usb');
+  return {uid:connected?st.uid.hex:null,token:connected?st.regs:null,iface:st.iface,busy:!!(st.writing||st.calTask||st.nvmWorking||st.closing)};
+ }
+ function syncBridgeCalculatorContext(){
+  if(typeof ELMOS_NVM_RECON!=='undefined')ELMOS_NVM_RECON.syncSensorContext($('nvmReconstruction'),bridgeCalculatorContext());
+ }
+ let bridgeCalculatorRead=null;
+ async function openBridgeCalculatorRam(){
+  const root=$('nvmReconstruction');if(!root?._nvmState)return;
+  syncBridgeCalculatorContext();
+  if(!st.port||!st.chip||!st.uid?.hex)return;
+  if(bridgeCalculatorRead)return bridgeCalculatorRead;
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,token=st.regs;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.regs===token&&st.chip&&!st.closing&&!st.sensorLost;
+  if(!ELMOS_NVM_RECON.beginRamRead(root))return;
+  bridgeCalculatorRead=(async()=>{
+   try{
+    await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:current,timeout:45000});
+    if(!current())throw Error('Sensorverbindung geändert.');
+    const snap=await readBridgeCalculationRam(false);
+    if(!current())throw Error('Sensorverbindung geändert.');
+    syncBridgeCalculatorContext();
+    if(!ELMOS_NVM_RECON.setRamSnapshot(root,{...snap,token,readAt:new Date().toISOString()}))throw Error('RAM-Abbild konnte nicht der aktuellen Verbindung zugeordnet werden.');
+   }catch(e){logging('Sensorbrücken-Rechner RAM: '+e.message);if(current())ELMOS_NVM_RECON.setReadFeedback(root,'RAM-Lesung fehlgeschlagen: '+e.message,{error:true});}
+   finally{bridgeCalculatorRead=null;}
+  })();return bridgeCalculatorRead;
+ }
+ async function readBridgeCalculationRam(allowCache=false){
+  if(!st.port||!st.chip||!st.uid?.hex||st.mode!=='usb'||st.closing||st.sensorLost)throw Error('Verbundener Sensor erforderlich.');
+  if(newCalibrationBlocker()||st.calCapturePending||st.calTask||st.writing||st.nvmWorking)throw Error('Ein anderer Sensorvorgang läuft.');
+  const port=st.port,session=st.sessionIndex,uid=st.uid.hex,resume=st.live&&!st.manualLivePause;
+  const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
+  const guard=()=>{if(!current())throw Error('Sensor oder Sitzung gewechselt.');};
+  st.calTask=true;stopLive();
+  try{
+   if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
+   guard();if(await readCalibrationUid(readReg,true)!==uid)throw Error('Sensor-UID nicht bestätigt.');
+   const addresses=ELMOS_NVM_RECON.ramCalculationAddresses;
+   const values=await readRegisterList(addresses,readReg,false,allowCache);guard();
+   if(values.length!==addresses.length||values.some(w=>!Number.isInteger(w)||w<0||w>65535))throw Error('RAM-Rücklesung unvollständig.');
+   if(await readCalibrationUid(readReg,true)!==uid)throw Error('Sensor-UID nach RAM-Lesung geändert.');
+   guard();logging('Brückenrechner: '+addresses.length+' RAM-Wörter gelesen, kein NVM-Zugriff.');
+   return {uid,registers:Object.fromEntries(addresses.map((addr,i)=>[addr,values[i]]))};
+  }finally{st.calTask=false;renderStatus();if(resume&&current())startLive();}
+ }
  async function bridgeV2Run(measure,status,{expectedOhm=null,verified=false,tolerance=30,bench=false,matrix=false,restartConsent=false,afeDiagnostic=false,pressureIsolation=false,freshStart=false,exhaustive=false,fastComparison=false,impedanceOnly=false,optimized=false,electricalProbe=false,onOriginal=null}={}){
   if(demoEnabled||!st.port||!st.chip||st.mode!=='usb')throw Error('Echter verbundener Sensor erforderlich.');
   if(newCalibrationBlocker()||st.calCapturePending)throw Error('Ein anderer Sensorvorgang läuft.');
@@ -7875,6 +7935,7 @@ if(typeof document!=='undefined') (function UI(){
  window.addEventListener('elmos-digital-range-change',()=>renderDSPLive());
 
  document.addEventListener('click',async event=>{
+  if(event.target.closest?.('#nvmReconReadRam')){void openBridgeCalculatorRam();return;}
   const button=event.target.closest?.('#nvmReconReadSensor');
   if(!button)return;
   const root=$('nvmReconstruction');
@@ -8114,7 +8175,7 @@ if(typeof document!=='undefined') (function UI(){
   });
  }
  try{
-  expert=ELMOS_EXPERT.init({st,CAL,readReg,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,getActiveDSPRange});
+  expert=ELMOS_EXPERT.init({st,CAL,readReg,readRegisterList,readCalibrationUid,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,getActiveDSPRange});
   ELMOS_ALARM_EDITOR.init({st,CAL,hasCurrentNvmBackup,applyAlarmRam,renderFlowState,show,nvmTransportSupported,getActiveDSPRange});
  }catch(error){
   show('connMsg','Softwareinitialisierung fehlgeschlagen: '+error.message+' · Bitte Seite vollständig neu laden (Ctrl+F5). USB wurde nicht geöffnet.','error');
@@ -9224,7 +9285,7 @@ if(typeof document!=='undefined') (function UI(){
    outputScalingRequired:outputScalingPreflight().required
   }),
   navigate:n=>step(n),
-  refreshNvmCalculator:()=>expert.refreshEEPROMViewer(),
+  refreshNvmCalculator:()=>{expert.refreshEEPROMViewer();void openBridgeCalculatorRam();},
   refreshOutputReadback:()=>expert.refreshOutputPreview(),
   closeSettings:()=>toggleSettings(false),
   navigationSafety:()=>({
