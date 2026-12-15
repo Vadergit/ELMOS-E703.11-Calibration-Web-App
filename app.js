@@ -11793,7 +11793,15 @@ function createR5RecordVerifier(limit=71){
   prepareNewCalibration,
   prepareStandaloneOutput:async()=>{
    if(!st.chip||!st.port||!st.uid?.hex)throw Error('Sensor und Chip-UID zuerst bestätigen.');
+   const port=st.port,session=st.sessionIndex,uid=st.uid.hex;
    if(!await nvmScan({expertRead:true})||!hasCurrentNvmBackup())throw Error('Original-NVM konnte nicht vollständig verifiziert werden. Bitte erneut versuchen.');
+   const current=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&!st.closing&&!st.sensorLost;
+   await waitForNewCalibrationIdle({blocker:newCalibrationBlocker,connected:current});
+   const resume=st.live&&!st.manualLivePause;st.calTask=true;stopLive();
+   try{if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});if(!current())throw Error('Sensorverbindung geändert.');
+    const actual=await expert.identify({standaloneOutput:true});
+    if(!current()||actual.hex!==uid)throw Error('Sensor-UID geändert.');
+   }finally{st.calTask=false;renderStatus();if(resume&&current()&&!st.manualLivePause)startLive();}
    return true;
   },
   prepareNextSensor,saveCompletedSensorPreset,
