@@ -6,7 +6,7 @@ const ELMOS_ARCHIVE=(()=>{
  const S={dir:null,record:null,records:[],filename:null,writeQueue:Promise.resolve(),selection:[],step:0,
   measuring:false,finishing:false,finishedReview:null,showDetails:null,lastError:'',folderName:'',draft:null,view:'archive',detailsToken:0,resultsCache:new Map(),debugLines:[],debugDropped:0,lastStreamMetaFlush:0,pressureEntryBefore:'percent',pressureUnitBefore:'bar',autoRangeUid:null,pendingPhotos:[],photoPanels:null,pathLabel:''};
  let folderSelectionRevision=0;
- let autoMode=false,autoBusy=false,autoCancel=false,autoPorts={pressure:null,cts:null},autoLease=null;
+ let autoMode=false,autoBusy=false,autoCancel=false,autoPorts={pressure:null,cts:null},autoLease=null,autoPhase='prepare';
  const iso=()=>new Date().toISOString();
  const text=(id,value)=>{if($(id))$(id).textContent=String(value)};
  const note=(value,bad=false)=>{S.lastError=bad?String(value):'';text('archiveStatus',value);if($('archiveStatus'))$('archiveStatus').style.color=bad?'var(--red)':'var(--muted)'};
@@ -1039,7 +1039,7 @@ const ELMOS_ARCHIVE=(()=>{
   for(const id of ['arAutoPressureSetup','arAutoCtsSetup']){const parent=$(id),advanced=el('details',null,'ar-more');advanced.append(el('summary',id==='arAutoPressureSetup'?'Druckregler · weitere Einstellungen':'CTS · weitere Einstellungen'));const grid=parent.querySelector('.ar-grid');parent.append(advanced);advanced.append(grid);if(id==='arAutoPressureSetup'){const serial=parent.querySelector(':scope > details:not(.ar-more)');if(serial)advanced.append(serial)}else{for(const field of ['arAutoLegacy','arAutoAdopt'])advanced.append($(field).closest('label'))}}
   $('arPlanner').addEventListener('input',e=>{if(e.target!==$('arAutoSafe'))$('arAutoSafe').checked=false});
   const status=el('p','', 'ar-inline-tip');status.id='arAutoStatus';status.hidden=true;status.setAttribute('role','status');status.setAttribute('aria-live','polite');$('arActiveState').after(status);
-  const style=el('style');style.textContent='#arAutoToggle{margin-left:auto;white-space:nowrap}#arAutoToggle[aria-pressed="true"]{border-color:var(--blue);color:var(--blue)}#arAutoSetup[hidden],#arAutoStatus[hidden],#arAutoPressureSetup[hidden],#arAutoCtsSetup[hidden]{display:none!important}.ar-auto-running{animation:ar-auto-pulse 1.5s ease-in-out infinite;border-color:var(--blue)!important}@keyframes ar-auto-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--blue) 40%,transparent)}50%{box-shadow:0 0 0 5px transparent}}@media(prefers-reduced-motion:reduce){.ar-auto-running{animation:none}}';document.head.append(style);
+  const style=el('style');style.textContent='#arAutoToggle{margin-left:auto;white-space:nowrap}#arAutoToggle[aria-pressed="true"]{border-color:var(--blue);color:var(--blue)}#arAutoSetup[hidden],#arAutoStatus[hidden],#arAutoPressureSetup[hidden],#arAutoCtsSetup[hidden]{display:none!important}#archiveWorkspace #arActive .ar-wizard-card.ar-auto-running{outline:3px solid #287de2;outline-offset:2px;border-color:#287de2!important;animation:ar-auto-pulse 1.8s ease-in-out infinite!important}#archiveWorkspace #arAutoStatus{font-weight:600;color:#287de2}#archiveWorkspace #arMeasuredValue.ar-auto-reading{border-color:#287de2}#archiveWorkspace #arMeasuredValue.ar-auto-reading .ar-measured-label{color:#287de2}@keyframes ar-auto-pulse{0%,100%{outline-color:rgba(40,125,226,.6);box-shadow:0 0 0 2px rgba(40,125,226,.10),0 0 5px rgba(40,125,226,.12)}50%{outline-color:#087bff;box-shadow:0 0 0 7px rgba(40,125,226,.28),0 0 26px rgba(40,125,226,.48)}}@media(prefers-reduced-motion:reduce){#archiveWorkspace #arActive .ar-wizard-card.ar-auto-running{animation:none!important;outline-color:#287de2}}';document.head.append(style);
   window.ELMOS_BETA.filterDevices($('arAutoDevice'));
   if($('arAutoDevice').value!=='dpi')$('arAutoParity').value='none';
   const modeSelect=$('arMode'),baseOptions=Array.from(modeSelect.options).map(o=>({value:o.value,label:o.textContent}));
@@ -1134,11 +1134,36 @@ const ELMOS_ARCHIVE=(()=>{
   for(const p of [hasP?o.pressurePort:null,hasT?o.ctsPort:null].filter(Boolean))if(window.ELMOS_GUIDED_API?.isSensorPort?.(p)||p.readable||p.writable)throw Error('Prüfgeräte-Port belegt oder Sensoradapter gewählt.');
   return o;
  }
- function autoStatus(message){text('arAutoStatus',message);note(message)}
+ function automaticReadingState(record,phase){
+  const labels={prepare:'Prüfstand vorbereiten …',pressure:'Druck wird angefahren …',pressureStable:'Druckstabilität prüfen …',temperature:'Temperatur wird angefahren …',temperatureStable:'Temperatur stabilisieren …',capture:'Messung läuft …',shutdown:'Prüfstand sicher beenden …'};
+  const status=labels[phase]||labels.prepare;
+  const event=(record?.events||[]).slice().reverse().find(e=>e.kind==='measurement'&&e.data?.sample);
+  const entry=event?.data||null;
+  return {status,entry,point:Number.isInteger(entry?.stepIndex)?entry.stepIndex+1:null};
+ }
+ function renderAutomaticReading(){
+  const card=$('arMeasuredValue'),record=S.record;
+  if(!card||!record||!autoBusy||record.type!=='verification')return;
+  const state=automaticReadingState(record,autoPhase);
+  card.className='ar-measured-value ar-auto-reading';
+  text('arMeasuredNumber',state.entry?capturedValue(state.entry,record.plan.mode):state.status);
+  const label=card.querySelector('.ar-measured-label');
+  if(label)label.textContent=state.entry?'Letzter erfasster Sensorwert':'Messstatus';
+  text('arMeasuredContext',state.entry?(state.point!==null?'Prüfpunkt '+state.point+' · ':'')+'Gespeicherter Messwert · '+state.status:'Der erste Sensorwert erscheint nach der Messwertaufnahme.');
+  text('arAttemptNote',state.status);
+  text('arEvaluationHint',record.verificationConfig?.characterization?'ADC-Rohdaten werden automatisch erfasst.':record.verificationConfig?.toleranceEnabled?'Die Prüftoleranz wird nach der Messwertaufnahme ausgewertet.':'Messwerte und Abweichungen werden ohne Toleranzbewertung erfasst.');
+ }
+ function autoStatus(message,phase){
+  if(phase)autoPhase=phase;
+  text('arAutoStatus',message);note(message);renderAutomaticReading();
+ }
  function syncAutoActive(){
   const status=$('arAutoStatus');if(!status)return;
   status.hidden=!autoBusy;
-  $('arMeasureControls').closest('.ar-wizard-card').classList.toggle('ar-auto-running',autoBusy&&!!S.record);
+  $('arMeasureControls').closest('.ar-wizard-card').classList.toggle('ar-auto-running',autoBusy&&S.record?.type==='verification');
+  const manualBar=$('arMeasureControls').querySelector('.ar-point-actionbar');if(manualBar)manualBar.hidden=autoBusy;
+  $('arMeasure').hidden=autoBusy;
+  if(autoBusy)renderAutomaticReading();
   for(const id of ['arMeasure','arPrevious','arNext','arEndVerification','arRefPressure','arRefTemp','arSaveCurrent'])if(autoBusy)$(id).disabled=true;
   $('arRefPressure').readOnly=autoBusy;$('arRefTemp').readOnly=autoBusy;
   $('arRefPressure').disabled=autoBusy;$('arRefTemp').disabled=autoBusy;$('arSaveCurrent').disabled=autoBusy;
@@ -1151,7 +1176,7 @@ const ELMOS_ARCHIVE=(()=>{
   if(autoBusy||S.record)return;
   const o=automationOptions(),b=bridge(),pApi=window.ELMOS_PRESSURE,tApi=window.ELMOS_CTS;
   let pressure,cts,pIO,tIO,leased=false,r=null,error=null,cleanup=[],lastT=null,finished=false;
-  autoBusy=true;autoCancel=false;$('arPlanner').inert=true;$('arStart').disabled=true;$('arAutoToggle').disabled=true;
+  autoBusy=true;autoCancel=false;autoPhase='prepare';$('arPlanner').inert=true;$('arStart').disabled=true;$('arAutoToggle').disabled=true;
   const check=()=>{const now=window.ELMOS_GUIDED_API?.autoSession?.();if(autoCancel)throw Error('Abbruch angefordert');if(!now?.chip||now.uid!==o.session.uid||now.session!==o.session.session)throw Error('Sensorverbindung geändert');if(r&&(S.record!==r||r.status!=='running'))throw Error('Archivprotokoll unterbrochen');};
   const zero=async()=>{if(!pressure?.verified)return;const v=await pressure.vent(o.pTimeout,o.pTol);if(!Number.isFinite(v.bar)||Math.abs(v.bar)>o.pTol)throw Error('Druckfreiheit nicht bestätigt');if(pressure.preparePassiveZero)await pressure.preparePassiveZero(o.pTol);return v};
   const readP=async target=>{check();const v=await pressure.read();if(!v.inLimits||!Number.isFinite(v.bar)||Math.abs(v.bar-target)>o.pTol||v.bar< -o.pTol||v.bar>o.maximum+o.pTol)throw Error('Druck nicht stabil: '+v.bar);return v};
@@ -1169,11 +1194,11 @@ const ELMOS_ARCHIVE=(()=>{
     check();const index=S.step,step=r.plan.steps[index],target=step.pressure*o.factor;
     renderStep();syncAutoActive();
     if(cts&&lastT!==step.temperature){
-     if(pressure)await zero();check();autoStatus('Punkt '+(index+1)+' · CTS '+step.temperature+' °C anfahren und durchwärmen');
+     if(pressure)await zero();check();autoStatus('Punkt '+(index+1)+' · CTS '+step.temperature+' °C anfahren und durchwärmen','temperature');
      await cts.setTemperature(step.temperature);
-     await tApi.stable(cts,step.temperature,{tolerance:o.tTol,holdMs:o.tHold,soakMs:o.soak,timeoutMs:o.tTimeout,check,onRead:async v=>{autoStatus('Punkt '+(index+1)+' · Temperatur '+v.c+' / '+step.temperature+' °C');if(pressure){const x=await pressure.read();if(!Number.isFinite(x.bar)||Math.abs(x.bar)>o.pTol)throw Error('Druck während Temperaturänderung nicht entlastet')}}});lastT=step.temperature;
+     await tApi.stable(cts,step.temperature,{tolerance:o.tTol,holdMs:o.tHold,soakMs:o.soak,timeoutMs:o.tTimeout,check,onRead:async v=>{autoStatus('Punkt '+(index+1)+' · Temperatur '+v.c+' / '+step.temperature+' °C','temperatureStable');if(pressure){const x=await pressure.read();if(!Number.isFinite(x.bar)||Math.abs(x.bar)>o.pTol)throw Error('Druck während Temperaturänderung nicht entlastet')}}});lastT=step.temperature;
     }
-    if(pressure){check();autoStatus('Punkt '+(index+1)+' · Druck '+target+' bar anfahren');await pressure.setPressure(target);await pApi.stable(pressure,target,{tolerance:o.pTol,holdMs:o.pHold,timeoutMs:o.pTimeout,maximum:o.maximum,abort:()=>{check();return false},onRead:v=>autoStatus('Punkt '+(index+1)+' · Druck '+v.bar+' / '+target+' bar')})}
+    if(pressure){check();autoStatus('Punkt '+(index+1)+' · Druck '+target+' bar anfahren','pressure');await pressure.setPressure(target);await pApi.stable(pressure,target,{tolerance:o.pTol,holdMs:o.pHold,timeoutMs:o.pTimeout,maximum:o.maximum,abort:()=>{check();return false},onRead:v=>autoStatus('Punkt '+(index+1)+' · Druck '+v.bar+' / '+target+' bar','pressureStable')})}
     const beforeP=pressure?await readP(target):null,beforeT=cts?await readT(step.temperature):null;check();
     if(beforeP)$('arRefPressure').value=String(beforeP.bar/o.factor);
     if(beforeT)$('arRefTemp').value=String(beforeT.c);
@@ -1181,12 +1206,12 @@ const ELMOS_ARCHIVE=(()=>{
      if(beforeP&&Math.abs(afterP.bar-beforeP.bar)>o.pTol||beforeT&&Math.abs(afterT.c-beforeT.c)>o.tTol)throw Error('Referenz während der Aufnahme verändert');
      return {beforePressure:beforeP,afterPressure:afterP,beforeTemperature:beforeT,afterTemperature:afterT};
     };
-    autoStatus('Punkt '+(index+1)+' / '+r.plan.steps.length+' · Messpunkt aufnehmen …');
+    autoStatus('Punkt '+(index+1)+' / '+r.plan.steps.length+' · Messpunkt aufnehmen …','capture');
     await measure();check();if(S.step!==index+1)throw Error(S.lastError||'Messpunkt nicht gespeichert.');autoLease.after=null;
    }
   }catch(e){error=e;if(!r&&S.record?.type==='verification')r=S.record;if(r&&S.record===r)try{await event('error',{stage:'automatic_verification',message:e.message})}catch(_){}}
   finally{
-   autoStatus('Prüfstand sicher entlasten / stoppen …');
+   autoStatus('Prüfstand sicher entlasten / stoppen …','shutdown');
    // Cleanup deliberately bypasses cancellation but never commands an unidentified device.
    if(pressure?.verified)try{await zero()}catch(e){cleanup.push('Druckzustand unklar: '+e.message)}
    if(cts?.owned)try{await cts.stop()}catch(e){cleanup.push('CTS-Stopp nicht bestätigt: '+e.message)}
@@ -1496,6 +1521,7 @@ const ELMOS_ARCHIVE=(()=>{
   const entry=last?.item||null;
   const status=last?.status||'pending';
   card.className='ar-measured-value '+status;
+  const label=card.querySelector('.ar-measured-label');if(label)label.textContent=ui('Gemessener Sensorwert','Measured sensor value');
   text('arMeasuredNumber',capturedValue(entry,mode));
   if(!entry){
    text('arMeasuredContext',ui('Der letzte Messwert erscheint direkt nach der Aufnahme.','The latest recorded reading appears here immediately after capture.'));
@@ -1904,7 +1930,7 @@ const ELMOS_ARCHIVE=(()=>{
    return note(ui('Referenzen, Toleranz oder Messspanne ungültig. Bitte «Weitere Einstellungen» prüfen.','Invalid reference, tolerance or pressure span. Check Additional settings.'),true);
   const attempts=r.events.filter(e=>e.kind==='measurement'&&(e.data?.stepIndex??e.stepIndex)===S.step).length;
   S.measuring=true;$('arMeasure').disabled=true;
-  note('Messung '+(attempts+1)+' läuft …');
+  if(autoBusy){autoPhase='capture';renderAutomaticReading()}else note('Messung '+(attempts+1)+' läuft …');
   try{
    if(bridge()?.meta?.()?.uid!==r.chipUID)throw Error('Anderer Sensor verbunden: Die Chip-UID stimmt nicht mit dem gestarteten Prüfprotokoll überein.');
    const sample=await bridge().measure(count,{rawCharacterization:rawMode||extended,captureRegisters:rawMode||extended,...(autoLease?{testLogger:true,automaticPressure:true,expectedSession:autoLease.session,reference:autoLease.reference,cancelled:()=>autoCancel}:{})});
@@ -2170,7 +2196,7 @@ const ELMOS_ARCHIVE=(()=>{
     'Kalibrierprotokoll archiviert: '+(complete?'NVM geschrieben':'unvollständig')+'.':
     'Keine Messdaten vorhanden – kein Kalibrierprotokoll gespeichert.')).catch(e=>note(e.message,true));
   });
-  $('arAbort').addEventListener('click',()=>{if(autoBusy){autoCancel=true;syncAutoActive();autoStatus('Abbruch angefordert. Laufende Geräteantwort wird beendet.');return}void finalise('aborted').then(saved=>
+  $('arAbort').addEventListener('click',()=>{if(autoBusy){autoCancel=true;syncAutoActive();autoStatus('Abbruch angefordert. Laufende Geräteantwort wird beendet.','shutdown');return}void finalise('aborted').then(saved=>
    note(saved?'Vorgang abgebrochen und archiviert.':'Leerer Vorgang verworfen – kein Protokoll gespeichert.')
   ).catch(e=>note(e.message,true))});
   $('arSaveCurrent').addEventListener('click',()=>flush().then(()=>note('Zwischenstand gespeichert.')).catch(e=>note(e.message,true)));
