@@ -2259,6 +2259,7 @@ const ELMOS_ARCHIVE=(()=>{
  }
  return {init,open,openVerification:()=>open('verification'),openAutomaticVerification,close,begin,beginAutomaticVerification,beginAutomaticLogging,ensureCalibration,event,trace,appendTelemetry,streamRows,download,exportLoggingPdf,exportVerificationPdf,exportCalibrationPdf,setPhotos,flush,finalise,interrupted,
   chooseFolder,grantFolderAccess,prepareCalibrationFolder,refreshFolderSettings,saveFolderPathLabel,loadFolderPathLabel,findDisplayCalibration,
+  getComparisonReadFolder:()=>S.dir,
   optimizationCatalog:()=>S.records.filter(r=>r.type==='verification').map(r=>C.optimizationInfo(r)),
   optimizationRecord:id=>S.records.find(r=>r.id===id)||null,
   reloadOptimizationCatalog:async()=>{if(S.record||S.measuring)throw Error('Laufende Messung zuerst abschliessen.');if(!S.dir)throw Error('Noch kein Archivordner ausgewählt.');if(!await permitted(false))throw Error('Archivordner zuerst freigeben.');await refresh();return S.records.filter(r=>r.type==='verification').map(r=>C.optimizationInfo(r));},
