@@ -10,6 +10,12 @@ const ELMOS_EXPERT=(()=>{
   if(oneWireOnly)return 'onewire';
   return String(mode);
  }
+ // A previous explicit output choice is valid only for the same programmed image.
+ function rememberedOutput(words,record,uid){
+  if(!Array.isArray(words)||words.length!==64||record?.uid!==uid||!Array.isArray(record.words)||record.words.length!==64||!words.every((w,i)=>w===record.words[i]))return null;
+  const m=String(record.mode),aodo=String((words[16]>>>9)&7);
+  return ['1','2','3','4','5'].includes(m)&&m===aodo?m:m==='i2c'?'i2c':m==='onewire'&&(words[17]&4)?m:null;
+ }
  // Decode read-only AODO RAM values; never infer VDD or an unconfirmed DSP range.
  function decodeOutputReadback(r,vdd,limit){
   const word=v=>Number.isInteger(v)&&v>=0&&v<=65535;
@@ -183,7 +189,7 @@ const ELMOS_EXPERT=(()=>{
    $('expertUidStatus').textContent=st.uid?'Chip-UID: '+st.uid.hex+' · VERSION 0x'+hx(st.uid.version)+' · '+backups.length+' Backup(s) lokal vorhanden':'48-Bit-Chipkennung noch nicht gelesen.';
    refreshFullRestoreBackups();
   }
-  async function identify({standaloneOutput=false}={}){
+  async function identify({standaloneOutput=false,calibrationStart=false}={}){
    if(!st.chip||!st.port)throw Error('Kein echter Chip verbunden');
    const version=await readReg(0x38),ser0=await readReg(0x50),ser1=await readReg(0x52),hex=uidHex(version,ser1,ser0);
    if(!hex)throw Error('Chip-ID nicht plausibel');
@@ -200,7 +206,7 @@ const ELMOS_EXPERT=(()=>{
     let lo=null,hi=null;
     try{lo=await readReg(0xA4);hi=await readReg(0xA6)}catch(error){if(standaloneOutput&&(en&128))throw error;}
     if(st.port!==port||st.sessionIndex!==session||st.uid?.hex!==hex||!st.chip)throw Error('Sensorverbindung während Ausgangslesung geändert');
-    if(lastOutputUid!==hex){
+    if(lastOutputUid!==hex||outputReadback?.port!==port||outputReadback?.session!==session){
      if(lastOutputUid!==null){outputEdited=false;modeChoiceEdited=false;manualScaling=false;}
      lastOutputUid=hex;targetHydrated=false;targetNote='';
      if(!outputEdited){const vdd=Number($('psscVdd').value);if(Number.isFinite(vdd)&&vdd>=2.7&&vdd<=5.5){$('psscS0').value=String(Number((vdd*.1).toFixed(5)));$('psscS1').value=String(Number((vdd*.9).toFixed(5)));}}
@@ -208,13 +214,22 @@ const ELMOS_EXPERT=(()=>{
     const proof=st.nvmBackupProof,stored=st.nvmBackupVerified&&proof?.uid===hex&&proof.port===port&&proof.session===session&&proof.words===st.nvmBackup&&st.nvmBackup?.length===64?st.nvmBackup:null;
     const preserveStandalone=!standaloneOutput&&outputReadback?.standalone&&outputReadback.uid===hex&&outputReadback.port===port&&outputReadback.session===session&&window.ELMOS_ARCHIVE?.current?.type!=='calibration';
     outputReadback={uid:hex,port,session,en,ao,spi,pads1,storedSpi:stored?.[17]??null,storedEn:stored?.[16]??null,gainRaw,offsetRaw,lo,hi,standalone:standaloneOutput||preserveStandalone};
-    const existing=existingOutputMode(en,spi,stored?.[17],st.iface,!!stored&&CAL.oneWireOnlyStatus(stored).ok);
+    const detected=existingOutputMode(en,spi,stored?.[17],st.iface,!!stored&&CAL.oneWireOnlyStatus(stored).ok);
+    let saved=null;try{saved=JSON.parse(lsGet('elmos-output-choice-v1:'+hex)||'null')}catch(_){}
+    let remembered=rememberedOutput(stored,saved,hex);
+    if(!remembered&&stored&&!CAL.uncalibratedPressureBlank(stored)){
+     let previous=null;try{previous=JSON.parse(lsGet('elmos8-last-program')||'null')}catch(_){}
+     if(previous?.id===hex&&previous.calibration===true&&previous.outputTarget&&Array.isArray(previous.words)&&previous.words.length===64&&stored.every((w,i)=>w===previous.words[i])){
+      const t=previous.outputTarget;try{if(CAL.analogOutputStatus(stored,t.s0,t.s1,t.vdd,t.limit).ok)remembered=String((stored[16]>>>9)&7)}catch(_){}
+     }
+    }
+    const existing=detected==='i2c'&&remembered&&remembered!=='i2c'?remembered:detected;
     const select=$('expertOutputMode');
     for(const [value,label] of [['i2c','I²C · bestehender digitaler Ausgang'],['7','SDA · bestehender AODO-Modus (geschützt)']]){
      if(!select.querySelector('[value="'+value+'"]')){const option=document.createElement('option');option.value=value;option.textContent=label;select.appendChild(option);}
-     select.querySelector('[value="'+value+'"]').disabled=value==='7'||existing!=='i2c';
+     select.querySelector('[value="'+value+'"]').disabled=value==='7'||detected!=='i2c';
     }
-    if(standaloneOutput){
+    if(standaloneOutput||calibrationStart){
      outputEdited=false;modeChoiceEdited=false;manualScaling=true;targetHydrated=false;targetNote='';manualOutputReference=null;outputPreviewCheck=null;
      if(st.calImage===st.outputOnlyPlan)st.calImage=null;
      st.outputOnlyPlan=null;st.expertOutputPlan=null;
@@ -227,9 +242,9 @@ const ELMOS_EXPERT=(()=>{
      targetHydrated=true;
      targetNote=existing==='i2c'||existing==='onewire'||!isAnalog(existing)?'':d.endpoint?'S0/S1 aus aktuellen RAM-Registern berechnet; VDD ist Eingabereferenz.':provisional?'S0/S1 näherungsweise mit abgeleiteter DSP-Referenz ±'+candidate+' Digits; vor Änderung bestätigen.':'DSP-Referenz unbekannt: S0/S1 nicht auslesbar. Bitte Referenz bestätigen oder Zielwerte eingeben.';
     }
-    if(!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex)&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
+    if((standaloneOutput||calibrationStart||!(st.calibrationRamWorkspace?.outputApplied&&st.calibrationRamWorkspace.uid===st.uid?.hex&&st.calibrationRamWorkspace.port===st.port&&st.calibrationRamWorkspace.session===st.sessionIndex))&&!outputEdited&&!st.expertOutputPlan&&!st.outputOnlyPlan){
      const d=decodeOutputReadback(outputReadback,Number($('psscVdd').value),currentLimit());
-     $('expertOutputMode').value=standaloneOutput||preserveStandalone?existing:d.mode>=1&&d.mode<=5?String(d.mode):'keep';
+     $('expertOutputMode').value=existing;
      $('expertScaleEnable').checked=d.scaled;
      $('expertScaleGain').value=d.gain===null?'':String(d.gain);
      $('expertScaleOffset').value=d.offset===null?'':String(d.offset);
@@ -1115,8 +1130,8 @@ const ELMOS_EXPERT=(()=>{
      const r=outputReadback;
      if(!r||r.uid!==st.uid?.hex||r.port!==st.port||r.session!==st.sessionIndex||existingOutputMode(r.en,r.spi,r.storedSpi,st.iface)!=='i2c')throw Error('I²C-Konfiguration nicht aktuell bestätigt. Ausgang erneut öffnen.');
      if(st.calImage===st.outputOnlyPlan)st.calImage=null;
-     st.outputOnlyPlan=null;st.expertOutputPlan=null;
-     show('expertOutputMsg','I²C und bestehender AODO bleiben unverändert. Keine NVM-Änderung erforderlich.','success');renderFlowState();return;
+     st.outputOnlyPlan=null;st.expertOutputPlan=verificationComplete()?{mode:'i2c'}:null;
+     show('expertOutputMsg','I²C und bestehender AODO bleiben unverändert. Keine separate Ausgangsänderung erforderlich.','success');renderFlowState();return;
     }
     if(['0','6','7'].includes(values.mode))throw Error('Dieser bestehende AODO-Modus ist schreibgeschützt. Keine Änderung vorgemerkt.');
     if(values.mode==='keep'){
@@ -1192,7 +1207,7 @@ const ELMOS_EXPERT=(()=>{
    if(values.timedOneWire===true)throw Error('One-Wire-Startfenster muss erneut ausdrücklich bestätigt werden.');
    if(syncClippingValidity())throw Error('Clipping-Grenzen erneut prüfen.');
    if(isAnalog(mode)&&renderOutputPreview()?.kind!=='success')throw Error('Gespeicherte Analogskalierung passt nicht zu den Zielspannungen.');
-   const plan=mode==='keep'||mode==='onewire'?{mode}:values;
+   const plan=['keep','onewire','i2c'].includes(mode)?{mode}:values;
    const target=CAL.prepareOutputConfig(st.nvmBackup,plan,limit,{interfaceMode:st.iface});
    if(!Array.isArray(expected)||expected.length!==64||!target.every((v,i)=>v===expected[i]))throw Error('Ausgangsänderung weicht vom gespeicherten Vorschlag ab.');
    markOutputCheck();
@@ -1264,7 +1279,8 @@ const ELMOS_EXPERT=(()=>{
   function applyOutputProfile(cfg,{deferAnalogScaling=false}={}){
    if(!cfg||typeof cfg!=='object')throw Error('Ausgangsprofil fehlt');
    const mode=String(cfg.mode);
-   if(!['keep','1','2','3','4','5','onewire'].includes(mode))throw Error('Nicht erlaubter Ausgangsmodus im Profil');
+   if(!['keep','1','2','3','4','5','onewire','i2c'].includes(mode))throw Error('Nicht erlaubter Ausgangsmodus im Profil');
+   if(mode==='i2c'&&(!outputReadback||outputReadback.uid!==st.uid?.hex||outputReadback.port!==st.port||outputReadback.session!==st.sessionIndex||existingOutputMode(outputReadback.en,outputReadback.spi,outputReadback.storedSpi,st.iface)!=='i2c'))throw Error('I²C-Vorlage benötigt eine bestätigte bestehende I²C-Schnittstelle; kein automatischer Schnittstellenwechsel.');
    $('expertOutputMode').value=mode;
    $('outputClippingMode').value=cfg.clipping?.mode||'keep';
    $('outputClipLow').value=cfg.clipping?.low??'';
@@ -1937,6 +1953,6 @@ const ELMOS_EXPERT=(()=>{
   renderBackups();refreshEEPROMViewer();
   return {onDetect,identify,readNvm,openOverviewRam,refreshParameterButtons,parameterReadLocked,refreshOutputReadback,afterNvmScan,refreshEEPROMViewer,applyOutputProfile,refreshOutputReadOnly,refreshOutputPreview:renderOutputPreview,archiveCurrentNvm,restoreReady,outputReady,recoveryOutputTarget,restoreRecoveryOutputTarget,currentOutputLimit:currentLimit,prepareRestore,exportCurrent,renderBackups,validBackup:valid}
  }
- return {init,existingOutputMode,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection,directAnalogCommunicationPreview}
+ return {init,existingOutputMode,rememberedOutput,decodeOutputReadback,suggestAnalogTargets,factoryResetPreview,fullRestorePreview,communicationRestorePreview,backupProgrammer,backupSourceLabel,retainBackupSelection,directAnalogCommunicationPreview}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=ELMOS_EXPERT;
