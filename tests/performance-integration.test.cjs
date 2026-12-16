@@ -116,7 +116,11 @@ test('v0.41.10 guided diagnosis admits the actual capability set and R5 uses CRC
  const state={port:{transport:'usb'},readerAlive:true,programmerConfirmed:true,bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',bridgeSinglePin:true};
  assert.equal(eligibility(state,false,{versionReply:{raw:'# bridge v0.41.10'}},()=>false,false,()=>false,false,()=>false,()=>false),'');
  assert.match(app,/recordMode:debugTrace\.bridgeInfo\?\.capabilities\?\.includes\('R5_RECORDS_CRC_V1'\)===true/);
- assert.match(recovery,/\['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'\]\.includes\(adapterVersion\)/);
+ assert.match(app,/context:\{smartRecovery:lease\.smart,recordMode:lease\.recordMode,paced:lease\.paced/);
+ assert.match(recovery,/recordMode=p\.context\?\.recordMode===true/);
+ assert.match(recovery,/recordVerifier=createR5RecordVerifier\(smartRecovery\?79:71\)/);
+ assert.match(recovery,/if\(!embedded\|\|!hostBridge\?\.eligibility\)return \{allowed:false/);
+ assert.match(recovery,/if\(recordMode\|\|phase!=='search'/);
 });
 
 test('electrical diagnosis distinguishes missing TX high, receiver silence and decoder mismatch',()=>{
