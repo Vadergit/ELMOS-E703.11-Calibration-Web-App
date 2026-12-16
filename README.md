@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.539 (16.12.2026)** – Geänderter Original-NVM-Stand blockiert nur die Wiederaufnahme des alten Abgleichs, nicht den ausdrücklich gewählten Neustart. Der Recovery-Dialog bietet «Neuen Abgleich starten» an und archiviert den lokalen Entwurf unverändert vor der Vorbereitung. Nach dem Verbinden bleibt die Aufgabenauswahl sichtbar. Die Sensorwertanzeige nutzt beim SDA-Test und bei der Rückumstellung den passenden, bestätigten Testbeleg als Prozent-Zielvorgabe (kein Druckabgleich); I²C-Prozentanzeige auch bei PLC-Zugriff. NVM-/UID-/CRC-Prüfung und One-Wire-Startschutz bleiben unverändert.
+
 **UI v0.7.538 (16.12.2026)** – Kontrollierte SDA-Rückumstellung über «Nur Ausgang ändern» mit UID-/CRC-gebundenem ursprünglichem SDA-Testbeleg. Originale Start-/Pin-Wörter exakt wiederherstellen, gewählten Analog-/PWM-/FM-Ausgang separat berechnen, Kalibrierkoeffizienten erhalten. Pflichtbackup, Journal, 64/64 Rücklesung und getrennte Neustartprüfung; kein genereller Startschutz-Bypass.
 
 **UI v0.7.537 (16.12.2026)** – Beim Wechsel weg von I²C/SDA verschwindet dessen Hinweisbox auch bei vorhandenem SDA-Testbeleg; der normale Vormerk-Button kehrt zurück. Fehlende Analog-Sollwerte 10/90 % VDD, DSP-Ziel aus Profil bzw. Vorschlag/Standardwert ±30’000 Digits (vor Vormerkung bestätigen). Keine Hardware- oder NVM-Änderung durch die Auswahl.
