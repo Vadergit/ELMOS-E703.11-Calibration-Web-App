@@ -130,7 +130,7 @@ test('Web app saves complete bundle automatically after verified NVM and provide
  assert.match(archive,/if\(S\.record\.type==='calibration'\)await saveCalibrationComplete\(S\.record\)/);
  assert.match(archive,/Kompletten Abgleich als JSON herunterladen/);
  assert.match(app,/operation:restoring\?'restore':outputOnly\?'output':alarmOnly\?'alarm':'calibration'/);
- assert.match(app,/calibrationReport:!outputOnly&&!alarmOnly\?report\(\):null/);
+ assert.match(app,/calibrationReport:tempOnly\?\{temperatureOnly:true,points:tempProof\.points,settings:tempProof\.settings,verification:tempProof\.readings\}:!outputOnly&&!alarmOnly\?report\(\):null/);
  assert.match(ui,/NVM \/ Komplettabgleich laden/);
  assert.match(ui,/E70311-CALIBRATION-COMPLETE-v1/);
  assert.match(html,/calibration-complete\.js\?v=/);
