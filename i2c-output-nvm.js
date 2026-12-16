@@ -30,11 +30,16 @@
   if(!plan||plan.aodoSdaTrial!==true||plan.uid!==uid||!same(plan.before,expected.before)||!same(plan.after,expected.after)||JSON.stringify(plan.changes)!==JSON.stringify(expected.changes))throw Error('SDA-NVM-Änderungsplan ist nicht exakt der freigegebene Zielplan.');
   return expected;
  }
+ function validateDirect(cal,before,uid,plan){
+  const expected=target(cal,before);
+  if(!uid||!plan||plan.aodoSdaTrial!==true||plan.qualification!=='coldstart-direct'||plan.uid!==uid||!same(plan.before,expected.before)||!same(plan.after,expected.after)||JSON.stringify(plan.changes)!==JSON.stringify(expected.changes))throw Error('SDA-NVM-Änderungsplan ist nicht exakt der freigegebene Zielplan.');
+  return expected;
+ }
  function verifyPersisted(cal,record,uid,words){
   const expected=target(cal,record?.original);
   if(record?.uid!==uid||!same(record.target,expected.after)||!same(words,expected.after))throw Error('SDA-NVM-Abbild stimmt nicht mit geprüftem Ziel überein.');
   return expected;
  }
- const api={target,qualify,validate,verifyPersisted,same};
+ const api={target,qualify,validate,validateDirect,verifyPersisted,same};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ELMOS_I2C_OUTPUT_NVM=api;
 })(globalThis);
