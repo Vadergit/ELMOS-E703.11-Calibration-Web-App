@@ -223,3 +223,23 @@ test('SDA return rejects a different UID, changed persistent image, forged route
  const changed=before.slice();changed[30]=123;changed[63]=CAL.crc16(changed);
  for(const [b,r,u,c] of [[before,null,uid,config],[before,record,'002000000000',config],[changed,record,uid,config],[before,{...record,crcVerified:false},uid,config],[before,record,uid,{...config,settings:{...config.settings,timedOneWire:true}}],[before,record,uid,{...config,settings:{...config.settings,gain:.5}}]])assert.throws(()=>SDA.returnTarget(CAL,b,r,u,c));
 });
+
+test('percent display uses recorded analog DSP target over SDA and after return, never mismatched UID, NVM or RAM',()=>{
+ const Recon=require('../nvm-reconstruction.js');
+ const {uid,words}=fixture(),before=SDA.target(CAL,words).after,record={uid,state:'written',crcVerified:true,original:words,target:before};
+ // Use a non-zero analog gain and known, matching original configuration.
+ const analog=words.slice(),fit=CAL.analogScaling(.5,4.5,5,30000);
+ analog[57]=0;analog[58]=Math.round(fit.gain*4096);analog[16]|=64;analog[63]=CAL.crc16(analog);
+ const current=SDA.target(CAL,analog).after,forward={...record,original:analog,target:current};
+ const config={limit:30000,settings:{mode:'1',scaleEnabled:true,gain:fit.gain,offset:fit.offset,clipping:{mode:'keep'}},analogTarget:{s0:.5,s1:4.5,vdd:5}};
+ const ram=Object.fromEntries(current.slice(31,55).map((v,i)=>[0x6c+2*i,v]));ram[4]=current[16];
+ assert.deepEqual(SDA.displayTarget(CAL,Recon,forward,uid,current,ram),{limit:30000,kind:'output-target'});
+ assert.deepEqual(SDA.displayTarget(CAL,Recon,forward,uid,current,{4:ram[4],108:ram[108]}),{limit:30000,kind:'output-target'}); // lightweight connect, no claim of a confirmed pressure calibration
+ const target=SDA.returnTarget(CAL,current,forward,uid,config).after;
+ const returned={uid,state:'written',crcVerified:true,operation:'aodo-sda-return',original:current,target,forwardTrial:forward,returnConfig:config};
+ assert.deepEqual(SDA.displayTarget(CAL,Recon,returned,uid,target,ram),{limit:30000,kind:'output-target'}); // RAM can still have SDA pin routing
+ assert.equal(SDA.displayTarget(CAL,Recon,returned,'002000000000',target,ram),null);
+ assert.equal(SDA.displayTarget(CAL,Recon,returned,uid,current,ram),null);
+ assert.equal(SDA.displayTarget(CAL,Recon,returned,uid,target,{...ram,108:ram[108]^1}),null);
+ assert.equal(SDA.displayTarget(CAL,Recon,returned,uid,target,{...ram,4:ram[4]^0x4000}),null);
+});

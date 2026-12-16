@@ -1074,8 +1074,18 @@ if(typeof document!=='undefined') (function UI(){
  function effectiveMeasurementReference(){
   let range=getActiveDSPRange();const verified=activeStandardReference();
   let standard=verified||(!range?ramAodoDisplayReference():null);
-  if(st.iface==='i2c'&&st.port&&st.chip&&st.uid?.hex&&!st.closing&&!st.sensorLost&&!st.calStaged&&!st.calTask&&!st.calpoints?.length){
-   const words=hasCurrentNvmBackup()?st.nvmBackup:null;
+  const idleDisplay=st.port&&st.chip&&st.uid?.hex&&!st.closing&&!st.sensorLost&&!st.calStaged&&!st.calTask&&!st.writing&&!st.nvmWorking&&!st.calpoints?.length;
+  const snapshot=st.programmedSnapshot;
+  const justVerified=st.nvmDone&&snapshot?.session===st.sessionIndex&&snapshot.data?.uid===st.uid?.hex&&snapshot.data?.nvm?.crc8Validated&&snapshot.data?.nvm?.crc16Validated&&window.ELMOS_I2C_OUTPUT_NVM?.same(snapshot.data.nvm.words,st.nvmBackup);
+  const words=hasCurrentNvmBackup()||justVerified?st.nvmBackup:null;
+  if(idleDisplay&&!range&&words&&autoStandardEnabled()){
+   const api=window.ELMOS_I2C_OUTPUT_NVM,record=aodoSdaReturnReceipt()||aodoSdaTrialRecord();
+   const target=api?.displayTarget(CAL,ELMOS_NVM_RECON,record,st.uid.hex,words,st.regs);
+   if(target){range={min:0,max:100,unit:'%',limit:target.limit,kind:target.kind};standard=null;}
+  }
+  // The active programming transport may be PLC even when the configured sensor output is I2C.
+  const configuredI2c=words?(words[17]&3)===2:Number.isInteger(st.regs[6])&&(st.regs[6]&3)===2;
+  if(idleDisplay&&range?.kind!=='output-target'&&(st.iface==='i2c'||configuredI2c)){
    const d=ELMOS_NVM_RECON.resolveDigitalRange(words,st.uid.hex,lsGet,range?.limit??standard?.limit);
    if(d.kind!=='i2c-profile'){
     range={min:0,max:100,unit:'%',limit:Math.max(Math.abs(d.min),Math.abs(d.max)),dspMin:d.min,dspMax:d.max,kind:d.kind};standard=null;
@@ -1093,7 +1103,7 @@ if(typeof document!=='undefined') (function UI(){
    uid:st.uid?.hex??null,session:st.sessionIndex,
    crc:source==='ram'?null:diagnostic?.crc??(hasCurrentNvmBackup()?st.nvmBackup[63]:null),
    profileSource:diagnostic?.profileSource??null,profileLimit:diagnostic?.profileLimit??null,
-   assumedStandard:source==='standard'||source==='ram-aodo'||source==='i2c-default'||source==='i2c-manual'};
+   assumedStandard:source==='standard'||source==='ram-aodo'||source==='i2c-default'||source==='i2c-manual'||source==='output-target'};
  }
  function measurementValue(raw,ref){
   const percent=digitalPercent(raw,ref.range,ref.standard);
@@ -1117,7 +1127,7 @@ if(typeof document!=='undefined') (function UI(){
   button.disabled=!eligible||!!getActiveDSPRange()||!!activeStandardReference();
   reset.disabled=busy||!st.uid?.hex||!storedStandardReference(st.uid.hex);
   const displayRef=effectiveMeasurementReference();
-  note.textContent=['i2c-default','i2c-manual'].includes(displayRef.source)?'I²C-Prozentanzeige: '+fmt(displayRef.range.dspMin)+' bis '+fmt(displayRef.range.dspMax)+' Digits · Anzeigevorgabe, kein bestätigter Abgleich.':getActiveDSPRange()?'Bestätigtes Abgleichprofil aktiv.':
+  note.textContent=displayRef.source==='output-target'?'0–100 % aus dem bestätigten Ausgangsziel ±'+fmt(displayRef.limit)+' Digits; Anzeigevorgabe, kein bestätigter Druckabgleich.':['i2c-default','i2c-manual'].includes(displayRef.source)?'I²C-Prozentanzeige: '+fmt(displayRef.range.dspMin)+' bis '+fmt(displayRef.range.dspMax)+' Digits · Anzeigevorgabe, kein bestätigter Abgleich.':getActiveDSPRange()?'Bestätigtes Abgleichprofil aktiv.':
    !activeStandardReference()&&ramAodoDisplayReference()?'≈% aus bereits gelesenen AODO-RAM-Registern (10–90 % VDD angenommen). Kein NVM-Abgleich bestätigt; nur Anzeige.':
    activeStandardReference()?(standardDisplayRange.automatic?'10–90 % VDD angenommen':'10–90 % VDD bestätigt')+
     ' · DSP-Endwert rechnerisch ±'+activeStandardReference().inferredLimit.toFixed(1)+' · auf ±'+activeStandardReference().limit+' Digits gerundet.':
@@ -1262,7 +1272,7 @@ if(typeof document!=='undefined') (function UI(){
     ' · Keine geeignete Temperaturkennlinie oder kein aktueller Messwert.');
   $('liveDspS').textContent=activeDSP?fmt(st.dsp.raw):'—';
   $('livePressure').textContent=percent?dspNumber(percent.value):activeDSP?fmt(st.dsp.raw):'—';
-  $('livePressureUnit').textContent=percent?.source==='i2c-default'?'% · I²C-Standard':percent?.source==='i2c-manual'?'% · I²C-Vorgabe':percent?.source==='ram-aodo'?'% · AODO-Näherung':
+  $('livePressureUnit').textContent=percent?.source==='output-target'?'% · Zielvorgabe':percent?.source==='i2c-default'?'% · I²C-Standard':percent?.source==='i2c-manual'?'% · I²C-Vorgabe':percent?.source==='ram-aodo'?'% · AODO-Näherung':
    percent?'% · Effektivwert':
    (checkingDSPScale?'Digits · Profilprüfung':'Digits · kein Abgleichprofil');
   const pressureCard=$('livePressureCard'),tooltip=$('livePressureTooltip');
@@ -1283,6 +1293,7 @@ if(typeof document!=='undefined') (function UI(){
     ...(percent?.source==='ram-aodo'?['Näherung ausschliesslich aus bereits gelesenen RAM-AODO-Registern; 10–90 % VDD als Ziel angenommen. NVM/Abgleich nicht geprüft.']:[]),
     ...(aodo?['AODO setzt 10–90 % VDD und ein 100-Digit-Raster voraus.']:[]),
     ...(percent?.source==='standard'?['Verwendet: rekonstruierter DSP-Endwert (Annahme, nicht unabhängig verifiziert).']:[]),
+    ...(percent?.source==='output-target'?['Ausgangsziel bzw. ursprüngliche Analog-Skalierung aus UID-/NVM-bestätigtem Testbeleg; bekannte DSP-RAM-Wörter stimmen überein. Keine neue Druckkalibrierung.']:[]),
     ...(['i2c-default','i2c-manual'].includes(percent?.source)?['I²C-Anzeige-/Rechenvorgabe. Kein Nachweis des ursprünglichen Druckabgleichs.']:[])
    ];
    // A persistent DOM tooltip avoids native title popups restarting at each live sample.
@@ -6539,6 +6550,8 @@ if(typeof document!=='undefined') (function UI(){
   if(verified&&released&&!error){
    try{
     if(returning)saveAodoSdaReturn(receipt);else saveAodoSdaTrial(receipt);
+    // A routing/output change does not change the calibration coefficients.
+    try{carryCalibrationDisplayProfile(expected.before,after,uid);if(returning)carryCalibrationDisplayProfile(record.forwardTrial.original,after,uid);}catch(e){logging('DSP-Anzeigeprofil: '+e.message);}
     const saved={id:uid,words:after.slice(),ts:receipt.verifiedAt,restore:false,calibration:false,aodoSdaTrial:!returning,aodoSdaReturn:returning,...(returning&&plan.returnConfig.analogTarget?{outputTarget:{...plan.returnConfig.analogTarget,limit:plan.returnConfig.limit}}:{})};
     lsSet('elmos8-last-program',JSON.stringify(saved));
     if(lsGet('elmos8-last-program')!==JSON.stringify(saved))throw Error('NVM-Abschlussbeleg nicht gespeichert.');
@@ -9012,8 +9025,13 @@ if(typeof document!=='undefined') (function UI(){
     const emptySeriesRetry=seriesRetryArchiveId&&archive.current.id===seriesRetryArchiveId&&!st.calpoints.length&&!st.calStaged&&!st.nvmDone;
     if(!st.nvmDone&&!emptySeriesRetry&&!window.confirm('Bisherigen Abgleich abschliessen und einen neuen beginnen? Nicht gespeicherte RAM-Änderungen werden beim Neustart verworfen.'))throw Error('Neuer Abgleich abgebrochen.');
    }
-   const draft=storedCalibrationCheckpoint(priorUid);
-   if(draft&&!window.confirm('Für diesen Sensor existieren gesicherte Messpunkte. Neuen Abgleich beginnen und bisherigen Messpunktentwurf nach erfolgreichem Neustart verwerfen?'))throw Error('Messpunktentwurf bleibt erhalten.');
+   const draftRaw=localStorage.getItem(checkpointKey(priorUid)),draft=storedCalibrationCheckpoint(priorUid);
+   if(draftRaw){
+    if(!window.confirm('Für diesen Sensor existiert ein gespeicherter Abgleich. Neuen Abgleich beginnen und bisherigen Messpunktentwurf unverändert archivieren?'))throw Error('Messpunktentwurf bleibt erhalten.');
+    const R=window.ELMOS_CALIBRATION_RECOVERY;if(!R?.archiveLocalDraft)throw Error('Recovery-Modul nicht aktuell. Bitte Seite neu laden.');
+    const saved=R.archiveLocalDraft(localStorage,priorUid,draftRaw);
+    logging('Bisheriger Messpunktentwurf vor neuem Abgleich gesichert: '+saved);
+   }
    if(st.adapterKind==='ssp3'&&st.iface==='plc'&&!$('plcPowerConfirm').checked){
     if(window.confirm('Wird der Sensor ausschliesslich über die schaltbare SSP3-VSUPPLY versorgt? Dann kann der Sensor automatisch neu gestartet werden.'))$('plcPowerConfirm').checked=true;
    }
@@ -9049,6 +9067,7 @@ if(typeof document!=='undefined') (function UI(){
    // Keep the existing startup and calibration preflight guards authoritative.
    Object.assign(st.regs,profile);st.boot=reusedRam?Object.fromEntries(LOCKED.map(a=>[a,reusedRam[a]])):await bootSnapshot();st.afe0=profile[0x1A];
    st.ptcHardware=null;st.temperatureBaseline=null;st.calibrationPreflight=null;st.trend=[];st.history=[];
+   if((localStorage.getItem(checkpointKey(priorUid))||null)!==(draftRaw||null))throw Error('Messpunktentwurf während der Vorbereitung geändert. Sicherungen bleiben erhalten.');
    retireCalibrationRecovery(priorUid,'new-calibration',true);
    localStorage.removeItem(checkpointKey(priorUid));
    resetDspRiskForNewCalibration();

@@ -1093,16 +1093,14 @@ const ELMOS_GUIDED=(()=>{
   // Hardware actions stay guarded by the existing chip/USB state machine.
   connectionOpen=false;
   render();
-  if(stage===0&&state().chip&&window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()){
-   void openTask('calibration');
-  }
+  // Reconnect/close is navigation only. The operator selects the recovery tile explicitly.
  }
  function renderConnectionStatus(){
   if(!connectionOpen)return;
   updateConnectionChoices();
   $('gwConnectionPowerCycle').disabled=true;
   const s=state(),working=connectionBusy||s.connectionBusy;
-  $('gwConnectionToggle').textContent=stage===0&&s.chip&&window.ELMOS_GUIDED_API?.hasRecoveryCheckpoint?.()?'Abgleich wieder aufnehmen':'← Zurück zum Assistenten';
+  $('gwConnectionToggle').textContent='← Zurück zum Assistenten';
   const preparing=connectionBusy||s.connectionPreparing;
   const connected=!!s.chip,usb=!!s.usbConnected;
   const programmerReady=usb&&s.usbReady&&s.programmerConfirmed&&s.programmerInfo?.status==='confirmed';
@@ -1521,15 +1519,19 @@ const ELMOS_GUIDED=(()=>{
   if(s.demo||s.points.length)return false;
   if(s.activeArchive&&api.hasRecoveryCheckpoint?.())throw Error('Unterbrochenes Prüfprotokoll wird noch gespeichert. Wiederaufnahme erneut wählen; Messpunkte bleiben erhalten.');
   if(s.activeArchive)return false;
-  const {found,invalid,unverified}=await api.findRecoverySnapshots(text=>{preparationPhase(text);msg(text,'warn')});
-  if(!found.length){if(invalid.length)throw Error('Eine Recovery-Datei dieser UID ist beschädigt. Sie wurde nicht gelöscht.');if(api.hasRecoveryCheckpoint?.())throw Error('Gesicherte Messpunkte vorhanden, aber das Original-NVM konnte nicht passend bestätigt werden. Entwurf bleibt erhalten.');return false;}
-  const latest=found[0],snapshot=latest.body.snapshot,draft=snapshot.draft,p=snapshot.guided?.plan;
+  const {found,invalid,unverified,stale=[]}=await api.findRecoverySnapshots(text=>{preparationPhase(text);msg(text,'warn')});
+  // A CRC-confirmed but changed NVM is a reason to block *resume*, not a new calibration.
+  const changedOriginal=!found.length&&!unverified&&stale.length>0;
+  if(!found.length){if(invalid.length)throw Error('Eine Recovery-Datei dieser UID ist beschädigt. Sie wurde nicht gelöscht.');if(!changedOriginal){if(api.hasRecoveryCheckpoint?.())throw Error('Gesicherte Messpunkte vorhanden, aber das Original-NVM konnte nicht passend bestätigt werden. Entwurf bleibt erhalten.');return false;}}
+  const latest=changedOriginal?stale[0]:found[0],snapshot=latest.body.snapshot,draft=snapshot.draft,p=snapshot.guided?.plan;
   const dialog=$('guidedRecoveryOffer');
-  if(!dialog)return false;
+  if(!dialog){if(changedOriginal)throw Error('Recovery-Dialog fehlt. Bitte Seite neu laden. Entwurf bleibt erhalten.');return false;}
+  $('guidedRecoveryTitle').textContent=changedOriginal?'Alter Abgleich passt nicht zum aktuellen NVM':'Gespeicherter Abgleich gefunden';
+  $('guidedRecoveryIntro').textContent=changedOriginal?'Der Sensor wurde seit der Sicherung umprogrammiert. Ein neuer Abgleich ist möglich; der alte Entwurf wird nicht übernommen.':'Für diesen Sensor gibt es einen gespeicherten Abgleich. Möchtest du den Abgleich fortsetzen?';
   $('guidedRecoveryUid').textContent=latest.body.hardwareUid;
   $('guidedRecoveryDate').textContent=new Date(latest.body.savedAt).toLocaleString('de-CH');
   $('guidedRecoveryProgress').textContent=(draft?.points?.length||0)+' / '+(p?.total??'–')+' · '+(steps[Number(snapshot.guided?.stage)]?.[0]||'Messpunkte')+(draft?.dspEvidence?.records?.length?' · DSP '+draft.dspEvidence.records.length+'/'+draft.dspEvidence.settings.count:'');
-  $('guidedRecoveryResume').disabled=!!unverified||!p||!Array.isArray(draft?.points);
+  $('guidedRecoveryResume').disabled=changedOriginal||!!unverified||!p||!Array.isArray(draft?.points);
   const status=$('guidedRecoveryStatus'),resume=$('guidedRecoveryResume'),fresh=$('guidedRecoveryNew'),cancel=$('guidedRecoveryCancel');
   const available=!resume.disabled;
   status.hidden=true;status.textContent='';status.className='gw-alert';
@@ -1557,8 +1559,9 @@ const ELMOS_GUIDED=(()=>{
    resume.addEventListener('click',attempt);fresh.addEventListener('click',startNew);cancel.addEventListener('click',dismiss);
    dialog.addEventListener('cancel',esc);dialog.addEventListener('close',closed);
    dialog.returnValue='cancel';dialog.showModal();
-   if(!available)report(unverified?'Aktuelles NVM nicht verifiziert. Wiederaufnahme gesperrt; neuer Abgleich möglich. Sicherung bleibt erhalten.':'Diese Sicherung enthält keinen vollständigen Messplan. Die Datei bleibt erhalten.','warn');
+   if(!available)report(changedOriginal?'Das aktuelle NVM wurde vollständig mit UID und CRC geprüft, stimmt aber nicht mit der alten Sicherung überein. Nur «Neuen Abgleich starten» ist möglich. Der alte Entwurf bleibt archiviert.':unverified?'Aktuelles NVM nicht verifiziert. Wiederaufnahme gesperrt; neuer Abgleich möglich. Sicherung bleibt erhalten.':'Diese Sicherung enthält keinen vollständigen Messplan. Die Datei bleibt erhalten.','warn');
   });
+  if(decision==='new'&&(!state().chip||state().uid!==s.uid||state().connectionSession!==s.connectionSession))throw Error('Sensorverbindung während der Auswahl geändert. Entwurf bleibt erhalten.');
   return decision!=='new';
   async function resumeSavedRecovery(){
   if(!p||!draft?.reference)throw Error('Sicherung enthält keinen wiederherstellbaren Messplan.');
