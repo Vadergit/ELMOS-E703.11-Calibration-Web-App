@@ -237,9 +237,10 @@ const ELMOS_EXPERT=(()=>{
     const detected=existingOutputMode(en,spi,stored?.[17],st.iface,!!stored&&CAL.oneWireOnlyStatus(stored).ok);
     const existing=preferredExistingOutput(detected,stored,hex);
     const select=$('expertOutputMode');
-    for(const [value,label] of [['i2c','I²C · digitaler Ausgang'],['7','SDA · bestehender AODO-Modus (geschützt)']]){
+    for(const [value,label] of [['i2c','I²C · digitaler Ausgang'],['7','SDA · bestehender AODO-Modus (nur Istwert)']]){
      if(!select.querySelector('[value="'+value+'"]')){const option=document.createElement('option');option.value=value;option.textContent=label;select.appendChild(option);}
-     select.querySelector('[value="'+value+'"]').disabled=value==='7';
+     const option=select.querySelector('[value="'+value+'"]');option.disabled=value==='7';
+     if(value==='7')option.hidden=existing!=='7';
     }
     if(standaloneOutput||(calibrationStart&&!modeChoiceEdited)){
      outputEdited=false;modeChoiceEdited=false;manualScaling=true;targetHydrated=false;targetNote='';manualOutputReference=null;outputPreviewCheck=null;
@@ -1352,6 +1353,17 @@ const ELMOS_EXPERT=(()=>{
   }
   // Explicit temporary interface test. Selecting I²C never stages an NVM image.
    let aodoSdaPreviewSession=null,aodoSdaTestBusy=false;
+   // The visible SDA choice is an explicit alias for the existing guarded I2C
+   // RAM test. Keep the canonical output mode "i2c" for all downstream guards.
+   function normalizeI2cOutputChoice(value){
+    return value==='i2c-aodo-test'?{mode:'i2c',routeAodo:true}:value==='i2c-standard-test'||value==='i2c'?{mode:'i2c',routeAodo:false}:{mode:value,routeAodo:null};
+   }
+   function syncI2cOutputChoiceLabels(select,routeAodo){
+    const standard=select.querySelector('[value="i2c"]'),pin11=select.querySelector('[value="i2c-standard-test"]'),aodo=select.querySelector('[value="i2c-aodo-test"]');
+    if(standard)standard.textContent=routeAodo?'SDA (AODO / Pin 14) · I²C-RAM-Test':'I²C · digitaler Ausgang';
+    if(pin11)pin11.hidden=!routeAodo;
+    if(aodo)aodo.hidden=routeAodo;
+   }
    function renderAodoSdaPreview(){
     const host=$('aodoSdaTestHost');
     if(!host)return;
@@ -1382,6 +1394,7 @@ const ELMOS_EXPERT=(()=>{
     const current=!!(r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex);
     const same=!!(current&&aodoSdaPreviewSession&&aodoSdaPreviewSession.uid===r.uid&&aodoSdaPreviewSession.port===r.port&&aodoSdaPreviewSession.session===r.session);
     if(!same||box.hidden)check.checked=false;
+    syncI2cOutputChoiceLabels($('expertOutputMode'),!box.hidden&&check.checked);
     aodoSdaPreviewSession=current?{uid:r.uid,port:r.port,session:r.session}:null;
     const proof=st.nvmBackupProof,words=st.nvmBackup;
     const verified=!!(current&&st.nvmBackupVerified&&proof?.uid===r.uid&&proof.port===r.port&&proof.session===r.session&&proof.words===words&&valid({uid:r.uid,words}));
@@ -1445,10 +1458,15 @@ const ELMOS_EXPERT=(()=>{
   // reserved for explicit calculation, staging or manual reference editing.
   $('outputTimedOneWire')?.addEventListener('change',invalidateOutputPlan);
   $('expertOutputMode').addEventListener('change',()=>{
+   const select=$('expertOutputMode'),choice=normalizeI2cOutputChoice(select.value);
+   // Canonical mode must be set before invalidating/staging/rendering anything.
+   select.value=choice.mode;
    modeChoiceEdited=true;
    manualScaling=false;
    outputEdited=true;
    invalidateOutputPlan();renderOutputMode();
+   const check=$('aodoSdaPreviewCheck');
+   if(check&&choice.routeAodo!==null){check.checked=choice.routeAodo;renderAodoSdaPreview();}
   });
   $('psscDefaultScaling').addEventListener('click',()=>{
    const vdd=Number($('psscVdd').value);
