@@ -1226,6 +1226,15 @@ const ELMOS_EXPERT=(()=>{
     const normalCalibration=verificationComplete();
     if(!normalCalibration&&(!st.nvmBackupVerified||!st.nvmBackup||!st.uid))throw Error('Für Ausgangsänderungen an bereits kalibrierten Sensoren zuerst die aktuelle 64-Wort-NVM-Sicherung mit bestätigter UID lesen');
     const before=st.nvmBackupVerified&&st.nvmBackup?st.nvmBackup:Array(64).fill(0);
+    if(((before[16]>>>9)&7)===7&&['1','2','3','4','5'].includes(values.mode)){
+     if(normalCalibration||!aodoSdaNvmPlan)throw Error('SDA-Rückumstellung separat über «Nur Ausgang ändern» durchführen.');
+     const analogTarget=isAnalog(values.mode)?{s0:Number($('psscS0').value),s1:Number($('psscS1').value),vdd:Number($('psscVdd').value)}:null;
+     const plan=aodoSdaNvmPlan({returnConfig:{settings:values,limit,analogTarget}});
+     st.outputOnlyPlan=plan;st.restorePlan=null;st.calImage=plan;st.expertOutputPlan={...values,aodoSdaTrial:true};st.nvmDone=false;st.postBootProof=null;st.programmedSnapshot=null;
+     $('nvmDiff').textContent=plan.changes.map(c=>'NVM 0x'+hx(c.address)+' ['+c.index+'] 0x'+hx(c.from)+' → 0x'+hx(c.to)).join('\n');
+     show('expertOutputMsg','SDA-Rückumstellung geprüft und vorgemerkt ('+plan.changes.length+' Wörter). Ursprüngliche Start-/Pin-Konfiguration und gewählte Ausgangswerte; keine Änderung der Druck-/Temperaturkalibrierung. Weiter zum NVM-Schritt. Noch nichts geschrieben.','success');
+     renderFlowState();return;
+    }
     const after=CAL.prepareOutputConfig(before,values,limit,{interfaceMode:st.iface});
     if(!normalCalibration){
      after[63]=CAL.crc16(after);
