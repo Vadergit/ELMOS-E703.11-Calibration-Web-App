@@ -23,7 +23,15 @@ test('NVM calculator is an in-app, independent panel, without a sensor gate',()=
 test('Guided task opens same panel without chip requirement',()=>{
  const guided=read('guided.js');
  assert.match(guided,/data-gw-task="nvm"/);
- assert.match(guided,/task==='nvm'.*navigate\?\.\(10\)/);
+ assert.match(guided,/if\(stage===0&&task==='nvm'\)\{openNvmCalculator\(\);return\}/);
+ const open=guided.slice(guided.indexOf('function openNvmCalculator(){'),guided.indexOf('function closeNvmCalculator('));
+ assert.match(open,/node=\$\('nvmReconstruction'\),host=\$\('guidedNvmHost'\)/);
+ assert.match(open,/node\.parentNode\.replaceChild\(marker,node\)/);
+ assert.match(open,/host\.appendChild\(node\)/);
+ assert.match(open,/workspace\.hidden=false/);
+ assert.doesNotMatch(open,/if\s*\([^)]*\.chip\b/);
+ const close=guided.slice(guided.indexOf('function closeNvmCalculator('),guided.indexOf('function wantsCombinedNvm('));
+ assert.match(close,/calculatorOrigin\.parentNode\.replaceChild\(node,calculatorOrigin\)/);
  const nextStart=guided.indexOf('async function next(');
  assert.ok(nextStart>0);
  assert.ok(guided.indexOf("task==='nvm'",nextStart)<guided.indexOf("if(!s.chip)",nextStart));
@@ -38,7 +46,8 @@ test('Calculator supports local JSON and remains read-only',()=>{
  const calculator=read('nvm-reconstruction.js');
  assert.match(calculator,/file\.addEventListener\('change'/);
  assert.match(calculator,/JSON\.parse\(await f\.text\(\)\)/);
- assert.match(calculator,/chooseSource\(state\.live,state\.offline,state\.preferred\)/);
+ assert.match(calculator,/chooseSource\(state\.connected\?state\.live:null,state\.offline,state\.preferred\)/);
+ assert.match(calculator,/const selected=calculatorSource\(state\),words=selected\.words/);
  assert.doesNotMatch(calculator,/\b(?:nvmWriteWord|writeReg|ramWrite|serial\.requestPort|exchange)\s*\(/);
 });
 
@@ -66,17 +75,19 @@ test('NVM calculator reads fresh 64-word sensor image with existing UID/CRC veri
  assert.doesNotMatch(html,/id="nvmCalculatorOpen"/);
  assert.match(html,/Sensorbrücken-Rechner<\/span><\/button>/);
  assert.match(calc,/id='nvmReconReadSensor'/);
- assert.match(calc,/state\.preference|state\.preferred='eeprom'/);
+ const preferLive=calc.slice(calc.indexOf('function preferLive(root)'),calc.indexOf('return {calculate,calculateRam'));
+ assert.match(preferLive,/if\(!root\?\._nvmState\?\.live\)return false/);
+ assert.match(preferLive,/root\._nvmState\.preferred='eeprom'/);
  assert.match(calc,/AKTUELLER SENSOR · NVM/);
  assert.match(calc,/LOKALE DATEI · NICHT LIVE/);
  assert.match(calc,/CRC8 \/ CRC16 geprüft/);
  assert.match(app,/await expert\.readNvm\(\)/);
  assert.match(app,/ELMOS_NVM_RECON\.preferLive\(root\)/);
- assert.match(app,/st\.nvmBackupProof=\{session,uid,words,readAt:new Date\(\)\.toISOString\(\)\}/);
+ assert.match(app,/st\.nvmBackupProof=\{port,session,uid,words,readAt:new Date\(\)\.toISOString\(\)\}/);
  assert.match(expert,/nvmScan\(\{expertRead:true\}\)/);
- assert.match(expert,/return \{onDetect,identify,readNvm,afterNvmScan/);
+ assert.match(expert,/return \{onDetect,identify,readNvm,[^}]*\bafterNvmScan\b/);
  assert.match(expert,/proof\.session===st\.sessionIndex&&proof\.uid===st\.uid\.hex&&proof\.words===st\.nvmBackup/);
- assert.match(calc,/setup\.append\(heading,detail,actions,feedback,grid,origin,profileDetails,advanced\)/);
+ assert.match(calc,/setup\.append\(heading,detail,actions,feedback,grid,digitalBox,origin,profileDetails,advanced\)/);
 });
 test('File and live sensor can both be present, explicitly selecting sensor overrides file',()=>{
  const calc=require('../nvm-reconstruction.js'),live=Array(64).fill(0),file=Array(64).fill(1);
@@ -115,4 +126,19 @@ test('Sensorbrücken-Rechner is named consistently in navigation, tool and page 
  assert.doesNotMatch(html,/NVM-Rückrechner|NVM-Rechner<\/span>/);
  assert.doesNotMatch(guided,/NVM-Rückrechner/);
  assert.match(legacy,/index\.html#nvm-rechner/,'Existing bookmarks continue to work');
+});
+
+test('Calculator excludes disconnected NVM and rejects stale or incomplete RAM snapshots',()=>{
+ const calc=require('../nvm-reconstruction.js'),live=Array(64).fill(0),file=Array(64).fill(1);
+ const registers=Object.fromEntries(calc.ramCalculationAddresses.map(addr=>[addr,0]));
+ const state={connected:true,live,offline:file,preferred:'ram',sensorContext:{uid:'A',token:'session-A'},ram:{uid:'A',token:'session-A',registers}};
+ assert.equal(calc.calculatorSource(state).kind,'ram');
+ assert.equal(calc.calculatorSource({...state,sensorContext:{uid:'B',token:'session-A'}}).kind,'none');
+ assert.equal(calc.calculatorSource({...state,sensorContext:{uid:'A',token:'session-B'}}).kind,'none');
+ const incomplete={...registers};delete incomplete[calc.ramCalculationAddresses[0]];
+ assert.equal(calc.calculatorSource({...state,ram:{...state.ram,registers:incomplete}}).kind,'none');
+ assert.equal(calc.calculatorSource({...state,connected:false}).kind,'file');
+ assert.equal(calc.calculatorSource({...state,connected:false,preferred:'eeprom'}).kind,'file');
+ assert.equal(calc.calculatorSource({...state,connected:false,preferred:'eeprom',offline:null}).kind,'none');
+ assert.equal(calc.calculatorSource({...state,connected:true,preferred:'eeprom'}).kind,'eeprom');
 });
