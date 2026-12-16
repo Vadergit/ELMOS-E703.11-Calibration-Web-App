@@ -1,0 +1,23 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+for(const file of ['app.js','beta-runtime/app.js']){
+ const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+ const block=source.slice(source.indexOf('async function aodoSdaRamTest('),source.indexOf('async function parameterRamWrite(',source.indexOf('async function aodoSdaRamTest(')));
+ const run=new Function('initial','route','windowMode','badUid',`return (async()=>{
+ const port={transport:'usb'},uid='0020018985AC',session=1;
+ const st={port,sessionIndex:1,uid:{hex:uid},chip:true,readerAlive:true,mode:'usb',programmerConfirmed:true,plcAddressVerified:true,adapterKind:'bridge',bridgeGenericRam:true,bridgeI2c:true,iface:initial,nvmBackup:Array(64).fill(0)};
+ st.nvmBackup[18]=windowMode<<12;st.nvmBackup[19]=0x0800;
+ let regs={4:0x0202,6:initial==='plc'?0x6c04:0x6c02,8:0,10:0x0800,12:0,48:123},writes=[],report=null,unavailable=false;
+ const demoEnabled=false,programmerBusy=false,autoReconnectBusy=false,usbConnectBusy=false,postConnectProfileBusy=false,recoveryNeedsRefresh=false,autoRunLease=null;let autoReconnectSuppressed=false;
+ const nvmPendingWrite=()=>false,recoveryBlocked=()=>false,hasUnresolvedNvmJournal=()=>false,hasCurrentNvmBackup=()=>true,expert={archiveCurrentNvm:()=>true},window={confirm:()=>true},stopLive=()=>{},renderStatus=()=>{},readCalibrationUid=async()=>badUid?'bad':uid,readReg=async a=>regs[a],ramGrant=async()=>{},ramLock=async()=>{},maintWrite=async(a,w)=>{if(st.aodoSdaExpected?.addr!==a||st.aodoSdaExpected?.word!==w||st.aodoSdaExpected?.iface!==st.iface)throw Error('bad permission');writes.push([st.iface,a,w]);regs[a]=w},selectChipInterface=async()=>{},$=()=>({value:''}),cancelAutoReconnect=()=>{},cancelBleRetry=()=>{},markSensorUnavailable=()=>{unavailable=true},logging=()=>{},download=(name,data)=>{report=JSON.parse(data)},h=a=>a.toString(16);
+ ${block}
+ try{await aodoSdaRamTest({uid,port,session,routeAodo:route});return {ok:true,writes,report,unavailable,iface:st.iface}}catch(e){return {ok:false,error:e.message,writes,report,unavailable,iface:st.iface}}})();`);
+ test(file+' PLC to I2C, then optional AODO, boot unchanged',async()=>{
+  const r=await run('plc',true,0,false);
+  assert.equal(r.ok,true);assert.deepEqual(r.writes,[['plc',6,0x6c06],['i2c',6,0x6c02],['i2c',4,0x0e02],['i2c',12,0x0600]]);
+  assert.equal(r.report.readback[8],0);assert.equal(r.report.readback[10],0x0800);assert.equal(r.report.nvmWrite,false);assert.equal(r.iface,'plc');assert.equal(r.unavailable,true);
+ });
+ test(file+' standard I2C only preserves PLC RAM and AODO',async()=>{const r=await run('plc',false,0,false);assert.equal(r.ok,true);assert.deepEqual(r.writes,[['plc',6,0x6c06]]);assert.equal(r.report.nvmWrite,false);});
+ test(file+' existing I2C AODO path',async()=>{const r=await run('i2c',true,0,false);assert.equal(r.ok,true);assert.deepEqual(r.writes,[['i2c',4,0x0e02],['i2c',12,0x0600]]);});
+ test(file+' disabled startup or mismatched UID denies all routing writes',async()=>{for(const [w,b] of [[3,false],[0,true]]){const r=await run('plc',true,w,b);assert.equal(r.ok,false);assert.deepEqual(r.writes,[]);}});
+}
