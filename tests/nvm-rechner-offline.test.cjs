@@ -60,10 +60,17 @@ test('NVM calculator visual polish is scoped, responsive and keeps all inputs wo
  assert.match(styles,/data-panel="10"/);
  assert.match(styles,/var\(--theme-input/);
  assert.match(source,/file\.addEventListener\('change'/);
- assert.match(source,/root\._nvmState\.opts\[key\]=Number\(input\.value\)/);
+ // Empty optional manual gain must remain null, not a fabricated numeric zero.
+ assert.match(source,/root\._nvmState\.opts\[key\]=key==='adcGain'\?\(input\.value\.trim\(\)===''\?null:Number\(input\.value\)\):Number\(input\.value\)/);
+ assert.match(source,/if\(key==='limit'\)root\._nvmState\.limitEdited=true;draw\(root\)/);
+ assert.match(source,/root\._nvmState\.opts\[key\]=input\.value\.trim\(\)===''\?null:Number\(input\.value\);draw\(root\)/);
  assert.match(source,/root\._nvmState\.opts\.tempModel=modelSelect\.value/);
  assert.match(source,/root\.append\(setup,status,result,explain,missing,dialog\)/);
- assert.match(source,/nvmrecon-analog-alert/);
+ // Main f987a938 removed the idealised analog display from this bridge-only tool.
+ // Physical validity warnings must still be rendered rather than suppressed.
+ assert.match(source,/if\(!r\.settings\.adcGain\)unavailable\.push\(/);
+ assert.match(source,/for\(const message of r\.warnings\)ul\.appendChild\(dom\('li',message\)\)/);
+ assert.match(source,/warnings\.appendChild\(ul\);box\.appendChild\(warnings\)/);
  assert.match(source,/nvmrecon-source-hint/);
  assert.match(source,/nvmrecon-metric-unit/);
  assert.match(source,/Grenzen der Rückrechnung/);
