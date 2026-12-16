@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.531 (16.12.2026)** – I²C in der Ausgangsauswahl auch bei analogem Sensor wählbar. Separater RAM-Test via bestätigtem USB-PLC- oder I²C-Zugriff: I²C zunächst auf Pin 11 mit UID-/Register-/DSP-Prüfung, optional danach AODO als SDA. Für PLC-Aktivierung Standardadresse 0x6C; 4-ms-Startup und PLC-Downstream im Original-NVM erforderlich. Kein EEPROM-Schreiben, keine Änderung der Startup-Register, explizite Verdrahtungsdialoge, JSON-Protokoll und Rückkehr zur Originalverdrahtung per Kaltstart. Aktive Abgleiche bleiben geschützt. Syntax und simulierte Abläufe in beiden Runtimes geprüft; realer Hardwaretest und dauerhafte AODO-NVM-Umstellung offen.
+
 **UI v0.7.530 (15.12.2026)** – I²C-AODO-SDA-RAM-Test in der regulären Ausgangsansicht (kein DEV-Parameter erforderlich). Nur bei bestätigtem I²C auf Pin 11, PLC=0, ohne EOC-Konflikt, mit geprüftem Original-NVM und freier USB-Sensorsitzung. Flüchtige Registerumlegung, UID-/Register-/DSP-Rücklesen, JSON-Protokoll und Kaltstart mit Originalverdrahtung. Permanente NVM-Umlegung aufgrund des Datenblattwiderspruchs und fehlender Hardwareabnahme weiterhin gesperrt.
 
 **UI v0.7.524 (15.12.2026)** – PTC-Temperatur-AFE mit bestätigtem I²C-Kaltstart und frischer Einzelmessung; Digital-I²C-Preset 10–90 % (symmetrisch) für automatischen Druck- und kombinierten Abgleich. Neue Einzelmessungen in manueller/automatischer Nachmessung. Bestehende NVM-Gates bleiben aktiv. Mock- und Syntaxprüfungen erfolgreich, reale Hardwareabnahme offen.
