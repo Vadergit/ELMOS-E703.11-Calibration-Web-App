@@ -43,7 +43,8 @@ test('reference frames and independent reply CRC match production protocol',asyn
 });
 test('main and dev enforce the reference lease and display beta banner',()=>{
  const fs=require('node:fs'),path=require('node:path');
- for(const prefix of ['','dev/']){const a=fs.readFileSync(path.join(__dirname,'../'+prefix+'app.js'),'utf8'),h=fs.readFileSync(path.join(__dirname,'../'+prefix+'index.html'),'utf8'),u=fs.readFileSync(path.join(__dirname,'../'+prefix+'smart-troubleshooter.js'),'utf8');assert.match(h,/Geführte Problemlösung starten \(Beta\)/);assert.match(a,/lease\.referenceOnly&&!\(referenceFrame/);assert.match(a,/beginTarget\(\)/);assert.match(u,/C\.checkReference/);assert.match(u,/if\(b\.skipped\|\|b\.cancelled\|\|stop\)/);assert.ok(a.includes("PROTOCOL.plcRead(reg,1,slave)"));assert.ok(!u.includes("report.reference=await C.diagnose"));}
+ const redirect=fs.readFileSync(path.join(__dirname,'../dev/index.html'),'utf8');assert.match(redirect,/url=\.\.\/\?dev=1/);assert.match(redirect,/href="\.\.\/\?dev=1"/);
+ for(const prefix of ['','dev/']){const a=fs.readFileSync(path.join(__dirname,'../'+prefix+'app.js'),'utf8'),h=fs.readFileSync(path.join(__dirname,'../'+prefix+(prefix?'legacy-index.html':'index.html')),'utf8'),u=fs.readFileSync(path.join(__dirname,'../'+prefix+'smart-troubleshooter.js'),'utf8');assert.match(h,/Geführte Problemlösung starten \(Beta\)/);assert.match(a,/lease\.referenceOnly&&!\(referenceFrame/);assert.match(a,/beginTarget\(\)/);assert.match(u,/C\.checkReference/);assert.match(u,/if\(b\.skipped\|\|b\.cancelled\|\|stop\)/);assert.ok(a.includes("PROTOCOL.plcRead(reg,1,slave)"));assert.ok(!u.includes("report.reference=await C.diagnose"));}
 });
 
 test('optional trace uses only v0.41.3, target sensor and safe cleanup',()=>{
@@ -120,6 +121,7 @@ test('explicit failed manual click offers Smart USB even after early return, and
  let autoReconnectBusy=false,attempt=async()=>{};
  const plcNoEdgeHoldActive=()=>false,programmerAwaitingFirmware=()=>false,recoveryBlocked=()=>false,smartBannerSupported=()=>firmwareOK,activeTransportLabel=()=>'USB',confirmedSensorForUi=()=>!!st.chip&&(!autoReconnectBusy||!!st.uid?.hex);
  const cancelAutoReconnect=()=>{},scheduleAutoReconnect=()=>{},reinitializeSensor=()=>attempt(),reopenSsp3Port=async()=>{};
+ const renderStatus=()=>renderSensorReconnect();
  ${render}
  ${wrapper}
  return {st,nodes,render:renderSensorReconnect,click:reinitializeSensorFromBanner,setAttempt:f=>attempt=f,setAuto:v=>autoReconnectBusy=v};
