@@ -1,3 +1,7 @@
+## v0.7.534 – 16.12.2026
+
+- SDA (AODO/Pin 14) als separater NVM-Test nach erfolgreicher UID-/Original-NVM-gebundener RAM-Prüfung und bestätigtem Original-Kaltstart. Nur notwendige Routing-Bits und CRC, 4-ms-Zeitfenster und PLC-Downstream unverändert. Fixe I²C-Startauswahl, explizite Risikobestätigung, Pflichtbackup, Recovery-Journal und 64/64 Rücklesung. I²C und One-Wire nach physischem Kaltstart getrennt bestätigen; keine Hardwarefreigabe ohne realen Test.
+
 ## v0.7.533 – 16.12.2026
 
 - SDA (AODO / Pin 14) direkt wählbar; die Auswahl aktiviert den separaten I²C-RAM-Test mit AODO-Umlegung. Standard-I²C weiterhin wählbar. Keine Lockerung der NVM- und One-Wire-Startschutzprüfungen.
