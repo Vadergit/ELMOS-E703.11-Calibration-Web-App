@@ -99,6 +99,19 @@
   const key=retiredKey(expected),raw=JSON.stringify({at,reason});
   storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error('Recovery-Abschluss konnte nicht gespeichert werden.');
  }
+ // Keep the exact previous local draft, even if a new measurement later replaces it.
+ function archiveLocalDraft(storage,hardwareUid,raw,{at=new Date().toISOString()}={}){
+  const id=uid(hardwareUid),active='elmos-calibration-draft-v1:'+id;
+  if(!raw)return null;
+  if(storage.getItem(active)!==raw)throw Error('Messpunktentwurf wurde geändert. Kein neuer Abgleich gestartet.');
+  if(typeof at!=='string'||!Number.isFinite(Date.parse(at))||new Date(at).toISOString()!==at)throw Error('Ungültiger Sicherungszeitpunkt.');
+  const key='elmos-calibration-draft-archived-v1:'+id+':'+at;
+  const existing=storage.getItem(key);
+  if(existing!==null&&existing!==raw)throw Error('Entwurfssicherung existiert bereits. Bitte erneut versuchen.');
+  if(existing===null)storage.setItem(key,raw);
+  if(storage.getItem(key)!==raw||storage.getItem(active)!==raw)throw Error('Entwurfssicherung nicht bestätigt. Original bleibt erhalten.');
+  return key;
+ }
  async function list(storage,expected,digest=sha256){
   const start=prefix(expected),found=[],invalid=[],inactive=[],cutoff=retiredThrough(storage,expected);
   for(let i=0;i<storage.length;i++){
@@ -180,5 +193,5 @@
   if(!addresses.every(a=>current[a]===saved[a]))throw Error('Gesamtes AFE-/Filterprofil nicht bestätigt.');
   return current;
  }
- return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd,retire,matchingOriginal,selectActive,resumeStage,retiredThrough,validateDspEvidence,outputResumeStage});
+ return Object.freeze({SCHEMA,seal,open,store,list,filename,sameValue,restoreFrontEnd,retire,archiveLocalDraft,matchingOriginal,selectActive,resumeStage,retiredThrough,validateDspEvidence,outputResumeStage});
 });
