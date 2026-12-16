@@ -198,7 +198,9 @@ test('One Wire only: read-only status and protected mode selection in UI',()=>{
  assert.ok(html.includes('id="psscScalingSection"'));
  assert.ok(src.includes('CAL.oneWireOnlyStatus(st.nvmBackup)'));
  assert.ok(src.includes('st.expertOutputPlan={mode:\'onewire\'}'));
- assert.ok(src.includes("$('psscScalingSection').hidden=mode==='onewire'"));
+ assert.match(src,/\$\('psscScalingSection'\)\.hidden=\['onewire','i2c','0','6','7'\]\.includes\(mode\)/);
+ assert.match(src,/if\(values\.mode==='onewire'\)\{\s*if\(!st\.nvmBackupVerified\|\|!st\.nvmBackup\|\|!st\.uid\)\s*throw Error/);
+ assert.match(src,/const chk=CAL\.oneWireOnlyStatus\(st\.nvmBackup\);\s*if\(!chk\.ok\)throw Error/);
 });
 
 test('Expert mode shows contextual settings and no modal',()=>{
@@ -1084,21 +1086,44 @@ test('Magic-Cookie auto startup retains protected NVM and does not touch other i
  assert.ok(app.includes('proof.verifiedUid===uid'));
 });
 
-test('Live read prioritises ADC_S and tolerates missing temperature while strict path remains strict',()=>{
- const app=read('app.js');
- const liveRead=app.split('async function readADC({allowPartial=false}={}){')[1]?.split('function startLive(){')[0];
- assert.ok(liveRead);
- assert.ok(liveRead.indexOf("readReg(0x2A)")<liveRead.indexOf("readReg(0x28)"));
- assert.ok(liveRead.indexOf("readReg(0x2A)")<liveRead.indexOf("readReg(0x26)"));
+test('Live read prioritises ADC_S and tolerates missing temperature while strict path remains strict',async()=>{
+ const app=read('app.js'),liveRead=routine(app,'readADC');
+ assert.match(liveRead,/readRegisterList\(\[0x2A,0x28,0x26\]\)/);
+ assert.ok(liveRead.indexOf('readReg(0x2A)')<liveRead.indexOf('readReg(0x28)'));
+ assert.ok(liveRead.indexOf('readReg(0x2A)')<liveRead.indexOf('readReg(0x26)'));
  assert.ok(liveRead.includes('if(allowPartial)'));
  assert.ok(liveRead.includes('temperatureError'));
  assert.ok(liveRead.includes('return value;'));
- assert.ok(liveRead.includes('updateADC({s,t,tc},\'usb\')'));
- assert.ok(liveRead.includes("t=P.sign16(await readReg(0x28));"));
- assert.ok(liveRead.includes("tc=P.sign16(await readReg(0x26));"));
- // The capture function still reads all three registers without partial mode.
- const capture=app.split('async function measureCalibrationSamples(label){')[1]?.split('function renderCalibrationPlan(){')[0];
+ assert.ok(liveRead.includes("updateADC({s,t,tc},'usb')"));
+ assert.ok(liveRead.includes('t=P.sign16(await readReg(0x28));'));
+ assert.ok(liveRead.includes('tc=P.sign16(await readReg(0x26));'));
+ const simulate=(missing,ble=false)=>{
+  const reads=[],published=[],warnings=[],st={chip:true,iface:'plc',adapterKind:'ssp3'};
+  const readReg=async addr=>{reads.push(addr);if(addr===missing)throw Error('missing temperature');return addr;};
+  const deps={st,P:{sign16:x=>x},fastBleRamAvailable:()=>ble,readReg,readRegisterList:async addresses=>{reads.push(...addresses);if(addresses.includes(missing))throw Error('missing temperature');return addresses;},updateDSP:()=>{},updateADC:v=>{published.push(v);return v;},logging:()=>{},show:(...a)=>warnings.push(a),fmt:String};
+  const run=new Function(...Object.keys(deps),liveRead+';return readADC;')(...Object.values(deps));
+  return {run,reads,published,warnings};
+ };
+ for(const missing of [0x28,0x26]){
+  const partial=simulate(missing);assert.equal(await partial.run({allowPartial:true}),0x2A);
+  assert.deepEqual(partial.reads,[0x2A,0x28,0x26,0x30]);
+  assert.deepEqual(partial.published,[{s:0x2A,t:missing===0x28?null:0x28,tc:missing===0x26?null:0x26}]);
+  assert.equal(partial.warnings.length,1);
+  for(const ble of [false,true]){
+   const strict=simulate(missing,ble);await assert.rejects(strict.run(),/missing temperature/);assert.deepEqual(strict.published,[]);
+  }
+ }
+ for(const ble of [false,true]){
+  const complete=simulate(null,ble);assert.equal(await complete.run(),0x2A);assert.deepEqual(complete.published,[{s:0x2A,t:0x28,tc:0x26}]);
+ }
+ // Strict capture now supports a fresh-conversion BLE batch and fresh ADC_T
+ // reads for temperature calibration, in addition to individual ADC reads.
+ const capture=routine(app,'measureCalibrationSamples');
  for(const [key,address] of [['s','0x2A'],['t','0x28'],['tc','0x26']])assert.ok(capture.includes('value.'+key+'=P.sign16(await readReg('+address+'))'));
+ assert.match(capture,/await readRegisterList\(\[0x36,0x2A,0x28,0x26\]\)/);
+ assert.match(capture,/if\(status&2\)\{value\.s=P\.sign16\(adc\);value\.t=P\.sign16\(t\);value\.tc=P\.sign16\(tc\);fresh=true;break;\}/);
+ assert.match(capture,/if\(!fresh\)throw Error\('Keine neue ADC_S-Konversion bei Messpunktaufnahme\.'\)/);
+ assert.match(capture,/await readFreshDevTemperature\(0x28,0x0004\);value\.t=fresh\.value/);
  assert.ok(capture.includes('e.rawSamples=values.slice();throw e'));
 });
 test('Chip detect publishes first ADC_S even if secondary registers fail',()=>{
