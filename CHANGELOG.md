@@ -1,3 +1,7 @@
+## v0.7.535 – 16.12.2026
+
+- Der direkte, ausdrücklich bestätigte NVM-Test prüft Original-UID, 4-ms-Bits, Downstream und den exakten Zielplan; der RAM-Test bleibt optional. Nach vollständiger Rücklesung und CRC-Prüfung stromlos umverdrahten. I²C und One-Wire erst nach getrennten Kaltstartprüfungen als bestätigt ausweisen. Nur entbehrliche Testsensoren.
+
 ## v0.7.534 – 16.12.2026
 
 - SDA (AODO/Pin 14) als separater NVM-Test nach erfolgreicher UID-/Original-NVM-gebundener RAM-Prüfung und bestätigtem Original-Kaltstart. Nur notwendige Routing-Bits und CRC, 4-ms-Zeitfenster und PLC-Downstream unverändert. Fixe I²C-Startauswahl, explizite Risikobestätigung, Pflichtbackup, Recovery-Journal und 64/64 Rücklesung. I²C und One-Wire nach physischem Kaltstart getrennt bestätigen; keine Hardwarefreigabe ohne realen Test.

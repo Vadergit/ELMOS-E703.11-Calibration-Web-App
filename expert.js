@@ -1158,9 +1158,9 @@ const ELMOS_EXPERT=(()=>{
   function stageAodoSdaOutput(){
    try{
     if(!aodoSdaNvmPlan||$('expertOutputMode').value!=='i2c'||!$('aodoSdaPreviewCheck')?.checked)throw Error('SDA (AODO / Pin 14) wählen.');
-    const plan=aodoSdaNvmPlan();markOutputCheck();st.outputOnlyPlan=plan;st.restorePlan=null;st.calImage=plan;st.expertOutputPlan={mode:'i2c',aodoSdaTrial:true};st.nvmDone=false;st.postBootProof=null;st.programmedSnapshot=null;
+    const status=aodoSdaNvmStatus(),plan=aodoSdaNvmPlan({direct:!status.ready});markOutputCheck();st.outputOnlyPlan=plan;st.restorePlan=null;st.calImage=plan;st.expertOutputPlan={mode:'i2c',aodoSdaTrial:true};st.nvmDone=false;st.postBootProof=null;st.programmedSnapshot=null;
     $('nvmDiff').textContent=plan.changes.map(c=>'NVM 0x'+hx(c.address)+' ['+c.index+'] 0x'+hx(c.from)+' → 0x'+hx(c.to)).join('\n');
-    show('expertOutputMsg','SDA-Pin-14-NVM-Ziel geprüft und vorgemerkt ('+plan.changes.length+' Wörter). 4-ms-Fenster/PLC-Downstream unverändert. One-Wire-Kaltstart bei Modus 7 noch nicht nachgewiesen. Weiter zum NVM-Schritt; noch nichts geschrieben.','success');
+    show('expertOutputMsg','SDA-Pin-14-NVM-Ziel geprüft und vorgemerkt ('+plan.changes.length+' Wörter). '+(plan.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test nach Kaltstart. ':'RAM-Umlegung geprüft. ')+'4-ms-Bits/PLC-Downstream unverändert. I²C und One-Wire nach Kaltstart noch nicht nachgewiesen. Weiter zum NVM-Schritt; noch nichts geschrieben.','success');
    }catch(e){show('expertOutputMsg','SDA-NVM nicht vorgemerkt: '+e.message,'warn');}
    renderFlowState();
   }
@@ -1423,20 +1423,21 @@ const ELMOS_EXPERT=(()=>{
     check.disabled=!current||busy;
     read.hidden=verified;read.disabled=!current||busy;
     run.hidden=existing&&st.iface==='i2c'&&!check.checked;
-    run.textContent=check.checked?'I²C + AODO im RAM testen':'I²C im RAM aktivieren und prüfen';
+    run.textContent=check.checked?'Optional: I²C + AODO im RAM testen':'I²C im RAM aktivieren und prüfen';
     run.disabled=!ready||!aodoSdaRamTest||busy||workspaceBusy||!canTransport||!pinOK;
     const trialWritten=!!trial.record;
-    stage.hidden=!check.checked||!trial.proof||trialWritten;stage.disabled=!trial.ready||busy||workspaceBusy;
+    const action=$('expertOutputStage');if(action)action.textContent=check.checked&&!box.hidden?'SDA-NVM-Ziel prüfen und vormerken':'Ausgang berechnen, prüfen und vormerken';
+    stage.hidden=true;stage.disabled=true;
     boot.hidden=!trialWritten;boot.disabled=!aodoSdaPostBootCheck||!current||busy||aodoSdaPostBusy;
     if(trialWritten){run.hidden=true;read.hidden=true;}
     const actual=current&&Number.isInteger(r.pads2)?'Ist: Schnittstellenmodus '+(r.spi&3)+', SDA '+['Pin 11','Pin 12','Pin 13','AODO-Kandidat (Pin 14)'][(r.pads2>>9)&3]+'. ':'';
     const target=check.checked?'Ziel: I²C über AODO (Pin 14).':'Ziel: I²C über SDA (Pin 11).';
-    info.textContent=actual+target+' '+(!verified?'Original-NVM zuerst vollständig lesen.':!ready?'Gesperrt: Original-NVM benötigt 4-ms-Startfenster und aktivierten PLC-Downstream.':'Original-NVM: 4-ms-Startfenster bestätigt. Keine EEPROM-Änderung. Kaltstart stellt Original wieder her.')+
-     (check.checked?' AODO-Pinbelegung ist experimentell: Datenblatt 25DS0170E.04 S.53/S.59 widersprüchlich.':'')+
+    info.textContent=actual+target+' '+(!verified?'Original-NVM zuerst vollständig lesen.':!ready?'Gesperrt: Original-NVM benötigt 4-ms-Startfenster und aktivierten PLC-Downstream.':'Original-NVM: 4-ms-Startfenster bestätigt. Noch keine EEPROM-Änderung.')+
+     (check.checked?' AODO-Pinbelegung und One-Wire-Nachstart sind nicht nachgewiesen: Datenblatt 25DS0170E.04 S.53/S.59 widersprüchlich. Ohne Umverdrahtung unter Spannung: NVM-Ziel vormerken, NVM schreiben und erst nach erfolgreicher Rücklesung stromlos umverdrahten. RAM-Test optional.':'')+
      (!canTransport&&current?' USB-Programmer mit I²C-Unterstützung erforderlich.':'')+
      (!pinOK&&current?' SDA muss zunächst Pin 11 sein; AODO darf nicht als EOC belegt sein.':'')+
      (workspaceBusy?' Laufenden Abgleich oder Aufzeichnung zuerst abschliessen; danach «Nur Ausgang ändern» öffnen.':'')+
-     (check.checked&&trial.proof&&!trialWritten?(trial.ready?' RAM-Test bestätigt; nun NVM-Ziel vormerken.':' RAM-Test bestätigt. '+trial.reason):'')+
+     (check.checked&&!trialWritten?(trial.ready?' RAM-Test bestätigt; nun NVM-Ziel vormerken.':trial.directReady?' Direktes NVM-Ziel kann vorgemerkt werden; Kaltstartprüfung bleibt offen.':trial.directReason?' Voraussetzungen für NVM: '+trial.directReason:''):'')+
      (trialWritten?' NVM geschrieben, Rücklesung bestätigt. Kaltstartprüfung: I²C '+(trial.record.postBoot?.i2c?'bestätigt':'offen')+' · One-Wire '+(trial.record.postBoot?.plc?'bestätigt':'offen')+'. Nach Wechsel der Verdrahtung erneut verbinden und prüfen.':'');
    }
    function renderOutputMode(){
@@ -1454,7 +1455,7 @@ const ELMOS_EXPERT=(()=>{
    $('expertScaleEnable').closest('label').hidden=['onewire','i2c','0','6','7'].includes(mode);
    $('expertOutputPreset').disabled=!['1','2','3','4','5'].includes(mode);
    $('expertOutputPreset').hidden=!$('expertMode').checked;
-   const hints={i2c:'Digitaler Ausgang. Bestehendes I²C kann unverändert übernommen werden; neue Aktivierung zuerst im RAM prüfen; SDA-NVM-Test nach bestätigter RAM-Prüfung und Original-Kaltstart.',7:'SDA: bestehender AODO-Modus, schreibgeschützt.',keep:'Bisherigen AODO-Modus und Scaling unverändert lassen.',0:'Disabled (HighZ): AODO ausgeschaltet. Kein nachgewiesener One-Wire-only-Startmodus.',1:'Analog Ratiometric 0..5 V · linear 10–90 % VDD.',2:'Analog Ratiometric 0..5 V · DAC Correction 1.',3:'Analog Ratiometric 0..5 V · DAC Correction 2.',4:'PWM · Periode und positive DSP_AODO-Werte beachten.',5:'FM · positive DSP_AODO-Werte beachten.',6:'ALARM / End of Conversion · Fehler- und Grenzwerte bleiben unverändert.',onewire:'One Wire only: Permanenter PLC-Betrieb übernimmt den AODO-Pin. Diese Wahl ist nur zulässig, wenn plc_en bereits im Original-NVM aktiv ist; Bootregister bleiben geschützt.'};
+   const hints={i2c:'Digitaler Ausgang. Bestehendes I²C kann unverändert übernommen werden; neue Aktivierung auf normalem SDA zuerst im RAM prüfen. SDA über AODO: direktes NVM-Ziel nach bestätigtem Original-Kaltstart möglich; RAM-Test optional, physischer Test nach Kaltstart.',7:'SDA: bestehender AODO-Modus, schreibgeschützt.',keep:'Bisherigen AODO-Modus und Scaling unverändert lassen.',0:'Disabled (HighZ): AODO ausgeschaltet. Kein nachgewiesener One-Wire-only-Startmodus.',1:'Analog Ratiometric 0..5 V · linear 10–90 % VDD.',2:'Analog Ratiometric 0..5 V · DAC Correction 1.',3:'Analog Ratiometric 0..5 V · DAC Correction 2.',4:'PWM · Periode und positive DSP_AODO-Werte beachten.',5:'FM · positive DSP_AODO-Werte beachten.',6:'ALARM / End of Conversion · Fehler- und Grenzwerte bleiben unverändert.',onewire:'One Wire only: Permanenter PLC-Betrieb übernimmt den AODO-Pin. Diese Wahl ist nur zulässig, wenn plc_en bereits im Original-NVM aktiv ist; Bootregister bleiben geschützt.'};
    $('outputModeHint').textContent=(hints[mode]||'Unbekannter oder nicht freigegebener Modus')+' Nur verifizierte AODO-Werte werden für NVM vorgemerkt.';
    refreshOutputReadOnly();renderOutputPreview();renderAodoSdaPreview();
   }
