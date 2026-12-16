@@ -1,3 +1,7 @@
+## v0.7.533 – 16.12.2026
+
+- SDA (AODO / Pin 14) direkt wählbar; die Auswahl aktiviert den separaten I²C-RAM-Test mit AODO-Umlegung. Standard-I²C weiterhin wählbar. Keine Lockerung der NVM- und One-Wire-Startschutzprüfungen.
+
 ## v0.7.527 – 15.12.2026
 
 - I²C-Ausgang wird bereits bei der Sensorerkennung und vor dem geführten Abgleich automatisch vorausgewählt. Bestätigte, bewusst gewählte Ausgangsart eines früher programmierten Sensors wird anhand UID und identischem NVM-Abbild wiederhergestellt; explizit gewählte Vorlagen bleiben vorrangig.
