@@ -68,3 +68,41 @@ test('original NVM mismatch is never offered; exact original is eligible',()=>{
  const result=R.matchingOriginal(entries,words);assert.deepEqual(result.found,[entries[0]]);assert.deepEqual(result.stale,[entries[1]]);
  assert.throws(()=>R.matchingOriginal(entries,[]),/nicht vollständig/);
 });
+
+test('start-new archives exact local draft without removing it; rejects concurrent changes and failed storage',()=>{
+ const s=memory(),id=context.hardwareUid,key='elmos-calibration-draft-v1:'+id,raw='{"uid":"001122334455","points":[1]}',at='2026-12-16T09:30:00.000Z';
+ s.setItem(key,raw);
+ const archived=R.archiveLocalDraft(s,id,raw,{at});
+ assert.equal(s.getItem(archived),raw);assert.equal(s.getItem(key),raw);
+ assert.equal(R.archiveLocalDraft(s,id,raw,{at}),archived);
+ assert.throws(()=>R.archiveLocalDraft(s,id,'changed',{at}),/geändert/);
+ const fail={...s,setItem:()=>{}};
+ assert.throws(()=>R.archiveLocalDraft(fail,id,raw,{at:'2026-12-16T09:31:00.000Z'}),/nicht bestätigt/);
+ assert.equal(s.getItem(key),raw);
+});
+
+test('stale NVM draft offers explicit fresh start, disables resume, and cancel preserves the draft',async()=>{
+ const fs=require('node:fs'),path=require('node:path'),source=fs.readFileSync(path.join(__dirname,'..','guided.js'),'utf8');
+ const fn=source.slice(source.indexOf('async function offerCalibrationRecovery(){'),source.indexOf('async function resumeSavedRecovery(){'));
+ // Supply a never-called restore implementation; the stale resume action must be disabled.
+ const full=fn+'async function resumeSavedRecovery(){throw Error("unexpected restore");}}';
+ const run=new Function('result','choice','changed',`
+ const nodes={};
+ function node(){return {textContent:'',disabled:false,hidden:false,open:false,events:{},addEventListener(n,cb){this.events[n]=cb},removeEventListener(n){delete this.events[n]},close(){this.open=false},showModal(){this.open=true;queueMicrotask(()=>{if(changed)session++;nodes[choice].events.click()})}}}
+ const $=id=>nodes[id]??=node(),steps=[],uid='001122334455';
+ let session=3;
+ const state=()=>({chip:true,uid,connectionSession:session,points:[]});
+ const window={ELMOS_GUIDED_API:{hasRecoveryCheckpoint:()=>true,findRecoverySnapshots:async()=>result}},preparationPhase=()=>{},msg=()=>{};
+ ${full}
+ return offerCalibrationRecovery().then(value=>({value,resume:nodes.guidedRecoveryResume.disabled,title:nodes.guidedRecoveryTitle.textContent,status:nodes.guidedRecoveryStatus.textContent}))
+ `);
+ const stale={body:{hardwareUid:context.hardwareUid,savedAt:input.savedAt,snapshot:{draft:{points:[]},guided:{plan:{total:2},stage:3}}}};
+ const result={found:[],invalid:[],unverified:false,stale:[stale]};
+ const fresh=await run(result,'guidedRecoveryNew',false);assert.equal(fresh.value,false);assert.equal(fresh.resume,true);assert.match(fresh.status,/Neuen Abgleich starten/);
+ const cancel=await run(result,'guidedRecoveryCancel',false);assert.equal(cancel.value,true);assert.equal(cancel.resume,true);
+ await assert.rejects(run(result,'guidedRecoveryNew',true),/Sensorverbindung/);
+ await assert.rejects(run({...result,invalid:[{}]},'guidedRecoveryNew',false),/beschädigt/);
+ const exact=await run({...result,found:[stale],stale:[]},'guidedRecoveryCancel',false);assert.equal(exact.resume,false);
+ const close=source.slice(source.indexOf('function closeConnectionPanel(){'),source.indexOf('function renderConnectionStatus(){'));
+ assert.doesNotMatch(close,/openTask\(/);
+});
