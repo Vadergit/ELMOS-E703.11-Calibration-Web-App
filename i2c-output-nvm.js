@@ -110,6 +110,18 @@
    return ref?{limit:ref.limit,kind:'output-target'}:null;
   }catch(_){return null;}
  }
- const api={calibrated,rescalePressure,pressureIndices,target,qualify,validate,validateDirect,returnBase,returnTarget,validateReturn,verifyPersisted,displayTarget,same};
+ // Fast reconnect: the stored receipt is historical, not a fresh NVM read.
+ // Only show a provisional reference when the UID, routing and retained AODO
+ // registers match. Any known DSP coefficient mismatch invalidates it.
+ function displayPreview(cal,recon,record,uid,ram){
+  const words=record?.target;
+  if(!Array.isArray(words)||words.length!==64||!words.every(word)||typeof uid!=='string'||uid.slice(4)!==[words[1],words[0]].map(w=>w.toString(16).toUpperCase().padStart(4,'0')).join('')||!ram)return null;
+  if(ram[4]!==words[16]||!word(ram[6])||((ram[6]^words[17])&~4)!==0||
+     ram[12]!==words[20]||ram[16]!==words[22]||ram[0xa0]!==words[57]||ram[0xa2]!==words[58])return null;
+  if(ram[8]!==undefined&&ram[8]!==words[18])return null;
+  const result=displayTarget(cal,recon,record,uid,words,ram);
+  return result?{limit:result.limit,kind:'output-preview'}:null;
+ }
+ const api={displayPreview,calibrated,rescalePressure,pressureIndices,target,qualify,validate,validateDirect,returnBase,returnTarget,validateReturn,verifyPersisted,displayTarget,same};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ELMOS_I2C_OUTPUT_NVM=api;
 })(globalThis);

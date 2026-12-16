@@ -276,3 +276,38 @@ test('DSP range conversion keeps normalisation and temperature words, reverses e
  const ram={4:p.after[16]};for(let i=31;i<=54;i++)ram[0x6c+2*(i-31)]=p.after[i];
  assert.equal(SDA.displayTarget(CAL,require('../nvm-reconstruction.js'),record,uid,p.after,ram).limit,26214);
 });
+
+test('Fast reconnect legacy SDA receipt preserves ±30000 without fresh NVM, including temporary PLC transport',()=>{
+ const Recon=require('../nvm-reconstruction.js');
+ const {uid,words}=fixture();
+ words[16]=0x13d6;words[22]=0x0880;words[34]=0x1000;words[39]=0x7000;
+ words[58]=3579;words[63]=CAL.crc16(words);
+ const target=SDA.target(CAL,words).after;
+ const record={uid,state:'written',crcVerified:true,original:words,target};
+ const ram={4:target[16],6:target[17]|4,12:target[20],16:target[22],160:target[57],162:target[58]};
+ assert.deepEqual(SDA.displayPreview(CAL,Recon,record,uid,ram),{limit:30000,kind:'output-preview'});
+ for(const changed of [{...ram,4:ram[4]^0x200},{...ram,162:3580},{...ram,6:0x6c04},{...ram,0x7c:0}])
+  assert.equal(SDA.displayPreview(CAL,Recon,record,uid,changed),null);
+ assert.equal(SDA.displayPreview(CAL,Recon,record,'002000000000',ram),null);
+ const convertible=words.slice();convertible[16]&=~0x100;convertible[63]=CAL.crc16(convertible);
+ const converted=SDA.target(CAL,convertible,{from:30000,to:26214}).after;
+ assert.deepEqual(SDA.displayPreview(CAL,Recon,{...record,original:convertible,target:converted,conversion:{from:30000,to:26214}},uid,{...ram,4:converted[16]}),{limit:26214,kind:'output-preview'});
+ for(const file of ['app.js','beta-runtime/app.js']){
+  const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+  const block=source.slice(source.indexOf(' function effectiveMeasurementReference('),source.indexOf(' function dspDisplayReading('));
+  const percent=source.slice(source.indexOf(' function digitalPercent('),source.indexOf(' function chooseDisplayReference('));
+  const measure=new Function('CAL','ELMOS_NVM_RECON','SDA','record','ram','uid','iface','words',`
+   const window={ELMOS_I2C_OUTPUT_NVM:SDA},st={chip:true,port:{},uid:{hex:uid},sessionIndex:1,iface,regs:ram,nvmBackup:words},displayReferenceDiagnostic=null;
+   const getActiveDSPRange=()=>null,activeStandardReference=()=>null,ramAodoDisplayReference=()=>null,hasCurrentNvmBackup=()=>!!words,autoStandardEnabled=()=>true,lsGet=()=>null,aodoSdaReturnReceipt=()=>null,aodoSdaTrialRecord=()=>record;
+   ${block}${percent}
+   const reference=effectiveMeasurementReference();return {reference,value:measurementValue(28365,reference)};`);
+  for(const iface of ['plc','i2c']){
+   const result=measure(CAL,Recon,SDA,record,ram,uid,iface,null);
+   assert.equal(result.reference.source,'output-preview');assert.ok(Math.abs(result.value.sensorPercent-97.275)<1e-10);
+   const verified=measure(CAL,Recon,SDA,record,ram,uid,iface,target);
+   assert.equal(verified.reference.source,'output-target');assert.equal(verified.value.sensorPercent,result.value.sensorPercent);
+   const conflict=measure(CAL,Recon,SDA,record,{...ram,162:3580},uid,iface,null);
+   assert.equal(conflict.value.sensorPercent,null);
+  }
+ }
+});

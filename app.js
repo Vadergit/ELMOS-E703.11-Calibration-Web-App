@@ -1265,16 +1265,18 @@ if(typeof document!=='undefined') (function UI(){
   const snapshot=st.programmedSnapshot;
   const justVerified=st.nvmDone&&snapshot?.session===st.sessionIndex&&snapshot.data?.uid===st.uid?.hex&&snapshot.data?.nvm?.crc8Validated&&snapshot.data?.nvm?.crc16Validated&&window.ELMOS_I2C_OUTPUT_NVM?.same(snapshot.data.nvm.words,st.nvmBackup);
   const words=hasCurrentNvmBackup()||justVerified?st.nvmBackup:null;
-  if(idleDisplay&&!range&&words&&autoStandardEnabled()){
+  let pendingSdaReference=false;
+  if(idleDisplay&&!range&&autoStandardEnabled()){
    const api=window.ELMOS_I2C_OUTPUT_NVM,record=aodoSdaReturnReceipt()||aodoSdaTrialRecord();
+   pendingSdaReference=!words&&!!record;
    const pendingBoot=justVerified&&record?.target&&api?.same(record.target,words);
    const runningLimit=pendingBoot?(record.operation==='aodo-sda-return'?record.forwardTrial?.conversion?.to:record.conversion?.from):null;
-   const target=Number.isInteger(runningLimit)?{limit:runningLimit,kind:'output-target'}:api?.displayTarget(CAL,ELMOS_NVM_RECON,record,st.uid.hex,words,st.regs);
+   const target=Number.isInteger(runningLimit)?{limit:runningLimit,kind:'output-target'}:words?api?.displayTarget(CAL,ELMOS_NVM_RECON,record,st.uid.hex,words,st.regs):api?.displayPreview(CAL,ELMOS_NVM_RECON,record,st.uid.hex,st.regs);
    if(target){range={min:0,max:100,unit:'%',limit:target.limit,kind:target.kind};standard=null;}
   }
   // The active programming transport may be PLC even when the configured sensor output is I2C.
   const configuredI2c=words?(words[17]&3)===2:Number.isInteger(st.regs[6])&&(st.regs[6]&3)===2;
-  if(idleDisplay&&range?.kind!=='output-target'&&(configuredI2c||!words&&st.iface==='i2c')){
+  if(idleDisplay&&!pendingSdaReference&&!['output-target','output-preview'].includes(range?.kind)&&(configuredI2c||!words&&st.iface==='i2c')){
    const d=ELMOS_NVM_RECON.resolveDigitalRange(words,st.uid.hex,lsGet,range?.limit??standard?.limit);
    if(d.kind!=='i2c-profile'){
     range={min:0,max:100,unit:'%',limit:Math.max(Math.abs(d.min),Math.abs(d.max)),dspMin:d.min,dspMax:d.max,kind:d.kind};standard=null;
@@ -1292,7 +1294,7 @@ if(typeof document!=='undefined') (function UI(){
    uid:st.uid?.hex??null,session:st.sessionIndex,
    crc:source==='ram'?null:diagnostic?.crc??(hasCurrentNvmBackup()?st.nvmBackup[63]:null),
    profileSource:diagnostic?.profileSource??null,profileLimit:diagnostic?.profileLimit??null,
-   assumedStandard:source==='standard'||source==='ram-aodo'||source==='i2c-default'||source==='i2c-manual'||source==='output-target'};
+   assumedStandard:source==='standard'||source==='ram-aodo'||source==='i2c-default'||source==='i2c-manual'||source==='output-target'||source==='output-preview'};
  }
  function measurementValue(raw,ref){
   const percent=digitalPercent(raw,ref.range,ref.standard);
@@ -1316,7 +1318,7 @@ if(typeof document!=='undefined') (function UI(){
   button.disabled=!eligible||!!getActiveDSPRange()||!!activeStandardReference();
   reset.disabled=busy||!st.uid?.hex||!storedStandardReference(st.uid.hex);
   const displayRef=effectiveMeasurementReference();
-  note.textContent=displayRef.source==='output-target'?'0–100 % aus dem bestätigten Ausgangsziel ±'+fmt(displayRef.limit)+' Digits; Anzeigevorgabe, kein bestätigter Druckabgleich.':['i2c-default','i2c-manual'].includes(displayRef.source)?'I²C-Prozentanzeige: '+fmt(displayRef.range.dspMin)+' bis '+fmt(displayRef.range.dspMax)+' Digits · Anzeigevorgabe, kein bestätigter Abgleich.':getActiveDSPRange()?'Bestätigtes Abgleichprofil aktiv.':
+  note.textContent=displayRef.source==='output-preview'?'0–100 % aus gespeichertem SDA-Ausgangsbeleg ±'+fmt(displayRef.limit)+' Digits und passenden RAM-Registern. Vorläufig: aktuelles NVM noch nicht vollständig geprüft.':displayRef.source==='output-target'?'0–100 % aus dem bestätigten Ausgangsziel ±'+fmt(displayRef.limit)+' Digits; Anzeigevorgabe, kein bestätigter Druckabgleich.':['i2c-default','i2c-manual'].includes(displayRef.source)?'I²C-Prozentanzeige: '+fmt(displayRef.range.dspMin)+' bis '+fmt(displayRef.range.dspMax)+' Digits · Anzeigevorgabe, kein bestätigter Abgleich.':getActiveDSPRange()?'Bestätigtes Abgleichprofil aktiv.':
    !activeStandardReference()&&ramAodoDisplayReference()?'≈% aus bereits gelesenen AODO-RAM-Registern (10–90 % VDD angenommen). Kein NVM-Abgleich bestätigt; nur Anzeige.':
    activeStandardReference()?(standardDisplayRange.automatic?'10–90 % VDD angenommen':'10–90 % VDD bestätigt')+
     ' · DSP-Endwert rechnerisch ±'+activeStandardReference().inferredLimit.toFixed(1)+' · auf ±'+activeStandardReference().limit+' Digits gerundet.':
@@ -1461,7 +1463,7 @@ if(typeof document!=='undefined') (function UI(){
     ' · Keine geeignete Temperaturkennlinie oder kein aktueller Messwert.');
   $('liveDspS').textContent=activeDSP?fmt(st.dsp.raw):'—';
   $('livePressure').textContent=percent?dspNumber(percent.value):activeDSP?fmt(st.dsp.raw):'—';
-  $('livePressureUnit').textContent=percent?.source==='output-target'?'% · Zielvorgabe':percent?.source==='i2c-default'?'% · I²C-Standard':percent?.source==='i2c-manual'?'% · I²C-Vorgabe':percent?.source==='ram-aodo'?'% · AODO-Näherung':
+  $('livePressureUnit').textContent=percent?.source==='output-preview'?'% · SDA-Vorschau':percent?.source==='output-target'?'% · Zielvorgabe':percent?.source==='i2c-default'?'% · I²C-Standard':percent?.source==='i2c-manual'?'% · I²C-Vorgabe':percent?.source==='ram-aodo'?'% · AODO-Näherung':
    percent?'% · Effektivwert':
    (checkingDSPScale?'Digits · Profilprüfung':'Digits · kein Abgleichprofil');
   const pressureCard=$('livePressureCard'),tooltip=$('livePressureTooltip');
@@ -1482,6 +1484,7 @@ if(typeof document!=='undefined') (function UI(){
     ...(percent?.source==='ram-aodo'?['Näherung ausschliesslich aus bereits gelesenen RAM-AODO-Registern; 10–90 % VDD als Ziel angenommen. NVM/Abgleich nicht geprüft.']:[]),
     ...(aodo?['AODO setzt 10–90 % VDD und ein 100-Digit-Raster voraus.']:[]),
     ...(percent?.source==='standard'?['Verwendet: rekonstruierter DSP-Endwert (Annahme, nicht unabhängig verifiziert).']:[]),
+    ...(percent?.source==='output-preview'?['Gespeicherter, UID-gebundener SDA-Beleg und passende gelesene RAM-Ausgangsregister. NVM dieser Sitzung noch nicht vollständig geprüft; vorläufige Anzeige, keine Schreibfreigabe.']:[]),
     ...(percent?.source==='output-target'?['Ausgangsziel bzw. ursprüngliche Analog-Skalierung aus UID-/NVM-bestätigtem Testbeleg; bekannte DSP-RAM-Wörter stimmen überein. Keine neue Druckkalibrierung.']:[]),
     ...(['i2c-default','i2c-manual'].includes(percent?.source)?['I²C-Anzeige-/Rechenvorgabe. Kein Nachweis des ursprünglichen Druckabgleichs.']:[])
    ];

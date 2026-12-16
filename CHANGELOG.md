@@ -1,3 +1,7 @@
+## v0.7.541 – 16.12.2026
+
+- SDA-Reconnect: bei passender UID, gespeicherter CRC-bestätigter Ausgangsumstellung und passenden gelesenen RAM-Ausgangsregistern ursprünglichen DSP-Endwert bzw. umgerechnetes Ziel bereits vor vollständiger NVM-Lesung als vorläufige Anzeige verwenden. Kein Rückfall auf I²C-Standard bei passendem Beleg, keine Änderung der Schreibfreigabe. Ältere SDA-Belege mit unverändertem Druckpolynom behalten ihren ursprünglichen Zielbereich.
+
 ## v0.7.540 – 16.12.2026
 
 - SDA-Ausgangswechsel: Druckpolynom inkl. TK-Kreuztermen auf ±26’214 Digits umrechnen; exakte Originalkoeffizienten als Basis für Rückumstellung, DSP-RAM-Rücklesen und Sättigungsprüfung vor NVM, Anzeigeprofil mit Zielbereich fortführen. Unbekanntes Originalziel oder aktive Alarm-/Nachskalierung blockiert die Umrechnung. Hardware-/Kaltstartprüfung offen.

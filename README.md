@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.541 (16.12.2026)** – SDA-Reconnect: bei passender UID, gespeicherter CRC-bestätigter Ausgangsumstellung und passenden gelesenen RAM-Ausgangsregistern ursprünglichen DSP-Endwert bzw. umgerechnetes Ziel bereits vor vollständiger NVM-Lesung als vorläufige Anzeige verwenden. Kein Rückfall auf I²C-Standard bei passendem Beleg, keine Änderung der Schreibfreigabe. Ältere SDA-Belege mit unverändertem Druckpolynom behalten ihren ursprünglichen Zielbereich.
+
 **UI v0.7.540 (16.12.2026)** – SDA-Ausgangswechsel: Druckpolynom inkl. TK-Kreuztermen auf ±26’214 Digits umrechnen; exakte Originalkoeffizienten als Basis für Rückumstellung, DSP-RAM-Rücklesen und Sättigungsprüfung vor NVM, Anzeigeprofil mit Zielbereich fortführen. Unbekanntes Originalziel oder aktive Alarm-/Nachskalierung blockiert die Umrechnung. Hardware-/Kaltstartprüfung offen.
 
 **UI v0.7.539 (16.12.2026)** – Geänderter Original-NVM-Stand blockiert nur die Wiederaufnahme des alten Abgleichs, nicht den ausdrücklich gewählten Neustart. Der Recovery-Dialog bietet «Neuen Abgleich starten» an und archiviert den lokalen Entwurf unverändert vor der Vorbereitung. Nach dem Verbinden bleibt die Aufgabenauswahl sichtbar. Die Sensorwertanzeige nutzt beim SDA-Test und bei der Rückumstellung den passenden, bestätigten Testbeleg als Prozent-Zielvorgabe (kein Druckabgleich); I²C-Prozentanzeige auch bei PLC-Zugriff. NVM-/UID-/CRC-Prüfung und One-Wire-Startschutz bleiben unverändert.
