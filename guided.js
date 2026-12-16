@@ -173,6 +173,7 @@ const ELMOS_GUIDED=(()=>{
      <section class="gw-tile gw-control">
       <div class="gw-section-head"><div><h3>Ausgang konfigurieren</h3><p>AODO-Ausgangsart und Zielwerte</p></div></div>
       <div class="gw-fields" id="gwOutputFields"></div>
+       <div id="gwOutputI2c"></div>
       <div id="gwOutputVoltage">
        <div class="gw-subheading">Versorgung und Zielspannungen</div>
        <div class="gw-fields gw-output-voltage-fields">
@@ -283,6 +284,7 @@ const ELMOS_GUIDED=(()=>{
   for(const id of ['calVerifyCoverage','calVerifyProgress','calRamMsg'])moveId(id,'gwVerifyDetails');
   moveId('calVerifyList','gwVerifyDetails');
   moveLabel('expertOutputMode','gwOutputFields');moveId('expertPwmPeriodField','gwOutputFields');
+   moveId('aodoSdaTestHost','gwOutputI2c');
   moveLabel('expertScaleEnable','gwOutputFields');
   moveLabel('psscVdd','gwVddHolder');
   moveLabel('psscS0','gwS0Holder');moveLabel('psscS1','gwS1Holder');

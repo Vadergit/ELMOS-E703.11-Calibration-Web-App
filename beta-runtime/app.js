@@ -6360,11 +6360,12 @@ if(typeof document!=='undefined') (function UI(){
   }
  async function aodoSdaRamTest({uid,port,session,routeAodo=true}){
   const startIface=st.iface;
+  const archive=window.ELMOS_ARCHIVE,archiveBusy=!!(archive?.active&&!(archive.current?.type==='output'&&archive.current?.chipUID===uid));
   const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
   const guard=()=>{if(!same())throw Error('Sensorsitzung geändert.');};
   if(!same()||!['plc','i2c'].includes(startIface)||startIface==='plc'&&!st.plcAddressVerified||demoEnabled||st.mode!=='usb'||port.transport==='ble'||!st.programmerConfirmed||!hasCurrentNvmBackup()||
      !(st.adapterKind==='ssp3'||st.adapterKind==='bridge'&&st.bridgeI2c&&st.bridgeGenericRam)||hasUnresolvedNvmJournal()||
-     st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.startupRunning||st.magicRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.calCapturePending||st.calImage||st.calStaged||st.calibrationRamWorkspace||st.calpoints?.length||st.testLogging||window.ELMOS_ARCHIVE?.active||window.ELMOS_BETA?.otherBusy?.('none')||programmerBusy||autoReconnectBusy||usbConnectBusy||postConnectProfileBusy||autoRunLease)
+     st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.startupRunning||st.magicRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.calCapturePending||st.calImage||st.calStaged||st.calibrationRamWorkspace||st.calpoints?.length||st.testLogging||archiveBusy||window.ELMOS_BETA?.otherBusy?.('none')||programmerBusy||autoReconnectBusy||usbConnectBusy||postConnectProfileBusy||autoRunLease)
     throw Error('Freie USB-Sensorsitzung mit gesichertem NVM erforderlich. Nur separater Test ohne laufenden Abgleich.');
   const nvm=st.nvmBackup;
   if(((nvm[18]>>12)&3)!==0||!(nvm[19]&0x0800))throw Error('Original-NVM: 4-ms-One-Wire-Startfenster und PLC-Downstream müssen aktiv sein.');

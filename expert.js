@@ -1353,7 +1353,8 @@ const ELMOS_EXPERT=(()=>{
   // Explicit temporary interface test. Selecting I²C never stages an NVM image.
    let aodoSdaPreviewSession=null,aodoSdaTestBusy=false;
    function renderAodoSdaPreview(){
-    const host=$('outputModeHint');
+    const host=$('aodoSdaTestHost');
+    if(!host)return;
     let box=$('aodoSdaPreview');
     if(!box){
      box=document.createElement('div');box.id='aodoSdaPreview';box.className='callout warn';
@@ -1363,7 +1364,7 @@ const ELMOS_EXPERT=(()=>{
      const info=document.createElement('p');info.id='aodoSdaPreviewInfo';info.className='small';info.style.whiteSpace='pre-line';
      const read=document.createElement('button');read.type='button';read.id='aodoSdaReadNvm';read.textContent='Original-NVM lesen';
      const run=document.createElement('button');run.type='button';run.id='aodoSdaRamTest';
-     box.append(label,info,read,run);host.insertAdjacentElement('afterend',box);
+     box.append(label,info,read,run);host.appendChild(box);
      read.addEventListener('click',async()=>{if(read.disabled)return;read.disabled=true;try{await readNvm();}finally{renderAodoSdaPreview();}});
      run.addEventListener('click',async()=>{
       if(run.disabled||aodoSdaTestBusy||!aodoSdaRamTest)return;
@@ -1377,7 +1378,7 @@ const ELMOS_EXPERT=(()=>{
      check.addEventListener('change',()=>{invalidateOutputPlan();renderAodoSdaPreview()});
     }
     const check=$('aodoSdaPreviewCheck'),info=$('aodoSdaPreviewInfo'),r=outputReadback,read=$('aodoSdaReadNvm'),run=$('aodoSdaRamTest');
-    box.hidden=$('expertOutputMode').value!=='i2c';
+    host.hidden=box.hidden=$('expertOutputMode').value!=='i2c';
     const current=!!(r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex);
     const same=!!(current&&aodoSdaPreviewSession&&aodoSdaPreviewSession.uid===r.uid&&aodoSdaPreviewSession.port===r.port&&aodoSdaPreviewSession.session===r.session);
     if(!same||box.hidden)check.checked=false;
@@ -1387,7 +1388,8 @@ const ELMOS_EXPERT=(()=>{
     const existing=!!(current&&existingOutputMode(r.en,r.spi,r.storedSpi,st.iface)==='i2c');
     const ready=!!(verified&&((words[18]>>12)&3)===0&&(words[19]&0x0800));
     const busy=!!(aodoSdaTestBusy||st.calTask||st.writing||st.nvmWorking);
-    const workspaceBusy=!!(st.calpoints?.length||st.calStaged||st.calibrationRamWorkspace||st.calImage||st.testLogging||window.ELMOS_ARCHIVE?.active);
+    const archive=window.ELMOS_ARCHIVE,archiveBusy=!!(archive?.active&&!(current&&archive.current?.type==='output'&&archive.current?.chipUID===st.uid?.hex));
+    const workspaceBusy=!!(st.calpoints?.length||st.calStaged||st.calibrationRamWorkspace||st.calImage||st.testLogging||archiveBusy);
     const canTransport=st.mode==='usb'&&st.port?.transport!=='ble'&&(st.iface==='plc'||st.iface==='i2c')&&(st.adapterKind==='ssp3'||st.adapterKind==='bridge'&&st.bridgeI2c&&st.bridgeGenericRam);
     const pinOK=Number.isInteger(r?.pads2)&&((r.pads2>>9)&3)===0&&(!check.checked||((r.pads2>>7)&3)!==3);
     check.disabled=!current||busy;
