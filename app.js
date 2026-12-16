@@ -585,7 +585,7 @@ if(typeof document!=='undefined') (function UI(){
     session:{index:st.sessionIndex,startedAt:st.sessionStartedAt,port:serialPortInfo(st.port),uid:st.uid?.hex,traceStartedAt:debugTrace.startedAt},
     programmer:{adapter:st.adapterKind,automatic:st.adapterAuto,confirmed:st.programmerConfirmed,usbFamily:st.programmerFamily,board:st.bridgeBoard,firmware:st.firmware,versionReply:debugTrace.versionReply,bridgeInfo:debugTrace.bridgeInfo},
     workflow:{classicStep:currentStep,visiblePanels:[...document.querySelectorAll('[data-panel]:not([hidden]),[aria-current="step"]')].filter(e=>e.getClientRects().length).map(e=>({panel:e.dataset.panel??null,id:e.id,text:e.getAttribute('aria-label')||null})),activeElement:document.activeElement?.id,fields,messages},
-    nvm:{original:debugTrace.originalNvm,latestVerifiedBackup:st.nvmBackup,backupVerified:st.nvmBackupVerified,backupProof:st.nvmBackupProof,plannedImage:st.calImage,latestReadWords:debugTrace.nvmReads,missingWordAddresses:Array.from({length:64},(_,i)=>i*2).filter(a=>!(a in debugTrace.nvmReads)),programmedSnapshot:st.programmedSnapshot},
+    nvm:{original:debugTrace.originalNvm,latestVerifiedBackup:st.nvmBackup,backupVerified:st.nvmBackupVerified,backupProof:st.nvmBackupProof,plannedImage:st.calImage,latestReadWords:debugTrace.nvmReads,missingWordAddresses:Array.from({length:64},(_,i)=>i*2).filter(a=>!(a in debugTrace.nvmReads)),programmedSnapshot:st.programmedSnapshot,aodoSdaTrial:aodoSdaTrialRecord(),aodoSdaRecoveryActive:aodoSdaRecoveryActive()},
     ram:{cachedRegisters:st.regs,readbacks:debugTrace.ramReads,registerNames:REG_NAMES,missingKnownRegisterAddresses:Object.keys(REG_NAMES).map(Number).filter(address=>!(address in debugTrace.ramReads)),boot:st.boot},
     calibration:{points:st.calpoints,fit:st.calfit,verification:st.calValidation,afe:st.afe,adc:st.adc,dsp:st.dsp,outputPlan:st.expertOutputPlan},
     nvmGate:gate,gateAtLastRender:debugTrace.gate,
@@ -769,7 +769,7 @@ if(typeof document!=='undefined') (function UI(){
   if(addrRow)addrRow.hidden=st.iface!=='plc'||!$('expertMode').checked;
   if($('plcAddressLabel'))$('plcAddressLabel').textContent=(st.chip||st.readOnlySensor)&&st.plcAddressVerified?
    '0x'+h(st.plcAddress)+' (Sensorregister bestätigt)':
-   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':sensorSearchDraining()?'Programmer verbunden · Befehl endet':sensorSearchStopped()?'Programmer verbunden · Suche beendet':preparing?(postConnectProfileBusy?'Sensor erkannt · Anzeigeprofil wird geprüft':'Verbindung wird vorbereitet'):confirmedSensorForUi()?(st.port?.transport==='ble'?'Sensor verbunden · Bluetooth':'Sensor verbunden'):st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?activeTransportLabel()+'-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':activeTransportLabel()+' verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(preparing?'':confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=connectedProgrammerInfo().firmware||'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?activeTransportLabel()+' / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
+   connected?'Suche: 0x6C / 0x7C':'—';$('status').textContent=demoEnabled?'Demo · Simulation':sensorSearchDraining()?'Programmer verbunden · Befehl endet':sensorSearchStopped()?'Programmer verbunden · Suche beendet':preparing?(postConnectProfileBusy?'Sensor erkannt · Anzeigeprofil wird geprüft':'Verbindung wird vorbereitet'):confirmedSensorForUi()?(aodoSdaRecoveryActive()?'Sensor verbunden · One-Wire-Recovery':st.port?.transport==='ble'?'Sensor verbunden · Bluetooth':'Sensor verbunden'):st.readOnlySensor?'Sensor verbunden · Diagnose':!autoReconnectBusy&&(st.reinitRunning||st.powerCycleRunning)?'Sensor wird initialisiert':connected?(st.adapterNoReply?activeTransportLabel()+'-Adapter antwortet nicht':st.sensorLost?'Sensor nicht verbunden':activeTransportLabel()+' verbunden · Sensor nicht erkannt'):'Nicht verbunden';$('statusDot').className='dot'+(preparing?'':confirmedSensorForUi()||st.readOnlySensor?' active':connected?' missing':'');$('fw').textContent=connectedProgrammerInfo().firmware||'—';$('chip').textContent=st.readOnlySensor|| (st.chip?'Antwort erhalten':'—');$('ifaceLabel').textContent=st.iface==='plc'?'1-Wire':st.iface==='i2c'?'I²C':'SPI';$('srcLabel').textContent=st.adc?.source==='usb'?activeTransportLabel()+' / Chip':'Keine Messdaten';$('choose').disabled=connected||demoEnabled||!webSerialAvailable();$('auto').hidden=demoEnabled;$('disconnect').hidden=demoEnabled;$('adapterType').disabled=demoEnabled||st.closing||st.adapterAuto;$('iface').disabled=demoEnabled;$('guidedLaunch').disabled=!st.chip||st.closing;$('guidedLaunch').classList.toggle('primary',st.chip&&!st.closing);$('auto').disabled=connected||!webSerialAvailable();$('disconnect').disabled=!connected||st.closing;$('readNow').disabled=!st.chip||st.magicRunning||st.powerCycleRunning;$('live').disabled=!connected||st.magicRunning||st.powerCycleRunning;$('live').textContent=st.live?'Live-Messung stoppen':'Live-Messung starten';$('readBoot').disabled=!st.chip;$('readRegs').disabled=!st.chip&&!st.readOnlySensor;$('afeWord').textContent=st.afe===null?'CFG_AFE1: —':'CFG_AFE1: 0x'+h(st.afe,2);const startupTools=$('plcStartupTools');if(startupTools)startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked;
  $('connectionBaudOptions').hidden=!$('expertMode').checked;
  $('iface').querySelector('option[value=spi]').disabled=st.adapterKind==='bridge';
  $('plcBaud').closest('label').hidden=st.iface!=='plc';
@@ -3257,10 +3257,11 @@ if(typeof document!=='undefined') (function UI(){
   const bootCheckBusy=st.closing||st.nvmWorking||st.writing||st.calTask;
   const sdaWritten=aodoSdaTrialRecord();
   $('nvmSdaPostBoot').hidden=!sdaWritten;$('nvmSdaPostBoot').disabled=!sdaWritten||bootCheckBusy||!st.chip||!st.port;
+  $('nvmSdaPostBoot').textContent=aodoSdaRecoveryActive()?'SDA-Recovery-Zugriff prüfen':'SDA-Kaltstart prüfen (I²C / One-Wire)';
   $('nvmRestart').hidden=!!sdaWritten||!st.nvmDone||!(st.sensorPowerEnabled||demoEnabled);
   $('nvmRestart').disabled=bootCheckBusy||!st.chip||!st.port;
   $('nvmPostBoot').disabled=!!aodoSdaTrialRecord()||bootCheckBusy||!st.chip||!st.port;
-  $('nvmWritePrereq').textContent=approvalGranted&&st.calImage?.aodoSdaTrial?('SDA-Pin-14-Test: Original, UID und exakter NVM-Plan bestätigt. '+(st.calImage.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test nach Kaltstart. ':'RAM-Umlegung geprüft. ')+'4-ms-Bits und Downstream bleiben erhalten; I²C und One-Wire nach Kaltstart noch nicht nachgewiesen. Nur entbehrlicher Testsensor.'):approvalGranted?
+  $('nvmWritePrereq').textContent=sdaWritten&&!st.calImage?aodoSdaTrialSummary(sdaWritten):approvalGranted&&st.calImage?.aodoSdaTrial?('SDA-Pin-14-Test: Original, UID und exakter NVM-Plan bestätigt. '+(st.calImage.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test nach Kaltstart. ':'RAM-Umlegung geprüft. ')+'4-ms-Bits und Downstream bleiben erhalten; I²C und One-Wire nach Kaltstart noch nicht nachgewiesen. Nur entbehrlicher Testsensor.'):approvalGranted?
    'Bereit: '+(outputOnly?'Nur Ausgangskonfiguration (keine neue Kalibrierung). ':'Kalibrierung. ')+
     'Chip-UID, Änderungsplan, 1-Wire-Startschutz und NVM-CRC sind geprüft. '+
     ($('nvmAutoBackup').checked?'Das alte NVM wird vor dem Schreiben gesichert.':'Zusätzliches Backup ist nicht ausgewählt.')+
@@ -4649,7 +4650,8 @@ function createR5RecordVerifier(limit=71){
    debugAppend('events',{kind:'plcRecoveryProfile',...profile});
   }
   startRecoveredPlcMonitor();
-  if(st.psscRamRecovery&&!bridgeColdStartVerified())show('connMsg','Sensor über temporäre One-Wire-Freigabe verbunden. Live-Messung und RAM-Kalibrierung sind bereit; NVM bleibt schreibgeschützt.','success');
+  if(aodoSdaRecoveryActive()&&aodoSdaTrialRecord())show('connMsg','SDA-Sensor über temporäre One-Wire-Recovery verbunden. Regulärer Start nicht nachgewiesen. Nach Neustart erneut verbinden; SDA-Recovery-Zugriff prüfen. Kein automatisches NVM-Schreiben.','warn');
+  else if(st.psscRamRecovery&&!bridgeColdStartVerified())show('connMsg','Sensor über temporäre One-Wire-Freigabe verbunden. Live-Messung und RAM-Kalibrierung sind bereit; NVM bleibt schreibgeschützt.','success');
  }
 
  // CRC8 verification follows DS 25DS0170E.04, chapter 6.4.5.6.1:
@@ -7098,7 +7100,7 @@ function createR5RecordVerifier(limit=71){
    // only, preserve the already established physical connection and baud.
    const reuseReadAccess=st.adapterKind==='bridge'&&st.iface==='plc'&&
     st.bridgeBoard==='ESP32-C3 SuperMini'&&port.transport!=='ble'&&
-    /\bv0\.41\.[69]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')&&
+    (/\bv0\.41\.[69]\b(?!\.)/.test(debugTrace.versionReply?.raw||'')||options?.aodoSdaReadOnly===true&&st.bridgeGenericRam&&aodoSdaTrialRecord()?.uid===uid)&&
     st.readerAlive&&st.programmerConfirmed&&!st.closing&&!st.sensorLost&&
     st.plcAddressVerified&&!!(before[6]&4)&&!!(before[10]&0x100)&&
     P.plcAddressFromConfig(before[6],before[10])===st.plcAddress;
@@ -8126,6 +8128,14 @@ function createR5RecordVerifier(limit=71){
   const uid=st.uid?.hex;if(!uid)return null;
   try{const record=JSON.parse(lsGet(aodoSdaTrialKey(uid))||'null');return record?.uid===uid&&record?.state==='written'?record:null}catch(_){return null}
  }
+ function aodoSdaRecoveryActive(){
+  return st.iface==='plc'&&!!(st.psscRamRecovery||st.coldStartAfeRestored||st.bridgeColdStart?.method==='ram-assisted'&&bridgeColdStartVerified()||st.adapterKind==='ssp3'&&st.startupTrials?.some(t=>t.stage==='PSSC-RAM-Start'&&t.port===st.port&&t.session===st.sessionIndex&&t.verifiedUid===st.uid?.hex&&t.readVerified&&t.powerRestored));
+ }
+ function aodoSdaTrialSummary(record){
+  if(!record)return '';
+  const p=record.postBoot||{};
+  return 'SDA-NVM rückgelesen. I²C: '+(p.i2c?'Kaltstart bestätigt':'Kaltstart offen')+' · One-Wire: '+(p.plc?'regulärer Start bestätigt':p.plcRecovery?'nur Recovery-Zugriff bestätigt; normaler Start nicht nachgewiesen':'regulärer Start offen')+'.'+(aodoSdaRecoveryActive()?' Aktuelle Verbindung über RAM-Recovery; nach einem Neustart erneut verbinden.':'');
+ }
  function saveAodoSdaTrial(record){
   const key=aodoSdaTrialKey(record.uid),raw=JSON.stringify(record);localStorage.setItem(key,raw);
   if(localStorage.getItem(key)!==raw)throw Error('SDA-Testprotokoll konnte nicht dauerhaft gesichert werden.');
@@ -8153,7 +8163,7 @@ function createR5RecordVerifier(limit=71){
   let ready=false,reason='';
   if(proof)try{aodoSdaNvmPlan();ready=true}catch(e){reason=e.message;}
   let directReady=false,directReason='';try{aodoSdaNvmPlan({direct:true,preview:true});directReady=true}catch(e){directReason=e.message;}
-  return {proof,ready,reason,record,directReady,directReason};
+  return {proof,ready,reason,record,directReady,directReason,recoveryActive:aodoSdaRecoveryActive(),summary:aodoSdaTrialSummary(record)};
  }
  function validateAodoSdaTrialPlan(plan){
   const direct=plan?.qualification==='coldstart-direct';aodoSdaOriginalReady(direct);
@@ -8224,7 +8234,7 @@ function createR5RecordVerifier(limit=71){
    after=await readProgramNvmImage(i=>progress.update('64 NVM-Wörter rücklesen',i+1,64));
    guard();window.ELMOS_I2C_OUTPUT_NVM.verifyPersisted(CAL,record,uid,after);
    if(CAL.crc8(after)!==(after[15]>>>8)||CAL.crc16(after)!==after[63]||await readCalibrationUid()!==uid||((await readReg(0x46))&64)||!sameBoot(beforeBoot,await bootSnapshot()))throw Error('NVM-Rücklesung, CRC, UID oder unveränderte laufende Bootregister nicht bestätigt.');
-   receipt={...record,state:'written',verifiedAt:new Date().toISOString(),crcVerified:true,postBoot:{i2c:null,plc:null}};
+   receipt={...record,state:'written',verifiedAt:new Date().toISOString(),crcVerified:true,postBoot:{i2c:null,plc:null,plcRecovery:null}};
    verified=true;
   }catch(e){error=e;}
   finally{
@@ -8266,8 +8276,9 @@ function createR5RecordVerifier(limit=71){
  async function aodoSdaPostBootCheck(){
   const r=aodoSdaTrialRecord(),uid=st.uid?.hex,port=st.port,session=st.sessionIndex,iface=st.iface;
   if(!r||!st.chip||!st.port||!st.readerAlive||st.closing||st.sensorLost||!['i2c','plc'].includes(iface)||st.calTask||st.writing||st.nvmWorking||hasUnresolvedNvmJournal()||st.nvmArmUnsafePort)throw Error('SDA-Testbeleg oder freie UID-bestätigte Sitzung fehlt.');
-  if(!window.confirm('Sensor vollständig stromlos gemacht und mit korrekter '+(iface==='i2c'?'SDA-Pin-14':'One-Wire')+'-Verdrahtung neu eingeschaltet? Nur dann prüfen.'))return 'Kaltstartprüfung abgebrochen.';
-  if(!await nvmScan({expertRead:true}))throw Error('NVM nach Kaltstart nicht lesbar.');
+  if(!window.confirm('Sensor vollständig stromlos gemacht und mit korrekter '+(iface==='i2c'?'SDA-Pin-14':'One-Wire')+'-Verdrahtung neu eingeschaltet? Auch ein Reconnect über Recovery kann separat geprüft werden. Kein NVM-Schreiben.'))return 'Kaltstartprüfung abgebrochen.';
+  const recoveryBefore=aodoSdaRecoveryActive();
+  if(!await nvmScan({expertRead:true,skipDisplayProfile:true,aodoSdaReadOnly:true}))throw Error('NVM nach Kaltstart nicht lesbar.');
   if(st.uid?.hex!==uid||st.port!==port||st.sessionIndex!==session||!hasCurrentNvmBackup())throw Error('Sensor-/NVM-Sitzung geändert.');
   const api=window.ELMOS_I2C_OUTPUT_NVM;api.verifyPersisted(CAL,r,uid,st.nvmBackup);
   stopLive();st.calTask=true;
@@ -8275,14 +8286,28 @@ function createR5RecordVerifier(limit=71){
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    const cfg=await bootSnapshot();
    if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session||!st.chip||st.iface!==iface)throw Error('UID oder Schnittstelle geändert.');
-   if(cfg[4]!==r.target[16]||cfg[8]!==r.target[18]||cfg[12]!==r.target[20])throw Error('AODO/Pad-/Startregister nach Kaltstart abweichend.');
+   const recovered=iface==='plc'&&(recoveryBefore||aodoSdaRecoveryActive());
+   const programmerColdStartVerified=iface==='plc'?(psscRecoveryProven()||bridgeColdStartVerified()):bridgeColdStartVerified();
+   if(iface==='plc'&&(!(cfg[6]&4)||!st.plcAddressVerified||st.plcAddress!==0x6c))throw Error('One-Wire-RAM-Freigabe oder PLC-Adresse nicht bestätigt.');
+   if(!recovered&&(cfg[4]!==r.target[16]||cfg[8]!==r.target[18]||cfg[12]!==r.target[20]))throw Error('AODO/Pad-/Startregister nach Kaltstart abweichend.');
    if(iface==='i2c'&&(cfg[6]!==r.target[17]||cfg[10]!==r.target[19]))throw Error('I²C-Kaltstartregister abweichend.');
-   if(iface==='plc'&&(!(cfg[6]&4)||!st.plcAddressVerified||!(cfg[10]&0x0800)||!(psscRecoveryProven()||bridgeColdStartVerified())||st.psscRamRecovery||st.coldStartAfeRestored))throw Error('Direkter One-Wire-Kaltstart nicht bestätigt; RAM-Recovery gilt nicht als Nachweis.');
+   if(iface==='plc'&&!recovered&&(!(cfg[10]&0x0800)||!programmerColdStartVerified))throw Error('Direkter One-Wire-Kaltstart nicht bestätigt.');
    const dsp=await readReg(0x30);
-   if(await readCalibrationUid()!==uid)throw Error('UID nach DSP-Prüfung geändert.');
-   r.postBoot={...r.postBoot,[iface]:{at:new Date().toISOString(),uid,cfg,dsp,manualPowerCycleConfirmed:true,programmerColdStartVerified:iface==='plc'?true:bridgeColdStartVerified()}};
-   saveAodoSdaTrial(r);st.nvmDone=true;if(r.postBoot.i2c&&r.postBoot.plc)st.postBootProof={port,session,uid};download('ELMOS_SDA_COLDSTART_'+uid+'_'+Date.now()+'.json',JSON.stringify(r,null,2));
-   return 'SDA-NVM und '+(iface==='i2c'?'I²C':'One-Wire')+' nach Kaltstart bestätigt. '+(r.postBoot.i2c&&r.postBoot.plc?'Beide Kommunikationswege geprüft.':'Zweiter Kommunikationsweg noch offen.');
+   if(await readCalibrationUid()!==uid||st.port!==port||st.sessionIndex!==session||!st.chip||st.iface!==iface||!Number.isInteger(dsp)||dsp<0||dsp>65535)throw Error('UID, Schnittstelle oder DSP nach Prüfung nicht bestätigt.');
+   const observation={at:new Date().toISOString(),uid,cfg,dsp,manualPowerCycleConfirmed:true,programmerColdStartVerified,method:recovered?'ram-assisted':iface==='plc'?'direct-or-cookie':'i2c',nvmWrites:0};
+   r.postBoot={...r.postBoot};
+   if(recovered){
+    // Exact persistent image was already verified. The temporary RAM state
+    // may differ; do not award regular cold-start proof for restored access.
+    observation.ramDifferences=[4,6,8,10,12].filter(a=>cfg[a]!==r.target[14+a/2]).map(a=>({address:a,actual:cfg[a],nvm:r.target[14+a/2]}));
+    observation.baud=st.bridgeEffectiveBaud||null;
+    r.postBoot.plcRecovery=observation;r.postBoot.plc=null;
+   }else r.postBoot[iface]=observation;
+   saveAodoSdaTrial(r);st.nvmDone=true;st.postBootProof=r.postBoot.i2c&&r.postBoot.plc?{port,session,uid}:null;
+   debugAppend('events',{kind:'aodoSdaPostBoot',uid,method:observation.method,programmerColdStartVerified,nvmWrites:0,dsp});
+   download('ELMOS_SDA_COLDSTART_'+uid+'_'+Date.now()+'.json',JSON.stringify(r,null,2));
+   if(recovered)return 'SDA-NVM exakt bestätigt; One-Wire-Zugriff über RAM-Recovery erfolgreich. Normaler One-Wire-Start NICHT nachgewiesen. Nach Neustart erneut verbinden. Keine NVM-Änderung.';
+   return 'SDA-NVM und '+(iface==='i2c'?'I²C':'One-Wire')+' nach Kaltstart bestätigt. '+(r.postBoot.i2c&&r.postBoot.plc?'Beide Kommunikationswege geprüft.':'Regulärer zweiter Kommunikationsweg noch offen.');
   }finally{st.calTask=false;renderStatus();if(!st.manualLivePause&&st.chip)startLive();}
  }
  async function aodoSdaRamTest({uid,port,session,routeAodo=true}){
@@ -9966,7 +9991,7 @@ function createR5RecordVerifier(limit=71){
   renderFlowState();
  });
  $('nvmProgram').addEventListener('click',nvmProgram);
- $('nvmSdaPostBoot').addEventListener('click',async()=>{try{const msg=await aodoSdaPostBootCheck();show('nvmMsg',msg,'success');nvmWriteFeedback(msg,'warn');}catch(e){show('nvmMsg','SDA-Kaltstart: '+e.message,'error');nvmWriteFeedback(e.message,'error');}});
+ $('nvmSdaPostBoot').addEventListener('click',async()=>{try{const msg=await aodoSdaPostBootCheck();show('nvmMsg',msg,aodoSdaRecoveryActive()||msg.includes('abgebrochen')?'warn':'success');nvmWriteFeedback(msg,'warn');}catch(e){show('nvmMsg','SDA-Kaltstart: '+e.message,'error');nvmWriteFeedback(e.message,'error');}});
  $('nvmPostBoot').addEventListener('click',()=>postBootCheck());
  $('nvmRestart').addEventListener('click',()=>postBootCheck(true));
  renderCalPoints();
