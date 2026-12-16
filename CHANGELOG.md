@@ -1,3 +1,7 @@
+## v0.7.536 – 16.12.2026
+
+- SDA-NVM-Test: temporäre One-Wire-Recovery separat prüfen und protokollieren, ohne regulären Kaltstart zu bestätigen. Bestehende NVM-Zielwörter bleiben unverändert; NVM/UID/DSP lesend prüfen, keine erneute Programmierung. Status und Voll-Debug zeigen Recovery-Nachweis und offene Kaltstartprüfungen.
+
 ## v0.7.535 – 16.12.2026
 
 - Der direkte, ausdrücklich bestätigte NVM-Test prüft Original-UID, 4-ms-Bits, Downstream und den exakten Zielplan; der RAM-Test bleibt optional. Nach vollständiger Rücklesung und CRC-Prüfung stromlos umverdrahten. I²C und One-Wire erst nach getrennten Kaltstartprüfungen als bestätigt ausweisen. Nur entbehrliche Testsensoren.

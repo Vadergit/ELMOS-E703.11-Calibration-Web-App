@@ -1389,7 +1389,7 @@ const ELMOS_EXPERT=(()=>{
      const stage=document.createElement('button');stage.type='button';stage.id='aodoSdaStageNvm';stage.textContent='SDA-NVM-Ziel prüfen und vormerken';
      const boot=document.createElement('button');boot.type='button';boot.id='aodoSdaPostBoot';boot.textContent='SDA-Kaltstart prüfen';
      stage.addEventListener('click',()=>{if(!stage.disabled)stageAodoSdaOutput();});
-     boot.addEventListener('click',async()=>{if(boot.disabled||aodoSdaPostBusy||!aodoSdaPostBootCheck)return;aodoSdaPostBusy=true;boot.disabled=true;try{show('expertOutputMsg',await aodoSdaPostBootCheck(),'success');}catch(e){show('expertOutputMsg','SDA-Kaltstart: '+e.message,'error');}finally{aodoSdaPostBusy=false;renderAodoSdaPreview();}});
+     boot.addEventListener('click',async()=>{if(boot.disabled||aodoSdaPostBusy||!aodoSdaPostBootCheck)return;aodoSdaPostBusy=true;boot.disabled=true;try{const msg=await aodoSdaPostBootCheck();show('expertOutputMsg',msg,aodoSdaNvmStatus().recoveryActive||msg.includes('abgebrochen')?'warn':'success');}catch(e){show('expertOutputMsg','SDA-Kaltstart: '+e.message,'error');}finally{aodoSdaPostBusy=false;renderAodoSdaPreview();}});
      box.append(label,info,read,run,stage,boot);host.appendChild(box);
      read.addEventListener('click',async()=>{if(read.disabled)return;read.disabled=true;try{await readNvm();}finally{renderAodoSdaPreview();}});
      run.addEventListener('click',async()=>{
@@ -1428,17 +1428,22 @@ const ELMOS_EXPERT=(()=>{
     const trialWritten=!!trial.record;
     const action=$('expertOutputStage');if(action)action.textContent=check.checked&&!box.hidden?'SDA-NVM-Ziel prüfen und vormerken':'Ausgang berechnen, prüfen und vormerken';
     stage.hidden=true;stage.disabled=true;
-    boot.hidden=!trialWritten;boot.disabled=!aodoSdaPostBootCheck||!current||busy||aodoSdaPostBusy;
+    boot.hidden=!trialWritten;boot.disabled=!aodoSdaPostBootCheck||!st.chip||!st.port||busy||aodoSdaPostBusy;
+    boot.textContent=trial.recoveryActive?'SDA-Recovery-Zugriff prüfen':'SDA-Kaltstart prüfen';
     if(trialWritten){run.hidden=true;read.hidden=true;}
     const actual=current&&Number.isInteger(r.pads2)?'Ist: Schnittstellenmodus '+(r.spi&3)+', SDA '+['Pin 11','Pin 12','Pin 13','AODO-Kandidat (Pin 14)'][(r.pads2>>9)&3]+'. ':'';
     const target=check.checked?'Ziel: I²C über AODO (Pin 14).':'Ziel: I²C über SDA (Pin 11).';
+    if(trialWritten){
+     info.textContent=actual+(trial.summary||'SDA-NVM geschrieben, Rücklesung bestätigt.')+' '+(trial.recoveryActive?'Recovery ist temporär. Beim nächsten stromlosen Neustart erneut verbinden. Zur Prüfung «SDA-Recovery-Zugriff prüfen» wählen.':'Nach Wechsel der Verdrahtung erneut verbinden und Kaltstart prüfen.')+' Kein erneutes NVM-Schreiben erforderlich.';
+     return;
+    }
     info.textContent=actual+target+' '+(!verified?'Original-NVM zuerst vollständig lesen.':!ready?'Gesperrt: Original-NVM benötigt 4-ms-Startfenster und aktivierten PLC-Downstream.':'Original-NVM: 4-ms-Startfenster bestätigt. Noch keine EEPROM-Änderung.')+
      (check.checked?' AODO-Pinbelegung und One-Wire-Nachstart sind nicht nachgewiesen: Datenblatt 25DS0170E.04 S.53/S.59 widersprüchlich. Ohne Umverdrahtung unter Spannung: NVM-Ziel vormerken, NVM schreiben und erst nach erfolgreicher Rücklesung stromlos umverdrahten. RAM-Test optional.':'')+
      (!canTransport&&current?' USB-Programmer mit I²C-Unterstützung erforderlich.':'')+
      (!pinOK&&current?' SDA muss zunächst Pin 11 sein; AODO darf nicht als EOC belegt sein.':'')+
      (workspaceBusy?' Laufenden Abgleich oder Aufzeichnung zuerst abschliessen; danach «Nur Ausgang ändern» öffnen.':'')+
      (check.checked&&!trialWritten?(trial.ready?' RAM-Test bestätigt; nun NVM-Ziel vormerken.':trial.directReady?' Direktes NVM-Ziel kann vorgemerkt werden; Kaltstartprüfung bleibt offen.':trial.directReason?' Voraussetzungen für NVM: '+trial.directReason:''):'')+
-     (trialWritten?' NVM geschrieben, Rücklesung bestätigt. Kaltstartprüfung: I²C '+(trial.record.postBoot?.i2c?'bestätigt':'offen')+' · One-Wire '+(trial.record.postBoot?.plc?'bestätigt':'offen')+'. Nach Wechsel der Verdrahtung erneut verbinden und prüfen.':'');
+     (trial.recoveryActive?' Aktuelle Verbindung über temporäre One-Wire-Recovery; regulärer Start nicht nachgewiesen.':'');
    }
    function renderOutputMode(){
    const mode=$('expertOutputMode').value;
