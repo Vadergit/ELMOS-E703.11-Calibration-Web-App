@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.533 (16.12.2026)** – SDA (AODO / Pin 14) direkt in der Ausgangsauswahl anwählbar. Die Auswahl aktiviert die AODO-Option des separaten I²C-RAM-Tests und bleibt als SDA-Ziel sichtbar. Standard-I²C bleibt wählbar. Kein NVM-Schreiben oder Ändern des One-Wire-Startschutzes.
+
 **UI v0.7.532 (16.12.2026)** – I²C-RAM-Test und AODO-Option im geführten und kompakten Ausgangsschritt sichtbar. Das eigene Ausgangsprotokoll blockiert den separaten RAM-Test nicht mehr; laufende Kalibrierungen und fremde Sensorsitzungen bleiben gesperrt. NVM- und One-Wire-Startschutz unverändert.
 
 **UI v0.7.531 (16.12.2026)** – I²C in der Ausgangsauswahl auch bei analogem Sensor wählbar. Separater RAM-Test via bestätigtem USB-PLC- oder I²C-Zugriff: I²C zunächst auf Pin 11 mit UID-/Register-/DSP-Prüfung, optional danach AODO als SDA. Für PLC-Aktivierung Standardadresse 0x6C; 4-ms-Startup und PLC-Downstream im Original-NVM erforderlich. Kein EEPROM-Schreiben, keine Änderung der Startup-Register, explizite Verdrahtungsdialoge, JSON-Protokoll und Rückkehr zur Originalverdrahtung per Kaltstart. Aktive Abgleiche bleiben geschützt. Syntax und simulierte Abläufe in beiden Runtimes geprüft; realer Hardwaretest und dauerhafte AODO-NVM-Umstellung offen.
