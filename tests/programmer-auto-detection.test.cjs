@@ -28,7 +28,19 @@ for(const file of ['app.js','beta-runtime/app.js']){
   assert.ok(conn.indexOf('programmerHandshakeMatches')<conn.indexOf('st.programmerConfirmed=true'));
   if(file==='app.js'){
    assert.ok(source.includes("!st.programmerConfirmed&&!disarmRecovery&&!['.VERSION','BRIDGE_INFO'].includes(text)"));
-   assert.match(source,/const disarmRecovery=text==='NVM DISARM'&&st\.nvmDisarmRecoveryPort===requestedPort&&st\.nvmArmUnsafePort===requestedPort&&st\.readerAlive&&nvmSessionBetaSupported\(\)/);
+   const disarm=source.match(/const disarmRecovery=([^;]+);/);assert.ok(disarm);
+   // Exercise the actual predicate, including SDA journal recovery, without enabling any writes.
+   const allowed=new Function('text','st','requestedPort','nvmSessionBetaSupported','nvmPendingWrite','return '+disarm[1]);
+   const port={},uid='0020018A9778',state={nvmDisarmRecoveryPort:port,nvmArmUnsafePort:port,readerAlive:true,uid:{hex:uid}};
+   const check=(command='NVM DISARM',s=state,beta=false,operation=null)=>allowed(command,s,port,()=>beta,id=>{assert.equal(id,uid);return operation?{operation}:null;});
+   assert.equal(check(),false);assert.equal(check('NVM DISARM',state,true),true);
+   for(const operation of ['aodo-sda-trial','aodo-sda-return']){
+    assert.equal(check('NVM DISARM',state,false,operation),true);
+    for(const command of ['NVM ARM','NVM ARM HOST','NVM WRITE','.VERSION','PLC START'])assert.equal(check(command,state,false,operation),false);
+    for(const change of [{nvmDisarmRecoveryPort:{}},{nvmArmUnsafePort:{}},{readerAlive:false}])assert.equal(check('NVM DISARM',{...state,...change},false,operation),false);
+   }
+   assert.equal(check('NVM DISARM',state,false,'calibration'),false);
+   assert.match(source,/if\(st\.nvmArmUnsafePort&&st\.nvmArmUnsafePort===st\.port&&!disarmRecovery\)throw Error/);
    assert.match(source,/if\(!requestedPort\|\|st\.port!==requestedPort\|\|st\.sessionIndex!==requestedSession/);
   }else assert.ok(source.includes("!st.programmerConfirmed&&!['.VERSION','BRIDGE_INFO'].includes(text)"));
  });
