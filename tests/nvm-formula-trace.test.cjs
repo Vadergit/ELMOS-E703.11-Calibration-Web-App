@@ -21,13 +21,14 @@ const opts={pmin:0,pmax:6,ta:25,tb:75,vdd:5,limit:24000};
 test('Every visible NVM metric and ADC column has a formula with actual intermediate steps',()=>{
  const w=sample(),r=calculator.calculate(w,opts);
  assert.equal(r.ok,true);assert.equal(r.hasPhysical,true);
- const html=read('nvm-formeln.html');
+ const html=read('nvm-formeln.html'),wiki=read('wiki.html');
  for(const key of traces.keys){
   const entry=traces.trace(key,r,w);
   assert.ok(entry, 'Missing formula for '+key);
   assert.ok(entry.steps.length>=2,'Missing detailed steps for '+key);
   assert.ok(entry.steps.every(s=>s.title&&s.formula&&s.substitution));
-  assert.ok(html.includes('id="'+entry.section+'"'), 'No guide anchor for '+key);
+  assert.ok(html.includes('id="'+entry.section+'"'), 'No legacy guide anchor for '+key);
+  assert.ok(wiki.includes('id="formel-'+entry.section+'"'), 'No current wiki guide anchor for '+key);
   assert.ok(entry.result.length>3);
   assert.equal(/NaN|undefined|null/.test(entry.result),false,key);
  }
@@ -96,11 +97,18 @@ test('Compact calculator exposes accessible info buttons, closable dialog and co
  assert.match(html,/nvm-reconstruction\.js\?v=[0-9.]+/);
  assert.ok(ui.includes("btn.setAttribute('aria-label','Berechnung für '"));
  assert.match(ui,/formulaButton\(root,traceKey,name\)/);
- assert.match(ui,/formulaButton\(root,'analog'/);
+ // Main f987a938 intentionally limits the calculator UI to bridge/digital metrics.
+ // Keep the analog calculation trace covered by the full trace test above.
+ assert.match(ui,/calculate\(words,\{\.\.\.state\.opts,bridgeOnly:true\}\)/);
+ for(const key of ['zero','span','tk0','tk0bar','tkr','adcspan','adcT','adcS0','adcS1','bridge']){
+  assert.ok(ui.includes("'"+key+"']"),'Missing visible formula key '+key);
+ }
+ assert.match(ui,/if\(key\)th\.appendChild\(formulaButton\(root,key,text\)\)/);
  assert.match(ui,/nvmrecon-formula-dialog/);
  assert.match(ui,/dialog\.showModal\(\)/);
  assert.match(ui,/dialog\.close\(\)/);
- assert.match(ui,/nvm-formeln\.html#/);
+ assert.match(ui,/link\.href='wiki\.html#formel-'\+trace\.section/);
+ assert.match(ui,/formulaIndex\.href='wiki\.html#kat-math'/);
  assert.match(css,/nvmrecon-formula-trigger/);
  assert.match(css,/nvmrecon-formula-dialog::backdrop/);
  assert.match(css,/focus-visible/);
