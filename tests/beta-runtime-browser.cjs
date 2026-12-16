@@ -17,7 +17,29 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    assert.equal(card.iconWidth,32,JSON.stringify(card));assert.equal(card.iconHeight,32,JSON.stringify(card));
    assert.ok(card.gap>=4&&card.textRowGap>=-0.5&&card.inside>=-0.5,JSON.stringify(card));
   }
-  if(flags.autoCalibration||flags.pressureVerify||flags.pressureLog){const cards=await page.evaluate(()=>Array.from(document.querySelectorAll('#gwPage0 .gw-task-grid .automation-marked:not([hidden])')).map(el=>({display:getComputedStyle(el).display,tag:el.querySelector('strong .automation-tag')?.textContent,icon:!!el.querySelector('.gw-choice-icon')})));assert.ok(cards.length>0);for(const c of cards)assert.deepEqual(c,{display:'grid',tag:'BETA',icon:true})}if(!expected.active)assert.ok(!requests.some(x=>x.includes('/beta-runtime/')));await page.close();
+  // Calibration and logging retain separate marked home cards. Verification now
+  // uses the normal verification workspace and its gated automatic-mode toggle.
+  const cards=await page.evaluate(()=>Array.from(document.querySelectorAll('#gwPage0 .gw-task-grid .automation-marked:not([hidden])')).map(el=>({id:el.id,display:getComputedStyle(el).display,tag:el.querySelector('strong .automation-tag')?.textContent,icon:!!el.querySelector('.gw-choice-icon')})));
+  if(flags.autoCalibration)assert.ok(cards.some(c=>c.id==='acTile'),JSON.stringify(flags));
+  if(flags.pressureLog||flags.climateLog)assert.ok(cards.some(c=>c.id==='autoLoggingHome'),JSON.stringify(flags));
+  for(const {id,...c} of cards)assert.deepEqual(c,{display:'grid',tag:'BETA',icon:true},id);
+  assert.equal(await page.locator('#autoVerifyHome').count(),0,'Verification uses the shared workspace');
+  if(flags.pressureVerify||flags.climateVerify){
+   await page.locator('#gwPage0 [data-gw-task="verification"]').click();
+   await page.locator('#archiveWorkspace').waitFor({state:'visible'});
+   const toggle=page.locator('#arAutoToggle');
+   await toggle.waitFor({state:'visible'});
+   assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+   await toggle.click();
+   assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+   assert.equal(await page.locator('#arAutoSetup').isVisible(),true);
+   assert.equal(await page.locator('#arAutoSafe').isChecked(),false);
+   await toggle.click();
+   assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+   assert.equal(await page.locator('#arAutoSetup').isVisible(),false);
+   assert.deepEqual(errors,[],JSON.stringify(flags));
+  }else assert.equal(await page.locator('#arAutoToggle').count(),0);
+  if(!expected.active)assert.ok(!requests.some(x=>x.includes('/beta-runtime/')));await page.close();
  }
  // Exercise the actual auto-calibration tile, including moving existing fields
  // into the new nested measurement editor. No physical equipment is required.
