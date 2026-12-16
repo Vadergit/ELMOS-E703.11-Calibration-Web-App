@@ -114,7 +114,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await home.waitFor({state:'visible'});
  for(const n of [7,8,10]){await navPage.evaluate(n=>window.ELMOS_GUIDED_API.navigate(n),n);const local=navPage.locator('[data-panel="'+n+'"] [data-workspace-home]');await local.waitFor({state:'visible'});await local.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());}
  await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
- await navPage.locator('#gwConnectionToggle').click();await navPage.locator('#gwWorkspaceHome').waitFor({state:'visible'});await navPage.locator('#gwWorkspaceHome').click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navPage.locator('#gwConnectionToggle').click();await navPage.locator('#gwConnectionPage').waitFor({state:'visible'});
+ // Compact layout deliberately hides the duplicate workspace Home button.
+ // The permanent header control must remain reachable and leave diagnosis safely.
+ assert.equal(await navPage.locator('#gwWorkspaceHome').isVisible(),false);
+ await home.waitFor({state:'visible'});await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ assert.equal(await navPage.locator('#gwConnectionPage').isVisible(),false);
+ assert.equal(await navPage.locator('#guidedHomeConfirm').isVisible(),false);
  await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await navPage.goto(origin+'index.html#aufgabenauswahl');await navPage.locator('#gwPage0').waitFor({state:'visible'});
  await navContext.close();
  await restarted.close();
