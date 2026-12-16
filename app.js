@@ -585,7 +585,7 @@ if(typeof document!=='undefined') (function UI(){
     session:{index:st.sessionIndex,startedAt:st.sessionStartedAt,port:serialPortInfo(st.port),uid:st.uid?.hex,traceStartedAt:debugTrace.startedAt},
     programmer:{adapter:st.adapterKind,automatic:st.adapterAuto,confirmed:st.programmerConfirmed,usbFamily:st.programmerFamily,board:st.bridgeBoard,firmware:st.firmware,versionReply:debugTrace.versionReply,bridgeInfo:debugTrace.bridgeInfo},
     workflow:{classicStep:currentStep,visiblePanels:[...document.querySelectorAll('[data-panel]:not([hidden]),[aria-current="step"]')].filter(e=>e.getClientRects().length).map(e=>({panel:e.dataset.panel??null,id:e.id,text:e.getAttribute('aria-label')||null})),activeElement:document.activeElement?.id,fields,messages},
-    nvm:{original:debugTrace.originalNvm,latestVerifiedBackup:st.nvmBackup,backupVerified:st.nvmBackupVerified,backupProof:st.nvmBackupProof,plannedImage:st.calImage,latestReadWords:debugTrace.nvmReads,missingWordAddresses:Array.from({length:64},(_,i)=>i*2).filter(a=>!(a in debugTrace.nvmReads)),programmedSnapshot:st.programmedSnapshot,aodoSdaTrial:aodoSdaTrialRecord(),aodoSdaRecoveryActive:aodoSdaRecoveryActive()},
+    nvm:{original:debugTrace.originalNvm,latestVerifiedBackup:st.nvmBackup,backupVerified:st.nvmBackupVerified,backupProof:st.nvmBackupProof,plannedImage:st.calImage,latestReadWords:debugTrace.nvmReads,missingWordAddresses:Array.from({length:64},(_,i)=>i*2).filter(a=>!(a in debugTrace.nvmReads)),programmedSnapshot:st.programmedSnapshot,aodoSdaTrial:aodoSdaTrialRecord(),aodoSdaReturnReceipt:aodoSdaReturnReceipt(),aodoSdaRecoveryActive:aodoSdaRecoveryActive()},
     ram:{cachedRegisters:st.regs,readbacks:debugTrace.ramReads,registerNames:REG_NAMES,missingKnownRegisterAddresses:Object.keys(REG_NAMES).map(Number).filter(address=>!(address in debugTrace.ramReads)),boot:st.boot},
     calibration:{points:st.calpoints,fit:st.calfit,verification:st.calValidation,afe:st.afe,adc:st.adc,dsp:st.dsp,outputPlan:st.expertOutputPlan},
     nvmGate:gate,gateAtLastRender:debugTrace.gate,
@@ -3142,7 +3142,7 @@ if(typeof document!=='undefined') (function UI(){
    st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||
    st.afeWriteActive||!!st.restorePlan||!!(st.alarmOnlyPlan&&!st.alarmOnlyPlan.duringCalibration)||autoReconnectBusy||hasUnresolvedNvmJournal();
   const restoring=expert.restoreReady(),outputOnly=expert.outputReady(),alarmOnly=ELMOS_ALARM_EDITOR.ready();
-  $('nvmProgram').textContent=demoEnabled?'NVM-Programmierung simulieren':restoring?'Backup auf diesem Chip wiederherstellen':outputOnly?(st.calImage?.aodoSdaTrial?'SDA (Pin 14) dauerhaft im NVM speichern':'AODO-Ausgangseinstellungen im NVM speichern'):alarmOnly?'Alarme & Fehler dauerhaft ins NVM speichern':'Kalibrierung dauerhaft ins NVM schreiben';
+  $('nvmProgram').textContent=demoEnabled?'NVM-Programmierung simulieren':restoring?'Backup auf diesem Chip wiederherstellen':outputOnly?(st.calImage?.qualification==='sda-return'?'AODO-Rückumstellung dauerhaft im NVM speichern':st.calImage?.aodoSdaTrial?'SDA (Pin 14) dauerhaft im NVM speichern':'AODO-Ausgangseinstellungen im NVM speichern'):alarmOnly?'Alarme & Fehler dauerhaft ins NVM speichern':'Kalibrierung dauerhaft ins NVM schreiben';
   const recognizedUid=st.uid?.hex||'';
   const outputPlanSelected=!!st.outputOnlyPlan,alarmPlanSelected=!!(st.alarmOnlyPlan&&!st.alarmOnlyPlan.duringCalibration);
   $('nvmPrepare').textContent=alarmPlanSelected?'Alarmänderungen bereits vorbereitet':outputPlanSelected?'Ausgangsänderungen bereits geprüft':
@@ -3182,6 +3182,7 @@ if(typeof document!=='undefined') (function UI(){
   else if(!recognizedUid||st.uid.ser0!==st.nvmBackup[0]||st.uid.ser1!==st.nvmBackup[1])nvmReason='Chip-UID wurde nicht vollständig mit dem NVM-Backup abgeglichen.';
   const outputStatus=$('outputOneWireStatus');
   const startup=st.nvmBackupVerified&&st.nvmBackup?.length===64?CAL.oneWireStartupStatus(st.nvmBackup):null;
+  const sdaReturnAvailable=aodoSdaReturnCandidate(),sdaReturnStaged=sdaReturnAvailable&&outputOnly&&st.calImage?.qualification==='sda-return';
   const cookieVerified=psscRecoveryProven()||bridgeColdStartVerified();
   const liveSsp3Calibration=!restoring&&!outputOnly&&!alarmOnly&&
    ssp3CalibrationWithoutRestart(st.calImage?.before,st.calImage?.after,st.calImage?.recoveryCombined);
@@ -3198,7 +3199,11 @@ if(typeof document!=='undefined') (function UI(){
    timedOneWire.disabled=!available;
    $('outputTimedOneWireOption').hidden=!analogPinBlocked;
   }
-  if(outputStatus&&analogPinBlocked){
+  if(outputStatus&&sdaReturnAvailable){
+   outputStatus.textContent='SDA-Rückumstellung: ursprüngliches NVM und aktuelles SDA-Zielbild stimmen mit dem Testbeleg überein. Originale Pinbelegung und 4-ms-Startschutz werden beim Speichern wiederhergestellt. '+(sdaReturnStaged?'Geprüfter Rückumstellungsplan vorgemerkt.':'Ausgang berechnen, prüfen und vormerken.')+' Nach dem Schreiben Kaltstart prüfen.';
+   outputStatus.className='callout warn';
+   if(!sdaReturnStaged&&!nvmReason)nvmReason='SDA-Rückumstellung zuerst im Ausgangsschritt vormerken.';
+  }else if(outputStatus&&analogPinBlocked){
    const ready=timedOneWireReady(st.nvmBackup);
    outputStatus.textContent=timedOneWire&&!timedOneWire.disabled?
     'AODO ist im Original-NVM für One-Wire belegt. Das 4-ms-Startfenster wird automatisch für das NVM vorgemerkt. Die RAM-Verbindung bleibt aktiv. '+
@@ -3261,7 +3266,7 @@ if(typeof document!=='undefined') (function UI(){
   $('nvmRestart').hidden=!!sdaWritten||!st.nvmDone||!(st.sensorPowerEnabled||demoEnabled);
   $('nvmRestart').disabled=bootCheckBusy||!st.chip||!st.port;
   $('nvmPostBoot').disabled=!!aodoSdaTrialRecord()||bootCheckBusy||!st.chip||!st.port;
-  $('nvmWritePrereq').textContent=sdaWritten&&!st.calImage?aodoSdaTrialSummary(sdaWritten):approvalGranted&&st.calImage?.aodoSdaTrial?('SDA-Pin-14-Test: Original, UID und exakter NVM-Plan bestätigt. '+(st.calImage.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test nach Kaltstart. ':'RAM-Umlegung geprüft. ')+'4-ms-Bits und Downstream bleiben erhalten; I²C und One-Wire nach Kaltstart noch nicht nachgewiesen. Nur entbehrlicher Testsensor.'):approvalGranted?
+  $('nvmWritePrereq').textContent=approvalGranted&&st.calImage?.qualification==='sda-return'?'SDA-Rückumstellung: UID, Original-Startkonfiguration und exakter AODO-Zielplan bestätigt. NVM-Backup und vollständige Rücklesung erforderlich; Kaltstart separat prüfen.':sdaWritten&&!st.calImage?aodoSdaTrialSummary(sdaWritten):approvalGranted&&st.calImage?.aodoSdaTrial?('SDA-Pin-14-Test: Original, UID und exakter NVM-Plan bestätigt. '+(st.calImage.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test nach Kaltstart. ':'RAM-Umlegung geprüft. ')+'4-ms-Bits und Downstream bleiben erhalten; I²C und One-Wire nach Kaltstart noch nicht nachgewiesen. Nur entbehrlicher Testsensor.'):approvalGranted?
    'Bereit: '+(outputOnly?'Nur Ausgangskonfiguration (keine neue Kalibrierung). ':'Kalibrierung. ')+
     'Chip-UID, Änderungsplan, 1-Wire-Startschutz und NVM-CRC sind geprüft. '+
     ($('nvmAutoBackup').checked?'Das alte NVM wird vor dem Schreiben gesichert.':'Zusätzliches Backup ist nicht ausgewählt.')+
@@ -4030,7 +4035,7 @@ function createR5RecordVerifier(limit=71){
  async function exchange(text,timeout=2500,beforeSend=null){
   const requestedPort=st.port,requestedSession=st.sessionIndex,queuedAt=performance.now(),requestedUid=st.uid?.hex,requestedSlave=st.plcAddress,requestedIface=st.iface;
   const searchCommand=sensorSearchActive()&&st.programmerConfirmed;
-  const once=async(text,timeout,beforeSend=null,retryFence=false)=>{let trace=null,answer=null,traceError=null;const perfStart=performance.now();perf.add('commands');perf.add('queueMs',perfStart-queuedAt);try{if(searchCommand)checkSensorSearchStop();if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort?.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');const initialHandshake=initialEspHandshake(text,requestedPort),espHandshake=initialHandshake||retryFence;if(initialHandshake)timeout=Math.max(timeout,40000);if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);const disarmRecovery=text==='NVM DISARM'&&st.nvmDisarmRecoveryPort===requestedPort&&st.nvmArmUnsafePort===requestedPort&&st.readerAlive&&(nvmSessionBetaSupported()||nvmPendingWrite(st.uid?.hex)?.operation==='aodo-sda-trial');if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port&&!disarmRecovery)throw Error('NVM-Sperre nicht bestätigt. Nur gezielte DISARM-Wiederholung zulässig.');try{trace=sessionStart(text,queuedAt,timeout)}catch(_){}if(beforeSend)beforeSend();perf.command(text);if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!disarmRecovery&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={commandName:text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.split(' ').slice(0,3).join(' '),startedAt:Date.now(),sensorStartCancelable:st.port?.transport!=='ble'&&/^(?:PLC START|PLC RECOVER START)$/.test(text)&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_CANCEL_V1')===true,espHandshake:espHandshake?text:null,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));if(trace)trace.sent=true;await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;answer=ans;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans}catch(e){traceError=e;throw e}finally{perf.add('commandMs',performance.now()-perfStart);if(traceError){perf.add('failed');perf.invalidate();}sessionFinish(trace,answer,traceError)}};
+  const once=async(text,timeout,beforeSend=null,retryFence=false)=>{let trace=null,answer=null,traceError=null;const perfStart=performance.now();perf.add('commands');perf.add('queueMs',perfStart-queuedAt);try{if(searchCommand)checkSensorSearchStop();if(!requestedPort||st.port!==requestedPort||st.sessionIndex!==requestedSession||(requestedPort?.transport==='ble'&&!st.readerAlive))throw Error('Programmer-Sitzung nicht mehr gültig – Befehl verworfen.');const initialHandshake=initialEspHandshake(text,requestedPort),espHandshake=initialHandshake||retryFence;if(initialHandshake)timeout=Math.max(timeout,40000);if(st.port?.transport==='ble')timeout=Math.max(timeout,4000);const disarmRecovery=text==='NVM DISARM'&&st.nvmDisarmRecoveryPort===requestedPort&&st.nvmArmUnsafePort===requestedPort&&st.readerAlive&&(nvmSessionBetaSupported()||['aodo-sda-trial','aodo-sda-return'].includes(nvmPendingWrite(st.uid?.hex)?.operation));if(st.nvmArmUnsafePort&&st.nvmArmUnsafePort===st.port&&!disarmRecovery)throw Error('NVM-Sperre nicht bestätigt. Nur gezielte DISARM-Wiederholung zulässig.');try{trace=sessionStart(text,queuedAt,timeout)}catch(_){}if(beforeSend)beforeSend();perf.command(text);if(recoveryLease)throw Error('SSC Recovery besitzt exklusiven USB-Zugriff');if(!st.closing&&demoPort&&st.port===demoPort)return demoPort.exchange(text);if(st.closing||!st.port?.writable)throw Error(activeTransportLabel()+'-Verbindung nicht geöffnet');if(!st.programmerConfirmed&&!disarmRecovery&&!['.VERSION','BRIDGE_INFO'].includes(text))throw Error('Programmer nicht bestätigt – Sensorzugriff gesperrt.');if(st.responseWait)throw Error('Interner Befehlskonflikt');st.replyBuffer='';let resolver,rejecter;const future=new Promise((res,rej)=>{resolver=res;rejecter=rej});const ticket={commandName:text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.split(' ').slice(0,3).join(' '),startedAt:Date.now(),sensorStartCancelable:st.port?.transport!=='ble'&&/^(?:PLC START|PLC RECOVER START)$/.test(text)&&debugTrace.bridgeInfo?.capabilities?.includes('PLC_START_CANCEL_V1')===true,espHandshake:espHandshake?text:null,resolve:resolver,reject:rejecter,timer:setTimeout(()=>{if(st.responseWait===ticket){st.responseWait=null;ticket.reject(Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' antwortet nicht auf '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG':text.slice(0,18)))) }},timeout)};st.responseWait=ticket;future.catch(()=>{});const writer=st.port.writable.getWriter();try{logging('TX '+(text.startsWith('BLE CONFIG ')?'BLE CONFIG [geschützt]':text));if(trace)trace.sent=true;await writer.write(new TextEncoder().encode(text+'\r'))}catch(e){if(st.responseWait===ticket){st.responseWait=null;clearTimeout(ticket.timer);rejecter(e)}throw e}finally{writer.releaseLock()}const ans=await future;answer=ans;if(ans.split(/[\r\n]+/).some(l=>l.trim().startsWith('!'))){const error=Error((st.adapterKind==='bridge'?'ESP32':'SSP3')+' meldet Fehler: '+ans.slice(0,140));error.adapterReply=ans;throw error;}return ans}catch(e){traceError=e;throw e}finally{perf.add('commandMs',performance.now()-perfStart);if(traceError){perf.add('failed');perf.invalidate();}sessionFinish(trace,answer,traceError)}};
   return serialize(async()=>{
    if(readRetryFenceBlocked?.port===requestedPort&&readRetryFenceBlocked.session===requestedSession&&text!=='NVM DISARM')throw Error('Programmer-Antwort nicht synchronisiert. Port neu verbinden; keine weiteren Sensorbefehle.');
    const validate=readRetryValidator(text,P);
@@ -8140,18 +8145,39 @@ function createR5RecordVerifier(limit=71){
   const key=aodoSdaTrialKey(record.uid),raw=JSON.stringify(record);localStorage.setItem(key,raw);
   if(localStorage.getItem(key)!==raw)throw Error('SDA-Testprotokoll konnte nicht dauerhaft gesichert werden.');
  }
- function aodoSdaOriginalReady(direct=false){
+ function saveAodoSdaReturn(receipt){
+  // Retain the old trial as history, but it is no longer the active SDA image.
+  const r=receipt.forwardTrial;
+  saveAodoSdaTrial({...r,state:'returned',returnReceipt:receipt});
+ }
+ function aodoSdaReturnReceipt(){
+  const uid=st.uid?.hex;if(!uid)return null;
+  try{const r=JSON.parse(lsGet(aodoSdaTrialKey(uid))||'null');return r?.uid===uid&&r.state==='returned'?r.returnReceipt:null}catch(_){return null}
+ }
+ function aodoSdaReturnCandidate(){
+  if(!st.chip||st.iface!=='plc'||!hasCurrentNvmBackup()||((st.nvmBackup?.[16]>>>9)&7)!==7||!['1','2','3','4','5'].includes($('expertOutputMode').value))return false;
+  try{window.ELMOS_I2C_OUTPUT_NVM.returnBase(CAL,st.nvmBackup,aodoSdaTrialRecord(),st.uid?.hex);return true}catch(_){return false}
+ }
+ function aodoSdaOriginalReady(direct=false,returnConfig=null){
   const uid=st.uid?.hex,archive=window.ELMOS_ARCHIVE;
   if(demoEnabled||st.mode!=='usb'||!st.chip||!st.port||!st.readerAlive||st.closing||st.sensorLost||st.port.transport==='ble'||st.iface!=='plc'||!st.programmerConfirmed||!st.plcAddressVerified||st.plcAddress!==0x6c||!hasCurrentNvmBackup()||st.nvmArmUnsafePort||(typeof recoveryBlocked==='function'&&recoveryBlocked()))throw Error('Ursprüngliche One-Wire-Verdrahtung, USB, Chip-UID und vollständiges Original-NVM bestätigen.');
   if(st.calpoints?.length||st.calStaged||st.calibrationRamWorkspace||st.testLogging||st.restorePlan||st.alarmOnlyPlan||archive?.active&&(archive.current?.type!=='output'||archive.current?.chipUID!==uid))throw Error('SDA-NVM-Test nur über «Nur Ausgang ändern», ohne laufenden Abgleich oder Alarmplan.');
   if(st.adapterKind==='ssp3'){if(!psscRecoveryProven())throw Error('Original-SSP3-Kaltstart/Magic-Cookie der aktuellen UID zuerst bestätigen.');}
   else if(st.adapterKind!=='bridge'||!st.bridgeGenericRam||!st.bridgeUserNvm||!st.bridgeCalibrationNvm||st.bridgeReadOnly||!st.sensorPowerEnabled||!bridgeColdStartVerified()||st.bridgeColdStart?.first===true)throw Error('Für den SDA-NVM-Test ist ein bestätigter Kaltstart mit USB-NVM-fähiger Bridge und geschalteter Sensorversorgung nötig.');
   if(!window.ELMOS_I2C_OUTPUT_NVM)throw Error('SDA-NVM-Modul nicht geladen.');
+  if(returnConfig)return window.ELMOS_I2C_OUTPUT_NVM.returnTarget(CAL,st.nvmBackup,aodoSdaTrialRecord(),uid,returnConfig);
   return direct?window.ELMOS_I2C_OUTPUT_NVM.target(CAL,st.nvmBackup):window.ELMOS_I2C_OUTPUT_NVM.qualify(CAL,st.nvmBackup,aodoSdaQualification,uid);
  }
- function aodoSdaNvmPlan({direct=false,preview=false}={}){
+ function aodoSdaNvmPlan({direct=false,preview=false,returnConfig=null}={}){
   if(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||hasUnresolvedNvmJournal()||programmerBusy||autoReconnectBusy||usbConnectBusy||postConnectProfileBusy)throw Error('Anderer Chipvorgang oder ungeklärtes NVM-Journal. Kein SDA-NVM-Plan.');
-  const p=aodoSdaOriginalReady(direct);
+  const config=returnConfig?JSON.parse(JSON.stringify(returnConfig)):null;
+  const p=aodoSdaOriginalReady(direct,config);
+  if(config){
+   if(preview)return p;
+   if(!window.confirm('SDA-Rückumstellung vormerken? Die ursprünglichen Kommunikationsregister und das 4-ms-One-Wire-Startfenster werden wiederhergestellt. Die gewählte Ausgangsskalierung wird geprüft; Druck- und Temperaturkalibrierung bleiben unverändert. Noch kein NVM-Schreiben.'))throw Error('SDA-Rückumstellung abgebrochen.');
+   aodoSdaDirectConsent={uid:st.uid.hex,port:st.port,session:st.sessionIndex,before:p.before.slice(),after:p.after.slice(),qualification:'sda-return'};
+   return {...p,uid:st.uid.hex,port:st.port,session:st.sessionIndex,outputOnly:true,aodoSdaTrial:true,qualification:'sda-return',returnConfig:config,directConsent:aodoSdaDirectConsent};
+  }
   if(direct&&!preview){
    if(!window.confirm('SDA-Pin-14-Ziel ohne RAM-Umlegung vormerken? Nur entbehrlicher Testsensor. I²C UND One-Wire können nach Kaltstart ausfallen. Beim Vormerken wird noch nichts geschrieben.'))throw Error('SDA-NVM-Vormerkung abgebrochen.');
    aodoSdaDirectConsent={uid:st.uid.hex,port:st.port,session:st.sessionIndex,before:p.before.slice()};
@@ -8166,9 +8192,16 @@ function createR5RecordVerifier(limit=71){
   return {proof,ready,reason,record,directReady,directReason,recoveryActive:aodoSdaRecoveryActive(),summary:aodoSdaTrialSummary(record)};
  }
  function validateAodoSdaTrialPlan(plan){
-  const direct=plan?.qualification==='coldstart-direct';aodoSdaOriginalReady(direct);
-  if(!plan||plan!==st.outputOnlyPlan||plan!==st.calImage||plan.port!==st.port||plan.session!==st.sessionIndex||st.expertOutputPlan?.aodoSdaTrial!==true||$('expertOutputMode').value!=='i2c'||!$('aodoSdaPreviewCheck')?.checked||!$('nvmAutoBackup').checked)throw Error('SDA-Auswahl, Schreibplan oder Original-Backup nicht mehr bestätigt.');
+  const returning=plan?.qualification==='sda-return',direct=plan?.qualification==='coldstart-direct';
+  aodoSdaOriginalReady(direct,returning?plan.returnConfig:null);
+  if(!plan||plan!==st.outputOnlyPlan||plan!==st.calImage||plan.port!==st.port||plan.session!==st.sessionIndex||st.expertOutputPlan?.aodoSdaTrial!==true||!$('nvmAutoBackup').checked)throw Error('SDA-Auswahl, Schreibplan oder Original-Backup nicht mehr bestätigt.');
   const api=window.ELMOS_I2C_OUTPUT_NVM;
+  if(returning){
+   const c=aodoSdaDirectConsent;
+   if(!c||c.qualification!=='sda-return'||plan.directConsent!==c||c.uid!==st.uid.hex||c.port!==st.port||c.session!==st.sessionIndex||!api.same(c.before,st.nvmBackup)||!api.same(c.after,plan.after)||$('expertOutputMode').value!==String(plan.returnConfig?.settings?.mode))throw Error('SDA-Rückumstellung nicht für diese UID und Auswahl bestätigt.');
+   return api.validateReturn(CAL,st.nvmBackup,aodoSdaTrialRecord(),st.uid.hex,plan);
+  }
+  if($('expertOutputMode').value!=='i2c'||!$('aodoSdaPreviewCheck')?.checked)throw Error('SDA-Auswahl nicht bestätigt.');
   if(direct){
    const c=aodoSdaDirectConsent;
    if(!c||plan.directConsent!==c||c.uid!==st.uid.hex||c.port!==st.port||c.session!==st.sessionIndex||!api.same(c.before,st.nvmBackup))throw Error('SDA-NVM-Test ohne RAM-Umlegung nicht für diese Original-Sitzung bestätigt.');
@@ -8181,6 +8214,7 @@ function createR5RecordVerifier(limit=71){
  }
  async function aodoSdaTrialOperation(progress){
   const plan=st.calImage,port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
+  const returning=plan?.qualification==='sda-return';
   let started=false,journal=false,armed=false,maintenance=false,verified=false,released=false;
   let beforeBoot=null,after=null,receipt=null,error=null;
   const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&st.iface==='plc';
@@ -8189,27 +8223,27 @@ function createR5RecordVerifier(limit=71){
   try{
    if(hasUnresolvedNvmJournal()||st.calTask||st.writing||st.nvmWorking||st.nvmRechecking)throw Error('SDA-NVM-Schreiben derzeit gesperrt.');
    const expected=validateAodoSdaTrialPlan(plan);
-   if(!window.confirm('SDA (AODO/Pin 14) dauerhaft in NVM programmieren? Nur entbehrlicher Testsensor! 4-ms-Bits und PLC-Downstream bleiben erhalten, aber bei AODO-Modus 7 kann One-Wire nach Kaltstart ausfallen. Auch I²C auf Pin 14 kann fehlschlagen. '+(plan.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test erst nach Kaltstart. ':'RAM-Umlegung geprüft, aber kein Kaltstartnachweis. ')+'Bei Fehler nicht neu starten. Original-Backup wird gespeichert. Fortfahren?'))return;
+   if(!window.confirm(returning?'SDA-Rückumstellung dauerhaft ins NVM schreiben? Die Original-Startkonfiguration und gewählte Ausgangswerte werden gespeichert. Kalibrierung bleibt unverändert. Nach vollständiger Rücklesung stromlos neu starten und One-Wire prüfen. Bei Fehler nicht neu starten. Fortfahren?':'SDA (AODO/Pin 14) dauerhaft in NVM programmieren? Nur entbehrlicher Testsensor! 4-ms-Bits und PLC-Downstream bleiben erhalten, aber bei AODO-Modus 7 kann One-Wire nach Kaltstart ausfallen. Auch I²C auf Pin 14 kann fehlschlagen. '+(plan.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test erst nach Kaltstart. ':'RAM-Umlegung geprüft, aber kein Kaltstartnachweis. ')+'Bei Fehler nicht neu starten. Original-Backup wird gespeichert. Fortfahren?'))return;
    guard();
    const archive=window.ELMOS_ARCHIVE;
    if(!archive?.begin||!archive?.event)throw Error('Archivmodul nicht geladen.');
    if(!archive.active)await archive.begin('output');
    guard();
    if(archive.current?.type!=='output'||archive.current?.chipUID!==uid)throw Error('Ausgangsarchiv gehört nicht zu diesem Sensor.');
-   if(!expert.archiveCurrentNvm('SDA-Pin-14-NVM-Test: Original'))throw Error('Original-Backup nicht dauerhaft gespeichert.');
+   if(!expert.archiveCurrentNvm(returning?'SDA-Rückumstellung: SDA-Original':'SDA-Pin-14-NVM-Test: Original'))throw Error('Original-Backup nicht dauerhaft gespeichert.');
    expert.exportCurrent();
-   if(!await archive.event('nvm_before',{uid,operation:'output',aodoSdaTrial:true,words:expected.before,plannedWords:expected.after,changes:expected.changes,qualification:plan.qualification,ramProof:plan.qualification==='coldstart-direct'?null:aodoSdaQualification}))throw Error('NVM-Archiv nicht bestätigt.');
+   if(!await archive.event('nvm_before',{uid,operation:'output',aodoSdaTrial:!returning,aodoSdaReturn:returning,words:expected.before,plannedWords:expected.after,changes:expected.changes,qualification:plan.qualification,ramProof:returning||plan.qualification==='coldstart-direct'?null:aodoSdaQualification}))throw Error('NVM-Archiv nicht bestätigt.');
    guard();validateAodoSdaTrialPlan(plan);
    st.manualLivePause=true;stopLive();st.calTask=true;st.writing=true;st.nvmWorking=true;st.ramWriteScope='nvm';maintenance=true;
    renderStatus();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
    beforeBoot=await bootSnapshot();
-   if(((beforeBoot[8]^expected.before[18])&0xf000)!==0||((beforeBoot[12]^expected.before[20])&0x0780)!==0||!(beforeBoot[6]&4))throw Error('Original-RAM-Start-/Pin-Konfiguration nicht bestätigt.');
+   if((returning&&beforeBoot[4]!==expected.before[16])||((beforeBoot[8]^expected.before[18])&0xf000)!==0||((beforeBoot[12]^expected.before[20])&0x0780)!==0||!(beforeBoot[6]&4))throw Error('Original-RAM-Start-/Pin-Konfiguration nicht bestätigt.');
    await ramGrant();
    const original=await readProgramNvmImage(i=>progress.update('Original-NVM prüfen (noch kein Schreiben)',i+1,64));
    if(!window.ELMOS_I2C_OUTPUT_NVM.same(original,expected.before)||await readCalibrationUid()!==uid)throw Error('Original-NVM oder UID seit Vormerkung geändert.');
    guard();validateAodoSdaTrialPlan(plan);
-   const record={schema:1,uid,original:expected.before,target:expected.after,operation:'aodo-sda-trial',at:new Date().toISOString(),beforeBoot:{...beforeBoot},archiveId:archive.current.id||null,qualification:plan.qualification,ramProof:plan.qualification==='coldstart-direct'?null:aodoSdaQualification};
+   const record={schema:1,uid,original:expected.before,target:expected.after,operation:returning?'aodo-sda-return':'aodo-sda-trial',at:new Date().toISOString(),beforeBoot:{...beforeBoot},archiveId:archive.current.id||null,qualification:plan.qualification,ramProof:returning||plan.qualification==='coldstart-direct'?null:aodoSdaQualification,...(returning?{forwardTrial:aodoSdaTrialRecord(),returnConfig:plan.returnConfig}: {})};
    persistNvmPending(uid,record);journal=true;st.nvmPendingActive={port,session,uid};
    if(st.adapterKind==='bridge'){
     armed=true;
@@ -8223,7 +8257,7 @@ function createR5RecordVerifier(limit=71){
    const changes=expected.changes.slice().sort((a,b)=>order(a.index)-order(b.index));
    let done=0;
    for(const c of changes){
-    guard();if(![16,17,18,20,63].includes(c.index)||c.address!==2*c.index||c.to!==expected.after[c.index])throw Error('SDA-NVM-Wort nicht erlaubt.');
+    guard();if(!(returning?[16,17,18,20,22,57,58,59,60,63]:[16,17,18,20,63]).includes(c.index)||c.address!==2*c.index||c.to!==expected.after[c.index])throw Error('SDA-NVM-Wort nicht erlaubt.');
     if(await readCalibrationUid()!==uid)throw Error('UID vor NVM-Wort geändert.');
     await write(0x4A,c.to);started=true;await write(0x4E,0xA300|c.address);
     if((await nvmWaitIdle(18000))&64)throw Error('CM CRC-Fehler.');
@@ -8250,19 +8284,19 @@ function createR5RecordVerifier(limit=71){
   }
   if(verified&&released&&!error){
    try{
-    saveAodoSdaTrial(receipt);
-    const saved={id:uid,words:after.slice(),ts:receipt.verifiedAt,restore:false,calibration:false,aodoSdaTrial:true};
+    if(returning)saveAodoSdaReturn(receipt);else saveAodoSdaTrial(receipt);
+    const saved={id:uid,words:after.slice(),ts:receipt.verifiedAt,restore:false,calibration:false,aodoSdaTrial:!returning,aodoSdaReturn:returning,...(returning&&plan.returnConfig.analogTarget?{outputTarget:{...plan.returnConfig.analogTarget,limit:plan.returnConfig.limit}}:{})};
     lsSet('elmos8-last-program',JSON.stringify(saved));
     if(lsGet('elmos8-last-program')!==JSON.stringify(saved))throw Error('NVM-Abschlussbeleg nicht gespeichert.');
     persistNvmPending(uid,null);journal=false;
     st.nvmDone=true;st.postBootProof=null;st.nvmBackup=after;st.nvmBackupVerified=true;st.nvmBackupProof=null;
     st.programmedSnapshot={session,data:{at:receipt.verifiedAt,uid,nvm:{words:after.slice(),crc8Validated:true,crc16Validated:true}}};
     st.calImage=null;st.outputOnlyPlan=null;st.expertOutputPlan=null;aodoSdaQualification=null;aodoSdaDirectConsent=null;
-    try{await window.ELMOS_ARCHIVE?.event('nvm_after',{uid,operation:'output',aodoSdaTrial:true,words:after,verified:true,crc16:after[63],physicalVerification:false})}catch(e){logging('SDA-Archivabschluss: '+e.message);}
-    const msg='SDA auf Pin 14 im NVM gespeichert, 64/64 Wörter + CRC bestätigt. Noch kein Kaltstartnachweis! Sensor stromlos, neue SDA-Verdrahtung anschliessen, I²C verbinden und «SDA-Kaltstart prüfen» ausführen. Danach separaten One-Wire-Kaltstart prüfen.';
+    try{await window.ELMOS_ARCHIVE?.event('nvm_after',{uid,operation:'output',aodoSdaTrial:!returning,aodoSdaReturn:returning,words:after,verified:true,crc16:after[63],physicalVerification:false})}catch(e){logging('SDA-Archivabschluss: '+e.message);}
+    const msg=returning?'AODO-Rückumstellung im NVM gespeichert, 64/64 Wörter + CRC bestätigt. Ursprüngliche Start-/Pin-Konfiguration wiederhergestellt. Noch kein Kaltstartnachweis: Sensor stromlos, korrekt verdrahten, neu verbinden und normale Neustartprüfung ausführen.':'SDA auf Pin 14 im NVM gespeichert, 64/64 Wörter + CRC bestätigt. Noch kein Kaltstartnachweis! Sensor stromlos, neue SDA-Verdrahtung anschliessen, I²C verbinden und «SDA-Kaltstart prüfen» ausführen. Danach separaten One-Wire-Kaltstart prüfen.';
     ca('nvmMsg',msg,'warn');nvmWriteFeedback(msg,'warn');
     download('ELMOS_SDA_NVM_'+uid+'_'+Date.now()+'.json',JSON.stringify(receipt,null,2));
-    renderStatus();return {verified:true,aodoSdaTrial:true,postBootVerified:false};
+    renderStatus();return {verified:true,aodoSdaTrial:!returning,aodoSdaReturn:returning,postBootVerified:false};
    }catch(e){error=e;}
   }
   if(journal&&!started&&released){try{persistNvmPending(uid,null);journal=false}catch(_){}}
@@ -8271,7 +8305,7 @@ function createR5RecordVerifier(limit=71){
    const msg='SDA-NVM-Test: '+(error?.message||'Schreibzustand ungeklärt')+(journal||started?' Kein Neustart, kein erneutes Schreiben. NVM-Zustand lesend prüfen und Diagnose sichern.':' Kein NVM-Wort geschrieben.');
    ca('nvmMsg',msg,'error');nvmWriteFeedback(msg,'error');logging(msg);
   }
-  renderStatus();return {verified:false,aodoSdaTrial:true};
+  renderStatus();return {verified:false,aodoSdaTrial:!returning,aodoSdaReturn:returning};
  }
  async function aodoSdaPostBootCheck(){
   const r=aodoSdaTrialRecord(),uid=st.uid?.hex,port=st.port,session=st.sessionIndex,iface=st.iface;
@@ -8671,7 +8705,7 @@ function createR5RecordVerifier(limit=71){
  // Read-only recovery: never send ARM, A300, CRC update or a power-cycle.
  async function retryPendingDisarm(){
   const port=st.port,session=st.sessionIndex;
-  if(!port||st.nvmArmUnsafePort!==port||!st.readerAlive||st.closing||st.calTask||st.writing||st.nvmWorking||!(nvmSessionBetaSupported()||nvmPendingWrite(st.uid?.hex)?.operation==='aodo-sda-trial'))throw Error('Kein freier bestätigter Recovery-Port.');
+  if(!port||st.nvmArmUnsafePort!==port||!st.readerAlive||st.closing||st.calTask||st.writing||st.nvmWorking||!(nvmSessionBetaSupported()||['aodo-sda-trial','aodo-sda-return'].includes(nvmPendingWrite(st.uid?.hex)?.operation)))throw Error('Kein freier bestätigter Recovery-Port.');
   st.nvmDisarmRecoveryPort=port;st.calTask=true;stopLive();renderFlowState();
   try{const reply=await exchange('NVM DISARM');if(!/^# NVM DISARMED\r?$/m.test(reply)||st.port!==port||st.sessionIndex!==session)throw Error('DISARM weiterhin nicht bestätigt.');
    st.nvmArmUnsafePort=null;st.programmerConfirmed=true;st.bridgeColdStart=null;show('connMsg','Programmer-Schreibsperre bestätigt. Sensorzustand lesend prüfen; keine neue Schreibfreigabe.','warn');
@@ -8688,9 +8722,9 @@ function createR5RecordVerifier(limit=71){
   st.manualLivePause=true;stabilityReconnectHold=true;cancelAutoReconnect();stopLive();st.calTask=true;st.writing=true;st.ramWriteScope='backup';renderFlowState();
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
-   if(record.operation==='aodo-sda-trial'){
+   if(['aodo-sda-trial','aodo-sda-return'].includes(record.operation)){
     if(record.schema!==1||record.uid!==uid||st.iface!=='plc'||!st.programmerConfirmed||!st.plcAddressVerified)throw Error('SDA-Journal oder ursprüngliche PLC-Sitzung nicht bestätigt.');
-    const api=window.ELMOS_I2C_OUTPUT_NVM,plan=api.target(CAL,record.original);
+    const api=window.ELMOS_I2C_OUTPUT_NVM,returning=record.operation==='aodo-sda-return',plan=returning?api.returnTarget(CAL,record.original,record.forwardTrial,uid,record.returnConfig):api.target(CAL,record.original);
     if(!api.same(plan.after,record.target))throw Error('SDA-Journal-Zielbild ungültig.');
     guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
     if(st.adapterKind==='bridge'){disarmAttempted=true;const disarm=await exchange('NVM DISARM');if(!/^# NVM DISARMED\r?$/m.test(disarm))throw Error('NVM-Sperre nicht bestätigt.');released=true;}
@@ -8703,10 +8737,14 @@ function createR5RecordVerifier(limit=71){
     await maintWrite(0x4E,0);if((await readReg(0x46))&0x004f)throw Error('CM-Controller nicht bestätigt gesperrt.');
     if(evidence.classification==='target'){
      if(!record.beforeBoot||!sameBoot(record.beforeBoot,await bootSnapshot()))throw Error('Laufende Bootregister nicht bestätigt. Kein Neustart.');
-     saveAodoSdaTrial({...record,state:'written',verifiedAt:new Date().toISOString(),crcVerified:true,postBoot:{i2c:null,plc:null}});
+     const receipt={...record,state:'written',verifiedAt:new Date().toISOString(),crcVerified:true,postBoot:{i2c:null,plc:null,plcRecovery:null}};
+     if(returning){
+      saveAodoSdaReturn(receipt);
+      const saved=JSON.stringify({id:uid,words:second,ts:receipt.verifiedAt,restore:false,calibration:false,aodoSdaReturn:true,...(record.returnConfig.analogTarget?{outputTarget:{...record.returnConfig.analogTarget,limit:record.returnConfig.limit}}:{})});lsSet('elmos8-last-program',saved);if(lsGet('elmos8-last-program')!==saved)throw Error('Rückumstellungsbeleg nicht gespeichert.');
+     }else saveAodoSdaTrial(receipt);
     }
     persistNvmPending(uid,null);stabilityReconnectHold=false;st.calImage=null;st.outputOnlyPlan=null;st.expertOutputPlan=null;st.nvmBackup=null;st.nvmBackupVerified=false;st.nvmBackupProof=null;st.nvmSessionOriginal=null;st.manualLivePause=true;
-    const msg='SDA-Journal: '+evidence.classification+' zweimal mit CRC bestätigt. Keine weitere Programmierung. '+(evidence.classification==='target'?'Kaltstart über I²C und One-Wire separat prüfen.':'Original unverändert; neuer Test erfordert neue Prüfung.');
+    const msg='SDA-Journal: '+evidence.classification+' zweimal mit CRC bestätigt. Keine weitere Programmierung. '+(evidence.classification==='target'?(returning?'Nach stromlosem Neustart AODO/One-Wire prüfen.':'Kaltstart über I²C und One-Wire separat prüfen.'):'Original unverändert; neuer Test erfordert neue Prüfung.');
     show('nvmRecheckMsg',msg,'success');show('connMsg',msg,'warn');return;
    }
    if(record.operation==='parameter-editor'){
@@ -9273,6 +9311,10 @@ function createR5RecordVerifier(limit=71){
    }
    await readADC();
    if(automatic&&st.adapterKind==='bridge'&&st.bridgeCalibrationNvm)st.bridgeColdStart={port:st.port,session:st.sessionIndex,uid:expected.id,iface:st.iface};
+   if(expected.aodoSdaReturn&&(!startupAccess||psscRecovery||aodoSdaRecoveryActive())){
+    const message='Rückumstellung: NVM vollständig bestätigt, aber regulärer One-Wire-Kaltstart nicht nachgewiesen. Recovery-Zugriff separat prüfen.';
+    reportBootCheck(message,'warn');ca('nvmMsg',message,'warn');st.nvmDone=true;st.postBootProof=null;return false;
+   }
    const success='NVM nach Neustart vollständig rückgelesen. Chip-ID, CRC8, CRC16, Bootregister und Brückenspannung stimmen.';
    await window.ELMOS_ARCHIVE?.event('post_boot_verified',{uid:st.uid?.hex,nvm:st.nvmBackup?.slice(),boot,svddCode:actualSvdd});
    reportBootCheck(success,'success');

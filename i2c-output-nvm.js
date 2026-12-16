@@ -35,11 +35,44 @@
   if(!uid||!plan||plan.aodoSdaTrial!==true||plan.qualification!=='coldstart-direct'||plan.uid!==uid||!same(plan.before,expected.before)||!same(plan.after,expected.after)||JSON.stringify(plan.changes)!==JSON.stringify(expected.changes))throw Error('SDA-NVM-Änderungsplan ist nicht exakt der freigegebene Zielplan.');
   return expected;
  }
+ // Inverse only of a recorded, exactly matching SDA trial. The normal
+ // start-protection policy is applied to the original safe routing, not waived.
+ function returnBase(cal,before,record,uid){
+  if(!uid||record?.uid!==uid||record?.state!=='written'||record?.crcVerified!==true||
+      !same(record.target,before)||!same(target(cal,record.original).after,before)||
+      uid.slice(4)!==[before[1],before[0]].map(w=>w.toString(16).toUpperCase().padStart(4,'0')).join(''))
+   throw Error('SDA-Rückumstellung benötigt den unveränderten, UID-/CRC-bestätigten SDA-Testbeleg mit Original-NVM.');
+  return record.original.slice();
+ }
+ function returnTarget(cal,before,record,uid,config){
+  const base=returnBase(cal,before,record,uid),s=config?.settings,limit=config?.limit;
+  if(!s||!['1','2','3','4','5'].includes(String(s.mode))||s.timedOneWire===true||!Number.isInteger(limit)||limit<1000||limit>32000)
+   throw Error('SDA-Rückumstellung: gültiger Analog-/PWM-/FM-Ausgang und bestätigter DSP-Zielwert erforderlich.');
+  const after=cal.prepareOutputConfig(base,s,limit,{interfaceMode:'plc'});
+  // All original communication words are restored verbatim. No new route.
+  for(const i of [17,18,19,20])if(after[i]!==base[i])throw Error('SDA-Rückumstellung: Original-Startkonfiguration muss exakt erhalten bleiben.');
+  if(!cal.oneWireStartupStatus(after).ok)throw Error('SDA-Rückumstellung: Ziel erfüllt One-Wire-Startschutz nicht.');
+  if(['1','2','3'].includes(String(s.mode))){
+   const a=config.analogTarget;
+   if(!a)throw Error('Analog-Sollwerte fehlen.');
+   const status=cal.analogOutputStatus(after,a.s0,a.s1,a.vdd,limit);
+   if(!status.checked||!status.ok)throw Error('SDA-Rückumstellung: '+status.reason);
+  }
+  after[63]=cal.crc16(after);
+  const changes=after.flatMap((to,index)=>to===before[index]?[]:[{index,address:index*2,from:before[index],to}]);
+  if(!changes.length||changes.some(c=>![16,17,18,20,22,57,58,59,60,63].includes(c.index)))throw Error('SDA-Rückumstellung: nicht erlaubte NVM-Wörter.');
+  return {before:before.slice(),after,changes};
+ }
+ function validateReturn(cal,before,record,uid,plan){
+  const expected=returnTarget(cal,before,record,uid,plan?.returnConfig);
+  if(!plan||plan.aodoSdaTrial!==true||plan.qualification!=='sda-return'||plan.uid!==uid||!same(plan.before,expected.before)||!same(plan.after,expected.after)||JSON.stringify(plan.changes)!==JSON.stringify(expected.changes))throw Error('SDA-Rückumstellung: Zielplan nicht bestätigt.');
+  return expected;
+ }
  function verifyPersisted(cal,record,uid,words){
-  const expected=target(cal,record?.original);
+  const expected=record?.operation==='aodo-sda-return'?returnTarget(cal,record.original,record.forwardTrial,uid,record.returnConfig):target(cal,record?.original);
   if(record?.uid!==uid||!same(record.target,expected.after)||!same(words,expected.after))throw Error('SDA-NVM-Abbild stimmt nicht mit geprüftem Ziel überein.');
   return expected;
  }
- const api={target,qualify,validate,validateDirect,verifyPersisted,same};
+ const api={target,qualify,validate,validateDirect,returnBase,returnTarget,validateReturn,verifyPersisted,same};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ELMOS_I2C_OUTPUT_NVM=api;
 })(globalThis);

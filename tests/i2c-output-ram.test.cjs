@@ -111,30 +111,35 @@ for(const file of ['app.js','beta-runtime/app.js']){
  const runtime=source.slice(source.indexOf('let aodoSdaQualification=null;'),source.indexOf('async function aodoSdaRamTest('));
  const run=new Function('CAL','SDA','fixture','fault',`return(async()=>{
  const {uid,words,proof}=fixture(),port={transport:'usb'},session=2;
- const st={uid:{hex:uid},port,sessionIndex:session,mode:'usb',iface:'plc',chip:true,readerAlive:true,programmerConfirmed:true,plcAddressVerified:true,plcAddress:0x6c,adapterKind:'bridge',bridgeGenericRam:true,bridgeUserNvm:true,bridgeCalibrationNvm:true,sensorPowerEnabled:true,nvmBackup:words.slice(),nvmBackupVerified:true};
+ const returning=typeof fault==='string'&&fault.startsWith('return');
+ const forward=returning?{schema:1,uid,state:'written',crcVerified:true,original:words.slice(),target:SDA.target(CAL,words).after,postBoot:{i2c:null,plc:null}}:null;
+ const initial=returning?forward.target:words;
+ const fit=CAL.analogScaling(.5,4.5,5,30000),returnConfig={settings:{mode:'1',scaleEnabled:true,timedOneWire:false,gain:fit.gain,offset:fit.offset,clipping:{mode:'keep'}},limit:30000,analogTarget:{s0:.5,s1:4.5,vdd:5}};
+ const st={uid:{hex:uid},port,sessionIndex:session,mode:'usb',iface:'plc',chip:true,readerAlive:true,programmerConfirmed:true,plcAddressVerified:true,plcAddress:0x6c,adapterKind:'bridge',bridgeGenericRam:true,bridgeUserNvm:true,bridgeCalibrationNvm:true,sensorPowerEnabled:true,nvmBackup:initial.slice(),nvmBackupVerified:true};
  const demoEnabled=false,programmerBusy=false,autoReconnectBusy=false,usbConnectBusy=false,postConnectProfileBusy=false;
- const nodes={expertOutputMode:{value:'i2c'},aodoSdaPreviewCheck:{checked:true},nvmAutoBackup:{checked:true}};
- const $=id=>nodes[id],store=new Map(),operations=[],persisted=words.slice(),boot={4:words[16],6:words[17]|4,8:words[18],10:words[19],12:words[20],16:words[22]};
+ const nodes={expertOutputMode:{value:returning?'1':'i2c'},aodoSdaPreviewCheck:{checked:!returning},nvmAutoBackup:{checked:true}};
+ const $=id=>nodes[id],store=new Map(),operations=[],persisted=initial.slice(),boot={4:initial[16],6:initial[17]|4,8:initial[18],10:initial[19],12:initial[20],16:initial[22]};
  const localStorage={setItem:(k,v)=>store.set(k,v),getItem:k=>store.get(k)??null,removeItem:k=>store.delete(k)};
  const lsGet=k=>localStorage.getItem(k),lsSet=(k,v)=>localStorage.setItem(k,v);
  let journal=null,data=0,unlocked=false,disarmed=true,started=false,status='';
- const window={confirm:()=>fault!=='cancel'&&fault!=='direct-cancel',ELMOS_I2C_OUTPUT_NVM:SDA,ELMOS_ARCHIVE:{active:true,current:{type:'output',chipUID:uid,id:'archive'},event:async()=>true,begin:async()=>{}}};
+ const window={confirm:()=>!['cancel','direct-cancel','return-cancel'].includes(fault),ELMOS_I2C_OUTPUT_NVM:SDA,ELMOS_ARCHIVE:{active:true,current:{type:'output',chipUID:uid,id:'archive'},event:async()=>true,begin:async()=>{}}};
  const hasCurrentNvmBackup=()=>true,hasUnresolvedNvmJournal=()=>!!journal,recoveryBlocked=()=>false,psscRecoveryProven=()=>true,bridgeColdStartVerified=()=>true;
  const expert={archiveCurrentNvm:()=>true,exportCurrent:()=>{}},readCalibrationUid=async()=>uid,bootSnapshot=async()=>({...boot}),sameBoot=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  const stopLive=()=>{},renderStatus=()=>{},logging=()=>{},download=()=>{},ca=(id,msg)=>{status=msg},nvmWriteFeedback=()=>{},ramGrant=async()=>{},startLive=()=>{};
  const persistNvmPending=(id,r)=>{journal=r;operations.push(r?'journal':'journal-closed')};
  const exchange=async cmd=>{operations.push(cmd);if(cmd==='NVM ARM HOST'){if(!journal)throw Error('journal missing');disarmed=false;return '# NVM HOST ARMED'}if(cmd==='NVM DISARM'){disarmed=true;return '# NVM DISARMED'}throw Error(cmd)};
- const maintWrite=async(a,w)=>{operations.push([a,w]);if(a===0x4a)data=w;if(a===0x4e){if(w===0x36d8)unlocked=true;else if(w===0)unlocked=false;else if((w&0xff00)===0xa300){if(!journal||!unlocked||disarmed)throw Error('unsafe write');started=true;persisted[(w&255)/2]=data;if(fault==='word'||fault==='direct-word')throw Error('lost ACK');}}};
+ const maintWrite=async(a,w)=>{operations.push([a,w]);if(a===0x4a)data=w;if(a===0x4e){if(w===0x36d8)unlocked=true;else if(w===0)unlocked=false;else if((w&0xff00)===0xa300){if(!journal||!unlocked||disarmed)throw Error('unsafe write');started=true;persisted[(w&255)/2]=data;if(fault==='word'||fault==='direct-word'||fault==='return-word')throw Error('lost ACK');}}};
  const readReg=async a=>a===0x46?(unlocked?8:0):boot[a];
  const nvmReadWord=async addr=>persisted[addr/2],nvmWaitIdle=async()=>0;
  const readProgramNvmImage=async(cb)=>{const p=persisted.slice();if(fault==='readback'&&started)p[30]^=1;p.forEach((v,i)=>cb(i,v));return p};
  ${runtime}
- const direct=typeof fault==='string'&&fault.startsWith('direct');aodoSdaQualification=direct||fault==='proof'?null:proof;
- let plan;try{plan=aodoSdaNvmPlan({direct})}catch(e){return {ok:false,operations,error:e.message}}
+ const direct=typeof fault==='string'&&fault.startsWith('direct');aodoSdaQualification=returning||direct||fault==='proof'?null:proof;
+ if(returning&&fault!=='return-no-record')saveAodoSdaTrial(forward);
+ let plan;try{plan=aodoSdaNvmPlan(returning?{returnConfig}:{direct})}catch(e){return {ok:false,operations,error:e.message}}
  st.outputOnlyPlan=plan;st.calImage=plan;st.expertOutputPlan={mode:'i2c',aodoSdaTrial:true};
- if(fault==='direct-no-consent')aodoSdaDirectConsent=null;
- if(fault==='tamper'||fault==='direct-tamper'){plan.after[31]=1;plan.after[63]=CAL.crc16(plan.after);}
- if(fault==='original'||fault==='direct-original'){persisted[30]=1;}
+ if(fault==='direct-no-consent'||fault==='return-no-consent')aodoSdaDirectConsent=null;
+ if(fault==='tamper'||fault==='direct-tamper'||fault==='return-tamper'){plan.after[31]=1;plan.after[63]=CAL.crc16(plan.after);}
+ if(fault==='original'||fault==='direct-original'||fault==='return-original'){persisted[30]=1;}
  const result=await aodoSdaTrialOperation({update:()=>{}});
  return {ok:!!result?.verified,operations,journal,disarmed,persisted,plan,status,receipt:JSON.parse(lsGet(aodoSdaTrialKey(uid))||'null')};
  })()`);
@@ -149,6 +154,13 @@ for(const file of ['app.js','beta-runtime/app.js']){
   const r=await run(CAL,SDA,fixture,'direct');assert.equal(r.ok,true,r.status);assert.equal(r.receipt.qualification,'coldstart-direct');assert.equal(r.receipt.ramProof,null);assert.deepEqual(r.receipt.postBoot,{i2c:null,plc:null,plcRecovery:null});assert.deepEqual(r.persisted,r.plan.after);assert.equal(r.journal,null);
   for(const fault of ['direct-cancel','direct-tamper','direct-original','direct-no-consent']){const r=await run(CAL,SDA,fixture,fault);assert.equal(r.ok,false,fault);assert.equal(r.operations.some(x=>Array.isArray(x)&&x[0]===0x4e&&(x[1]&0xff00)===0xa300),false,fault);}
   const lost=await run(CAL,SDA,fixture,'direct-word');assert.equal(lost.ok,false);assert.ok(lost.journal);assert.equal(lost.receipt,null);assert.equal(lost.disarmed,true);
+ });
+ test(file+' exact SDA return restores original routing with requested output, never changes DSP',async()=>{
+  const r=await run(CAL,SDA,fixture,'return');assert.equal(r.ok,true,r.status||r.error);assert.equal(r.receipt.state,'returned');assert.equal(r.receipt.returnReceipt.operation,'aodo-sda-return');assert.equal(r.journal,null);assert.equal(r.disarmed,true);assert.deepEqual(r.persisted,r.plan.after);assert.equal(CAL.oneWireStartupStatus(r.persisted).ok,true);
+  const {words}=fixture();for(const i of [17,18,19,20])assert.equal(r.persisted[i],words[i]);for(let i=0;i<64;i++)if(![16,17,18,20,22,57,58,59,60,63].includes(i))assert.equal(r.persisted[i],words[i]);
+  const status=CAL.analogOutputStatus(r.persisted,.5,4.5,5,30000);assert.equal(status.ok,true);
+  for(const fault of ['return-no-record','return-cancel','return-no-consent','return-tamper','return-original']){const bad=await run(CAL,SDA,fixture,fault);assert.equal(bad.ok,false,fault);assert.equal(bad.operations.some(x=>Array.isArray(x)&&x[0]===0x4e&&(x[1]&0xff00)===0xa300),false,fault);}
+  const lost=await run(CAL,SDA,fixture,'return-word');assert.equal(lost.ok,false);assert.ok(lost.journal);assert.equal(lost.receipt.state,'written');assert.equal(lost.disarmed,true);
  });
 }
 
@@ -200,4 +212,14 @@ test('DSP proposal uses inferred value, configured target or 30000; never confir
   const r=check(inferred,configured,undefined);assert.deepEqual(r.proposal,{limit:expected,source});assert.deepEqual(r.popup,{kind:'reference',limit:expected,source});assert.equal(r.current,undefined);
  }
  assert.equal(check(null,'30000',29000).popup,null);
+});
+
+test('SDA return rejects a different UID, changed persistent image, forged route and wrong analog scaling',()=>{
+ const {uid,words}=fixture(),before=SDA.target(CAL,words).after,record={uid,state:'written',crcVerified:true,original:words,target:before};
+ const fit=CAL.analogScaling(.5,4.5,5,30000),config={limit:30000,settings:{mode:'1',scaleEnabled:true,gain:fit.gain,offset:fit.offset,clipping:{mode:'keep'}},analogTarget:{s0:.5,s1:4.5,vdd:5}};
+ const ok=SDA.returnTarget(CAL,before,record,uid,config);
+ assert.equal(CAL.oneWireStartupStatus(ok.after).ok,true);
+ assert.throws(()=>CAL.prepareOutputConfig(before,config.settings,config.limit,{interfaceMode:'plc'})); // standard guard still refuses mode 7
+ const changed=before.slice();changed[30]=123;changed[63]=CAL.crc16(changed);
+ for(const [b,r,u,c] of [[before,null,uid,config],[before,record,'002000000000',config],[changed,record,uid,config],[before,{...record,crcVerified:false},uid,config],[before,record,uid,{...config,settings:{...config.settings,timedOneWire:true}}],[before,record,uid,{...config,settings:{...config.settings,gain:.5}}]])assert.throws(()=>SDA.returnTarget(CAL,b,r,u,c));
 });

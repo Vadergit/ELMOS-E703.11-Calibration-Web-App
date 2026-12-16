@@ -1,3 +1,7 @@
+## v0.7.538 – 16.12.2026
+
+- Gezielte NVM-Rückumstellung vom exakt bestätigten SDA-Testbild auf ursprüngliche 4-ms-Start-/Pin-Konfiguration mit gewählten AODO-Sollwerten. Nur UID-/CRC-gebundener SDA-Testbeleg erlaubt die Sondertransaktion; keine Änderung an DSP-/AFE-/Alarm-/Factory-Daten. Original sichern, Journal, NVM-Wörter verifizieren und Schreibsperre bestätigen. Neustart getrennt prüfen, Recovery zählt nicht als regulärer Start.
+
 ## v0.7.537 – 16.12.2026
 
 - Ausgangsauswahl: SDA-Testbox und Sonderbutton nach Wechsel zu Analog/PWM/FM usw. ausblenden, Testbeleg für NVM-Diagnose behalten. Fehlende Analog-Sollwerte mit 10/90 % VDD vorbelegen, bestehende Eingaben bewahren. DSP-Referenz bei unbekanntem Profil als abgeleiteten bzw. Standard-Sollwert anzeigen und Eingabedialog vorbelegen, explizite Bestätigung und NVM-Schutz bleiben erforderlich.
