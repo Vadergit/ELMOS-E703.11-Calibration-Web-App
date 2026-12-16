@@ -1,3 +1,8 @@
+## v0.7.539 – 16.12.2026
+
+- Nach einer Ausgangsänderung oder einem anderen bestätigten NVM-Wechsel wird bei abweichendem Original-NVM der alte Abgleich weiterhin nicht wiederhergestellt. Statt eines blockierenden Fehlers erscheint der Recovery-Dialog mit «Neuen Abgleich starten». Der lokale Entwurf wird vor dem bestätigten Neustart unverändert archiviert; bei Abbruch oder Schreib-/Identitätsfehlern bleibt die Sicherung erhalten.
+- Automatischer Recovery-Einstieg nach Reconnect entfällt; Aufgabenauswahl bleibt sichtbar. 0–100-%-Sensorwert aus gültigem SDA-/Rückumstellungsbeleg und übereinstimmenden bereits gelesenen DSP-RAM-Wörtern; I²C-Ausgang auch bei PLC-Zugriff erkannt. Anzeigevorgaben werden nicht als Druckabgleich ausgegeben.
+
 ## v0.7.538 – 16.12.2026
 
 - Gezielte NVM-Rückumstellung vom exakt bestätigten SDA-Testbild auf ursprüngliche 4-ms-Start-/Pin-Konfiguration mit gewählten AODO-Sollwerten. Nur UID-/CRC-gebundener SDA-Testbeleg erlaubt die Sondertransaktion; keine Änderung an DSP-/AFE-/Alarm-/Factory-Daten. Original sichern, Journal, NVM-Wörter verifizieren und Schreibsperre bestätigen. Neustart getrennt prüfen, Recovery zählt nicht als regulärer Start.
