@@ -4526,7 +4526,7 @@ if(typeof document!=='undefined') (function UI(){
   st.ramRecoveryAttempted=false;st.ramRecoveryRetryable=false;
   st.startupTrials=[];st.chipDiag=null;st.lastPlcReply=null;st.readerAlive=false;
   st.plcAddress=0x6C;st.plcAddressVerified=false;st.plcAddressSource='';st.plcAddressProbes=[];
-  st.reinitRunning=false;st.firmware='';st.bridgeBoard=null;st.bridgeOutputNvm=false;st.readOnlySensor=null;st.powerHelp=null;st.powerCycleResult=null;st.magicResult=null;st.liveReadAttempts=0;st.liveReadSuccesses=0;st.liveLastError=null;st.liveLastAttemptAt=null;st.measurementPeriod=null;st.measurementStatus=null;st.measurementError=null;st.measurementStarts=0;st.measurementFreshCount=0;st.measurementLastChangedAt=null;st.plcHostFormat=$('plcHostFormat').value;st.chip=false;st.afe=null;st.afe0=null;st.boot=null;st.regs={};st.dsp=null;st.dspError=null;st.calStaged=false;st.calVerified=false;st.nvmDone=false;st.adc=null;st.manualLivePause=false;st.afeWriteActive=false;st.ramWriteScope=null;st.uid=null;st.uidShownForInput=null;st.restorePlan=null;st.expertOutputPlan=null;st.outputOnlyPlan=null;st.iface=$('iface').value;st.adapterKind=$('adapterType').value;
+  st.reinitRunning=false;st.firmware='';st.bridgeBoard=null;st.bridgeOutputNvm=false;st.readOnlySensor=null;st.powerHelp=null;st.powerCycleResult=null;st.magicResult=null;st.liveReadAttempts=0;st.liveReadSuccesses=0;st.liveLastError=null;st.liveLastAttemptAt=null;st.measurementPeriod=null;st.measurementStatus=null;st.measurementError=null;st.measurementStarts=0;st.measurementFreshCount=0;st.measurementLastChangedAt=null;st.plcHostFormat=$('plcHostFormat').value;st.chip=false;st.afe=null;st.afe0=null;st.boot=null;st.regs={};st.dsp=null;st.dspError=null;st.calStaged=false;st.calVerified=false;st.nvmDone=false;st.adc=null;st.manualLivePause=false;st.sdaMaintenancePause=null;st.afeWriteActive=false;st.ramWriteScope=null;st.uid=null;st.uidShownForInput=null;st.restorePlan=null;st.expertOutputPlan=null;st.outputOnlyPlan=null;st.iface=$('iface').value;st.adapterKind=$('adapterType').value;
   st.sensorPowerEnabled=st.adapterKind==='bridge'&&!demoEnabled;
   $('nvmRestartStatus').hidden=true;
   $('nvmRebootConfirm').checked=false;
@@ -4653,7 +4653,7 @@ if(typeof document!=='undefined') (function UI(){
    Object.assign(st,{
     port:null,readerPromise:null,readerAlive:false,programmerConfirmed:false,chip:false,readOnlySensor:null,sensorLost:false,adapterNoReply:false,reinitRunning:false,afe0:null,sensorPowerEnabled:false,mode:'offline',firmware:'',boot:null,afe:null,
     nvmBackup:null,nvmBackupVerified:false,calImage:null,calVerified:false,calStaged:false,nvmDone:false,
-    dsp:null,adc:null,dspError:null,manualLivePause:false,afeWriteActive:false,ramWriteScope:null,
+    dsp:null,adc:null,dspError:null,manualLivePause:false,sdaMaintenancePause:null,afeWriteActive:false,ramWriteScope:null,
     uid:null,uidShownForInput:null,restorePlan:null,expertOutputPlan:null,outputOnlyPlan:null
    });
    $('nvmRestartStatus').hidden=true;
@@ -6499,6 +6499,14 @@ if(typeof document!=='undefined') (function UI(){
  function aodoSdaNvmBlock(){
   try{validateAodoSdaTrialPlan(st.calImage);return hasUnresolvedNvmJournal()?'Ungeklärter NVM-Schreibversuch. Erst lesend prüfen.':'';}catch(e){return e.message;}
  }
+ // The SDA transaction pauses polling until its verified physical cold start.
+ function releaseSdaMaintenancePause(port,session,uid){
+  const hold=st.sdaMaintenancePause;
+  if(!hold?.verified||hold.port!==port||hold.session!==session||hold.uid!==uid||
+     st.port!==port||st.sessionIndex!==session||st.uid?.hex!==uid||!st.chip||!st.readerAlive||
+     st.closing||st.sensorLost||st.nvmArmUnsafePort||hasUnresolvedNvmJournal())return false;
+  st.sdaMaintenancePause=null;st.manualLivePause=hold.priorPause;return true;
+ }
  async function aodoSdaTrialOperation(progress){
   const plan=st.calImage,port=st.port,session=st.sessionIndex,uid=st.uid?.hex;
   const returning=plan?.qualification==='sda-return';
@@ -6521,6 +6529,9 @@ if(typeof document!=='undefined') (function UI(){
    expert.exportCurrent();
    if(!await archive.event('nvm_before',{uid,operation:'output',aodoSdaTrial:!returning,aodoSdaReturn:returning,words:expected.before,plannedWords:expected.after,changes:expected.changes,qualification:plan.qualification,ramProof:returning||plan.qualification==='coldstart-direct'?null:aodoSdaQualification}))throw Error('NVM-Archiv nicht bestätigt.');
    guard();validateAodoSdaTrialPlan(plan);
+   const previousHold=st.sdaMaintenancePause;
+   const priorPause=previousHold?.port===port&&previousHold.session===session&&previousHold.uid===uid?previousHold.priorPause:!!st.manualLivePause;
+   st.sdaMaintenancePause={port,session,uid,priorPause,verified:false};
    st.manualLivePause=true;stopLive();st.calTask=true;st.writing=true;st.nvmWorking=true;st.ramWriteScope='nvm';maintenance=true;
    renderStatus();if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
@@ -6591,11 +6602,12 @@ if(typeof document!=='undefined') (function UI(){
    try{
     if(returning)saveAodoSdaReturn(receipt);else saveAodoSdaTrial(receipt);
     // A routing/output change does not change the calibration coefficients.
-    try{carryCalibrationDisplayProfile(expected.before,after,uid,returning&&record.forwardTrial.conversion?plan.returnConfig.limit:plan.conversion?.to??null);if(returning)carryCalibrationDisplayProfile(record.forwardTrial.original,after,uid,record.forwardTrial.conversion?plan.returnConfig.limit:null);}catch(e){logging('DSP-Anzeigeprofil: '+e.message);}
+    try{carryCalibrationDisplayProfile(receipt.original,after,uid,returning&&receipt.forwardTrial.conversion?plan.returnConfig.limit:plan.conversion?.to??null);if(returning)carryCalibrationDisplayProfile(receipt.forwardTrial.original,after,uid,receipt.forwardTrial.conversion?plan.returnConfig.limit:null);}catch(e){logging('DSP-Anzeigeprofil: '+e.message);}
     const saved={id:uid,words:after.slice(),ts:receipt.verifiedAt,restore:false,calibration:false,aodoSdaTrial:!returning,aodoSdaReturn:returning,...(returning&&plan.returnConfig.analogTarget?{outputTarget:{...plan.returnConfig.analogTarget,limit:plan.returnConfig.limit}}:{})};
     lsSet('elmos8-last-program',JSON.stringify(saved));
     if(lsGet('elmos8-last-program')!==JSON.stringify(saved))throw Error('NVM-Abschlussbeleg nicht gespeichert.');
     persistNvmPending(uid,null);journal=false;
+    if(st.sdaMaintenancePause?.port===port&&st.sdaMaintenancePause.session===session&&st.sdaMaintenancePause.uid===uid)st.sdaMaintenancePause.verified=true;
     st.nvmDone=true;st.postBootProof=null;st.nvmBackup=after;st.nvmBackupVerified=true;st.nvmBackupProof=null;
     st.programmedSnapshot={session,data:{at:receipt.verifiedAt,uid,nvm:{words:after.slice(),crc8Validated:true,crc16Validated:true}}};
     st.calImage=null;st.outputOnlyPlan=null;st.expertOutputPlan=null;aodoSdaQualification=null;aodoSdaDirectConsent=null;
@@ -6645,6 +6657,7 @@ if(typeof document!=='undefined') (function UI(){
     r.postBoot.plcRecovery=observation;r.postBoot.plc=null;
    }else r.postBoot[iface]=observation;
    saveAodoSdaTrial(r);st.nvmDone=true;st.postBootProof=r.postBoot.i2c&&r.postBoot.plc?{port,session,uid}:null;
+   if(!recovered)releaseSdaMaintenancePause(port,session,uid);
    debugAppend('events',{kind:'aodoSdaPostBoot',uid,method:observation.method,programmerColdStartVerified,nvmWrites:0,dsp});
    download('ELMOS_SDA_COLDSTART_'+uid+'_'+Date.now()+'.json',JSON.stringify(r,null,2));
    if(recovered)return 'SDA-NVM exakt bestätigt; One-Wire-Zugriff über RAM-Recovery erfolgreich. Normaler One-Wire-Start NICHT nachgewiesen. Nach Neustart erneut verbinden. Keine NVM-Änderung.';
@@ -7456,6 +7469,8 @@ if(typeof document!=='undefined') (function UI(){
     if(st.uid?.hex!==expected.id)throw Error('Anderer Chip angeschlossen');
    }finally{st.calTask=false}
 
+   const bootPort=st.port,bootSession=st.sessionIndex;
+   const sameBootSession=()=>st.port===bootPort&&st.sessionIndex===bootSession&&st.uid?.hex===expected.id&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&!nvmPendingWrite(expected.id);
    const readOK=await nvmScan({postBoot:true});
    st.calTask=true;
    renderStatus();
@@ -7500,6 +7515,7 @@ if(typeof document!=='undefined') (function UI(){
    ca('nvmMsg',success,'success');
    st.nvmDone=true;
    st.postBootProof={port:st.port,session:st.sessionIndex,uid:expected.id};
+   if(expected.aodoSdaReturn&&sameBootSession())releaseSdaMaintenancePause(bootPort,bootSession,expected.id);
    return true;
   }catch(e){try{await window.ELMOS_ARCHIVE?.event('error',{stage:'post_boot_check',message:e.message})}catch(_){}
    reportBootCheck('Neustartprüfung fehlgeschlagen. '+e.message,'error');
@@ -8697,12 +8713,13 @@ if(typeof document!=='undefined') (function UI(){
   show('connMsg',webSerialMessage(),'warn');
  }else{
   navigator.serial.addEventListener('disconnect',async event=>{
-   if(!st.port||event.target!==st.port)return;
+   if(!st.port||(event.port??event.target)!==st.port)return;
    const lostPort=st.port;
    logging('USB-/COM-Port entfernt; alten Sensorstatus und Schreibfreigaben sperren.');
    cancelAutoReconnect();stopLive();
    st.chip=false;st.uid=null;st.nvmBackup=null;st.nvmBackupVerified=false;
    st.nvmDone=false;st.calStaged=false;st.calVerified=false;
+   st.adc=null;st.dsp=null;st.dspT=null;st.boot=null;st.postBootProof=null;st.nvmBackupProof=null;st.sdaMaintenancePause=null;
    st.calImage=null;st.programmedSnapshot=null;
    st.expertOutputPlan=null;st.outputOnlyPlan=null;st.restorePlan=null;
    erasePoints();renderStatus();

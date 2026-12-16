@@ -109,7 +109,7 @@ test('SDA NVM target only changes required routing and fixed I2C boot selection,
 for(const file of ['app.js','beta-runtime/app.js']){
  const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');
  const runtime=source.slice(source.indexOf('let aodoSdaQualification=null;'),source.indexOf('async function aodoSdaRamTest('));
- const run=new Function('CAL','SDA','fixture','fault',`return(async()=>{
+ const run=new Function('CAL','SDA','fixture','fault','priorPause',`return(async()=>{
  const {uid,words,proof}=fixture(),port={transport:'usb'},session=2;
  const returning=typeof fault==='string'&&fault.startsWith('return');
  const converting=typeof fault==='string'&&fault.startsWith('convert');
@@ -119,6 +119,7 @@ for(const file of ['app.js','beta-runtime/app.js']){
  const initial=returning?forward.target:words;
  const fit=CAL.analogScaling(.5,4.5,5,30000),returnConfig={settings:{mode:'1',scaleEnabled:true,timedOneWire:false,gain:fit.gain,offset:fit.offset,clipping:{mode:'keep'}},limit:30000,analogTarget:{s0:.5,s1:4.5,vdd:5}};
  const st={uid:{hex:uid},port,sessionIndex:session,mode:'usb',iface:'plc',chip:true,readerAlive:true,programmerConfirmed:true,plcAddressVerified:true,plcAddress:0x6c,adapterKind:'bridge',bridgeGenericRam:true,bridgeUserNvm:true,bridgeCalibrationNvm:true,sensorPowerEnabled:true,nvmBackup:initial.slice(),nvmBackupVerified:true};
+ st.manualLivePause=!!priorPause;
  const demoEnabled=false,programmerBusy=false,autoReconnectBusy=false,usbConnectBusy=false,postConnectProfileBusy=false;
  const nodes={expertOutputMode:{value:returning?'1':'i2c'},aodoSdaPreviewCheck:{checked:!returning},nvmAutoBackup:{checked:true}};
  const $=id=>nodes[id],store=new Map(),operations=[],persisted=initial.slice(),boot={4:initial[16],6:initial[17]|4,8:initial[18],10:initial[19],12:initial[20],16:initial[22]};
@@ -128,6 +129,7 @@ for(const file of ['app.js','beta-runtime/app.js']){
  const window={confirm:()=>!['cancel','direct-cancel','return-cancel'].includes(fault),ELMOS_I2C_OUTPUT_NVM:SDA,ELMOS_ARCHIVE:{active:true,current:{type:'output',chipUID:uid,id:'archive'},event:async()=>true,begin:async()=>{}}};
  const hasCurrentNvmBackup=()=>true,hasUnresolvedNvmJournal=()=>!!journal,recoveryBlocked=()=>false,psscRecoveryProven=()=>true,bridgeColdStartVerified=()=>true;
  const expert={archiveCurrentNvm:()=>true,exportCurrent:()=>{}},readCalibrationUid=async()=>uid,bootSnapshot=async()=>({...boot}),sameBoot=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const profiles=[],carryCalibrationDisplayProfile=(...args)=>profiles.push(args);
  const stopLive=()=>{},renderStatus=()=>{},logging=()=>{},download=()=>{},ca=(id,msg)=>{status=msg},nvmWriteFeedback=()=>{},ramGrant=async()=>{},startLive=()=>{};
  const persistNvmPending=(id,r)=>{journal=r;operations.push(r?'journal':'journal-closed')};
  const exchange=async cmd=>{operations.push(cmd);if(cmd==='NVM ARM HOST'){if(!journal)throw Error('journal missing');disarmed=false;return '# NVM HOST ARMED'}if(cmd==='NVM DISARM'){disarmed=true;return '# NVM DISARMED'}throw Error(cmd)};
@@ -145,7 +147,10 @@ for(const file of ['app.js','beta-runtime/app.js']){
  if(fault==='tamper'||fault==='direct-tamper'||fault==='return-tamper'){plan.after[31]=1;plan.after[63]=CAL.crc16(plan.after);}
  if(fault==='original'||fault==='direct-original'||fault==='return-original'){persisted[30]=1;}
  const result=await aodoSdaTrialOperation({update:()=>{}});
- return {ok:!!result?.verified,operations,journal,disarmed,persisted,plan,status,receipt:JSON.parse(lsGet(aodoSdaTrialKey(uid))||'null')};
+ const pausedBeforeProof=st.manualLivePause,wrongUid=releaseSdaMaintenancePause(port,session,'wrong'),wrongSession=releaseSdaMaintenancePause(port,session+1,uid);
+ const hold=st.sdaMaintenancePause;st.nvmArmUnsafePort=port;const unsafe=releaseSdaMaintenancePause(port,session,uid);st.nvmArmUnsafePort=null;
+ const releasedPause=releaseSdaMaintenancePause(port,session,uid);
+ return {ok:!!result?.verified,operations,journal,disarmed,persisted,plan,status,receipt:JSON.parse(lsGet(aodoSdaTrialKey(uid))||'null'),profiles,pausedBeforeProof,wrongUid,wrongSession,unsafe,releasedPause,manualPause:st.manualLivePause,hold};
  })()`);
  test(file+' permanent SDA NVM transaction requires proof, writes exact words, verifies and disarms',async()=>{
   for(const fault of ['proof','tamper','original','cancel']){const r=await run(CAL,SDA,fixture,fault);assert.equal(r.ok,false,fault);assert.equal(r.operations.some(x=>Array.isArray(x)&&x[0]===0x4e&&(x[1]&0xff00)===0xa300),false,fault);}
@@ -153,6 +158,11 @@ for(const file of ['app.js','beta-runtime/app.js']){
   const committed=r.operations.filter(x=>Array.isArray(x)&&x[0]===0x4e&&(x[1]&0xff00)===0xa300).map(x=>(x[1]&0xff)/2);
   assert.deepEqual(committed,[16,18,20,17,63]);
   for(const fault of ['word','readback']){const failed=await run(CAL,SDA,fixture,fault);assert.equal(failed.ok,false);assert.ok(failed.journal);assert.equal(failed.receipt,null);assert.equal(failed.disarmed,true);}
+ });
+ test(file+' SDA maintenance pause releases only verified matching session and keeps genuine manual pause',async()=>{
+  for(const prior of [false,true]){const r=await run(CAL,SDA,fixture,'return',prior);assert.equal(r.ok,true,r.status);assert.equal(r.pausedBeforeProof,true);assert.equal(r.hold.verified,true);assert.equal(r.wrongUid,false);assert.equal(r.wrongSession,false);assert.equal(r.unsafe,false);assert.equal(r.releasedPause,true);assert.equal(r.manualPause,prior);assert.equal(r.profiles.length,2);}
+  const bad=await run(CAL,SDA,fixture,'return-word',false);assert.equal(bad.releasedPause,false);assert.equal(bad.manualPause,true);
+  const converted=await run(CAL,SDA,fixture,'convert',false);assert.equal(converted.profiles[0][3],26214);
  });
  test(file+' converted DSP RAM checked before any NVM command and rollback on mismatch',async()=>{
   const ok=await run(CAL,SDA,fixture,'convert');assert.equal(ok.ok,true,ok.status);assert.equal(ok.receipt.conversion.to,26214);
@@ -189,21 +199,22 @@ for(const file of ['app.js','beta-runtime/app.js']){
  let scans=0,downloaded=null;
  const nvmScan=async options=>{if(!options.expertRead||!options.skipDisplayProfile||!options.aodoSdaReadOnly)throw Error('read-only options missing');scans++;return true};
  const hasCurrentNvmBackup=()=>true,hasUnresolvedNvmJournal=()=>false,psscRecoveryProven=()=>false,bridgeColdStartVerified=()=>mode!=='recovery-no-cold'&&mode!=='unverified';
- const stopLive=()=>{},startLive=()=>{},renderStatus=()=>{},debugAppend=(kind,data)=>events.push(data);
+ let liveStarts=0;st.sdaMaintenancePause={port,session,uid,priorPause:false,verified:true};st.manualLivePause=true;
+ const stopLive=()=>{},startLive=()=>{liveStarts++},renderStatus=()=>{},debugAppend=(kind,data)=>events.push(data);
  const readCalibrationUid=async()=>mode==='uid'?'another':uid,bootSnapshot=async()=>({...boot}),readReg=async()=>12345,download=(name,payload)=>{downloaded=JSON.parse(payload)};
  ${runtime}
  saveAodoSdaTrial(old);
  let message,error;try{message=await aodoSdaPostBootCheck()}catch(e){error=e.message}
- return {message,error,record:aodoSdaTrialRecord(),postBootProof:st.postBootProof,scans,downloaded,events};
+ return {message,error,record:aodoSdaTrialRecord(),postBootProof:st.postBootProof,scans,downloaded,events,liveStarts,manualPause:st.manualLivePause};
  })()`);
  test(file+' SDA recovery is read-only and never qualifies normal One-Wire start',async()=>{
-  for(const mode of ['recovery','recovery-no-cold']){const r=await run(CAL,SDA,fixture,mode);assert.equal(r.error,undefined,r.error);assert.match(r.message,/Normaler One-Wire-Start NICHT/);assert.equal(r.record.postBoot.plc,null);assert.equal(r.postBootProof,null);assert.equal(r.record.postBoot.plcRecovery.method,'ram-assisted');assert.equal(r.record.postBoot.plcRecovery.nvmWrites,0);assert.equal(r.record.postBoot.plcRecovery.baud,125000);assert.ok(r.record.postBoot.plcRecovery.ramDifferences.length);assert.equal(r.record.postBoot.plcRecovery.programmerColdStartVerified,mode==='recovery');assert.equal(r.scans,1);assert.equal(r.events[0].nvmWrites,0);assert.ok(r.downloaded);}
+  for(const mode of ['recovery','recovery-no-cold']){const r=await run(CAL,SDA,fixture,mode);assert.equal(r.error,undefined,r.error);assert.match(r.message,/Normaler One-Wire-Start NICHT/);assert.equal(r.record.postBoot.plc,null);assert.equal(r.postBootProof,null);assert.equal(r.record.postBoot.plcRecovery.method,'ram-assisted');assert.equal(r.record.postBoot.plcRecovery.nvmWrites,0);assert.equal(r.record.postBoot.plcRecovery.baud,125000);assert.ok(r.record.postBoot.plcRecovery.ramDifferences.length);assert.equal(r.record.postBoot.plcRecovery.programmerColdStartVerified,mode==='recovery');assert.equal(r.scans,1);assert.equal(r.events[0].nvmWrites,0);assert.ok(r.downloaded);assert.equal(r.liveStarts,0);assert.equal(r.manualPause,true);}
   for(const mode of ['changed-nvm','uid','bad-address','unverified']){const r=await run(CAL,SDA,fixture,mode);assert.ok(r.error,mode);assert.equal(r.downloaded,null);assert.equal(r.events.length,0);}
   const cancel=await run(CAL,SDA,fixture,'cancel');assert.equal(cancel.scans,0);assert.equal(cancel.downloaded,null);
  });
  test(file+' SDA direct cold-start proof stays independent of recovery',async()=>{
-  const direct=await run(CAL,SDA,fixture,'plc');assert.equal(direct.error,undefined,direct.error);assert.equal(direct.record.postBoot.plc.method,'direct-or-cookie');assert.ok(direct.postBootProof);
-  const i2c=await run(CAL,SDA,fixture,'i2c');assert.equal(i2c.error,undefined,i2c.error);assert.equal(i2c.record.postBoot.i2c.method,'i2c');assert.ok(i2c.postBootProof);
+  const direct=await run(CAL,SDA,fixture,'plc');assert.equal(direct.error,undefined,direct.error);assert.equal(direct.record.postBoot.plc.method,'direct-or-cookie');assert.ok(direct.postBootProof);assert.equal(direct.liveStarts,1);assert.equal(direct.manualPause,false);
+  const i2c=await run(CAL,SDA,fixture,'i2c');assert.equal(i2c.error,undefined,i2c.error);assert.equal(i2c.record.postBoot.i2c.method,'i2c');assert.ok(i2c.postBootProof);assert.equal(i2c.liveStarts,1);assert.equal(i2c.manualPause,false);
  });
 }
 
@@ -311,3 +322,27 @@ test('Fast reconnect legacy SDA receipt preserves ±30000 without fresh NVM, inc
   }
  }
 });
+
+for(const file of ['app.js','beta-runtime/app.js']){
+ const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+ const release=source.slice(source.indexOf('function releaseSdaMaintenancePause('),source.indexOf('async function aodoSdaTrialOperation('));
+ const boot=source.slice(source.indexOf('async function postBootCheckOperation('),source.indexOf('function syncPointNames()',source.indexOf('async function postBootCheckOperation(')));
+ const run=new Function('mode',`return(async()=>{
+ const port={},session=1,uid='0020018985AC',words=Array(64).fill(0),expected={id:uid,words,aodoSdaReturn:true};
+ const st={port,sessionIndex:session,uid:{hex:uid},chip:true,readerAlive:true,iface:'plc',nvmBackup:words.slice(),nvmDone:true,manualLivePause:true,sdaMaintenancePause:{port,session,uid,priorPause:mode==='manual',verified:true}};
+ let liveStarts=0;
+ const window={},demoEnabled=false,R_BRIDGE=0,R_AFE=1,CAL={SVDD_INDEX:27,oneWireBootRegisterMatches:()=>true};
+ const $=()=>({checked:true}),show=()=>{},ca=()=>{},logging=()=>{},renderStatus=()=>{},stopLive=()=>{},startLive=()=>{liveStarts++},completeSeriesId=()=>{};
+ const lsGet=()=>JSON.stringify(expected),expert={identify:async()=>{}},nvmPendingWrite=()=>false,hasUnresolvedNvmJournal=()=>false,bridgeColdStartVerified=()=>true,psscRecoveryProven=()=>true,aodoSdaRecoveryActive=()=>mode==='recovery',nvmSessionBetaSupported=()=>false;
+ const nvmScan=async()=>{if(mode==='mismatch')st.nvmBackup[25]=1;return true},bootSnapshot=async()=>({4:0,6:0,8:0,10:0,12:0,16:0}),readReg=async()=>0,bridgeSupplyCode=x=>x,readADC=async()=>{},h=x=>String(x);
+ ${release}
+ ${boot}
+ const result=await postBootCheckOperation(false);
+ return {result,liveStarts,manualPause:st.manualLivePause,proof:st.postBootProof};
+ })()`);
+ test(file+' ordinary cold-start check after SDA return resumes polling only on success',async()=>{
+  const ok=await run('success');assert.equal(ok.result,true);assert.equal(ok.liveStarts,1);assert.equal(ok.manualPause,false);assert.ok(ok.proof);
+  const manual=await run('manual');assert.equal(manual.result,true);assert.equal(manual.liveStarts,0);assert.equal(manual.manualPause,true);
+  for(const mode of ['mismatch','recovery']){const fail=await run(mode);assert.notEqual(fail.result,true);assert.equal(fail.liveStarts,0);assert.equal(fail.manualPause,true);assert.equal(fail.proof,null);}
+ });
+}

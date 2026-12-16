@@ -1,3 +1,9 @@
+## v0.7.542 – 16.12.2026
+
+- Temporäre SDA-NVM-Messpause nach bestätigtem Kaltstart auflösen; manuelle Pause, UID-/Sitzungsbindung und Sicherheitsblockaden erhalten.
+- USB-Disconnect für beide Event-Formen erkennen, alte Messwerte und Prüfnachweise verwerfen.
+- DSP-Anzeigeprofil beim Ausgangswechsel aus dem verifizierten Beleg übernehmen.
+
 ## v0.7.541 – 16.12.2026
 
 - SDA-Reconnect: bei passender UID, gespeicherter CRC-bestätigter Ausgangsumstellung und passenden gelesenen RAM-Ausgangsregistern ursprünglichen DSP-Endwert bzw. umgerechnetes Ziel bereits vor vollständiger NVM-Lesung als vorläufige Anzeige verwenden. Kein Rückfall auf I²C-Standard bei passendem Beleg, keine Änderung der Schreibfreigabe. Ältere SDA-Belege mit unverändertem Druckpolynom behalten ihren ursprünglichen Zielbereich.
