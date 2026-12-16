@@ -22,7 +22,7 @@ const ELMOS_COMPACT=(()=>{
   makeCard('3 · Messpunkte','points','<div class="cp-fields cp-points-setup" id="cpPointsSetup"></div><div class="cp-point-toolbar"><label>Messpunkt bearbeiten <select id="cpPointSelect" aria-label="Messpunkt auswählen"></select></label><div id="cpPointProgress"></div></div><div class="cp-point-edit" id="cpPointRows"></div><div class="cp-actions" id="cpPointsActions"></div><div class="cp-status" id="cpPointsStatus"></div>'),
   makeCard('4 · Berechnen / RAM','fit','<div class="cp-fields cp-cols-3" id="cpFitFields"></div><div class="cp-actions" id="cpFitActions"></div><div class="cp-status" id="cpFitStatus"></div><div id="cpFitDetails"></div>'),
   makeCard('5 · DSP prüfen','verify','<div class="cp-fields cp-cols-2" id="cpVerifyFields"></div><div class="cp-actions" id="cpVerifyActions"></div><div class="cp-caption" id="cpVerifyProgress"></div><div class="cp-status" id="cpVerifyStatus"></div><div id="cpVerifyDetails"></div>'),
-  makeCard('6 · Ausgang konfigurieren','output','<div class="cp-output-grid"><div class="cp-fields cp-output-controls" id="cpOutputFields"></div><div class="cp-fields cp-output-analog" id="cpOutputAnalog"></div><div class="cp-fields cp-output-advanced" id="cpOutputExpert" hidden></div></div><div class="cp-actions" id="cpOutputActions"></div><div class="cp-status cp-output-status" id="cpOutputStatus"></div>'),
+  makeCard('6 · Ausgang konfigurieren','output','<div class="cp-output-grid"><div class="cp-fields cp-output-controls" id="cpOutputFields"></div><div class="cp-fields cp-output-analog" id="cpOutputAnalog"></div><div class="cp-fields cp-output-advanced" id="cpOutputExpert" hidden></div></div><div id="cpOutputI2c"></div><div class="cp-actions" id="cpOutputActions"></div><div class="cp-status cp-output-status" id="cpOutputStatus"></div>'),
   makeCard('7 · NVM programmieren','nvm','<div class="cp-nvm-top" id="cpNvmTop"></div><div class="cp-actions" id="cpNvmPrepare"></div><div class="cp-fields cp-nvm-uid" id="cpNvmUid"></div><div class="cp-actions cp-nvm-program" id="cpNvmProgram"></div><div class="cp-status" id="cpNvmStatus"></div><div id="cpNvmDetails"></div><div class="cp-nvm-warning">NVM erst nach CRC-/UID-Prüfung und DSP-Verifikation dauerhaft schreiben. Testchip verwenden.</div>'),
   '</div>'
  ].join('');
@@ -96,6 +96,7 @@ const ELMOS_COMPACT=(()=>{
   verified.appendChild($('calVerifyList'));$('cpVerifyDetails').appendChild(verified);
 
   label('expertOutputMode','cpOutputFields');
+  moveId('aodoSdaTestHost','cpOutputI2c');
   moveId('expertPwmPeriodField','cpOutputFields');
   label('expertScaleEnable','cpOutputFields');
   label('psscVdd','cpOutputAnalog');
