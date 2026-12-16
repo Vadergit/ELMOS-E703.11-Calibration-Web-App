@@ -8,7 +8,7 @@ for(const file of ['app.js','beta-runtime/app.js']){
  const st={port,sessionIndex:1,uid:{hex:uid},chip:true,readerAlive:true,mode:'usb',programmerConfirmed:true,plcAddressVerified:true,adapterKind:'bridge',bridgeGenericRam:true,bridgeI2c:true,iface:initial,nvmBackup:Array(64).fill(0)};
  st.nvmBackup[18]=windowMode<<12;st.nvmBackup[19]=0x0800;
  let regs={4:0x0202,6:initial==='plc'?0x6c04:0x6c02,8:0,10:0x0800,12:0,48:123},writes=[],report=null,unavailable=false;
- const demoEnabled=false,programmerBusy=false,autoReconnectBusy=false,usbConnectBusy=false,postConnectProfileBusy=false,recoveryNeedsRefresh=false,autoRunLease=null;let autoReconnectSuppressed=false;
+ const demoEnabled=false,programmerBusy=false,autoReconnectBusy=false,usbConnectBusy=false,postConnectProfileBusy=false,recoveryNeedsRefresh=false,autoRunLease=null;let autoReconnectSuppressed=false,aodoSdaQualification=null;
  const nvmPendingWrite=()=>false,recoveryBlocked=()=>false,hasUnresolvedNvmJournal=()=>false,hasCurrentNvmBackup=()=>true,expert={archiveCurrentNvm:()=>true},window={confirm:()=>true,ELMOS_ARCHIVE:archive},stopLive=()=>{},renderStatus=()=>{},readCalibrationUid=async()=>badUid?'bad':uid,readReg=async a=>regs[a],ramGrant=async()=>{},ramLock=async()=>{},maintWrite=async(a,w)=>{if(st.aodoSdaExpected?.addr!==a||st.aodoSdaExpected?.word!==w||st.aodoSdaExpected?.iface!==st.iface)throw Error('bad permission');writes.push([st.iface,a,w]);regs[a]=w},selectChipInterface=async()=>{},$=()=>({value:''}),cancelAutoReconnect=()=>{},cancelBleRetry=()=>{},markSensorUnavailable=()=>{unavailable=true},logging=()=>{},download=(name,data)=>{report=JSON.parse(data)},h=a=>a.toString(16);
  ${block}
  try{await aodoSdaRamTest({uid,port,session,routeAodo:route});return {ok:true,writes,report,unavailable,iface:st.iface}}catch(e){return {ok:false,error:e.message,writes,report,unavailable,iface:st.iface}}})();`);
@@ -56,8 +56,8 @@ test('direct SDA menu choice routes to canonical I2C and checks AODO without wri
  const st={uid:{hex:uid},port,sessionIndex:session,chip:true,iface:'plc',mode:'usb',adapterKind:'bridge',bridgeI2c:true,bridgeGenericRam:true,nvmBackup:Array(64).fill(0),nvmBackupVerified:true};
  st.nvmBackup[19]=0x0800;st.nvmBackupProof={uid,port,session,words:st.nvmBackup};
  const outputReadback={uid,port,session,pads2:0,spi:0},window={confirm:()=>false,ELMOS_ARCHIVE:{active:true,current:{chipUID:uid,type:'output'}}};
- let aodoSdaPreviewSession=null,aodoSdaTestBusy=false,modeChoiceEdited=false,manualScaling=false,outputEdited=false,writes=0,invalidations=0;
- const valid=()=>true,existingOutputMode=()=>'1',readNvm=async()=>{},show=()=>{},aodoSdaRamTest=async()=>{writes++};
+ let aodoSdaPreviewSession=null,aodoSdaTestBusy=false,aodoSdaPostBusy=false,modeChoiceEdited=false,manualScaling=false,outputEdited=false,writes=0,invalidations=0;
+ const valid=()=>true,existingOutputMode=()=>'1',readNvm=async()=>{},show=()=>{},aodoSdaRamTest=async()=>{writes++},aodoSdaNvmStatus=()=>({proof:false,ready:false,record:null}),aodoSdaPostBootCheck=null,stageAodoSdaOutput=()=>{};
  const invalidateOutputPlan=()=>{invalidations++;if(select.value.includes('-test'))throw Error('Transient alias reached downstream guard')};
  function renderOutputMode(){renderAodoSdaPreview()}
  ${funcs}
@@ -78,3 +78,61 @@ test('direct SDA menu choice routes to canonical I2C and checks AODO without wri
  assert.equal(standard.mode,'i2c');assert.equal(standard.checked,false);assert.equal(standard.aodoHidden,false);assert.equal(standard.standardHidden,true);assert.equal(standard.writes,0);
  const analog=ui.choose('1');assert.equal(analog.hostHidden,true);assert.equal(analog.checked,false);
 });
+
+const SDA=require('../i2c-output-nvm.js'),CAL=require('../calibration.js');
+function fixture(){
+ const uid='0020018985AC',words=Array(64).fill(0);words[0]=0x85ac;words[1]=0x0189;words[16]=0x0202;words[17]=0x6c00;words[19]=0x0800;words[20]=0x000c;
+ words[15]=CAL.crc8(words)<<8;words[63]=CAL.crc16(words);
+ const readback={4:0x0e02,6:0x6c02,8:0,10:0x0980,12:0x060c};
+ const proof={uid,state:'verified',routeAodo:true,nvmWrite:false,i2cPin11:{uid,dsp:123},dsp:123,originalNvm:words.slice(),readback,target:{...readback}};
+ return {uid,words,proof};
+}
+test('SDA NVM target only changes required routing and fixed I2C boot selection, preserves 4 ms and PLC downstream',()=>{
+ const {uid,words,proof}=fixture(),p=SDA.qualify(CAL,words,proof,uid);
+ assert.deepEqual(p.changes.map(x=>x.index),[16,17,18,20,63]);
+ assert.equal(p.after[16],0x0e02);assert.equal(p.after[17],0x6c02);assert.equal(p.after[18],0xc000);assert.equal(p.after[19],words[19]);assert.equal(p.after[20],0x060c);assert.equal(CAL.crc16(p.after),p.after[63]);
+ assert.equal(CAL.oneWireStartupStatus(p.after).ok,false);
+ assert.throws(()=>CAL.protectStartupCommunication(words,p.after)); // normal NVM path remains protected
+ for(const bad of [null,{...proof,uid:'bad'},{...proof,state:'unconfirmed'},{...proof,routeAodo:false},{...proof,readback:{...proof.readback,12:0}}])assert.throws(()=>SDA.qualify(CAL,words,bad,uid));
+ const newWords=words.slice();newWords[30]=1;newWords[63]=CAL.crc16(newWords);assert.throws(()=>SDA.qualify(CAL,newWords,proof,uid));
+ const tampered={...p,uid,aodoSdaTrial:true,after:p.after.slice()};tampered.after[31]=3;tampered.after[63]=CAL.crc16(tampered.after);assert.throws(()=>SDA.validate(CAL,words,proof,uid,tampered));
+});
+for(const file of ['app.js','beta-runtime/app.js']){
+ const source=fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+ const runtime=source.slice(source.indexOf('let aodoSdaQualification=null;'),source.indexOf('async function aodoSdaRamTest('));
+ const run=new Function('CAL','SDA','fixture','fault',`return(async()=>{
+ const {uid,words,proof}=fixture(),port={transport:'usb'},session=2;
+ const st={uid:{hex:uid},port,sessionIndex:session,mode:'usb',iface:'plc',chip:true,readerAlive:true,programmerConfirmed:true,plcAddressVerified:true,plcAddress:0x6c,adapterKind:'bridge',bridgeGenericRam:true,bridgeUserNvm:true,bridgeCalibrationNvm:true,sensorPowerEnabled:true,nvmBackup:words.slice(),nvmBackupVerified:true};
+ const demoEnabled=false,programmerBusy=false,autoReconnectBusy=false,usbConnectBusy=false,postConnectProfileBusy=false;
+ const nodes={expertOutputMode:{value:'i2c'},aodoSdaPreviewCheck:{checked:true},nvmAutoBackup:{checked:true}};
+ const $=id=>nodes[id],store=new Map(),operations=[],persisted=words.slice(),boot={4:words[16],6:words[17]|4,8:words[18],10:words[19],12:words[20],16:words[22]};
+ const localStorage={setItem:(k,v)=>store.set(k,v),getItem:k=>store.get(k)??null,removeItem:k=>store.delete(k)};
+ const lsGet=k=>localStorage.getItem(k),lsSet=(k,v)=>localStorage.setItem(k,v);
+ let journal=null,data=0,unlocked=false,disarmed=true,started=false,status='';
+ const window={confirm:()=>fault!=='cancel',ELMOS_I2C_OUTPUT_NVM:SDA,ELMOS_ARCHIVE:{active:true,current:{type:'output',chipUID:uid,id:'archive'},event:async()=>true,begin:async()=>{}}};
+ const hasCurrentNvmBackup=()=>true,hasUnresolvedNvmJournal=()=>!!journal,recoveryBlocked=()=>false,psscRecoveryProven=()=>true,bridgeColdStartVerified=()=>true;
+ const expert={archiveCurrentNvm:()=>true,exportCurrent:()=>{}},readCalibrationUid=async()=>uid,bootSnapshot=async()=>({...boot}),sameBoot=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const stopLive=()=>{},renderStatus=()=>{},logging=()=>{},download=()=>{},ca=(id,msg)=>{status=msg},nvmWriteFeedback=()=>{},ramGrant=async()=>{},startLive=()=>{};
+ const persistNvmPending=(id,r)=>{journal=r;operations.push(r?'journal':'journal-closed')};
+ const exchange=async cmd=>{operations.push(cmd);if(cmd==='NVM ARM HOST'){if(!journal)throw Error('journal missing');disarmed=false;return '# NVM HOST ARMED'}if(cmd==='NVM DISARM'){disarmed=true;return '# NVM DISARMED'}throw Error(cmd)};
+ const maintWrite=async(a,w)=>{operations.push([a,w]);if(a===0x4a)data=w;if(a===0x4e){if(w===0x36d8)unlocked=true;else if(w===0)unlocked=false;else if((w&0xff00)===0xa300){if(!journal||!unlocked||disarmed)throw Error('unsafe write');started=true;persisted[(w&255)/2]=data;if(fault==='word')throw Error('lost ACK');}}};
+ const readReg=async a=>a===0x46?(unlocked?8:0):boot[a];
+ const nvmReadWord=async addr=>persisted[addr/2],nvmWaitIdle=async()=>0;
+ const readProgramNvmImage=async(cb)=>{const p=persisted.slice();if(fault==='readback'&&started)p[30]^=1;p.forEach((v,i)=>cb(i,v));return p};
+ ${runtime}
+ aodoSdaQualification=fault==='proof'?null:proof;
+ let plan;try{plan=aodoSdaNvmPlan()}catch(e){return {ok:false,operations,error:e.message}}
+ st.outputOnlyPlan=plan;st.calImage=plan;st.expertOutputPlan={mode:'i2c',aodoSdaTrial:true};
+ if(fault==='tamper'){plan.after[31]=1;plan.after[63]=CAL.crc16(plan.after);}
+ if(fault==='original'){persisted[30]=1;}
+ const result=await aodoSdaTrialOperation({update:()=>{}});
+ return {ok:!!result?.verified,operations,journal,disarmed,persisted,plan,status,receipt:JSON.parse(lsGet(aodoSdaTrialKey(uid))||'null')};
+ })()`);
+ test(file+' permanent SDA NVM transaction requires proof, writes exact words, verifies and disarms',async()=>{
+  for(const fault of ['proof','tamper','original','cancel']){const r=await run(CAL,SDA,fixture,fault);assert.equal(r.ok,false,fault);assert.equal(r.operations.some(x=>Array.isArray(x)&&x[0]===0x4e&&(x[1]&0xff00)===0xa300),false,fault);}
+  const r=await run(CAL,SDA,fixture,null);assert.equal(r.ok,true,r.status);assert.equal(r.journal,null);assert.equal(r.disarmed,true);assert.deepEqual(r.persisted,r.plan.after);assert.equal(r.receipt.postBoot.i2c,null);assert.equal(r.receipt.postBoot.plc,null);
+  const committed=r.operations.filter(x=>Array.isArray(x)&&x[0]===0x4e&&(x[1]&0xff00)===0xa300).map(x=>(x[1]&0xff)/2);
+  assert.deepEqual(committed,[16,18,20,17,63]);
+  for(const fault of ['word','readback']){const failed=await run(CAL,SDA,fixture,fault);assert.equal(failed.ok,false);assert.ok(failed.journal);assert.equal(failed.receipt,null);assert.equal(failed.disarmed,true);}
+ });
+}
