@@ -58,7 +58,8 @@ test('adapter changes require explicit port selection; chooser runs before disco
 test('unfinished archive is persisted as incomplete before changing sensor, never reused for new UID',async()=>{
  const archive={active:true,current:{chipUID:'AABBCCDDEEFF',type:'calibration'},finalise:async(status,options)=>{archive.closed={status,options};archive.active=false}};
  const m=makeGuidedConnect({archive});
- await m.fn({adapter:'ssp3',iface:'plc'});
+ // A real interface change, not an unchanged-settings reinitialization.
+ await m.fn({adapter:'ssp3',iface:'i2c'});
  assert.deepEqual(archive.closed,{status:'incomplete',options:{snapshot:null}});
 });
 test('busy hardware operations prevent reconnection before modifying port or sensor settings',async()=>{
@@ -116,6 +117,7 @@ test('chip loss preserves the active guided page; physical COM loss opens connec
  const source=guided.slice(from,to);
  const simulate=portDisconnected=>{
   const js=`
+   let autoPresentation=false,taskOpening=false,recoveryProgressKey=null,captureHighFirst=false;
    let mode=true,nextSensorPending=null,pendingCapture=null,chipResetPending=false,
     connectionOpen=false,plan={points:[]},signature='old',seriesPointFields=null,
     selectedPoint=2,latestCapture='old',lastCaptureRenderKey='old',
@@ -166,15 +168,15 @@ test('auto-connect shares the ESP32-C3 manual bridge initialization sequence',as
  assert.ok(start>0&&end>start);
  const code=app.slice(start,end);
  const simulate=adapter=>{
-  const calls=[],st={port:{},readerAlive:true,chip:false,uid:null,adapterKind:adapter};
+  const calls=[],st={port:{},readerAlive:true,chip:false,uid:null,adapterKind:adapter,iface:'plc'};
   const deps={st,mayAutoReconnect:()=>true,autoReconnectBlocked:()=>false,renderStatus:()=>calls.push('render'),
    firmware:async()=>calls.push('firmware'),
    selectChipInterface:async()=>calls.push('interface'),
    stopLive:()=>calls.push('stop-live'),
    bridgeHello:async()=>{calls.push('hello');return true},
    connectBridgeChip:async(...args)=>{assert.equal(args.length,0,'Auto uses same no-argument bridge path as manual');calls.push('recover-capable');st.chip=true;st.uid={hex:'0020011DBBE7'}},
-   detect:async opts=>{assert.deepEqual(opts,{requireUid:true});calls.push('read');st.chip=true;st.uid={hex:'0020011DBBE7'}},
-   logging:()=>{},scheduleAutoReconnect:()=>calls.push('retry'),
+   detect:async opts=>{assert.deepEqual(opts,{requireUid:true,verifyPlcAddress:true});calls.push('read');st.chip=true;st.uid={hex:'0020011DBBE7'}},
+   logging:()=>{},activeTransportLabel:()=> 'USB',scheduleAutoReconnect:()=>calls.push('retry'),
    navigator:{serial:{getPorts:async()=>[]}},connect:async()=>{},autoReconnectBusy:false,autoReconnectAttempts:0,autoReconnectLastAt:0,autoReconnectLastError:''};
   const fn=new Function(...Object.keys(deps),code+';return attemptAutoReconnect;')(...Object.values(deps));
   return {fn,calls,st};
@@ -182,9 +184,11 @@ test('auto-connect shares the ESP32-C3 manual bridge initialization sequence',as
  const bridge=simulate('bridge');
  await bridge.fn();
  assert.deepEqual(bridge.calls,['render','stop-live','firmware','interface','hello','recover-capable','render']);
+ assert.equal(bridge.st.uid?.hex,'0020011DBBE7');
  const ssp3=simulate('ssp3');
  await ssp3.fn();
  assert.deepEqual(ssp3.calls,['render','read','render']);
+ assert.equal(ssp3.st.uid?.hex,'0020011DBBE7');
 });
 test('automatic ESP32-C3 access honours selected VDD control without implicit RAM recovery',()=>{
  const from=app.indexOf(' async function connectBridgeChip(');
@@ -301,14 +305,15 @@ test('background reconnect probes keep the disconnected UI stable until the UID 
    sensorReconnectMessage:{textContent:'',},
    sensorAutoReconnectStatus:{textContent:''}
   };
-  const st={port:{},chip:false,uid:null,readOnlySensor:null,closing:false,
+  const st={port:{},sessionIndex:1,plcNoEdgeHold:null,readerAlive:true,programmerConfirmed:true,chip:false,uid:null,readOnlySensor:null,closing:false,
    reinitRunning:false,powerCycleRunning:false,magicRunning:false,startupRunning:false,
    diagRunning:false,writing:false,nvmWorking:false,calTask:false,afeWriteActive:false,
    adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',
    sensorPowerEnabled:true,sensorLost:true,adapterNoReply:false,...overrides};
   const fn=new Function('st','autoReconnectBusy','autoReconnectEnabled',
-   'autoReconnectSuppressed','demoEnabled','$','stabilityReconnectHold','programmerAwaitingFirmware',code+';return {renderSensorReconnect,confirmedSensorForUi};');
-  const ui=fn(st,busy,true,false,false,id=>elements[id],false,()=>false);
+   'autoReconnectSuppressed','demoEnabled','$','stabilityReconnectHold','programmerAwaitingFirmware','usbConnectBusy',
+   app.slice(app.indexOf(' function plcNoEdgeHoldActive(){'),app.indexOf(' function mayAutoReconnect(){'))+code+';return {renderSensorReconnect,confirmedSensorForUi};');
+  const ui=fn(st,busy,true,false,false,id=>elements[id],false,()=>false,false);
   ui.renderSensorReconnect();
   return {elements,ready:ui.confirmedSensorForUi()};
  };
@@ -316,6 +321,10 @@ test('background reconnect probes keep the disconnected UI stable until the UID 
  const interim=render({chip:true,uid:null},true);
  const failed=render({chip:false,uid:null},true);
  const success=render({chip:true,uid:{hex:'0020011DBBE7'}},true);
+ const held=render({plcNoEdgeHold:1},false);
+ assert.match(held.elements.sensorAutoReconnectStatus.textContent,/GPIO4 LOW/);
+ assert.equal(held.ready,false);
+ assert.equal(held.elements.sensorReconnectBanner.hidden,false);
  assert.equal(idle.ready,false);
  assert.equal(interim.ready,false,'Provisional AFE result is not a confirmed connection');
  assert.equal(failed.ready,false);
@@ -331,7 +340,7 @@ test('background reconnect probes keep the disconnected UI stable until the UID 
  assert.doesNotMatch(interim.elements.sensorAutoReconnectStatus.textContent,/Versuch|Fehler:|zuletzt/);
  assert.match(html,/html\.archive-active #sensorReconnectBanner\{display:none!important\}/);
  assert.match(app,/const connected=!!st\.port&&confirmedSensorForUi\(\);/);
- assert.match(app,/\$\('status'\)\.textContent=demoEnabled\?'Demo · Simulation':confirmedSensorForUi\(\)/);
+ assert.match(app,/\$\('status'\)\.textContent=demoEnabled\?'Demo · Simulation':[^\n]*confirmedSensorForUi\(\)\?/);
 });
 
 test('dual baud access before recovery, explicit auto-probe never recovers RAM',async()=>{
