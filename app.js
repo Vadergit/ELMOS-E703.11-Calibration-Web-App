@@ -1237,10 +1237,11 @@ if(typeof document!=='undefined') (function UI(){
   refreshUnitLabels();renderDSPLive();expert.refreshOutputPreview();
   return true;
  }
- function carryCalibrationDisplayProfile(before,after,uid){
+ function carryCalibrationDisplayProfile(before,after,uid,convertedLimit=null){
   const p=storedDisplayProfile(uid);
-  if(p?.crc===before[63]&&before.slice(31,55).every((word,i)=>word===after[i+31])){
-   lsSet(displayProfileKey(uid),JSON.stringify({...p,crc:after[63],nvmWords:after.slice()}));
+  if(p?.crc===before[63]&&p.nvmWords.every((word,i)=>word===before[i])&&(Number.isInteger(convertedLimit)||before.slice(31,55).every((word,i)=>word===after[i+31]))){
+   const limit=convertedLimit??p.limit;
+   lsSet(displayProfileKey(uid),JSON.stringify({...p,limit,reference:{...p.reference,limit},crc:after[63],nvmWords:after.slice()}));
   }
  }
  function getActiveDSPRange(){
@@ -1266,12 +1267,14 @@ if(typeof document!=='undefined') (function UI(){
   const words=hasCurrentNvmBackup()||justVerified?st.nvmBackup:null;
   if(idleDisplay&&!range&&words&&autoStandardEnabled()){
    const api=window.ELMOS_I2C_OUTPUT_NVM,record=aodoSdaReturnReceipt()||aodoSdaTrialRecord();
-   const target=api?.displayTarget(CAL,ELMOS_NVM_RECON,record,st.uid.hex,words,st.regs);
+   const pendingBoot=justVerified&&record?.target&&api?.same(record.target,words);
+   const runningLimit=pendingBoot?(record.operation==='aodo-sda-return'?record.forwardTrial?.conversion?.to:record.conversion?.from):null;
+   const target=Number.isInteger(runningLimit)?{limit:runningLimit,kind:'output-target'}:api?.displayTarget(CAL,ELMOS_NVM_RECON,record,st.uid.hex,words,st.regs);
    if(target){range={min:0,max:100,unit:'%',limit:target.limit,kind:target.kind};standard=null;}
   }
   // The active programming transport may be PLC even when the configured sensor output is I2C.
   const configuredI2c=words?(words[17]&3)===2:Number.isInteger(st.regs[6])&&(st.regs[6]&3)===2;
-  if(idleDisplay&&range?.kind!=='output-target'&&(st.iface==='i2c'||configuredI2c)){
+  if(idleDisplay&&range?.kind!=='output-target'&&(configuredI2c||!words&&st.iface==='i2c')){
    const d=ELMOS_NVM_RECON.resolveDigitalRange(words,st.uid.hex,lsGet,range?.limit??standard?.limit);
    if(d.kind!=='i2c-profile'){
     range={min:0,max:100,unit:'%',limit:Math.max(Math.abs(d.min),Math.abs(d.max)),dspMin:d.min,dspMax:d.max,kind:d.kind};standard=null;
@@ -8169,7 +8172,7 @@ function createR5RecordVerifier(limit=71){
   if(!st.chip||st.iface!=='plc'||!hasCurrentNvmBackup()||((st.nvmBackup?.[16]>>>9)&7)!==7||!['1','2','3','4','5'].includes($('expertOutputMode').value))return false;
   try{window.ELMOS_I2C_OUTPUT_NVM.returnBase(CAL,st.nvmBackup,aodoSdaTrialRecord(),st.uid?.hex);return true}catch(_){return false}
  }
- function aodoSdaOriginalReady(direct=false,returnConfig=null){
+ function aodoSdaOriginalReady(direct=false,returnConfig=null,conversion=null){
   const uid=st.uid?.hex,archive=window.ELMOS_ARCHIVE;
   if(demoEnabled||st.mode!=='usb'||!st.chip||!st.port||!st.readerAlive||st.closing||st.sensorLost||st.port.transport==='ble'||st.iface!=='plc'||!st.programmerConfirmed||!st.plcAddressVerified||st.plcAddress!==0x6c||!hasCurrentNvmBackup()||st.nvmArmUnsafePort||(typeof recoveryBlocked==='function'&&recoveryBlocked()))throw Error('Ursprüngliche One-Wire-Verdrahtung, USB, Chip-UID und vollständiges Original-NVM bestätigen.');
   if(st.calpoints?.length||st.calStaged||st.calibrationRamWorkspace||st.testLogging||st.restorePlan||st.alarmOnlyPlan||archive?.active&&(archive.current?.type!=='output'||archive.current?.chipUID!==uid))throw Error('SDA-NVM-Test nur über «Nur Ausgang ändern», ohne laufenden Abgleich oder Alarmplan.');
@@ -8177,12 +8180,26 @@ function createR5RecordVerifier(limit=71){
   else if(st.adapterKind!=='bridge'||!st.bridgeGenericRam||!st.bridgeUserNvm||!st.bridgeCalibrationNvm||st.bridgeReadOnly||!st.sensorPowerEnabled||!bridgeColdStartVerified()||st.bridgeColdStart?.first===true)throw Error('Für den SDA-NVM-Test ist ein bestätigter Kaltstart mit USB-NVM-fähiger Bridge und geschalteter Sensorversorgung nötig.');
   if(!window.ELMOS_I2C_OUTPUT_NVM)throw Error('SDA-NVM-Modul nicht geladen.');
   if(returnConfig)return window.ELMOS_I2C_OUTPUT_NVM.returnTarget(CAL,st.nvmBackup,aodoSdaTrialRecord(),uid,returnConfig);
-  return direct?window.ELMOS_I2C_OUTPUT_NVM.target(CAL,st.nvmBackup):window.ELMOS_I2C_OUTPUT_NVM.qualify(CAL,st.nvmBackup,aodoSdaQualification,uid);
+  return direct?window.ELMOS_I2C_OUTPUT_NVM.target(CAL,st.nvmBackup,conversion):window.ELMOS_I2C_OUTPUT_NVM.qualify(CAL,st.nvmBackup,aodoSdaQualification,uid,conversion);
  }
  function aodoSdaNvmPlan({direct=false,preview=false,returnConfig=null}={}){
   if(st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.magicRunning||st.startupRunning||st.diagRunning||st.afeWriteActive||hasUnresolvedNvmJournal()||programmerBusy||autoReconnectBusy||usbConnectBusy||postConnectProfileBusy)throw Error('Anderer Chipvorgang oder ungeklärtes NVM-Journal. Kein SDA-NVM-Plan.');
   const config=returnConfig?JSON.parse(JSON.stringify(returnConfig)):null;
-  const p=aodoSdaOriginalReady(direct,config);
+  let conversion=null;
+  const api=window.ELMOS_I2C_OUTPUT_NVM;
+  if(!config&&api?.calibrated(st.nvmBackup||[])){
+   const words=st.nvmBackup,uid=st.uid?.hex;
+   const receipt=aodoSdaReturnReceipt();
+   const local=typeof storedDisplayProfile==='function'?storedDisplayProfile(uid):null;
+   const exactReceipt=receipt?.returnConfig&&api.same(receipt.target,words)?receipt.returnConfig.limit:null;
+   const exactProfile=local&&api.same(local.nvmWords,words)?local.limit:null;
+   const inferred=typeof standardPressureReference==='function'?standardPressureReference(words)?.limit:null;
+   const from=exactReceipt??exactProfile??inferred;
+   if(!Number.isInteger(from))throw Error('DSP-Ziel des Originalabgleichs unbekannt. Bestätigtes Abgleichprofil oder eindeutig rekonstruierbares 10–90-%-Ziel erforderlich.');
+   if(!preview&&!window.confirm('DSP-Druckpolynom von ±'+from+' auf ±26’214 Digits umrechnen? '+(exactReceipt||exactProfile?'Originalziel aus bestätigtem Beleg.':'Originalziel aus 10–90 % VDD rekonstruiert (100-Digit-Raster); nur bestätigen, wenn dies dem tatsächlichen Abgleich entspricht.')+' Alle Temperaturkoeffizienten und Normierungen bleiben bestehen.'))throw Error('DSP-Umrechnung abgebrochen.');
+   conversion={from,to:26214};
+  }
+  const p=aodoSdaOriginalReady(direct,config,conversion);
   if(config){
    if(preview)return p;
    if(!window.confirm('SDA-Rückumstellung vormerken? Die ursprünglichen Kommunikationsregister und das 4-ms-One-Wire-Startfenster werden wiederhergestellt. Die gewählte Ausgangsskalierung wird geprüft; Druck- und Temperaturkalibrierung bleiben unverändert. Noch kein NVM-Schreiben.'))throw Error('SDA-Rückumstellung abgebrochen.');
@@ -8191,20 +8208,21 @@ function createR5RecordVerifier(limit=71){
   }
   if(direct&&!preview){
    if(!window.confirm('SDA-Pin-14-Ziel ohne RAM-Umlegung vormerken? Nur entbehrlicher Testsensor. I²C UND One-Wire können nach Kaltstart ausfallen. Beim Vormerken wird noch nichts geschrieben.'))throw Error('SDA-NVM-Vormerkung abgebrochen.');
-   aodoSdaDirectConsent={uid:st.uid.hex,port:st.port,session:st.sessionIndex,before:p.before.slice()};
+   aodoSdaDirectConsent={uid:st.uid.hex,port:st.port,session:st.sessionIndex,before:p.before.slice(),after:p.after.slice()};
   }
-  return {...p,uid:st.uid.hex,port:st.port,session:st.sessionIndex,outputOnly:true,aodoSdaTrial:true,qualification:direct?'coldstart-direct':'ram-verified',directConsent:direct&&!preview?aodoSdaDirectConsent:null};
+  if(conversion&&!direct&&!preview)aodoSdaDirectConsent={uid:st.uid.hex,port:st.port,session:st.sessionIndex,before:p.before.slice(),after:p.after.slice()};
+  return {...p,uid:st.uid.hex,port:st.port,session:st.sessionIndex,outputOnly:true,aodoSdaTrial:true,qualification:direct?'coldstart-direct':'ram-verified',directConsent:(direct||conversion)&&!preview?aodoSdaDirectConsent:null};
  }
  function aodoSdaNvmStatus(){
   const record=aodoSdaTrialRecord(),proof=!!(aodoSdaQualification&&st.uid?.hex===aodoSdaQualification.uid);
   let ready=false,reason='';
-  if(proof)try{aodoSdaNvmPlan();ready=true}catch(e){reason=e.message;}
+  if(proof)try{aodoSdaNvmPlan({preview:true});ready=true}catch(e){reason=e.message;}
   let directReady=false,directReason='';try{aodoSdaNvmPlan({direct:true,preview:true});directReady=true}catch(e){directReason=e.message;}
   return {proof,ready,reason,record,directReady,directReason,recoveryActive:aodoSdaRecoveryActive(),summary:aodoSdaTrialSummary(record)};
  }
  function validateAodoSdaTrialPlan(plan){
   const returning=plan?.qualification==='sda-return',direct=plan?.qualification==='coldstart-direct';
-  aodoSdaOriginalReady(direct,returning?plan.returnConfig:null);
+  aodoSdaOriginalReady(direct,returning?plan.returnConfig:null,plan?.conversion);
   if(!plan||plan!==st.outputOnlyPlan||plan!==st.calImage||plan.port!==st.port||plan.session!==st.sessionIndex||st.expertOutputPlan?.aodoSdaTrial!==true||!$('nvmAutoBackup').checked)throw Error('SDA-Auswahl, Schreibplan oder Original-Backup nicht mehr bestätigt.');
   const api=window.ELMOS_I2C_OUTPUT_NVM;
   if(returning){
@@ -8215,9 +8233,10 @@ function createR5RecordVerifier(limit=71){
   if($('expertOutputMode').value!=='i2c'||!$('aodoSdaPreviewCheck')?.checked)throw Error('SDA-Auswahl nicht bestätigt.');
   if(direct){
    const c=aodoSdaDirectConsent;
-   if(!c||plan.directConsent!==c||c.uid!==st.uid.hex||c.port!==st.port||c.session!==st.sessionIndex||!api.same(c.before,st.nvmBackup))throw Error('SDA-NVM-Test ohne RAM-Umlegung nicht für diese Original-Sitzung bestätigt.');
+   if(!c||plan.directConsent!==c||c.uid!==st.uid.hex||c.port!==st.port||c.session!==st.sessionIndex||!api.same(c.before,st.nvmBackup)||!api.same(c.after,plan.after))throw Error('SDA-NVM-Test ohne RAM-Umlegung nicht für diese Original-Sitzung bestätigt.');
    return api.validateDirect(CAL,st.nvmBackup,st.uid.hex,plan);
   }
+  if(plan.conversion){const c=aodoSdaDirectConsent;if(!c||plan.directConsent!==c||c.uid!==st.uid.hex||c.port!==st.port||c.session!==st.sessionIndex||!api.same(c.before,st.nvmBackup)||!api.same(c.after,plan.after))throw Error('DSP-Umrechnungsziel nicht bestätigt.');}
   return api.validate(CAL,st.nvmBackup,aodoSdaQualification,st.uid.hex,plan);
  }
  function aodoSdaNvmBlock(){
@@ -8254,7 +8273,25 @@ function createR5RecordVerifier(limit=71){
    const original=await readProgramNvmImage(i=>progress.update('Original-NVM prüfen (noch kein Schreiben)',i+1,64));
    if(!window.ELMOS_I2C_OUTPUT_NVM.same(original,expected.before)||await readCalibrationUid()!==uid)throw Error('Original-NVM oder UID seit Vormerkung geändert.');
    guard();validateAodoSdaTrialPlan(plan);
-   const record={schema:1,uid,original:expected.before,target:expected.after,operation:returning?'aodo-sda-return':'aodo-sda-trial',at:new Date().toISOString(),beforeBoot:{...beforeBoot},archiveId:archive.current.id||null,qualification:plan.qualification,ramProof:returning||plan.qualification==='coldstart-direct'?null:aodoSdaQualification,...(returning?{forwardTrial:aodoSdaTrialRecord(),returnConfig:plan.returnConfig}: {})};
+   // Verify original and converted DSP RAM before any persistent command.
+   // Restore the original live coefficients even on failure; routing is untouched.
+   const changed=expected.changes.filter(c=>c.index>=35&&c.index<=50);
+   if(changed.length){
+    const addr=i=>0x6c+2*(i-31),touched=[];
+    const check=async words=>{for(let i=31;i<=54;i++){guard();if(await readReg(addr(i))!==words[i])throw Error('DSP-RAM Rücklesefehler bei NVM-Wort '+i);}};
+    await check(expected.before);
+    try{
+     for(const c of changed){touched.push(c.index);await write(addr(c.index),c.to);}
+     await check(expected.after);
+     await readReg(0x30);
+     if((await readReg(0x32))&0x0400)throw Error('DSP-Sättigung bei RAM-Prüfung.');
+     if(await readCalibrationUid()!==uid)throw Error('UID während DSP-RAM-Prüfung geändert.');
+    }finally{
+     try{for(const i of touched)await write(addr(i),expected.before[i]);await check(expected.before);}
+     catch(e){st.nvmArmUnsafePort=port;st.programmerConfirmed=false;st.bridgeColdStart=null;throw Error('DSP-RAM-Wiederherstellung nicht bestätigt. Kein NVM geschrieben; Sensor kontrolliert neu starten und Original-NVM erneut prüfen: '+e.message);}
+    }
+   }
+   const record={schema:1,uid,original:expected.before,target:expected.after,operation:returning?'aodo-sda-return':'aodo-sda-trial',at:new Date().toISOString(),beforeBoot:{...beforeBoot},archiveId:archive.current.id||null,qualification:plan.qualification,ramProof:returning||plan.qualification==='coldstart-direct'?null:aodoSdaQualification,...(plan.conversion?{conversion:plan.conversion}:{}),...(returning?{forwardTrial:aodoSdaTrialRecord(),returnConfig:plan.returnConfig}: {})};
    persistNvmPending(uid,record);journal=true;st.nvmPendingActive={port,session,uid};
    if(st.adapterKind==='bridge'){
     armed=true;
@@ -8268,7 +8305,7 @@ function createR5RecordVerifier(limit=71){
    const changes=expected.changes.slice().sort((a,b)=>order(a.index)-order(b.index));
    let done=0;
    for(const c of changes){
-    guard();if(!(returning?[16,17,18,20,22,57,58,59,60,63]:[16,17,18,20,63]).includes(c.index)||c.address!==2*c.index||c.to!==expected.after[c.index])throw Error('SDA-NVM-Wort nicht erlaubt.');
+    guard();if(!((returning?[16,17,18,20,22,57,58,59,60,63]:[16,17,18,20,63]).includes(c.index)||changed.some(x=>x.index===c.index))||c.address!==2*c.index||c.to!==expected.after[c.index])throw Error('SDA-NVM-Wort nicht erlaubt.');
     if(await readCalibrationUid()!==uid)throw Error('UID vor NVM-Wort geändert.');
     await write(0x4A,c.to);started=true;await write(0x4E,0xA300|c.address);
     if((await nvmWaitIdle(18000))&64)throw Error('CM CRC-Fehler.');
@@ -8297,7 +8334,7 @@ function createR5RecordVerifier(limit=71){
    try{
     if(returning)saveAodoSdaReturn(receipt);else saveAodoSdaTrial(receipt);
     // A routing/output change does not change the calibration coefficients.
-    try{carryCalibrationDisplayProfile(expected.before,after,uid);if(returning)carryCalibrationDisplayProfile(record.forwardTrial.original,after,uid);}catch(e){logging('DSP-Anzeigeprofil: '+e.message);}
+    try{carryCalibrationDisplayProfile(expected.before,after,uid,returning&&record.forwardTrial.conversion?plan.returnConfig.limit:plan.conversion?.to??null);if(returning)carryCalibrationDisplayProfile(record.forwardTrial.original,after,uid,record.forwardTrial.conversion?plan.returnConfig.limit:null);}catch(e){logging('DSP-Anzeigeprofil: '+e.message);}
     const saved={id:uid,words:after.slice(),ts:receipt.verifiedAt,restore:false,calibration:false,aodoSdaTrial:!returning,aodoSdaReturn:returning,...(returning&&plan.returnConfig.analogTarget?{outputTarget:{...plan.returnConfig.analogTarget,limit:plan.returnConfig.limit}}:{})};
     lsSet('elmos8-last-program',JSON.stringify(saved));
     if(lsGet('elmos8-last-program')!==JSON.stringify(saved))throw Error('NVM-Abschlussbeleg nicht gespeichert.');
@@ -10610,7 +10647,7 @@ function createR5RecordVerifier(limit=71){
   });
  }
  try{
-  expert=ELMOS_EXPERT.init({st,CAL,readReg,readRegisterList,readCalibrationUid,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,fullRestoreWrite,fullRestoreVerify,directAnalogWrite,parameterRamWrite,parameterNvmWrite,parameterEditorEligible,aodoSdaRamTest,aodoSdaNvmPlan,aodoSdaNvmStatus,aodoSdaPostBootCheck,getActiveDSPRange,getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
+  expert=ELMOS_EXPERT.init({st,CAL,readReg,readRegisterList,readCalibrationUid,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,factoryResetEligible,factoryResetWrite,factoryResetVerify,fullRestoreWrite,fullRestoreVerify,directAnalogWrite,parameterRamWrite,parameterNvmWrite,parameterEditorEligible,aodoSdaRamTest,aodoSdaNvmPlan,aodoSdaNvmStatus,aodoSdaPostBootCheck,getActiveDSPRange,getOutputSwitchRange:()=>{const record=aodoSdaTrialRecord();return record&&window.ELMOS_I2C_OUTPUT_NVM.same(record.target,st.nvmBackup)?record.conversion?.from??standardPressureReference(record.original)?.limit??null:null;},getSuggestedOutputRange:()=>activeStandardReference()||ramAodoDisplayReference()});
   ELMOS_ALARM_EDITOR.init({st,CAL,hasCurrentNvmBackup,applyAlarmRam,renderFlowState,show,nvmTransportSupported,getActiveDSPRange});
  }catch(error){
   show('connMsg','Softwareinitialisierung fehlgeschlagen: '+error.message+' · Bitte Seite vollständig neu laden (Ctrl+F5). USB wurde nicht geöffnet.','error');

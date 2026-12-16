@@ -28,7 +28,7 @@ const simulate=new Function('ELMOS_NVM_RECON','ref','raws','changed',helpers+`
  const stopLive=()=>{},startLive=()=>{},renderStatus=()=>{},sleep=async()=>{},archiveVoltages=()=>({});
  const homeNavigationAbortRequested=false,h=x=>x.toString(16),P={sign16:x=>x};
  const readReg=async addr=>{if(addr===0x30){const v=raws[readIndex++];if(v===null)throw Error('DSP read error');return v}return 123};
- `+slice(' async function archiveMeasure(',' window.ELMOS_ARCHIVE_BRIDGE=')+`return archiveMeasure(raws.length,{sampleSpacingMs:0});`).bind(null,recon);
+ `+slice(' async function archiveMeasure(',' async function verifyArchiveResume(')+`return archiveMeasure(raws.length,{sampleSpacingMs:0});`).bind(null,recon);
 const ref={source:'standard',limit:30000,range:null,standard:{limit:30000},physicalRange:null,uid:'0020011DBBE7',crc:0x29DA};
 test('Real archive bridge: fractional median, raw readings, null on missing DSP',async()=>{
  const actual=await simulate(ref,[-29966,-29965],false);

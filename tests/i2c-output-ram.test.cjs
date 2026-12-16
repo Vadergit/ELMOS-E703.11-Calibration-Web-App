@@ -112,6 +112,9 @@ for(const file of ['app.js','beta-runtime/app.js']){
  const run=new Function('CAL','SDA','fixture','fault',`return(async()=>{
  const {uid,words,proof}=fixture(),port={transport:'usb'},session=2;
  const returning=typeof fault==='string'&&fault.startsWith('return');
+ const converting=typeof fault==='string'&&fault.startsWith('convert');
+ if(converting){words[16]=0x0242;words[34]=0x1000;words[39]=0x7000;words[58]=Math.floor(26214/30000*4096);words[63]=CAL.crc16(words);proof.originalNvm=words.slice();}
+ const standardPressureReference=()=>({limit:30000});
  const forward=returning?{schema:1,uid,state:'written',crcVerified:true,original:words.slice(),target:SDA.target(CAL,words).after,postBoot:{i2c:null,plc:null}}:null;
  const initial=returning?forward.target:words;
  const fit=CAL.analogScaling(.5,4.5,5,30000),returnConfig={settings:{mode:'1',scaleEnabled:true,timedOneWire:false,gain:fit.gain,offset:fit.offset,clipping:{mode:'keep'}},limit:30000,analogTarget:{s0:.5,s1:4.5,vdd:5}};
@@ -128,8 +131,9 @@ for(const file of ['app.js','beta-runtime/app.js']){
  const stopLive=()=>{},renderStatus=()=>{},logging=()=>{},download=()=>{},ca=(id,msg)=>{status=msg},nvmWriteFeedback=()=>{},ramGrant=async()=>{},startLive=()=>{};
  const persistNvmPending=(id,r)=>{journal=r;operations.push(r?'journal':'journal-closed')};
  const exchange=async cmd=>{operations.push(cmd);if(cmd==='NVM ARM HOST'){if(!journal)throw Error('journal missing');disarmed=false;return '# NVM HOST ARMED'}if(cmd==='NVM DISARM'){disarmed=true;return '# NVM DISARMED'}throw Error(cmd)};
- const maintWrite=async(a,w)=>{operations.push([a,w]);if(a===0x4a)data=w;if(a===0x4e){if(w===0x36d8)unlocked=true;else if(w===0)unlocked=false;else if((w&0xff00)===0xa300){if(!journal||!unlocked||disarmed)throw Error('unsafe write');started=true;persisted[(w&255)/2]=data;if(fault==='word'||fault==='direct-word'||fault==='return-word')throw Error('lost ACK');}}};
- const readReg=async a=>a===0x46?(unlocked?8:0):boot[a];
+ const ram=Object.fromEntries(initial.slice(31,55).map((w,i)=>[0x6c+i*2,w]));let corrupt=false;
+ const maintWrite=async(a,w)=>{operations.push([a,w]);if(a>=0x6c&&a<=0x9a){ram[a]=w;if(fault==='convert-ram-fail'&&!corrupt){ram[a]^=1;corrupt=true;}}if(a===0x4a)data=w;if(a===0x4e){if(w===0x36d8)unlocked=true;else if(w===0)unlocked=false;else if((w&0xff00)===0xa300){if(!journal||!unlocked||disarmed)throw Error('unsafe write');started=true;persisted[(w&255)/2]=data;if(fault==='word'||fault==='direct-word'||fault==='return-word')throw Error('lost ACK');}}};
+ const readReg=async a=>a===0x46?(unlocked?8:0):a===0x32?0:ram[a]??boot[a];
  const nvmReadWord=async addr=>persisted[addr/2],nvmWaitIdle=async()=>0;
  const readProgramNvmImage=async(cb)=>{const p=persisted.slice();if(fault==='readback'&&started)p[30]^=1;p.forEach((v,i)=>cb(i,v));return p};
  ${runtime}
@@ -149,6 +153,11 @@ for(const file of ['app.js','beta-runtime/app.js']){
   const committed=r.operations.filter(x=>Array.isArray(x)&&x[0]===0x4e&&(x[1]&0xff00)===0xa300).map(x=>(x[1]&0xff)/2);
   assert.deepEqual(committed,[16,18,20,17,63]);
   for(const fault of ['word','readback']){const failed=await run(CAL,SDA,fixture,fault);assert.equal(failed.ok,false);assert.ok(failed.journal);assert.equal(failed.receipt,null);assert.equal(failed.disarmed,true);}
+ });
+ test(file+' converted DSP RAM checked before any NVM command and rollback on mismatch',async()=>{
+  const ok=await run(CAL,SDA,fixture,'convert');assert.equal(ok.ok,true,ok.status);assert.equal(ok.receipt.conversion.to,26214);
+  const arm=ok.operations.indexOf('NVM ARM HOST');assert.ok(arm>0);assert.ok(ok.operations.slice(0,arm).some(x=>Array.isArray(x)&&x[0]===0x7c));
+  const bad=await run(CAL,SDA,fixture,'convert-ram-fail');assert.equal(bad.ok,false);assert.ok(!bad.operations.includes('NVM ARM HOST'));assert.equal(bad.journal,null);
  });
  test(file+' explicitly confirmed direct NVM trial without RAM proof, keeps physical checks open',async()=>{
   const r=await run(CAL,SDA,fixture,'direct');assert.equal(r.ok,true,r.status);assert.equal(r.receipt.qualification,'coldstart-direct');assert.equal(r.receipt.ramProof,null);assert.deepEqual(r.receipt.postBoot,{i2c:null,plc:null,plcRecovery:null});assert.deepEqual(r.persisted,r.plan.after);assert.equal(r.journal,null);
@@ -242,4 +251,28 @@ test('percent display uses recorded analog DSP target over SDA and after return,
  assert.equal(SDA.displayTarget(CAL,Recon,returned,uid,current,ram),null);
  assert.equal(SDA.displayTarget(CAL,Recon,returned,uid,target,{...ram,108:ram[108]^1}),null);
  assert.equal(SDA.displayTarget(CAL,Recon,returned,uid,target,{...ram,4:ram[4]^0x4000}),null);
+});
+
+test('DSP range conversion keeps normalisation and temperature words, reverses exactly without drift',()=>{
+ const {uid,words}=fixture();
+ words[16]=0x0242;words[34]=0x1000;words[35]=0xff9c;words[36]=0x0020;words[39]=0x7000;words[40]=0xff09;words[51]=0x1234;words[52]=0x5678;
+ words[57]=0;words[58]=Math.floor(26214/30000*4096);words[63]=CAL.crc16(words);
+ const conversion={from:30000,to:26214};
+ const p=SDA.target(CAL,words,conversion);
+ const signed=w=>w&0x8000?w-65536:w;
+ for(let i=35;i<=50;i++)assert.equal(signed(p.after[i]),Math.round(signed(words[i])*26214/30000));
+ for(const i of [31,32,33,34,51,52,53,54])assert.equal(p.after[i],words[i]);
+ assert.equal(p.after[63],CAL.crc16(p.after));
+ const record={uid,state:'written',crcVerified:true,original:words,target:p.after,conversion};
+ const fit=CAL.analogScaling(.5,4.5,5,30000);
+ const config={settings:{mode:'1',scaleEnabled:true,timedOneWire:false,gain:fit.gain,offset:fit.offset,clipping:{mode:'keep'}},limit:30000,analogTarget:{s0:.5,s1:4.5,vdd:5}};
+ const back=SDA.returnTarget(CAL,p.after,record,uid,config);
+ assert.deepEqual(back.after.slice(31,55),words.slice(31,55));
+ const again=SDA.target(CAL,back.after,conversion);
+ assert.deepEqual(again.after.slice(31,55),p.after.slice(31,55));
+ const bad=words.slice();bad[39]=32767;
+ assert.throws(()=>SDA.rescalePressure(bad,bad.slice(),26214,32000),/Q0.15/);
+ assert.throws(()=>SDA.target(CAL,words,{from:30000,to:32000}),/26/);
+ const ram={4:p.after[16]};for(let i=31;i<=54;i++)ram[0x6c+2*(i-31)]=p.after[i];
+ assert.equal(SDA.displayTarget(CAL,require('../nvm-reconstruction.js'),record,uid,p.after,ram).limit,26214);
 });

@@ -1,3 +1,7 @@
+## v0.7.540 – 16.12.2026
+
+- SDA-Ausgangswechsel: Druckpolynom inkl. TK-Kreuztermen auf ±26’214 Digits umrechnen; exakte Originalkoeffizienten als Basis für Rückumstellung, DSP-RAM-Rücklesen und Sättigungsprüfung vor NVM, Anzeigeprofil mit Zielbereich fortführen. Unbekanntes Originalziel oder aktive Alarm-/Nachskalierung blockiert die Umrechnung. Hardware-/Kaltstartprüfung offen.
+
 ## v0.7.539 – 16.12.2026
 
 - Nach einer Ausgangsänderung oder einem anderen bestätigten NVM-Wechsel wird bei abweichendem Original-NVM der alte Abgleich weiterhin nicht wiederhergestellt. Statt eines blockierenden Fehlers erscheint der Recovery-Dialog mit «Neuen Abgleich starten». Der lokale Entwurf wird vor dem bestätigten Neustart unverändert archiviert; bei Abbruch oder Schreib-/Identitätsfehlern bleibt die Sicherung erhalten.

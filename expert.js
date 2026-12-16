@@ -172,7 +172,7 @@ const ELMOS_EXPERT=(()=>{
   return candidates.find(x=>sameBackupImage(x.entry,previous.entry)&&x.entry.created===previous.entry.created)
    ||candidates.find(x=>sameBackupImage(x.entry,previous.entry))||null;
  }
- function init({st,CAL,readReg,readRegisterList=null,readCalibrationUid=null,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null,parameterRamWrite=null,parameterNvmWrite=null,parameterEditorEligible=factoryResetEligible,aodoSdaRamTest=null,aodoSdaNvmPlan=null,aodoSdaNvmStatus=()=>({proof:false,ready:false,record:null}),aodoSdaPostBootCheck=null}){
+ function init({st,CAL,readReg,readRegisterList=null,readCalibrationUid=null,nvmScan,download,show,stopLive,startLive,lsGet,lsSet,renderFlowState,verificationComplete,withProgress,getActiveDSPRange,getSuggestedOutputRange=()=>null,getOutputSwitchRange=()=>null,factoryResetEligible=()=>false,factoryResetWrite=null,factoryResetVerify=null,fullRestoreWrite=null,fullRestoreVerify=null,directAnalogWrite=null,parameterRamWrite=null,parameterNvmWrite=null,parameterEditorEligible=factoryResetEligible,aodoSdaRamTest=null,aodoSdaNvmPlan=null,aodoSdaNvmStatus=()=>({proof:false,ready:false,record:null}),aodoSdaPostBootCheck=null}){
   const $=id=>document.getElementById(id),hx=v=>Number(v).toString(16).toUpperCase().padStart(4,'0');
   const names={0:'SER0',1:'SER1',2:'RATIO_DAC01',3:'RATIO_DAC23',4:'RATIO_DAC45',15:'CRC8 factory',
    16:'CFG_EN',17:'CFG_SPI_I2C',18:'CFG_PADS0',19:'CFG_PADS1',20:'CFG_PADS2',21:'CFG_PERIOD',22:'CFG_AODO',
@@ -748,7 +748,8 @@ const ELMOS_EXPERT=(()=>{
     }
     return Number.isInteger(value)&&value>=1000&&value<=32000?value:undefined;
    }
-   return getActiveDSPRange()?.limit;
+   const restored=typeof getOutputSwitchRange==='function'&&typeof $==='function'&&['1','2','3','4','5'].includes($('expertOutputMode')?.value)?getOutputSwitchRange():null;
+   return restored??getActiveDSPRange()?.limit;
   }
   function inferredOutputReference(){
    if(outputProposalBusy()||st.calStaged||Number.isInteger(currentLimit())||
@@ -1171,7 +1172,7 @@ const ELMOS_EXPERT=(()=>{
     if(!aodoSdaNvmPlan||$('expertOutputMode').value!=='i2c'||!$('aodoSdaPreviewCheck')?.checked)throw Error('SDA (AODO / Pin 14) wählen.');
     const status=aodoSdaNvmStatus(),plan=aodoSdaNvmPlan({direct:!status.ready});markOutputCheck();st.outputOnlyPlan=plan;st.restorePlan=null;st.calImage=plan;st.expertOutputPlan={mode:'i2c',aodoSdaTrial:true};st.nvmDone=false;st.postBootProof=null;st.programmedSnapshot=null;
     $('nvmDiff').textContent=plan.changes.map(c=>'NVM 0x'+hx(c.address)+' ['+c.index+'] 0x'+hx(c.from)+' → 0x'+hx(c.to)).join('\n');
-    show('expertOutputMsg','SDA-Pin-14-NVM-Ziel geprüft und vorgemerkt ('+plan.changes.length+' Wörter). '+(plan.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test nach Kaltstart. ':'RAM-Umlegung geprüft. ')+'4-ms-Bits/PLC-Downstream unverändert. I²C und One-Wire nach Kaltstart noch nicht nachgewiesen. Weiter zum NVM-Schritt; noch nichts geschrieben.','success');
+    show('expertOutputMsg','SDA-Pin-14-NVM-Ziel geprüft und vorgemerkt ('+plan.changes.length+' Wörter). '+(plan.qualification==='coldstart-direct'?'RAM-Umlegung nicht geprüft; physischer Test nach Kaltstart. ':'RAM-Umlegung geprüft. ')+''+(plan.conversion?'DSP-Ziel ±'+plan.conversion.from+' → ±'+plan.conversion.to+' Digits; RAM-Prüfung vor NVM. ':'')+'4-ms-Bits/PLC-Downstream unverändert. I²C und One-Wire nach Kaltstart noch nicht nachgewiesen. Weiter zum NVM-Schritt; noch nichts geschrieben.','success');
    }catch(e){show('expertOutputMsg','SDA-NVM nicht vorgemerkt: '+e.message,'warn');}
    renderFlowState();
   }
@@ -1232,7 +1233,7 @@ const ELMOS_EXPERT=(()=>{
      const plan=aodoSdaNvmPlan({returnConfig:{settings:values,limit,analogTarget}});
      st.outputOnlyPlan=plan;st.restorePlan=null;st.calImage=plan;st.expertOutputPlan={...values,aodoSdaTrial:true};st.nvmDone=false;st.postBootProof=null;st.programmedSnapshot=null;
      $('nvmDiff').textContent=plan.changes.map(c=>'NVM 0x'+hx(c.address)+' ['+c.index+'] 0x'+hx(c.from)+' → 0x'+hx(c.to)).join('\n');
-     show('expertOutputMsg','SDA-Rückumstellung geprüft und vorgemerkt ('+plan.changes.length+' Wörter). Ursprüngliche Start-/Pin-Konfiguration und gewählte Ausgangswerte; keine Änderung der Druck-/Temperaturkalibrierung. Weiter zum NVM-Schritt. Noch nichts geschrieben.','success');
+     show('expertOutputMsg','SDA-Rückumstellung geprüft und vorgemerkt ('+plan.changes.length+' Wörter). Ursprüngliche Start-/Pin-Konfiguration und gewählte Ausgangswerte; Druckpolynom aus dem Original, Temperaturkalibrierung unverändert. Weiter zum NVM-Schritt. Noch nichts geschrieben.','success');
      renderFlowState();return;
     }
     const after=CAL.prepareOutputConfig(before,values,limit,{interfaceMode:st.iface});
