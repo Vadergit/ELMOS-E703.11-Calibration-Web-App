@@ -73,6 +73,20 @@
   if(record?.uid!==uid||!same(record.target,expected.after)||!same(words,expected.after))throw Error('SDA-NVM-Abbild stimmt nicht mit geprüftem Ziel überein.');
   return expected;
  }
- const api={target,qualify,validate,validateDirect,returnBase,returnTarget,validateReturn,verifyPersisted,same};
+ // Display reference only; never grants calibration or NVM write proof.
+ function displayTarget(cal,recon,record,uid,words,ram){
+  try{
+   if(!record||record.state!=='written'||record.crcVerified!==true||record.uid!==uid||!same(record.target,words)||
+      !ram||!words.slice(31,55).every((w,i)=>ram[0x6c+2*i]===undefined||ram[0x6c+2*i]===w))return null;
+   verifyPersisted(cal,record,uid,words);
+   // DSP post-scaling must still match the verified image.
+   if(!Number.isInteger(ram[4])||((ram[4]^words[16])&(1<<14)))return null;
+   if((words[16]&(1<<14))&&(ram[0x9c]!==words[55]||ram[0x9e]!==words[56]))return null;
+   if(record.operation==='aodo-sda-return')return record.returnConfig?.analogTarget?{limit:record.returnConfig.limit,kind:'output-target'}:null;
+   const ref=recon.standardPressureReference(record.original);
+   return ref?{limit:ref.limit,kind:'output-target'}:null;
+  }catch(_){return null;}
+ }
+ const api={target,qualify,validate,validateDirect,returnBase,returnTarget,validateReturn,verifyPersisted,displayTarget,same};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.ELMOS_I2C_OUTPUT_NVM=api;
 })(globalThis);
