@@ -756,6 +756,14 @@ const ELMOS_EXPERT=(()=>{
    const candidate=getSuggestedOutputRange()?.limit;
    return Number.isInteger(candidate)&&candidate>=1000&&candidate<=32000?candidate:null;
   }
+  // The standard DSP target is only a proposed reference. Never feed it
+  // into currentLimit() (which represents an explicitly confirmed reference).
+  function proposedOutputReference(){
+   const candidate=inferredOutputReference();
+   if(Number.isInteger(candidate))return {limit:candidate,source:'inferred'};
+   const configured=Number($('calDspLimit')?.value);
+   return {limit:Number.isInteger(configured)&&configured>=1000&&configured<=32000?configured:30000,source:'default'};
+  }
   function renderOutputReference(){
    const staged=!!(st.calStaged&&st.calfit);
    if(manualOutputReference&&(!manualReferenceCurrent()||staged))manualOutputReference=null;
@@ -927,15 +935,17 @@ const ELMOS_EXPERT=(()=>{
    refreshOutputReadback();
    renderOutputProposals();
    const mode=$('expertOutputMode').value,limit=currentLimit();
-   $('psscOutputLimit').value=Number.isInteger(limit)?'±'+limit.toLocaleString('de-CH'):'Noch nicht geprüft';
+   const proposed=!Number.isInteger(limit)&&['1','2','3','4','5'].includes(mode)?proposedOutputReference():null;
+   const shownLimit=Number.isInteger(limit)?limit:proposed?.limit;
+   $('psscOutputLimit').value=Number.isInteger(shownLimit)?'±'+shownLimit.toLocaleString('de-CH')+(proposed?' (Vorgabe)':''):'Noch nicht geprüft';
    const label=$('psscScalingSource');
    if(label){
     label.textContent=Number.isInteger(limit)?
      (manualReferenceCurrent()?(manualOutputReference.source==='unchanged-aodo'?'Bestehende AODO-Skalierung unverändert.':'Manuell definierte Ausgangsreferenz. DSP-Koeffizienten bleiben unverändert.'):'DSP-Endwert aus dem aktuellen Abgleich oder dem bestätigten Profil dieses Sensors. ADC_S ist davon unabhängig.'):
-     'DSP-Endwert unbekannt. Bestätigtes Profil verwenden oder Endwert für den Ausgang manuell definieren.';
+     proposed?(proposed.source==='inferred'?'Aus dem bisherigen Ausgang abgeleitete DSP-Referenz: ±':'Standard-DSP-Zielwert: ±')+proposed.limit.toLocaleString('de-CH')+' Digits. Vorschlag, noch kein bestätigter Abgleich. Bei der Vormerkung bestätigen.':'DSP-Endwert unbekannt. Bestätigtes Profil verwenden oder Endwert für den Ausgang manuell definieren.';
    }
-   $('psscDspS0').textContent=Number.isInteger(limit)?'−'+limit.toLocaleString('de-CH'):'—';
-   $('psscDspS1').textContent=Number.isInteger(limit)?'+'+limit.toLocaleString('de-CH'):'—';
+   $('psscDspS0').textContent=Number.isInteger(shownLimit)?'−'+shownLimit.toLocaleString('de-CH'):'—';
+   $('psscDspS1').textContent=Number.isInteger(shownLimit)?'+'+shownLimit.toLocaleString('de-CH'):'—';
    if(mode==='i2c'){
     const r=outputReadback,words=r&&st.nvmBackupVerified&&st.nvmBackupProof?.uid===r.uid&&st.nvmBackupProof?.port===r.port&&st.nvmBackupProof?.session===r.session&&st.nvmBackupProof?.words===st.nvmBackup?st.nvmBackup:null;
     const range=typeof ELMOS_NVM_RECON!=='undefined'?ELMOS_NVM_RECON.resolveDigitalRange(words,st.uid?.hex,lsGet,currentLimit()):null;
@@ -1055,8 +1065,8 @@ const ELMOS_EXPERT=(()=>{
   let outputPopupContext=null;
   function outputPopupChoice(){
    if(outputProposalBusy())return null;
-   const candidate=inferredOutputReference(),mode=$('expertOutputMode').value;
-   if(!st.calStaged&&!Number.isInteger(currentLimit())&&['1','2','3','4','5'].includes(mode))return {kind:'reference',limit:candidate};
+   const mode=$('expertOutputMode').value;
+   if(!st.calStaged&&!Number.isInteger(currentLimit())&&['1','2','3','4','5'].includes(mode))return {kind:'reference',...proposedOutputReference()};
    if(!['1','2','3','4','5'].includes(mode))return null;
    const p=currentAnalogProposal();
    return p?{kind:'analog',s0:p.s0,s1:p.s1}:null;
@@ -1070,7 +1080,8 @@ const ELMOS_EXPERT=(()=>{
    const dialog=$('outputRiskDialog');
    if(outputProposalBusy()||dialog.open||$('operationProgressDialog')?.open)return false;
    if(!editReference&&resume)reuseExistingAnalogReference();
-   const choice=editReference&&!st.calStaged&&['1','2','3','4','5'].includes($('expertOutputMode').value)?{kind:'reference',limit:currentLimit()??inferredOutputReference()}:outputPopupChoice();
+   const confirmed=currentLimit();
+   const choice=editReference&&!st.calStaged&&['1','2','3','4','5'].includes($('expertOutputMode').value)?{kind:'reference',...(Number.isInteger(confirmed)?{limit:confirmed,source:'confirmed'}:proposedOutputReference())}:outputPopupChoice();
    if(!choice)return false;
    outputPopupContext={choice,key:outputPopupKey(choice),port:st.port,resume,editReference};
    const fmt=v=>v.toLocaleString('de-CH'),volt=v=>Number(v.toFixed(6))+' V';
@@ -1082,7 +1093,7 @@ const ELMOS_EXPERT=(()=>{
    dialog.classList?.toggle('output-reference-neutral',false);
    if(choice.kind==='reference'){
     title.textContent=editReference?'DSP-Referenz ändern':'DSP-Referenz prüfen';
-    desc.textContent=Number.isInteger(choice.limit)?(editReference?'Aktuelle Referenz: ±':'Bestehende, aus der AODO-Skalierung abgeleitete Referenz: ±')+fmt(choice.limit)+' Digits.':'DSP-Endwert des bestehenden Abgleichs eingeben.';
+    desc.textContent=Number.isInteger(choice.limit)?(choice.source==='default'?'Standard-DSP-Zielwert (noch nicht bestätigt): ±':choice.source==='inferred'?'Aus der AODO-Skalierung abgeleitete Referenz: ±':'Aktuelle Referenz: ±')+fmt(choice.limit)+' Digits.':'DSP-Endwert des bestehenden Abgleichs eingeben.';
     advice.textContent='Die bestehende Skalierung kann nicht unverändert übernommen werden oder der DSP-Endwert fehlt. Nur den tatsächlichen DSP-Endwert übernehmen. Die Druckkalibrierung bleibt unverändert.';
     apply.textContent='Übernehmen und neu berechnen';
    }else{
@@ -1368,6 +1379,20 @@ const ELMOS_EXPERT=(()=>{
    function normalizeI2cOutputChoice(value){
     return value==='i2c-aodo-test'?{mode:'i2c',routeAodo:true}:value==='i2c-standard-test'||value==='i2c'?{mode:'i2c',routeAodo:false}:{mode:value,routeAodo:null};
    }
+   // A deliberate switch from a digital output to analogue needs desired
+   // voltages, not reconstructed (or empty) readings from the digital pin.
+   function fillMissingAnalogTargets(mode){
+    if(!isAnalog(mode))return false;
+    const supply=$('psscVdd'),low=$('psscS0'),high=$('psscS1');
+    if(!supply||!low||!high)return false;
+    if(!supply.value.trim())supply.value='5';
+    const vdd=Number(supply.value);
+    if(!Number.isFinite(vdd)||vdd<2.7||vdd>5.5)return false;
+    let filled=false;
+    for(const [field,ratio] of [[low,.1],[high,.9]])if(!field.value.trim()){field.value=String(Number((vdd*ratio).toFixed(5)));filled=true;}
+    if(filled&&$('expertScaleEnable'))$('expertScaleEnable').checked=true;
+    return filled;
+   }
    function syncI2cOutputChoiceLabels(select,routeAodo){
     const standard=select.querySelector('[value="i2c"]'),pin11=select.querySelector('[value="i2c-standard-test"]'),aodo=select.querySelector('[value="i2c-aodo-test"]');
     if(standard)standard.textContent=routeAodo?'SDA (AODO / Pin 14) · I²C':'I²C · digitaler Ausgang';
@@ -1405,7 +1430,7 @@ const ELMOS_EXPERT=(()=>{
     }
     const check=$('aodoSdaPreviewCheck'),info=$('aodoSdaPreviewInfo'),r=outputReadback,read=$('aodoSdaReadNvm'),run=$('aodoSdaRamTest');
     const trial=aodoSdaNvmStatus(),stage=$('aodoSdaStageNvm'),boot=$('aodoSdaPostBoot');
-    host.hidden=box.hidden=$('expertOutputMode').value!=='i2c'&&!trial.record;
+    host.hidden=box.hidden=$('expertOutputMode').value!=='i2c';
     const current=!!(r&&st.chip&&r.uid===st.uid?.hex&&r.port===st.port&&r.session===st.sessionIndex);
     const same=!!(current&&aodoSdaPreviewSession&&aodoSdaPreviewSession.uid===r.uid&&aodoSdaPreviewSession.port===r.port&&aodoSdaPreviewSession.session===r.session);
     if(!same||box.hidden)check.checked=!!(current&&!box.hidden&&((r.pads2>>9)&3)===3&&((r.en>>9)&7)===7);
@@ -1425,7 +1450,7 @@ const ELMOS_EXPERT=(()=>{
     run.hidden=existing&&st.iface==='i2c'&&!check.checked;
     run.textContent=check.checked?'Optional: I²C + AODO im RAM testen':'I²C im RAM aktivieren und prüfen';
     run.disabled=!ready||!aodoSdaRamTest||busy||workspaceBusy||!canTransport||!pinOK;
-    const trialWritten=!!trial.record;
+    const trialWritten=!box.hidden&&check.checked&&!!trial.record;
     const action=$('expertOutputStage');if(action)action.textContent=check.checked&&!box.hidden?'SDA-NVM-Ziel prüfen und vormerken':'Ausgang berechnen, prüfen und vormerken';
     stage.hidden=true;stage.disabled=true;
     boot.hidden=!trialWritten;boot.disabled=!aodoSdaPostBootCheck||!st.chip||!st.port||busy||aodoSdaPostBusy;
@@ -1488,6 +1513,7 @@ const ELMOS_EXPERT=(()=>{
    const select=$('expertOutputMode'),choice=normalizeI2cOutputChoice(select.value);
    // Canonical mode must be set before invalidating/staging/rendering anything.
    select.value=choice.mode;
+   fillMissingAnalogTargets(choice.mode);
    modeChoiceEdited=true;
    manualScaling=false;
    outputEdited=true;

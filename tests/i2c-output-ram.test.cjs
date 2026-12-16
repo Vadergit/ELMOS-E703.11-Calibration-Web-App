@@ -51,21 +51,23 @@ test('direct SDA menu choice routes to canonical I2C and checks AODO without wri
  Object.assign(select,{value:'1',querySelector(s){return options[s.split('"')[1]]}});
  for(const id of ['i2c','i2c-standard-test','i2c-aodo-test'])options[id]=elem();
  nodes.aodoSdaTestHost=elem();
+ nodes.expertOutputStage=elem();nodes.psscVdd={value:'5'};nodes.psscS0={value:''};nodes.psscS1={value:''};nodes.expertScaleEnable={checked:false};
  const document={createElement:elem,createTextNode:t=>t};
  const $=id=>nodes[id]||null,port={transport:'usb'},uid='0020018985AC',session=1;
  const st={uid:{hex:uid},port,sessionIndex:session,chip:true,iface:'plc',mode:'usb',adapterKind:'bridge',bridgeI2c:true,bridgeGenericRam:true,nvmBackup:Array(64).fill(0),nvmBackupVerified:true};
  st.nvmBackup[19]=0x0800;st.nvmBackupProof={uid,port,session,words:st.nvmBackup};
  const outputReadback={uid,port,session,pads2:0,spi:0},window={confirm:()=>false,ELMOS_ARCHIVE:{active:true,current:{chipUID:uid,type:'output'}}};
  let aodoSdaPreviewSession=null,aodoSdaTestBusy=false,aodoSdaPostBusy=false,modeChoiceEdited=false,manualScaling=false,outputEdited=false,writes=0,invalidations=0;
- const valid=()=>true,existingOutputMode=()=>'1',readNvm=async()=>{},show=()=>{},aodoSdaRamTest=async()=>{writes++},aodoSdaNvmStatus=()=>({proof:false,ready:false,record:null}),aodoSdaPostBootCheck=null,stageAodoSdaOutput=()=>{};
+ let record=null;
+ const isAnalog=mode=>['1','2','3'].includes(mode),valid=()=>true,existingOutputMode=()=>'1',readNvm=async()=>{},show=()=>{},aodoSdaRamTest=async()=>{writes++},aodoSdaNvmStatus=()=>({proof:false,ready:false,record}),aodoSdaPostBootCheck=null,stageAodoSdaOutput=()=>{};
  const invalidateOutputPlan=()=>{invalidations++;if(select.value.includes('-test'))throw Error('Transient alias reached downstream guard')};
  function renderOutputMode(){renderAodoSdaPreview()}
  ${funcs}
  ${listener}
  renderOutputMode();
  function choose(value){select.value=value;select.events.change();return snapshot()}
- function snapshot(){return {mode:select.value,checked:nodes.aodoSdaPreviewCheck.checked,hostHidden:nodes.aodoSdaTestHost.hidden,runDisabled:nodes.aodoSdaRamTest.disabled,runText:nodes.aodoSdaRamTest.textContent,label:options.i2c.textContent,aodoHidden:options['i2c-aodo-test'].hidden,standardHidden:options['i2c-standard-test'].hidden,writes,invalidations}}
- return {choose,snapshot,renderOutputMode,st};
+ function snapshot(){return {mode:select.value,checked:nodes.aodoSdaPreviewCheck.checked,hostHidden:nodes.aodoSdaTestHost.hidden,runDisabled:nodes.aodoSdaRamTest.disabled,runText:nodes.aodoSdaRamTest.textContent,label:options.i2c.textContent,aodoHidden:options['i2c-aodo-test'].hidden,standardHidden:options['i2c-standard-test'].hidden,stageText:nodes.expertOutputStage.textContent,s0:nodes.psscS0.value,s1:nodes.psscS1.value,writes,invalidations}}
+ return {choose,snapshot,renderOutputMode,st,nodes,setRecord:v=>{record=v}};
  `);
  const ui=setup();
  assert.equal(ui.snapshot().hostHidden,true);
@@ -76,7 +78,14 @@ test('direct SDA menu choice routes to canonical I2C and checks AODO without wri
  ui.st.nvmBackup[18]=0;
  const standard=ui.choose('i2c-standard-test');
  assert.equal(standard.mode,'i2c');assert.equal(standard.checked,false);assert.equal(standard.aodoHidden,false);assert.equal(standard.standardHidden,true);assert.equal(standard.writes,0);
- const analog=ui.choose('1');assert.equal(analog.hostHidden,true);assert.equal(analog.checked,false);
+ ui.choose('i2c-aodo-test');ui.setRecord({postBoot:{i2c:null,plc:null}});ui.renderOutputMode();
+ assert.equal(ui.snapshot().stageText,'SDA-NVM-Ziel prüfen und vormerken');
+ const analog=ui.choose('1');assert.equal(analog.hostHidden,true);assert.equal(analog.checked,false);assert.equal(analog.stageText,'Ausgang berechnen, prüfen und vormerken');assert.equal(analog.s0,'0.5');assert.equal(analog.s1,'4.5');assert.equal(analog.writes,0);
+ ui.renderOutputMode();assert.equal(ui.snapshot().hostHidden,true);
+ ui.nodes.psscS0.value='0.7';ui.nodes.psscS1.value='4.3';ui.choose('i2c-aodo-test');
+ const custom=ui.choose('2');assert.equal(custom.s0,'0.7');assert.equal(custom.s1,'4.3');assert.equal(custom.hostHidden,true);
+ ui.nodes.psscVdd.value='3.3';ui.nodes.psscS0.value='';ui.nodes.psscS1.value='';ui.choose('i2c-aodo-test');const lowVdd=ui.choose('1');assert.equal(lowVdd.s0,'0.33');assert.equal(lowVdd.s1,'2.97');
+ ui.choose('i2c-aodo-test');assert.equal(ui.snapshot().hostHidden,false);assert.equal(ui.snapshot().writes,0);
 });
 
 const SDA=require('../i2c-output-nvm.js'),CAL=require('../calibration.js');
@@ -176,3 +185,19 @@ for(const file of ['app.js','beta-runtime/app.js']){
   const i2c=await run(CAL,SDA,fixture,'i2c');assert.equal(i2c.error,undefined,i2c.error);assert.equal(i2c.record.postBoot.i2c.method,'i2c');assert.ok(i2c.postBootProof);
  });
 }
+
+test('DSP proposal uses inferred value, configured target or 30000; never confirms unknown calibration',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'..','expert.js'),'utf8');
+ const a=source.indexOf('function proposedOutputReference('),b=source.indexOf('function renderOutputReference(',a);
+ const c=source.indexOf('function outputPopupChoice('),d=source.indexOf('function outputPopupKey(',c);
+ const code=source.slice(a,b)+source.slice(c,d);
+ const check=new Function('inferred','configured','confirmed',`
+  const $=id=>({value:id==='calDspLimit'?configured:'1'}),inferredOutputReference=()=>inferred,currentLimit=()=>confirmed,outputProposalBusy=()=>false,currentAnalogProposal=()=>null,st={calStaged:false};
+  ${code}
+  return {proposal:proposedOutputReference(),popup:outputPopupChoice(),current:currentLimit()};
+ `);
+ for(const [inferred,configured,expected,source] of [[null,'30000',30000,'default'],[null,'24000',24000,'default'],[null,'',30000,'default'],[28000,'30000',28000,'inferred']]){
+  const r=check(inferred,configured,undefined);assert.deepEqual(r.proposal,{limit:expected,source});assert.deepEqual(r.popup,{kind:'reference',limit:expected,source});assert.equal(r.current,undefined);
+ }
+ assert.equal(check(null,'30000',29000).popup,null);
+});

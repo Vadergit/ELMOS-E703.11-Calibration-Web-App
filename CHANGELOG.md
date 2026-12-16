@@ -1,3 +1,7 @@
+## v0.7.537 – 16.12.2026
+
+- Ausgangsauswahl: SDA-Testbox und Sonderbutton nach Wechsel zu Analog/PWM/FM usw. ausblenden, Testbeleg für NVM-Diagnose behalten. Fehlende Analog-Sollwerte mit 10/90 % VDD vorbelegen, bestehende Eingaben bewahren. DSP-Referenz bei unbekanntem Profil als abgeleiteten bzw. Standard-Sollwert anzeigen und Eingabedialog vorbelegen, explizite Bestätigung und NVM-Schutz bleiben erforderlich.
+
 ## v0.7.536 – 16.12.2026
 
 - SDA-NVM-Test: temporäre One-Wire-Recovery separat prüfen und protokollieren, ohne regulären Kaltstart zu bestätigen. Bestehende NVM-Zielwörter bleiben unverändert; NVM/UID/DSP lesend prüfen, keine erneute Programmierung. Status und Voll-Debug zeigen Recovery-Nachweis und offene Kaltstartprüfungen.

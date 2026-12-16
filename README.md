@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.537 (16.12.2026)** – Beim Wechsel weg von I²C/SDA verschwindet dessen Hinweisbox auch bei vorhandenem SDA-Testbeleg; der normale Vormerk-Button kehrt zurück. Fehlende Analog-Sollwerte 10/90 % VDD, DSP-Ziel aus Profil bzw. Vorschlag/Standardwert ±30’000 Digits (vor Vormerkung bestätigen). Keine Hardware- oder NVM-Änderung durch die Auswahl.
+
 **UI v0.7.536 (16.12.2026)** – SDA-Reconnect über vorhandene One-Wire-RAM-Recovery als separater Zugriffsnachweis. Prüft UID, exaktes NVM und DSP ohne NVM-Schreiben; regulärer Kaltstart bleibt separat offen. Status und Debug-Export kennzeichnen Recovery, keine Änderung an Startbits oder Firmware.
 
 **UI v0.7.535 (16.12.2026)** – SDA-Pin-14-Kaltstarttest ohne Live-Umverdrahtung. Der direkte, ausdrücklich bestätigte NVM-Test prüft Original-UID, 4-ms-Bits, Downstream und den exakten Zielplan; der RAM-Test bleibt optional. Nach vollständiger Rücklesung und CRC-Prüfung stromlos umverdrahten. I²C und One-Wire erst nach getrennten Kaltstartprüfungen als bestätigt ausweisen. Nur entbehrliche Testsensoren.
