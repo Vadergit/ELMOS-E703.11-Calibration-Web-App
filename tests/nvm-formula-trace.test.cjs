@@ -9,6 +9,9 @@ const traces=require('../nvm-reconstruction-trace.js');
 const q=v=>Math.round(v*32768)&65535;
 function sample(){
  const w=Array(64).fill(0);
+ // DS 25DS0170E.04 table 7.5-1: documented 2 kS/s, 20 Hz filter (AADC 0.993411).
+ // All three filter words must match; zero-filled filter words cannot identify ADC gain.
+ w[24]=31652;w[25]=5271;w[26]=442;
  w[16]=0x125D;w[27]=0;w[28]=0x0800;w[31]=0;w[32]=0x1000;w[33]=0;w[34]=0x1000;
  w[35]=0;w[36]=q(0.02);w[39]=q(0.8);w[40]=q(0.06);
  w[52]=q(0.7);w[58]=q(0.8);w[57]=q(0.02);
@@ -39,15 +42,29 @@ test('Expanded calculation matches model, not stale hard-coded sample figures',(
  const adcspan=traces.trace('adcspan',r,w);
  assert.match(zero.result,/mV\/V/);
  assert.match(span.result,/mV\/V/);
- assert.match(tk0.result,/100 K/);
+ assert.match(tk0.result,/% FSO\/K/);
+ assert.match(tk0bar.result,/100 K/);
  assert.match(tk0bar.result,/bar/);
- assert.match(tkr.result,/%/);
+ assert.match(tkr.result,/ppm\/K/);
  assert.match(adcspan.result,/Digits/);
  assert.match(zero.steps.map(x=>x.substitution).join(' '),/S_F \[34\]/);
  assert.match(zero.steps.map(x=>x.substitution).join(' '),/K0/);
- assert.match(tkr.steps[1].substitution,/10’000/);
+ assert.match(tkr.steps[1].substitution,/1’000’000/);
+ assert.ok(Math.abs(r.tk0PercentFsoPerK-(r.rows[1].zero-r.rows[0].zero)/r.rows[0].span/(opts.tb-opts.ta)*100)<1e-10);
+ assert.ok(Math.abs(r.tkePpmPerK-(r.rows[1].span/r.rows[0].span-1)/(opts.tb-opts.ta)*1e6)<1e-8);
  const change=calculator.calculate(w,{...opts,pmax:10});
  assert.notEqual(traces.trace('tk0bar',change,w).result,tk0bar.result);
+});
+test('Unknown ADC filter does not fabricate physical bridge or thermal metrics',()=>{
+ const w=sample();w[24]=w[25]=w[26]=0;
+ const r=calculator.calculate(w,opts);
+ assert.equal(r.ok,true);
+ assert.equal(r.settings.adcGain,null);
+ assert.equal(r.hasPhysical,false);
+ assert.equal(r.tk0,null);assert.equal(r.tkr,null);
+ assert.ok(Number.isFinite(r.adcSpan),'ADC digits remain available independently of physical gain');
+ assert.match(traces.trace('zero',r,w).result,/Nicht eindeutig berechenbar/);
+ assert.match(traces.trace('tk0',r,w).result,/Nicht eindeutig berechenbar/);
 });
 test('Non-invertible fixed temperature does not fabricate ADC_T or TK values',()=>{
  const w=sample();w[52]=0;w[51]=q(-0.2);w[36]=0;w[40]=0;
