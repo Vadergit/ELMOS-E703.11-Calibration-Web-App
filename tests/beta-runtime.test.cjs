@@ -71,8 +71,10 @@ test('both guided runtimes expose the session-bound NVM proof required by output
 
 test('new standalone output proposal clears previous write completion without invalidating original NVM',()=>{
  const expert=fs.readFileSync('expert.js','utf8');
- const block=expert.match(/st\.outputOnlyPlan=plan;st\.restorePlan=null;st\.calImage=plan;[\s\S]*?st\.expertOutputPlan=values;/);
- assert.ok(block);
+ // Match the normal output-only staging block, not the earlier SDA-specific paths.
+ const blocks=[...expert.matchAll(/^[ \t]*st\.outputOnlyPlan=plan;st\.restorePlan=null;st\.calImage=plan;[ \t]*\r?\n(?:[ \t]*\/\/[^\r\n]*\r?\n)*[ \t]*st\.nvmDone=false;st\.postBootProof=null;st\.programmedSnapshot=null;[ \t]*\r?\n[ \t]*st\.expertOutputPlan=values;/gm)];
+ assert.equal(blocks.length,1,'normal output-only staging block must be unique');
+ const block=blocks[0];
  const original=Array(64).fill(0),proof={uid:'sensor'},plan={uid:'sensor',outputOnly:true,changes:[{index:59}]},values={mode:'1',clipping:true};
  for(const completed of [false,true]){
   const st={nvmDone:completed,postBootProof:{uid:'sensor'},programmedSnapshot:{session:1},nvmBackup:original,nvmBackupVerified:true,nvmBackupProof:proof};
