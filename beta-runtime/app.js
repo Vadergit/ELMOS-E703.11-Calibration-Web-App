@@ -2643,7 +2643,7 @@ if(typeof document!=='undefined') (function UI(){
   }
   const eepromReadBtn=$('eepromRead');
   if(eepromReadBtn)eepromReadBtn.disabled=!st.port||!st.chip||st.calTask||st.writing||st.nvmWorking||!!expert.parameterReadLocked?.();
-  expert.refreshParameterButtons?.();
+  expert.refreshParameterButtons?.();expert.refreshI2cRamTest?.();
   if(hasUnresolvedNvmJournal()){const hint=$('parameterEditorAvailability');if(hint){hint.hidden=false;hint.textContent='Ungeklärter NVM-Schreibversuch. Beta-Funktionen deaktivieren und in der Standardversion NVM-Schreibzustand lesend prüfen. Kein Neustart des Sensors.';}}
   const outputNvmRead=$('outputNvmRead');if(outputNvmRead)outputNvmRead.disabled=!st.port||!st.chip||st.writing||st.calTask||st.nvmWorking;
   if(!nvmReason&&!restoring&&!alarmOnly&&st.expertOutputPlan?.timedOneWire&&
@@ -5420,9 +5420,11 @@ if(typeof document!=='undefined') (function UI(){
   if(hasUnresolvedNvmJournal()&&addr===0x4E&&(word&0xFF00)===0xA300&&(!st.nvmPendingActive||st.nvmPendingActive.port!==st.port||st.nvmPendingActive.session!==st.sessionIndex||st.nvmPendingActive.uid!==st.uid?.hex))throw Error('Ungeklärter NVM-Schreibversuch. Zur lesenden Recovery Standardversion ohne Beta-Funktionen verwenden.');
   if(st.ramWriteScope==='aodo-sda-ram'){
    const grant=addr===0x22&&[0xF75A,0x0CC7,0xD21E,0x62A2].includes(word);
-   const exact=st.aodoSdaExpected?.addr===addr&&st.aodoSdaExpected?.word===word&&[0x04,0x0C].includes(addr);
-   if(st.iface!=='i2c'||!st.writing||st.nvmWorking||!(grant||exact))throw Error('AODO-SDA: nicht freigegebener RAM-Zugriff.');
-   await exchange(i2cWriteCommand(addr,word),4000);return;
+   const exact=st.aodoSdaExpected?.addr===addr&&st.aodoSdaExpected?.word===word&&st.aodoSdaExpected?.iface===st.iface;
+   const plc=st.iface==='plc'&&addr===0x06&&exact&&st.plcAddressVerified;
+   const i2c=st.iface==='i2c'&&(grant||exact&&[0x04,0x06,0x0C].includes(addr));
+   if(!st.writing||st.nvmWorking||!(plc||i2c))throw Error('I²C-Test: nicht freigegebener RAM-Zugriff.');
+   await exchange(plc?P.plcHostCommand(P.plcWrite(addr,word,st.plcAddress),st.plcHostFormat):i2cWriteCommand(addr,word),4000);return;
   }
   if(st.ramWriteScope==='parameter-editor'){
    if(st.iface!=='plc'||st.parameterExpected?.addr!==addr||st.parameterExpected?.word!==word)throw Error('Parameter-Editor: nicht freigegebener RAM-Zugriff.');
@@ -6356,54 +6358,77 @@ if(typeof document!=='undefined') (function UI(){
  function parameterEditorEligible(requireCold=true){
    return factoryResetEligible(requireCold)&&hasCurrentNvmBackup()&&st.readerAlive&&!st.nvmArmUnsafePort&&!hasUnresolvedNvmJournal()&&!window.ELMOS_BETA?.otherBusy?.('none')&&!autoRunLease&&!programmerBusy&&!autoReconnectBusy&&!usbConnectBusy&&!postConnectProfileBusy&&!st.magicRunning&&!st.diagRunning&&!st.ramMeasurementStarting;
   }
- async function aodoSdaRamTest({uid,port,session}){
-  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost&&st.iface==='i2c';
+ async function aodoSdaRamTest({uid,port,session,routeAodo=true}){
+  const startIface=st.iface;
+  const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
   const guard=()=>{if(!same())throw Error('Sensorsitzung geändert.');};
-  if(!same()||demoEnabled||st.mode!=='usb'||port.transport==='ble'||!st.programmerConfirmed||!hasCurrentNvmBackup()||
+  if(!same()||!['plc','i2c'].includes(startIface)||startIface==='plc'&&!st.plcAddressVerified||demoEnabled||st.mode!=='usb'||port.transport==='ble'||!st.programmerConfirmed||!hasCurrentNvmBackup()||
      !(st.adapterKind==='ssp3'||st.adapterKind==='bridge'&&st.bridgeI2c&&st.bridgeGenericRam)||hasUnresolvedNvmJournal()||
      st.calTask||st.writing||st.nvmWorking||st.nvmAttempting||st.nvmRechecking||st.reinitRunning||st.powerCycleRunning||st.startupRunning||st.magicRunning||st.diagRunning||st.afeWriteActive||st.ramMeasurementStarting||st.calCapturePending||st.calImage||st.calStaged||st.calibrationRamWorkspace||st.calpoints?.length||st.testLogging||window.ELMOS_ARCHIVE?.active||window.ELMOS_BETA?.otherBusy?.('none')||programmerBusy||autoReconnectBusy||usbConnectBusy||postConnectProfileBusy||autoRunLease)
-    throw Error('Freie USB-I²C-Sensorsitzung mit gesichertem NVM erforderlich. Nur separater Test ohne laufenden Abgleich.');
-  if(!expert.archiveCurrentNvm('Vor AODO-SDA RAM-Test'))throw Error('Original-NVM konnte nicht gesichert werden.');
-  const rec={schema:'elmos-aodo-sda-ram-v1',uid,at:new Date().toISOString(),originalNvm:st.nvmBackup.slice(),before:{},target:{},written:[],state:'started',nvmWrite:false};
-  let attempted=false,granted=false,verified=false;
+    throw Error('Freie USB-Sensorsitzung mit gesichertem NVM erforderlich. Nur separater Test ohne laufenden Abgleich.');
+  const nvm=st.nvmBackup;
+  if(((nvm[18]>>12)&3)!==0||!(nvm[19]&0x0800))throw Error('Original-NVM: 4-ms-One-Wire-Startfenster und PLC-Downstream müssen aktiv sein.');
+  if(!expert.archiveCurrentNvm('Vor I²C RAM-Test'))throw Error('Original-NVM konnte nicht gesichert werden.');
+  const rec={schema:'elmos-i2c-aodo-ram-v2',uid,at:new Date().toISOString(),originalNvm:nvm.slice(),startIface,routeAodo,before:{},target:{},written:[],state:'started',nvmWrite:false};
+  let attempted=false,granted=false,switched=false;
+  const readCfg=async()=>{const out={};for(const a of [4,6,8,10,12]){guard();out[a]=await readReg(a);}return out;};
+  const assertCfg=async(expected)=>{const actual=await readCfg();for(const a of [4,6,8,10,12])if(actual[a]!==expected[a])throw Error('Register 0x'+h(a)+' weicht vom geprüften RAM-Ziel ab.');return actual;};
+  const write=async(a,w,allowLostAck=false)=>{
+   guard();st.aodoSdaExpected={addr:a,word:w,iface:st.iface};attempted=true;
+   try{await maintWrite(a,w);rec.written.push({iface:st.iface,address:a,value:w});}
+   catch(e){if(!allowLostAck)throw e;rec.lastWriteAckError=e.message;}
+   finally{st.aodoSdaExpected=null;}
+  };
   stopLive();st.manualLivePause=true;st.calTask=true;st.writing=true;st.ramWriteScope='aodo-sda-ram';renderStatus();
   try{
    if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});
    guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
-   for(const a of [4,6,8,12]){guard();rec.before[a]=await readReg(a);}
-   const b=rec.before;
-   if(![1,2].includes(b[6]&3)||(b[6]&4)||((b[12]>>9)&3)!==0||((b[12]>>7)&3)===3)throw Error('Startzustand unzulässig: I²C SDA=Pin 11, PLC=0 und AODO nicht als EOC erforderlich.');
-   rec.target={4:(b[4]&~0x0e00)|0x0e00,6:b[6],8:b[8],12:(b[12]&~0x0600)|0x0600};
-   await ramGrant();granted=true;
-   for(const a of [4,6,8,12]){guard();if(await readReg(a)!==b[a])throw Error('RAM-Konfiguration seit Prüfung geändert.');}
+   rec.before=await readCfg();const b=rec.before;
+   if(((b[8]>>12)&3)!==0||((b[12]>>9)&3)!==0||routeAodo&&((b[12]>>7)&3)===3)throw Error('RAM: 4-ms-Startfenster, SDA Pin 11 und konfliktfreie Pinbelegung erforderlich.');
+   if(startIface==='plc'&&(!(b[6]&4)||(b[6]&3)===3||(b[6]&0x7e00)!==0x6c00))throw Error('PLC-Aktivierung benötigt bestätigten PLC-Zugriff und Standard-I²C-Adresse 0x6C.');
+   if(startIface==='i2c'&&![1,2].includes(b[6]&3))throw Error('I²C im RAM nicht bestätigt.');
+   if(st.adapterKind==='ssp3'&&(b[6]&0x8000))throw Error('SSP3-I²C mit CRC ist für diesen RAM-Test nicht freigegeben.');
+   await ramGrant();granted=true;await assertCfg(b);
    guard();if(await readCalibrationUid()!==uid)throw Error('Hardware-UID geändert.');
-   if(b[4]!==rec.target[4]){
-    st.aodoSdaExpected={addr:4,word:rec.target[4]};attempted=true;
-    try{await maintWrite(4,rec.target[4]);}finally{st.aodoSdaExpected=null;}
-    guard();if(await readReg(4)!==rec.target[4])throw Error('CFG_EN Rücklesung fehlgeschlagen. Keine weiteren Schreibversuche.');
-    rec.written.push(4);
+   const target={...b};
+   if(startIface==='plc'){
+    // Activate fixed I²C without disabling the currently working PLC access.
+    target[6]=(b[6]&~3)|2;
+    if(target[6]!==b[6])await write(6,target[6]);
+    await assertCfg(target);
+    if(!window.confirm('I²C im RAM aktiviert. SCL Pin 10 und SDA Pin 11 anschliessen. PLC-Leitung von AODO trennen (keine aktiven Treiber an Pin 14). Sensorversorgung eingeschaltet lassen. Danach OK für I²C-Prüfung.'))throw Error('I²C-Test abgebrochen.');
+    guard();switched=true;st.iface='i2c';await selectChipInterface();
+    guard();if(await readCalibrationUid()!==uid)throw Error('UID über I²C auf Pin 11 nicht bestätigt.');
+    await assertCfg(target);rec.i2cPin11={uid,dsp:await readReg(0x30)};
+    await ramGrant();await assertCfg(target);
+   }else{rec.i2cPin11={uid,dsp:await readReg(0x30)};}
+   if(routeAodo){
+    if(!window.confirm('I²C auf Pin 11 bestätigt. AODO/Pin 14 muss frei von angeschlossenen aktiven Treibern sein. Jetzt PLC ausschliesslich im RAM deaktivieren, AODO als SDA umlegen? EEPROM und Startfenster bleiben unverändert.'))throw Error('AODO-Test abgebrochen.');
+    if(target[6]&4){target[6]&=~4;await write(6,target[6]);await assertCfg(target);}
+    target[4]=(target[4]&~0x0e00)|0x0e00;
+    if(target[4]!==b[4]){await write(4,target[4]);await assertCfg(target);}
+    target[12]=(target[12]&~0x0600)|0x0600;
+    rec.target={...target};await write(12,target[12],true);
+    if(!window.confirm('SDA von Pin 11 auf AODO/Pin 14 umstecken. SCL bleibt Pin 10. Sensorversorgung NICHT unterbrechen. Pin 11 und Pin 14 nicht verbinden. Danach OK für UID- und Registerprüfung.'))throw Error('AODO-Test abgebrochen.');
    }
-   guard();st.aodoSdaExpected={addr:12,word:rec.target[12]};attempted=true;
-   // SDA changes on this write. A lost acknowledgement is not grounds for a retry.
-   try{await maintWrite(12,rec.target[12]);rec.written.push(12);}
-   catch(e){rec.lastWriteAckError=e.message;}
-   finally{st.aodoSdaExpected=null;}
-   if(!window.confirm('SDA jetzt von Pin 11 auf AODO / Pin 14 umstecken. SCL bleibt Pin 10. Sensorversorgung NICHT unterbrechen. Pin 11 und Pin 14 nicht verbinden. Danach OK für UID- und Registerprüfung. Abbrechen: Test beenden und Sensor kaltstarten.'))throw Error('Test nach Umschaltversuch abgebrochen.');
-   guard();if(await readCalibrationUid()!==uid)throw Error('UID auf neuem SDA-Pin nicht bestätigt.');
-   rec.readback={};for(const a of [4,6,8,12]){guard();rec.readback[a]=await readReg(a);if(rec.readback[a]!==rec.target[a])throw Error('Register 0x'+h(a)+' stimmt nach Pinwechsel nicht überein.');}
-   guard();rec.dsp=await readReg(0x30);
-   await ramLock();granted=false;verified=true;rec.state='verified';
-   return 'RAM-Pinwechsel bestätigt: UID, CFG_EN, CFG_PADS2 und DSP gelesen. NVM unverändert. Sensorversorgung ausschalten, ursprüngliche SDA-Leitung auf Pin 11 zurückstecken, erneut einschalten und verbinden.';
-  }catch(e){rec.state=attempted?'unconfirmed':'failed-before-routing';rec.error=e.message;throw Error(e.message+(attempted?' Ursprüngliche Verdrahtung wiederherstellen und Sensor kaltstarten; kein automatischer Schreib-Retry.':' Keine Routing-Änderung ausgeführt.'));}
+   rec.target={...target};guard();if(await readCalibrationUid()!==uid)throw Error('UID über Ziel-I²C nicht bestätigt.');
+   rec.readback=await assertCfg(target);rec.dsp=await readReg(0x30);
+   await ramLock();granted=false;rec.state='verified';
+   return 'RAM-Test bestätigt: I²C '+(routeAodo?'über AODO (Pin 14)':'über Pin 11')+', UID, Register und DSP gelesen. Kein NVM-Schreiben. Sensor stromlos machen, ursprüngliche Verdrahtung wiederherstellen, einschalten und neu initialisieren.';
+  }catch(e){rec.state=attempted||switched?'unconfirmed':'failed-before-routing';rec.error=e.message;throw Error(e.message+(attempted||switched?' Ursprüngliche Verdrahtung wiederherstellen und Sensor kaltstarten. Keine Schreibwiederholung.':' Keine Routing-Änderung ausgeführt.'));}
   finally{
-   if(granted&&!attempted&&same())try{await ramLock();}catch(_){}
+   if(granted&&!attempted&&!switched&&same())try{await ramLock();}catch(_){}
    st.aodoSdaExpected=null;st.ramWriteScope=null;st.writing=false;st.calTask=false;
-   if(attempted&&same()){autoReconnectSuppressed=true;cancelAutoReconnect();cancelBleRetry();markSensorUnavailable('AODO-SDA RAM-Test beendet. Originalverdrahtung und Kaltstart erforderlich.');}
-   logging('AODO-SDA RAM: '+rec.state);
-   download('ELMOS_AODO_SDA_'+uid+'_'+Date.now()+'.json',JSON.stringify(rec,null,2));renderStatus();
+   if((attempted||switched)&&same()){
+    // Restore host preference only; no automatic electrical switch or sensor restart.
+    st.iface=startIface;$('iface').value=startIface;
+    autoReconnectSuppressed=true;cancelAutoReconnect();cancelBleRetry();markSensorUnavailable('I²C RAM-Test beendet. Originalverdrahtung und Kaltstart erforderlich.');
+   }
+   logging('I²C RAM-Test: '+rec.state);
+   download('ELMOS_I2C_RAM_'+uid+'_'+Date.now()+'.json',JSON.stringify(rec,null,2));renderStatus();
   }
  }
-  async function parameterRamWrite(request){
+ async function parameterRamWrite(request){
    if(!parameterEditorEligible(false))throw Error('Freie Sensorsitzung und aktuelles NVM erforderlich.');
    const {uid,port,session,before,edits}=request;
    const same=()=>st.port===port&&st.sessionIndex===session&&st.uid?.hex===uid&&st.chip&&st.readerAlive&&!st.closing&&!st.sensorLost;
