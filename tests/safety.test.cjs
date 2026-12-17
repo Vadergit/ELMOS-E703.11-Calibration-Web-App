@@ -1792,7 +1792,39 @@ test('AODO preflight warns on outdated scaling after recalculating DSP',()=>{
   'a deliberately staged plan can continue to the final NVM hardware checks');
  assert.ok(app.includes('st.expertOutputPlan=null;st.outputOnlyPlan=null;'));
  assert.ok(app.includes('outputScalingRequired:outputScalingPreflight().required'));
- assert.ok(guide.includes("if(task==='calibration'&&s.outputScalingRequired)"));
+ // The older single-condition branch was replaced before v0.7.516 by a
+ // shared output navigation guard. Exercise both navigation choices using
+ // real guided functions, with no hardware access or NVM writes.
+ for(const guidePath of ['guided.js','beta-runtime/guided.js']){
+  const source=read(guidePath);
+  const nav=routine(source,'outputNavigationReady');
+  const proceed=routine(source,'continueFromOutput');
+  for(const skip of [false,true])for(const required of [false,true])
+  for(const confirmed of [false,true])for(const verified of [false,true])
+  for(const chip of [false,true])for(const busy of [false,true]){
+   const stateValue={chip,connectionBusy:busy,nvmBusy:false,calVerified:verified,
+    outputScalingRequired:required,calibrationOutputConfirmed:confirmed};
+   const events=[],fields={gwUseAlarms:{checked:true},gwAlarmConfigArea:{hidden:false}};
+   const window={ELMOS_GUIDED_API:{skipAlarms:()=>events.push('skip'),
+    saveGuidedProgress:()=>{events.push('save');return true}}};
+   const execute=new Function('s','skip','events','$','window',
+    'const task="calibration",mode=true,stage=7,connectionOpen=false,nextSensorPending=false,fixedFitBusy=false;'+
+    'const state=()=>s,msg=(text,kind)=>events.push(kind),goto=n=>events.push(n),recoveryState=()=>({});'+
+    nav+'\n'+proceed+'\nreturn {ready:outputNavigationReady(s),continued:continueFromOutput(skip)};');
+   const expected=chip&&!busy&&verified&&!required&&confirmed;
+   const result=execute(stateValue,skip,events,id=>fields[id],window);
+   assert.equal(result.ready,expected,guidePath+' navigation readiness');
+   assert.equal(result.continued,expected,guidePath+' guarded continuation');
+   if(expected){
+    assert.equal(events.at(-1),skip?9:8,guidePath+' correct destination');
+    assert.equal(events.includes('skip'),skip,guidePath+' explicit alarm skip');
+   }else{
+    assert.deepEqual(events,['warn'],guidePath+' no navigation or recovery mutation');
+    assert.equal(fields.gwUseAlarms.checked,true);
+    assert.equal(fields.gwAlarmConfigArea.hidden,false);
+   }
+  }
+ }
  assert.ok(guide.includes("'outputScalingAdvisory'"));
  assert.ok(guide.includes("'nvmOutputAdvisory'"));
  for(const id of ['outputScalingAdvisory','nvmOutputAdvisory'])
