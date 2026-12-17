@@ -115,7 +115,7 @@ test('chip loss preserves the active guided page; physical COM loss opens connec
  const to=guided.indexOf(' function init(){',from);
  assert.ok(from>0&&to>from);
  const source=guided.slice(from,to);
- const simulate=portDisconnected=>{
+ const simulate=(portDisconnected,preserveView=false)=>{
   const js=`
    let autoPresentation=false,taskOpening=false,recoveryProgressKey=null,captureHighFirst=false;
    let mode=true,nextSensorPending=null,pendingCapture=null,chipResetPending=false,
@@ -126,7 +126,7 @@ test('chip loss preserves the active guided page; physical COM loss opens connec
    const render=()=>rendered++,updateUI=()=>updated++,msg=message=>notices.push(message),
     renderConnectionStatus=()=>{};
    ${source}
-   onSensorReset({portDisconnected:${portDisconnected}});
+   onSensorReset({portDisconnected:${portDisconnected},preserveView:${preserveView}});
    return {connectionOpen,stage,rendered,updated,chipResetPending,notices,hasPlan:!!plan};
   `;
   return new Function('window',js)({clearInterval(){}});
@@ -142,6 +142,16 @@ test('chip loss preserves the active guided page; physical COM loss opens connec
  assert.equal(unplug.stage,0);
  assert.equal(unplug.rendered,1);
  assert.equal(unplug.hasPlan,false);
+ for(const disconnected of [false,true]){
+  const ble=simulate(disconnected,true);
+  assert.equal(ble.connectionOpen,false);
+  assert.equal(ble.stage,7);
+  assert.equal(ble.updated,1);
+  assert.equal(ble.rendered,0);
+  assert.equal(ble.chipResetPending,'ble-reconnect');
+  assert.equal(ble.hasPlan,true);
+  assert.ok(ble.notices.some(message=>message.includes('Schreibfreigaben sind ungültig')));
+ }
 });
 test('auto reconnect is opt-in, uses authorised ports, and never auto-programs the NVM',()=>{
  assert.match(html,/id="settingsAutoReconnect" type="checkbox"/);
@@ -151,12 +161,14 @@ test('auto reconnect is opt-in, uses authorised ports, and never auto-programs t
  assert.match(app,/autoReconnectSuppressed=true;cancelAutoReconnect\(\)/);
  assert.match(app,/navigator\.serial\.addEventListener\('disconnect'/);
  assert.match(app,/onSensorReset\?\.\(\{portDisconnected:true\}\)/);
- assert.match(app,/onSensorReset\?\.\(\{portDisconnected:false\}\)/);
+ assert.match(app,/onSensorReset\?\.\(\{portDisconnected:false,preserveView:st\.port\?\.transport==='ble'\}\)/);
  const start=app.indexOf(' async function attemptAutoReconnect(){');
  const end=app.indexOf(' const HELP=',start);
  const source=app.slice(start,end);
  assert.ok(start>0&&end>start);
- assert.match(source,/await detect\(\{requireUid:true\}\)/);
+ assert.match(source,/await detect\(\{requireUid:true,verifyPlcAddress:st\.adapterKind==='ssp3'&&st\.iface==='plc'\}\)/);
+ assert.match(source,/if\(!st\.chip\|\|!st\.uid\?\.hex\)throw Error/);
+ assert.match(source,/if\(matches\.length===1\)await connect\(matches\[0\]\)/);
  assert.match(source,/navigator\.serial\.getPorts\(\)/);
  assert.match(source,/await connect\(matches\[0\]\)/);
  assert.doesNotMatch(source,/nvmProgram\(|writeReg\(|testPlcMagicCookie\(|startSsp3WithBoundedRetry\(/);
