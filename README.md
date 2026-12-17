@@ -76,7 +76,7 @@
 
 **Experimentelle ESP32 v0.41.4:** R5-Suchprofile mit Host-ACK und begrenzter USB-Ausgabe; Auswahl im integrierten Programmer erst nach vollständigem Build und Prüfsummen. Kein Standardwechsel, keine Hardwarefreigabe. Nur Testhardware, vorerst keine NVM-Reparatur.
 
-**Aktueller Main (06.12.2026):** App v0.7.433 (R5 CRC-Protokoll), ESP32-C3 v0.41 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
+**Aktueller Main (17.12.2026):** App v0.7.545, ESP32-C3 v0.42.11 als USB-/Bluetooth-Standard. Desktop BETA verwendet beim Build den ausgewählten Main-Stand inklusive BLE-Transport, Firmware und Wiki; native Bluetooth-Geräteauswahl und optionale Kopplung sind vorgesehen. Hardwareprüfung der Desktop-BLE-Verbindung auf Windows, macOS und Linux steht aus. [Desktop-/Offline-Anleitung](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/offline-anleitung.html) · [Desktop-Builds](https://github.com/Vadergit/ELMOS-E703.11-Calibration-Web-App/actions/workflows/desktop-build.yml).
 
 ### Aktuelle Bedienung und Diagnose (v0.7.422–426)
 
@@ -87,7 +87,7 @@
 - **Logs:** Startlog-Dateiname benennt den tatsächlich bestätigten Programmer, ohne Bestätigung UNKNOWN; zusätzliche Programmer-Metadaten im JSON.
 - **Navigation:** EEPROM Viewer ohne klassische Seitenleiste, wenn aus Geführt geöffnet. Home zur Aufgabenauswahl; expliziter Moduswechsel stellt klassische Navigation wieder her.
 
-[Wiki v4.27](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html) · [Änderungsverlauf](CHANGELOG.md). Hardwareprüfung der neuen Editor-Schreibvorgänge, vollständige Browser-/Hardwarevalidierung und Desktop-BLE-Prüfung stehen weiterhin aus.
+[Wiki v4.28](https://vadergit.github.io/ELMOS-E703.11-Calibration-Web-App/wiki.html) · [Änderungsverlauf](CHANGELOG.md). Hardwareprüfung der neuen Editor-Schreibvorgänge, vollständige Browser-/Hardwarevalidierung und Desktop-BLE-Prüfung stehen weiterhin aus.
 
 ## Development Roadmap – geplante Weiterentwicklungen
 
@@ -219,6 +219,8 @@
 
 **Wiki v4.15:** 57 Artikel auf Deutsch und Englisch mit identischen Kapitel-Links, Auto-AFE Schritt für Schritt, automatisierte Prüfplatzabläufe (Beta), geführter RAM-Fit, Ausgangs-Istwerte, Sensor-ID, NVM-Abschluss, Brückenrechner V2 Beta 45 und Bridge-Firmware. Bestehende Formeln, Modelle, Registersuche, Favoriten und Druckansicht bleiben erhalten.
 
+
+**Wiki v4.28 (17.12.2026):** Web und Desktop v0.7.545. Anleitungen für Fehlerbericht, Wiederherstellung, I²C, automatische Nachmessung und DEV-Zugriff aktualisiert.
 
 **Wiki v4.27 (13.12.2026):** Deutsche und englische Dokumentation zu Main v0.7.516 sowie CTS DEV 0.2.1, Smart Recovery, Suchabbruch, sicheren Lesewiederholungen, Abgleichoptimierung, Desktop-Beta und aktuellen Bedienabläufen. Hardwareprüfungen separat gekennzeichnet.
 
