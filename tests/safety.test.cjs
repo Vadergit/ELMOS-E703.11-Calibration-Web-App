@@ -122,9 +122,70 @@ test('PSSC UI separates supported and unsupported output modes',()=>{
 });
 test('Output edits invalidate the previously prepared NVM plan',()=>{
  const src=read('expert.js');
- assert.ok(src.includes('st.calImage=null;st.restorePlan=null;st.outputOnlyPlan=null;st.expertOutputPlan=null;'));
- assert.ok(src.includes('function calculateAnalogScaling()'));
- assert.ok(src.includes("const result=CAL.analogScaling("));
+ const extract=name=>{
+  const start=src.indexOf('  function '+name+'(');
+  const end=src.indexOf('\n  }',start);
+  assert.ok(start>=0&&end>start,'expert function: '+name);
+  return src.slice(start,end+4);
+ };
+ // Execute the actual invalidation handler with all four plans present.
+ const nvm=Object.freeze(Array(64).fill(0));
+ const st={calImage:{},restorePlan:{},outputOnlyPlan:{},expertOutputPlan:{},nvmBackup:nvm,nvmBackupVerified:true};
+ const invalidate=new Function('st',`
+  let outputEdited=false,outputPreviewCheck={uid:'sensor'},events=[];
+  const renderPendingOutput=()=>events.push('pending'),
+   show=()=>events.push('message'),renderFlowState=()=>events.push('flow');
+  ${extract('invalidateOutputPlan')}
+  invalidateOutputPlan();
+  return {outputEdited,outputPreviewCheck,events};
+ `);
+ assert.deepEqual(invalidate(st),{outputEdited:true,outputPreviewCheck:null,events:['pending','message','flow']});
+ for(const key of ['calImage','restorePlan','outputOnlyPlan','expertOutputPlan'])assert.equal(st[key],null,key);
+ assert.equal(st.nvmBackup,nvm);
+ assert.equal(st.nvmBackupVerified,true);
+ // The calculation now has a guarded existing-AODO path. Execute both that
+ // guard and the scaling handler instead of matching an obsolete assignment.
+ const simulate=new Function('CAL','scenario',`
+  const fields={expertOutputMode:{value:'1'},psscVdd:{value:'5',valueAsNumber:5},
+   psscS0:{value:'0.5',valueAsNumber:0.5},psscS1:{value:'4.5',valueAsNumber:4.5},
+   expertScaleEnable:{checked:true},expertScaleGain:{value:''},expertScaleOffset:{value:''}};
+  const $=id=>fields[id],isAnalog=mode=>Number(mode)===1;
+  const port={},words=Array(64).fill(0),uid={hex:'sensor',ser0:123,ser1:456};
+  words[0]=123;words[1]=456;words[16]=(1<<9)|64;words[22]=0x0880;words[58]=3579;
+  const st={chip:true,port,uid,sessionIndex:1,nvmBackupVerified:true,nvmBackup:words};
+  st.nvmBackupProof={words,uid:uid.hex,port,session:1};
+  const outputReadback={uid:uid.hex,port,session:1,en:words[16],ao:words[22],gainRaw:3579,offsetRaw:0};
+  const manualOutputReference={source:'unchanged-aodo'};
+  const manualReferenceCurrent=()=>scenario!=='unconfirmed';
+  const currentLimit=()=>scenario==='missing-limit'?null:30000;
+  let manualScaling=false,rendered=0;
+  const renderOutputPreview=()=>rendered++;
+  if(scenario==='stale-session')outputReadback.session=0;
+  if(scenario==='changed-target'){fields.psscS0={value:'0.75',valueAsNumber:0.75};fields.psscS1={value:'4.25',valueAsNumber:4.25};}
+  if(scenario==='digital')fields.expertOutputMode.value='i2c';
+  ${extract('unchangedAnalogFit')}
+  ${extract('calculateAnalogScaling')}
+  const retained=unchangedAnalogFit(currentLimit());
+  const result=calculateAnalogScaling();
+  return {retained,result,rendered,fields,manualScaling};
+ `);
+ const verified=simulate(CAL,'verified');
+ assert.ok(verified.retained);
+ assert.deepEqual(verified.result,verified.retained);
+ assert.equal(verified.result.gain,3579/4096);
+ for(const scenario of ['stale-session','changed-target','unconfirmed']){
+  const state=simulate(CAL,scenario);
+  if(scenario!=='unconfirmed')assert.equal(state.retained,null,scenario);
+  const target=scenario==='changed-target'?[0.75,4.25]:[0.5,4.5];
+  assert.deepEqual(state.result,CAL.analogScaling(...target,5,30000),scenario);
+  assert.equal(state.fields.expertScaleGain.value,String(state.result.gain));
+  assert.equal(state.fields.expertScaleOffset.value,String(state.result.offset));
+  assert.equal(state.fields.expertScaleEnable.checked,true);
+  assert.equal(state.rendered,1);
+  assert.equal(state.manualScaling,false);
+ }
+ assert.throws(()=>simulate(CAL,'missing-limit'),/DSP-Endwert fehlt/);
+ assert.throws(()=>simulate(CAL,'digital'),/nur für Analog Ratiometric/);
 });
 
 test('Scaling at 25k uses different gain than scaling at 32k',()=>{
