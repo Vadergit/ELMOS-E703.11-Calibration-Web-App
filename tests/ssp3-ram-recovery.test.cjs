@@ -93,7 +93,8 @@ test('blank AFE recovery fails safely when no fresh ADC conversion arrives',asyn
 });
 
 function simulateStartup(scenarios){
- const start=app.indexOf(' async function tryPsscRamStartup(){'),end=app.indexOf('\n }',start)+3;
+ const start=app.indexOf(' async function tryPsscRamStartup('),end=app.indexOf('\n }',start)+3;
+ assert.ok(start>=0&&end>start,'Extract the actual PSSC startup function');
  const port={},uid='002000FC44BC',st={port,sessionIndex:3,firmware:'02.08.02.04',adapterKind:'ssp3',iface:'plc',startupTrials:[],chip:false,readOnlySensor:null,plcAddress:0x6c};
  let trialIndex=-1,recoveries=0,liveStarts=0;const commands=[];
  const deps={st,P:{readData:()=>[17,0,7,1]},
@@ -113,22 +114,51 @@ function simulateStartup(scenarios){
  return {run,st,commands,counts:()=>({recoveries,liveStarts})};
 }
 test('PSSC startup: diagnostic-only first response uses verified repair without unnecessary power cycling',async()=>{
- const x=simulateStartup(['repair']);assert.equal(await x.run(),true);assert.equal(x.st.chip,true);
+ const x=simulateStartup(['repair']);assert.equal(await x.run(['0','8','10']),true);assert.equal(x.st.chip,true);
  assert.deepEqual(x.commands.filter(c=>c.startsWith('PWR_ON FFFF')),['PWR_ON FFFF 0 0']);
  assert.deepEqual(x.counts(),{recoveries:1,liveStarts:1});
  assert.equal(x.st.startupTrials[0].verifiedUid,x.st.uid.hex);
 });
 test('PSSC startup: bounded additional delays reach a working sensor on the third attempt',async()=>{
- const x=simulateStartup(['transient','absent','ready']);assert.equal(await x.run(),true);
+ const x=simulateStartup(['transient','absent','ready']);assert.equal(await x.run(['0','8','10']),true);
  assert.deepEqual(x.commands.filter(c=>c.startsWith('PWR_ON FFFF')),['PWR_ON FFFF 0 0','PWR_ON FFFF 8 0','PWR_ON FFFF 10 0']);
  assert.equal(x.st.chip,true);assert.equal(x.st.startupTrials[0].readVerified,true);
  assert.deepEqual(x.counts(),{recoveries:1,liveStarts:1});
 });
 test('PSSC startup: unsafe diagnostic profile is not retried or labelled verified',async()=>{
- const x=simulateStartup(['unsafe','ready']);assert.equal(await x.run(),true);
+ const x=simulateStartup(['unsafe','ready']);assert.equal(await x.run(['0','8','10']),true);
  assert.equal(x.st.chip,false);assert.equal(x.st.startupTrials[0].readVerified,false);
  assert.deepEqual(x.commands.filter(c=>c.startsWith('PWR_ON FFFF')),['PWR_ON FFFF 0 0']);
  assert.deepEqual(x.counts(),{recoveries:1,liveStarts:0});
+});
+
+test('PSSC production startup prioritizes 0x10 and uses bounded fallback only when unconfirmed',async()=>{
+ const first=simulateStartup(['repair','ready']);
+ assert.equal(await first.run(),true);
+ assert.deepEqual(first.commands.filter(c=>c.startsWith('PWR_ON FFFF')),['PWR_ON FFFF 10 0']);
+ assert.deepEqual(first.counts(),{recoveries:1,liveStarts:1});
+ assert.equal(first.st.startupTrials[0].successfulDelay,'10');
+ assert.equal(first.st.startupTrials[0].verifiedUid,first.st.uid.hex);
+ const fallback=simulateStartup(['transient','absent','absent','ready']);
+ assert.equal(await fallback.run(),true);
+ assert.deepEqual(fallback.commands.filter(c=>c.startsWith('PWR_ON FFFF')),['PWR_ON FFFF 10 0','PWR_ON FFFF 0 0','PWR_ON FFFF 8 0','PWR_ON FFFF 10 0']);
+ assert.deepEqual(fallback.st.startupTrials[0].delayResults.map(d=>d.readVerified),[false,false,false,true]);
+ assert.deepEqual(fallback.counts(),{recoveries:1,liveStarts:1});
+ const unsafe=simulateStartup(['unsafe','ready']);
+ assert.equal(await unsafe.run(),true);
+ assert.deepEqual(unsafe.commands.filter(c=>c.startsWith('PWR_ON FFFF')),['PWR_ON FFFF 10 0']);
+ assert.equal(unsafe.st.chip,false);
+ assert.equal(unsafe.st.startupTrials[0].readVerified,false);
+ assert.deepEqual(unsafe.counts(),{recoveries:1,liveStarts:0});
+ const absent=simulateStartup(['absent','absent','absent','absent']);
+ assert.equal(await absent.run(),false);
+ assert.equal(absent.st.startupTrials[0].delayResults.length,4);
+ assert.equal(absent.st.startupTrials[0].readVerified,false);
+ assert.deepEqual(absent.counts(),{recoveries:0,liveStarts:0});
+ const invalid=simulateStartup(['ready']);
+ await assert.rejects(invalid.run(['99']),/Ungültiges PSSC-Startprofil/);
+ assert.deepEqual(invalid.commands,[]);
+ assert.equal(invalid.st.startupTrials.length,0);
 });
 
 test('pressure-disabled temperature-only status can never pass startup',async()=>{
