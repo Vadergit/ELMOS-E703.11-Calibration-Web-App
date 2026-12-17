@@ -216,10 +216,38 @@ test('Expert mode shows contextual settings and no modal',()=>{
  assert.ok(html.includes('aria-labelledby="limitingTitle" data-expert-area hidden'));
  assert.ok(html.includes('data-expert-area hidden><summary>Erweitert · AODO_F'));
  assert.ok(src.includes("classList.toggle('is-expert',enabled)"));
- const scripts=Array.from(html.matchAll(/<script src="([^"]+)"/g),m=>m[1]);
- const names=scripts.map(url=>url.split('?')[0]);
- for(const name of ['calibration.js','eeprom-help.js','expert.js','config.js','guided-plan.js','demo.js','archive-core.js','archive.js','app.js','compact.js','test-logger.js','guided.js'])assert.equal(names.filter(n=>n===name).length,1,name);
- for(const [before,after] of [['calibration.js','app.js'],['expert.js','app.js'],['app.js','guided.js'],['alarm-config.js','alarm-editor.js'],['alarm-editor.js','app.js']])assert.ok(names.indexOf(before)<names.indexOf(after),before+' before '+after);
+ // The archive and app are emitted synchronously by beta-runtime.js, not literal
+ // script tags. Exercise both runtime selections and the missing-loader fallback.
+ const dynamic=['archive-core.js','verification-report.js','calibration-report.js','archive-readable-csv.js','archive.js','app.js'];
+ const required=['calibration.js','eeprom-help.js','expert.js','config.js','guided-plan.js','demo.js','compact.js','test-logger.js','guided.js',...dynamic];
+ for(const mode of ['fallback','stable','beta']){
+  const names=[];
+  const collect=markup=>{
+   const match=markup.match(/<script\b[^>]*\bsrc="([^"]+)"/);
+   assert.ok(match,'script loader must emit a script URL');
+   names.push(match[1].split('?')[0]);
+   if(mode==='beta')assert.match(markup,/onerror="window\.ELMOS_BETA\.fail\(this\.src\)"/);
+  };
+  const document={readyState:'loading',addEventListener(){},write:collect};
+  const window={ELMOS_FEATURE_FLAGS:{createFeatureFlags:()=>({enabled:id=>mode==='beta'&&['dpi','pressureVerify'].includes(id)})}};
+  if(mode!=='fallback'){
+   new Function('window','document','sessionStorage',read('beta-runtime.js'))(window,document,{getItem:()=>null});
+   assert.equal(window.ELMOS_BETA.active,mode==='beta');
+  }
+  for(const [,attributes,body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)){
+   const src=attributes.match(/\bsrc="([^"]+)"/);
+   if(src)names.push(src[1].split('?')[0]);
+   else if(body.includes('window.ELMOS_BETA.script('))new Function('window','document',body)(window,document);
+  }
+  const selected=name=>mode==='beta'&&dynamic.includes(name)?'beta-runtime/'+name:name;
+  for(const name of required){
+   assert.equal(names.filter(n=>n===selected(name)).length,1,mode+': '+name);
+   if(dynamic.includes(name))assert.equal(names.filter(n=>n===(mode==='beta'?name:'beta-runtime/'+name)).length,0,mode+': unexpected alternate '+name);
+  }
+  for(const [before,after] of [['calibration.js','app.js'],['expert.js','app.js'],['archive-core.js','archive.js'],['archive.js','app.js'],['app.js','guided.js'],['alarm-config.js','alarm-editor.js'],['alarm-editor.js','app.js']]){
+   assert.ok(names.includes(selected(before))&&names.includes(selected(after))&&names.indexOf(selected(before))<names.indexOf(selected(after)),mode+': '+before+' before '+after);
+  }
+ }
 });
 
 test('Failed E703.11 probe keeps SSP3 open for explicit, bounded startup test',()=>{
