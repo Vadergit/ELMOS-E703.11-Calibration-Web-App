@@ -720,28 +720,54 @@ test('Guided AFE uses the original ADC chart and live buttons, never a second ha
  assert.ok(!guide.includes('writeReg('));
 });
 test('Guided AFE range tracker uses original samples and ignores older or changed-gain readings',()=>{
- const app=read('app.js');
- const func=routine(app,'guidedAfeStats');
- assert.ok(func.includes('st.history.filter('));
- const when=Date.parse('2026-11-11T18:00:00Z');
- const gains={pga1:1,pga2:3,offset:0};
- const rows=[
-  {time:'2026-11-11T17:59:59Z',source:'usb',adc_s:30000,gains},
-  {time:'2026-11-11T18:00:01Z',source:'usb',adc_s:-12000,gains},
-  {time:'2026-11-11T18:00:02Z',source:'usb',adc_s:8000,gains},
-  {time:'2026-11-11T18:00:03Z',source:'usb',adc_s:27000,gains:{pga1:2,pga2:3,offset:0}}
- ];
- const calculate=new Function('st','since','return ('+func+')(since)');
- const result=calculate({mode:'usb',history:rows,staged:gains},when);
- assert.equal(result.count,2);
- assert.equal(result.min,-12000);
- assert.equal(result.max,8000);
- assert.equal(result.hub,20000);
- assert.equal(result.limitExceeded,false);
- const warning=calculate({mode:'usb',history:[...rows,{time:'2026-11-11T18:00:05Z',source:'usb',adc_s:25500,gains}],staged:gains},when);
- assert.equal(warning.limitExceeded,true);
- const empty=calculate({mode:'usb',history:rows,staged:gains},Date.parse('2026-11-11T18:01:00Z'));
- assert.equal(empty.count,0);
+ // ADC representation limits are distinct from the adjustable DSP target.
+ // README: no fixed ADC boundary at ±25,000; the guided warning is at signed 16-bit rails.
+ for(const appPath of ['app.js','beta-runtime/app.js']){
+  const func=routine(read(appPath),'guidedAfeStats');
+  const when=Date.parse('2026-11-11T18:00:00Z');
+  const gains={pga1:1,pga2:3,offset:0,bridgeInvert:false};
+  const sample=(adc_s,overrides={})=>({time:'2026-11-11T18:00:05Z',source:'usb',adc_s,gains,...overrides});
+  const rows=[
+   sample(32767,{time:'2026-11-11T17:59:59Z'}),
+   sample(-12000,{time:'2026-11-11T18:00:01Z'}),
+   sample(8000,{time:'2026-11-11T18:00:02Z'}),
+   sample(32767,{gains:{...gains,pga1:2}}),
+   sample(-32768,{gains:{...gains,pga2:4}}),
+   sample(32767,{gains:{...gains,offset:1}}),
+   sample(-32768,{gains:{...gains,bridgeInvert:true}}),
+   sample(NaN),sample(Infinity),sample(32767,{source:'Demo'})
+  ];
+  const calculate=new Function('st','since','ptcDev','demoEnabled','selectedTemperatureSource','return ('+func+')(since)');
+  const run=(history=rows,since=when,ptc=false,demo=false,source='internal')=>
+   calculate({mode:'usb',history,staged:gains},since,ptc,demo,()=>source);
+  const result=run();
+  assert.equal(result.count,2,appPath);
+  assert.equal(result.min,-12000);
+  assert.equal(result.max,8000);
+  assert.equal(result.hub,20000);
+  assert.equal(result.limitExceeded,false);
+  for(const value of [-32767,-25500,25500,32766]){
+   const inside=run([...rows,sample(value)]);
+   assert.equal(inside.count,3);
+   assert.equal(inside.limitExceeded,false,value+' is within the digital range');
+  }
+  for(const value of [-32768,32767]){
+   const warning=run([...rows,sample(value)]);
+   assert.equal(warning.count,3);
+   assert.equal(warning.limitExceeded,true,value+' is at a digital rail');
+  }
+  const empty=run(rows,Date.parse('2026-11-11T18:01:00Z'));
+  assert.equal(empty.count,0);
+  assert.equal(empty.min,null);
+  assert.equal(empty.max,null);
+  assert.equal(empty.hub,null);
+  assert.equal(empty.limitExceeded,false);
+  assert.equal(run(rows,when,true,true,'bridge').count,3);
+  assert.equal(run(rows,when,true,true,'bridge').limitExceeded,true);
+  assert.equal(run(rows,when,true,true,'internal').count,2);
+  assert.equal(run(rows,when,true,false,'bridge').count,2);
+  assert.equal(run(rows,when,false,true,'bridge').count,2);
+ }
 });
 test('Guided finish distinguishes measured DSP from requested output-voltage settings',()=>{
  const guide=read('guided.js'),app=read('app.js'),css=read('guided.css');
