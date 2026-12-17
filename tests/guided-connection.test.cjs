@@ -259,14 +259,21 @@ test('manual reinitialization retains bridge recovery and is independent of auto
 });
 
 test('manual reconnect is not disabled by an in-flight auto probe and cancels future retries',()=>{
- const begin=app.indexOf(' async function reinitializeSensorOperation(){');
+ const begin=app.indexOf(' async function reinitializeSensorOperation(');
  const end=app.indexOf(' // Reopen the SAME previously authorised Web Serial port',begin);
+ assert.ok(begin>=0&&end>begin,'manual operation boundaries');
  const code=app.slice(begin,end);
  assert.match(code,/cancelAutoReconnect\(\)/);
  assert.match(code,/if\(autoReconnectPromise\)await Promise\.race/);
- assert.match(code,/await connectBridgeChip\(\)/);
+ assert.match(code,/await connectBridgeChip\(\{directI2c:newCalibrationStart==='bridge-v2-i2c-power',forceCold:!!newCalibrationStart,ramOnlyRecovery\}\)/);
+ assert.doesNotMatch(code,/connectBridgeChip\([^\n]*autoProbe\s*:\s*true/);
  assert.match(app,/const working=!autoReconnectBusy&&\(st\.reinitRunning\|\|st\.powerCycleRunning/);
  assert.match(app,/autoReconnectPromise=task/);
+ // Retain the actual guards surrounding the wait and before hardware actions.
+ assert.match(code,/if\(hasUnresolvedNvmJournal\(\)\)/);
+ assert.match(code,/if\(st\.nvmArmUnsafePort&&st\.nvmArmUnsafePort===st\.port\)throw Error/);
+ assert.match(code,/if\(st\.port!==port\|\|st\.sessionIndex!==attemptSession\|\|st\.closing\|\|sensorSearchStopped\(\)\)return/);
+ assert.match(code,/if\(st\.reinitRunning\|\|st\.calTask\|\|st\.writing\|\|st\.nvmWorking/);
 });
 test('the damaged auto-connect state is reset once on upgrading to v0.7.130',()=>{
  assert.match(app,/elmos-auto-reconnect-v130-safety-reset/);
