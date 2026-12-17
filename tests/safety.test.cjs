@@ -1366,17 +1366,17 @@ test('Live acquisition resumes after protected SSP3 power-cookie sequence and re
 });
 
 test('Live pipeline publishes ADC_S before one staggered secondary register read',()=>{
- const app=read('app.js');
- const live=app.split('async function readLiveSample(){')[1]?.split('function startLive(){')[0];
- assert.ok(live);
- assert.ok(live.indexOf('readReg(0x2A,1600)')<live.indexOf('updateADC({s,t:previous?.t??null,tc:previous?.tc??null}'));
- assert.ok(live.indexOf('updateADC({s,t:previous?.t??null,tc:previous?.tc??null}')<live.indexOf('readReg(0x28,1100)'));
- assert.ok(live.indexOf('updateADC({s,t:previous?.t??null,tc:previous?.tc??null}')<live.indexOf('readReg(0x26,1100)'));
- assert.ok(live.indexOf('updateADC({s,t:previous?.t??null,tc:previous?.tc??null}')<live.indexOf('readReg(0x30,1100)'));
- assert.ok(live.includes('liveSecondaryIndex++%5'));
- assert.ok(live.includes('if(channel===0)'));
- assert.ok(live.includes('}else if(channel===1)'));
- assert.ok(live.includes('}else if(channel===2)'));
+ const app=read('app.js'),live=routine(app,'readLiveSample');
+ const primary=live.indexOf('const s=P.sign16(primary??await readReg(0x2A,1600))');
+ const publish=live.indexOf('updateADC({s,t:previous?.t??null,tc:previous?.tc??null}');
+ assert.ok(primary>=0&&publish>primary);
+ for(const addr of ['0x28','0x26','0x30','0x2E']){
+  assert.ok(live.indexOf('await readSecondary('+addr+')')>publish,'publish primary before consuming secondary '+addr);
+ }
+ assert.ok(live.includes('const readSecondary=async addr=>secondary!==null&&addr===secondaryAddress?secondary:readReg(addr,1100)'));
+ assert.ok(live.includes('window.ELMOS_PERF.secondaryOrder(perfView())'));
+ assert.ok(live.includes('order[liveSecondaryIndex++%order.length]'));
+ for(const channel of [0,1,2,3])assert.ok(live.includes('if(channel==='+channel+')'));
  assert.ok(live.includes('catch(e)'));
  for(const forbidden of ['nvmWrite(', 'nvmProgram(', 'lowLevelWrite(', 'port.close(', 'PWR_OFF', 'PLC P', 'PLC T'])assert.ok(!live.includes(forbidden));
 });
@@ -1385,38 +1385,66 @@ test('Live loop does not stop silently after 10 missing ADC samples',()=>{
  const loop=app.split('function startLive(){')[1]?.split('function stopLive(){')[0];
  assert.ok(loop);
  assert.ok(loop.includes('const p=readLiveSample();'));
- assert.ok(loop.includes("st.timeout=setTimeout(loop,interval)"));
- assert.ok(loop.includes('st.consecutiveErrors?2000:'));
- assert.ok(loop.includes('if(st.live&&st.port&&!st.closing)'));
+ assert.ok(loop.includes('st.timeout=setTimeout(loop,safeInterval)'));
+ assert.ok(loop.includes('const safeInterval=liveIntervalMs===250&&pacing>250?Math.max(interval,pacing):interval'));
+ assert.ok(loop.includes('window.ELMOS_PERF.polling(perfView(),liveIntervalMs,readDurationMs,!!(successful&&fastBleRamAvailable(true)),!!st.consecutiveErrors,configured)'));
+ assert.ok(loop.includes('if(generation===liveLoopGeneration&&st.live&&st.port&&!st.closing)'));
  assert.ok(!loop.includes('stopLive()'));
  assert.ok(!loop.includes('st.consecutiveErrors>=10'));
  assert.ok(loop.includes('markSensorUnavailable(st.liveLastError)'));
- assert.ok(loop.includes("st.consecutiveErrors>=2||e.code==='RAM_PROFILE_LOST'"));
+ assert.ok(loop.includes("st.consecutiveErrors>=2||e.code==='RAM_PROFILE_LOST'||st.adapterNoReply"));
  assert.ok(loop.includes("show('adcMsg','Kommunikation zum Sensor wird überprüft."));
+ const perf=require('../performance-core.js');
+ for(const view of ['afe','measure','diagnostic','home'])for(const interval of [250,500,1000]){
+  assert.equal(perf.polling(view,interval,120,false,true,true),2000);
+ }
+ // A communicating sensor with conversion failures is not disconnected solely
+ // due to the count; an actual UID/session check precedes that decision.
+ const uid=loop.indexOf('stillCommunicating=await readCalibrationUid()===uid');
+ const session=loop.indexOf('stillCommunicating=stillCommunicating&&st.port===port&&st.sessionIndex===session&&!st.closing');
+ const reset=loop.indexOf('st.adc=null;st.dsp=null;st.dspT=null;st.consecutiveErrors=0;');
+ assert.ok(uid>=0&&session>uid&&reset>session&&loop.indexOf('markSensorUnavailable(st.liveLastError)')>reset);
 });
 
 test('Runtime live sampler publishes four fresh ADC_S readings despite secondary timeouts',async()=>{
- const app=read('app.js');
- const body=app.split('async function readLiveSample(){')[1]?.split('function startLive(){')[0];
- assert.ok(body);
- const st={port:{},chip:true,adc:null,dsp:null,dspError:null,lastSecondaryError:0};
- const samples=[],log=[],regCalls=[],values=[101,105,112,118];
- const readReg=async(address)=>{
-  regCalls.push(address);
-  if(address===0x2A)return values.shift();
-  throw Error('Simulierter optionaler SSP3-Timeout');
+ const app=read('app.js'),P=require('../app.js'),perf=require('../performance-core.js');
+ const build=new Function('st','P','h','readReg','updateADC','updateDSP','renderStatus','renderDSPLive','logging','window','perfView','fastBleRamAvailable','triggerSingleMeasurement','readCalibrationUid','R_AFE','gainSummary','scheduleLiveRender','monitorRecoveredPlc','CAL',
+  'let liveSecondaryIndex=0;'+routine(app,'decodeSafeAFE')+'\n'+routine(app,'readLiveSample')+'\nreturn readLiveSample;');
+ const fixture=(view='home',changes={})=>{
+  const st={port:{},chip:true,live:true,afe:0x0800,uid:{hex:'0020018A487B'},iface:'plc',adapterKind:'ssp3',measurementPeriod:1,adc:null,dsp:null,dspError:null,lastSecondaryError:0,measurementFreshCount:0,regs:{},...changes};
+  const samples=[],log=[],regCalls=[],events=[],values=[101,105,112,118,123,127];
+  const readReg=async address=>{
+   regCalls.push(address);events.push('read:'+address);
+   if(address===0x2A)return values.shift();
+   if(address===0x0C)return st.afe;
+   throw Error('Simulierter optionaler SSP3-Timeout');
+  };
+  const updateADC=data=>{st.adc={...data,time:Date.now()};samples.push(data.s);events.push('publish:'+data.s)};
+  const fn=build(st,P,P.hx,readReg,updateADC,()=>{throw Error('Nicht erwartet')},()=>{},()=>{},v=>log.push(v),
+   {ELMOS_PERF:perf},()=>view,()=>false,async()=>{},async()=>st.uid.hex,0x0C,()=>{},()=>{},async()=>false,CAL);
+  return {st,samples,log,regCalls,events,fn};
  };
- const protocol={sign16:n=>n};
- const updateADC=(data)=>{st.adc={...data,time:Date.now()};samples.push(data.s)};
- const updateDSP=()=>{throw Error('Nicht erwartet')};
- const reader=new Function('st','P','readReg','updateADC','updateDSP','renderStatus','renderDSPLive','logging','fmt','show',
-  'let liveSecondaryIndex=0; async function readLiveSample(){'+body+';return readLiveSample');
- const fn=reader(st,protocol,readReg,updateADC,updateDSP,()=>{},()=>{},v=>log.push(v),String,()=>{});
- for(let i=0;i<4;i++)assert.equal(await fn(),[101,105,112,118][i]);
- assert.deepEqual(samples,[101,105,112,118]);
- assert.deepEqual(regCalls,[0x2A,0x28,0x2A,0x26,0x2A,0x30,0x2A,0x2E]);
- assert.equal(st.adc.s,118);
- assert.ok(log.some(x=>x.includes('ADC_S wird weiterhin aktualisiert')));
+ for(const [view,order] of Object.entries({home:[0,1,2,3],afe:[0,4,2,1],measure:[2,0,3,1],diagnostic:[4,0,2,1]})){
+  const {st,samples,log,regCalls,events,fn}=fixture(view);
+  for(let i=0;i<4;i++)assert.equal(await fn(),[101,105,112,118][i]);
+  assert.deepEqual(samples,[101,105,112,118]);
+  const secondary=[0x28,0x26,0x30,0x2E,0x1E];
+  assert.deepEqual(regCalls,order.flatMap(channel=>[0x2A,secondary[channel]]));
+  assert.deepEqual(events,order.flatMap((channel,i)=>['read:42','publish:'+samples[i],'read:'+secondary[channel]]));
+  assert.equal(st.adc.s,118);
+  assert.ok(log.some(x=>x.includes('ADC_S wird weiterhin aktualisiert')));
+ }
+ for(const changes of [{live:false},{writing:true},{calTask:true},{nvmWorking:true}]){
+  const f=fixture('home',changes);
+  assert.equal(await f.fn(),101);
+  assert.deepEqual(f.regCalls,[0x2A]);assert.deepEqual(f.samples,[]);
+ }
+ const unconfigured=fixture('home',{afe:0});
+ assert.equal(await unconfigured.fn(),null);
+ assert.deepEqual(unconfigured.regCalls,[0x0C]);assert.deepEqual(unconfigured.samples,[]);
+ const disconnected=fixture('home',{chip:false});
+ await assert.rejects(disconnected.fn(),/Kein bestätigter Chip/);
+ assert.deepEqual(disconnected.regCalls,[]);
 });
 
 test('After successful PLC startup read the volatile PLC enable bit without writing NVM',()=>{
