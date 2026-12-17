@@ -1408,6 +1408,8 @@ test('Live loop does not stop silently after 10 missing ADC samples',()=>{
 
 test('Runtime live sampler publishes four fresh ADC_S readings despite secondary timeouts',async()=>{
  const app=read('app.js'),P=require('../app.js'),perf=require('../performance-core.js');
+ const afeAddress=Number(app.match(/\bR_AFE=(0x[0-9a-f]+)/i)?.[1]);
+ assert.equal(afeAddress,0x1C,'CFG_AFE1 address');
  const build=new Function('st','P','h','readReg','updateADC','updateDSP','renderStatus','renderDSPLive','logging','window','perfView','fastBleRamAvailable','triggerSingleMeasurement','readCalibrationUid','R_AFE','gainSummary','scheduleLiveRender','monitorRecoveredPlc','CAL',
   'let liveSecondaryIndex=0;'+routine(app,'decodeSafeAFE')+'\n'+routine(app,'readLiveSample')+'\nreturn readLiveSample;');
  const fixture=(view='home',changes={})=>{
@@ -1416,12 +1418,12 @@ test('Runtime live sampler publishes four fresh ADC_S readings despite secondary
   const readReg=async address=>{
    regCalls.push(address);events.push('read:'+address);
    if(address===0x2A)return values.shift();
-   if(address===0x0C)return st.afe;
+   if(address===afeAddress)return st.afe;
    throw Error('Simulierter optionaler SSP3-Timeout');
   };
   const updateADC=data=>{st.adc={...data,time:Date.now()};samples.push(data.s);events.push('publish:'+data.s)};
   const fn=build(st,P,P.hx,readReg,updateADC,()=>{throw Error('Nicht erwartet')},()=>{},()=>{},v=>log.push(v),
-   {ELMOS_PERF:perf},()=>view,()=>false,async()=>{},async()=>st.uid.hex,0x0C,()=>{},()=>{},async()=>false,CAL);
+   {ELMOS_PERF:perf},()=>view,()=>false,async()=>{},async()=>st.uid.hex,afeAddress,()=>{},()=>{},async()=>false,CAL);
   return {st,samples,log,regCalls,events,fn};
  };
  for(const [view,order] of Object.entries({home:[0,1,2,3],afe:[0,4,2,1],measure:[2,0,3,1],diagnostic:[4,0,2,1]})){
@@ -1441,7 +1443,7 @@ test('Runtime live sampler publishes four fresh ADC_S readings despite secondary
  }
  const unconfigured=fixture('home',{afe:0});
  assert.equal(await unconfigured.fn(),null);
- assert.deepEqual(unconfigured.regCalls,[0x0C]);assert.deepEqual(unconfigured.samples,[]);
+ assert.deepEqual(unconfigured.regCalls,[afeAddress]);assert.deepEqual(unconfigured.samples,[]);
  const disconnected=fixture('home',{chip:false});
  await assert.rejects(disconnected.fn(),/Kein bestätigter Chip/);
  assert.deepEqual(disconnected.regCalls,[]);
