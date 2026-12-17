@@ -197,13 +197,34 @@ test('Scaling at 25k uses different gain than scaling at 32k',()=>{
   assert.ok(Math.abs(candidate.actualVolts[1]-4.5)<0.005);
  }
 });
-test('Scaling UI shows automatically chosen DSP range and ADC distinction',()=>{
+test('Scaling UI shows automatically chosen DSP range and ADC distinction',async()=>{
  const html=read('index.html'),expert=read('expert.js'),app=read('app.js');
  assert.ok(html.includes('id="psscScalingSource"'));
  assert.ok(expert.includes("st.calfit.outputLimit"));
  assert.ok(expert.includes("return getActiveDSPRange()?.limit;"));
- assert.ok(app.includes("await restoreCalibrationDisplayProfile();"));
  assert.ok(app.includes("$('calDspLimit').dataset.userEdited='1'"));
+ // Optional display-profile restoration now runs on idle, not during connect.
+ assert.match(app,/scheduleIdleProfile\(\);/);
+ assert.match(app,/await restoreCalibrationDisplayProfile\(words\)/);
+ const code=routine(app,'scheduleIdleProfile');
+ for(const scenario of ['idle','no-profile','busy','changed-session','manual-pause','cancelled']){
+  const port={},st={port,sessionIndex:1,uid:{hex:'test'},chip:true,live:true,manualLivePause:scenario==='manual-pause'};
+  const calls=[];let callback;
+  const deps={st,cancelIdleProfile:()=>{},optionalProfileLease:{begin:()=>()=>scenario==='cancelled'},
+   storedDisplayProfile:()=>scenario!=='no-profile',storedStandardReference:()=>false,decodeSafeAFE:()=>{},
+   postConnectProfileTimer:null,setTimeout:(fn,ms)=>{assert.equal(ms,2500);callback=fn;},
+   currentStep:0,document:{hidden:false},usbConnectBusy:scenario==='busy',newCalibrationBlocker:()=>false,
+   stopLive:()=>calls.push('stop'),startLive:()=>calls.push('start'),renderStatus:()=>calls.push('render'),
+   logging:message=>{throw Error(message)},restoreCalibrationDisplayProfile:async(words,opts)=>{
+    assert.equal(words,null);assert.equal(opts.cancelled(),false);
+    assert.equal(opts.maxDurationMs,1500);assert.equal(opts.maxArchiveMs,400);calls.push('restore');
+   }};
+  new Function(...Object.keys(deps),code+';return scheduleIdleProfile;')(...Object.values(deps))();
+  if(scenario==='changed-session')st.sessionIndex++;
+  if(scenario==='no-profile')assert.equal(callback,undefined);
+  else await callback();
+  assert.deepEqual(calls,scenario==='idle'?['stop','restore','start','render']:[],scenario);
+ }
 });
 
 test('Datasheet 6.4.5.7: 1-Wire startup prerequisites are mandatory',()=>{
@@ -226,16 +247,47 @@ test('Datasheet: do not allow AODO High-Z or ALARM programming',()=>{
   assert.throws(()=>CAL.prepareOutputConfig(before,{mode,scaleEnabled:false,gain:0,offset:0,pwmPeriod:16384},25000),/1-Wire-Startschutz/);
  }
 });
-test('5V standard target 0.5 to 4.5 V stays independent of chip readback',()=>{
+test('5V standard target 0.5 to 4.5 V stays independent of chip readback',async()=>{
  const html=read('index.html'),expert=read('expert.js');
  assert.match(html,/id="psscS0"[^>]*value="0.5"/);
  assert.match(html,/id="psscS1"[^>]*value="4.5"/);
  assert.ok(html.includes('id="psscCurrentOutputStatus"'));
  assert.ok(html.includes('id="psscDefaultScaling"'));
- const identify=expert.split('async function identify(){')[1].split('function save(words')[0];
- assert.ok(identify.includes('refreshOutputReadOnly()'));
- assert.ok(!identify.includes("$('psscS0').value="));
- assert.ok(!identify.includes("$('psscS1').value="));
+ const first=expert.indexOf('  async function identify('),last=expert.indexOf('  async function onDetect(',first);
+ assert.ok(first>=0&&last>first);
+ const code=expert.slice(first,last);
+ const decode=routine(expert,'decodeOutputReadback'),mode=routine(expert,'existingOutputMode');
+ const analog=expert.match(/^  const isAnalog=.*;$/m)?.[0];
+ assert.ok(analog);
+ for(const [gain,offset] of [[4096,0],[2048,512],[8192,0xFE00]]){
+  const fields={psscVdd:{value:'5'},psscS0:{value:'0.5'},psscS1:{value:'4.5'}};
+  const field=id=>fields[id]??(fields[id]={querySelector:()=>({}),value:''});
+  const st={chip:true,port:{},sessionIndex:1,iface:'plc'};
+  const regs={56:2,80:1,82:2,4:(1<<9)|64,16:0,6:0,10:0,12:0,162:gain,160:offset,164:0,166:0};
+  const notices=[],refreshes=[];
+  const deps={st,readReg:async addr=>{assert.ok(addr in regs);return regs[addr]},uidHex:()=> '000200020001',
+   renderBackups:()=>{},lastOutputUid:null,outputReadback:null,outputEdited:false,modeChoiceEdited:false,manualScaling:false,targetHydrated:false,targetNote:'',
+   $:field,window:{},preferredExistingOutput:detected=>detected,currentLimit:()=>25000,
+   refreshOutputReadback:()=>refreshes.push('readback'),renderOutputMode:()=>{},
+   show:(id,msg,level)=>notices.push(level),manualOutputReference:null,outputPreviewCheck:null};
+  const identify=new Function(...Object.keys(deps),[decode,mode,analog,code,'return identify;'].join('\n'))(...Object.values(deps));
+  await identify();
+  assert.deepEqual(notices,['success']);assert.deepEqual(refreshes,['readback']);
+  assert.equal(fields.psscS0.value,'0.5');assert.equal(fields.psscS1.value,'4.5');
+  assert.equal(fields.expertScaleGain.value,String(gain/4096));
+  assert.equal(fields.expertScaleOffset.value,String((offset&0x8000?offset-65536:offset)/4096));
+  // Re-reading the same sensor must not replace explicitly selected target voltages.
+  fields.psscS0.value='0.7';fields.psscS1.value='4.2';
+  await identify();
+  assert.equal(fields.psscS0.value,'0.7');assert.equal(fields.psscS1.value,'4.2');
+  assert.deepEqual(notices,['success','success']);
+  // Explicit output-only mode intentionally hydrates targets from RAM, unlike normal detection.
+  await identify({standaloneOutput:true});
+  const signedOffset=(offset&0x8000?offset-65536:offset)/4096;
+  const expected=[-25000,25000].map(d=>2.5*(1+gain/4096*d/32768+signedOffset));
+  assert.deepEqual([fields.psscS0.value,fields.psscS1.value],expected.map(v=>String(Number(v.toFixed(5)))));
+  assert.deepEqual(notices,['success','success','success']);
+ }
 });
 
 test('One Wire only: permanently active PLC is selectable without NVM changes',()=>{
