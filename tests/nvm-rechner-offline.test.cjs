@@ -12,13 +12,15 @@ test('NVM calculator is an in-app, independent panel, without a sensor gate',()=
  assert.match(html,/data-step="10"/);
  assert.doesNotMatch(html,/id="nvmCalculatorOpen"/);
  assert.match(html,/<button type="button" class="stepBtn viewer-nav" data-step="10">/);
- assert.match(html,/<button type="button" data-open-nvm class="settings-resource-link">/);
+ // Main c0f2f71 removed the duplicate Settings entry, retaining the classic and guided tool.
+ assert.doesNotMatch(html,/<button\b[^>]*\bdata-open-nvm\b/);
+ assert.match(read('guided.js'),/data-gw-task="nvm"[^>]*>.*?<strong>Sensorbrücken-Rechner<\/strong>/);
  assert.doesNotMatch(html,/NVM-Rechner · Offline/);
  assert.match(html,/nvm-reconstruction\.js\?v=/);
  assert.match(app,/if\(n===7\|\|n===10\)return ''/);
  assert.match(app,/Math\.min\(10,Number\(n\)\)/);
- assert.match(app,/step\(10\)/);
- assert.match(app,/querySelectorAll\('\[data-open-nvm\]'\)/);
+ assert.match(app,/querySelectorAll\('\[data-step\]'\)\.forEach\(b=>b\.addEventListener\('click',\(\)=>step\(b\.dataset\.step\)\)\)/);
+ assert.match(app,/step\(location\.hash==='#nvm-rechner'\?10:0\)/);
 });
 test('Guided task opens same panel without chip requirement',()=>{
  const guided=read('guided.js');
@@ -120,10 +122,12 @@ test('Sensorbrücken-Rechner is named consistently in navigation, tool and page 
  const legacy=read('nvm-rechner.html'),formula=read('nvm-formeln.html');
  const lang=read('language-pack.js');
  assert.match(html,/data-step="10"[^>]*><span class="num">▣<\/span><span>Sensorbrücken-Rechner<\/span>/);
- assert.match(html,/data-open-nvm[^>]*><span>Sensorbrücken-Rechner<\/span>/);
+ assert.doesNotMatch(html,/<button\b[^>]*\bdata-open-nvm\b/,'Do not reintroduce duplicate Settings navigation');
  assert.match(html,/<h2>Sensorbrücken-Rechner<\/h2>/);
  assert.match(html,/aria-label="Sensorbrücken-Rechner direkt in der App"/);
- assert.match(html,/data-next="10">Sensorbrücken-Rechner öffnen/);
+ // Main 12f3c25 removed the redundant EEPROM viewer card; the sidebar, guided entry and bookmark remain.
+ assert.doesNotMatch(html,/data-next="10">Sensorbrücken-Rechner öffnen/);
+ assert.match(app,/step\(location\.hash==='#nvm-rechner'\?10:0\)/);
  assert.match(guided,/data-gw-task="nvm"[^>]*>.*?<strong>Sensorbrücken-Rechner<\/strong>/);
  assert.match(guided,/Für den Sensorbrücken-Rechner und das Archiv/);
  assert.match(legacy,/<title>Sensorbrücken-Rechner/);
