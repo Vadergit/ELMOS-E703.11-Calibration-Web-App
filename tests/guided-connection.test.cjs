@@ -30,14 +30,47 @@ function makeGuidedConnect(overrides={}){
  return {fn,st,fields,events,window};
 }
 test('guided connection is available on any step, including sensor-swap and communication recovery',()=>{
+ // Evaluate the actual UI template: several diagnostic controls now use
+ // double-quoted JS strings and the same top button opens and closes the page.
+ const from=guided.indexOf(' function UI(){'),to=guided.indexOf('\n }',from);
+ assert.ok(from>=0&&to>from);
+ const markup=new Function('steps','seriesOptionMarkup',guided.slice(from,to+3)+';return UI();')([['Aufgabe']],()=>'<div></div>');
  for(const id of ['gwConnectionToggle','gwConnectionPage','gwConnectionAdapter','gwConnectionInterface',
   'gwConnectionApply','gwConnectionChoose','gwConnectionReinit','gwConnectionDiagnose',
-  'gwConnectionStartup','gwConnectionLog','gwConnectionMagic','gwConnectionMagicConfirm','gwConnectionClose']){
-  assert.match(guided,new RegExp('id="'+id+'"'));
+  'gwConnectionStartup','gwConnectionLog','gwConnectionMagic','gwConnectionMagicConfirm',
+  'gwConnectionDiagnostics','gwConnectionDebug']){
+  assert.equal(markup.split('id="'+id+'"').length,2,id+' must be present exactly once');
  }
- assert.match(guided,/if\(connectionOpen\)\{renderConnectionStatus\(\);return;/);
- assert.match(guided,/connectionOpen=true;render\(\);/);
+ assert.match(guided,/gwConnectionToggle'\)\.addEventListener\('click',[^\n]+connectionOpen\?closeConnectionPanel\(\):openConnectionPanel\(\)/);
+ assert.match(guided,/if\(connectionOpen\)\{renderConnectionStatus\(\);return;\}/);
  assert.match(guided,/if\(swapping\)/);
+ assert.match(guided,/\$\('gwConnectionPage'\)\.hidden=!connectionOpen/);
+ assert.match(guided,/\$\('gwSwapPage'\)\.hidden=!swapping\|\|connectionOpen/);
+ // Exercise the current panel entry/exit without invoking hardware functions.
+ const first=guided.indexOf(' function openConnectionPanel(){'),last=guided.indexOf(' function renderConnectionStatus(){',first);
+ assert.ok(first>=0&&last>first);
+ const source=guided.slice(first,last);
+ const fields=new Map(),field=id=>{if(!fields.has(id))fields.set(id,{dataset:{},checked:true,open:true});return fields.get(id)};
+ for(const mode of [false,true]){
+  let renders=0,choices=0;
+  const panel=new Function('mode','state','$','updateConnectionChoices','msg','render',
+    'let connectionOpen=false;'+source+';return {openConnectionPanel,closeConnectionPanel,isOpen:()=>connectionOpen};')(
+    mode,()=>({usbConnected:true,chip:false,preferredTransport:'usb',adapterAuto:false,adapter:'ssp3',iface:'plc'}),
+    field,()=>choices++,()=>{},()=>renders++);
+  panel.openConnectionPanel();
+  assert.equal(panel.isOpen(),mode);
+  assert.equal(renders,mode?1:0);
+  assert.equal(choices,mode?1:0);
+  if(mode){
+   assert.equal(field('gwConnectionMagicConfirm').checked,false);
+   assert.equal(field('gwConnectionDiagnostics').open,false);
+   assert.equal(field('gwConnectionDiagnostics').dataset.fault,'true');
+   assert.equal(field('gwConnectionInterface').value,'plc');
+   panel.closeConnectionPanel();
+   assert.equal(panel.isOpen(),false);
+   assert.equal(renders,2);
+  }
+ }
  assert.match(css,/gw-connection-page/);
  assert.match(html,/guided\.js\?v=0\.7\.\d+/);
 });
@@ -77,18 +110,58 @@ test('busy hardware operations prevent reconnection before modifying port or sen
  await assert.rejects(m.fn({adapter:'bridge',iface:'spi'}),/Ungültige Kombination/);
  assert.deepEqual(m.events,[]);
 });
-test('connection helpers reuse read-only diagnostic and protected 1-wire start-test operations',()=>{
+test('connection helpers reuse read-only diagnostic and protected 1-wire start-test operations',async()=>{
  const start=app.indexOf(' async function guidedDiagnostic(');
- const end=app.indexOf(' window.ELMOS_GUIDED_API=Object.freeze(',start);
+ const end=app.indexOf('\n // Orchestrate the existing manual calculation',start);
+ assert.ok(start>=0&&end>start);
  const body=app.slice(start,end);
- assert.match(body,/runChipDiagnostics/);
- assert.match(body,/recoverOneWireStartup/);
- assert.match(body,/testPlcMagicCookie/);
- assert.match(body,/if\(!magicConfirmed\)throw Error/);
- assert.match(body,/plcStartupLogExport/);
  assert.doesNotMatch(body,/nvmWriteWord|nvmProgram\(/);
- assert.match(app,/connectGuided,guidedDiagnostic/);
- assert.match(guided,/gwConnectionMagic'\)\.disabled=!expert\|\|working\|\|!usb\|\|connected/);
+ const api=app.slice(app.indexOf(' window.ELMOS_GUIDED_API=Object.freeze('));
+ for(const name of ['connectGuided','guidedDiagnostic'])
+  assert.match(api,new RegExp('\\b'+name+'\\b'));
+ const fields={plcStartupLogExport:{click:()=>calls.push('export')},plcStartupState:{textContent:'startup'},
+  plcMagicState:{textContent:'magic'},plcMagicConfirm:{checked:false},plcPowerHelpOutput:{textContent:'help'}};
+ const calls=[],st={adapterKind:'ssp3',iface:'plc',port:{},chip:false};
+ let fail=false;
+ const run=new Function('st','window','$','runChipDiagnostics','formatChipDiag','recoverOneWireStartup','testPlcMagicCookie','readSsp3PowerHelp',
+  body+';return guidedDiagnostic;')(st,{ELMOS_ARCHIVE:{active:true,finalise:async(status,options)=>{assert.equal(status,'incomplete');assert.deepEqual(options,{snapshot:null});calls.push('archive')}}},
+  id=>fields[id],async()=>{calls.push('diagnose');return 'registers'},x=>x,async()=>calls.push('startup'),
+  async()=>{assert.equal(fields.plcMagicConfirm.checked,true);calls.push('magic');if(fail)throw Error('test failure')},async()=>calls.push('help'));
+ assert.match(await run('export'),/bereitgestellt/);
+ assert.equal(await run('diagnose'),'registers');
+ assert.equal(await run('startup'),'startup');
+ assert.equal(await run('ssp3help'),'help');
+ assert.deepEqual(calls,['export','diagnose','startup','help']);
+ calls.length=0;
+ await assert.rejects(run('magic'),/ausdrücklich bestätigen/);
+ for(const override of [{adapterKind:'bridge'},{iface:'i2c'},{port:null},{chip:true}]){
+  const original={...st};Object.assign(st,override);
+  await assert.rejects(run('magic',{magicConfirmed:true}),/nur bei nicht erkanntem Chip/);
+  Object.assign(st,original);
+ }
+ assert.deepEqual(calls,[]);
+ assert.equal(fields.plcMagicConfirm.checked,false);
+ assert.equal(await run('magic',{magicConfirmed:true}),'magic');
+ assert.deepEqual(calls,['archive','magic']);
+ assert.equal(fields.plcMagicConfirm.checked,false);
+ fail=true;
+ await assert.rejects(run('magic',{magicConfirmed:true}),/test failure/);
+ assert.equal(fields.plcMagicConfirm.checked,false,'Consent must be cleared even on failure');
+ await assert.rejects(run('unknown'),/Unbekannte Diagnosefunktion/);
+ // The original low-level hardware guards still apply: real SSP3/PLC,
+ // connected port, no recognised chip, explicit consent and no busy operation.
+ const low=app.slice(app.indexOf(' async function testPlcMagicCookie(){'));
+ const guard=low.slice(0,low.indexOf('const port=st.port;'));
+ assert.match(guard,/demoEnabled\|\|st\.adapterKind!=='ssp3'\|\|st\.iface!=='plc'\|\|!st\.port\|\|st\.closing/);
+ assert.match(guard,/if\(st\.chip\)throw Error/);
+ assert.match(guard,/if\(!\$\('plcMagicConfirm'\)\.checked\)throw Error/);
+ for(const flag of ['magicRunning','powerCycleRunning','startupRunning','diagRunning','writing','nvmWorking','calTask','afeWriteActive'])
+  assert.match(guard,new RegExp('st\\.'+flag+'\\b'));
+ // Check the current UI gate and its explicit consent, not the obsolete
+ // source spelling of the API export. Expert-mode policy is tested separately.
+ assert.match(guided,/gwConnectionMagic'\)\.disabled=working\|\|!usb\|\|connected\|\|s\.iface!=='plc'\|\|s\.adapter!=='ssp3'\|\|!\$\('gwConnectionMagicConfirm'\)\.checked/);
+ assert.match(guided,/\$\('gwSsp3Tools'\)\.hidden=!ssp3/);
+ assert.match(guided,/const ssp3=programmerReady&&!bleActive&&s\.adapter==='ssp3'&&s\.iface==='plc'/);
 });
 
 test('connection navigation is always available, including during USB recovery',()=>{
