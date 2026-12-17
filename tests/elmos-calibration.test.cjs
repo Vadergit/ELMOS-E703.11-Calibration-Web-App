@@ -379,7 +379,31 @@ test('live temperature: internal nominal curve, per-UID single-point reference a
  assert.equal(h.validInternalReference(ref,uid,afe2+4),false);
  assert.notEqual(h.temperatureStorageKey('profile',uid),h.temperatureStorageKey('profile',other));
  assert.match(app,/writeTemperatureRecord\('profile',id,temperatureRecord\)/);
- assert.match(app,/writeTemperatureRecord\('reference',id,reference\)/);
+ // Temperature-only NVM calibration replaces the old single-point reference
+ // (48bcf189); output/alarm-only writes must not alter that reference.
+ const referenceStart=app.indexOf("   if(restoring)writeTemperatureRecord('reference',id,null);");
+ const referenceEnd=app.indexOf("   ca('nvmMsg',",referenceStart);
+ assert.ok(referenceStart>=0&&referenceEnd>referenceStart);
+ const updateReference=new Function('restoring','outputOnly','alarmOnly','tempOnly','temperatureFitOrder',
+  'pendingTemperatureReference','id','after','validInternalReference','writeTemperatureRecord','logging',
+  app.slice(referenceStart,referenceEnd));
+ const pending={temperature:25,channel:'ADC_T',adc:4483};
+ const after=Array(64).fill(0);after[29]=afe2;after[16]=0x1234;
+ function run({restoring=false,outputOnly=false,alarmOnly=false,tempOnly=false,order=0,valid=true}={}){
+  const writes=[];
+  updateReference(restoring,outputOnly,alarmOnly,tempOnly,order,pending,uid,after,
+   (...args)=>{assert.deepEqual(args,[pending,uid,afe2,0x1234]);return valid;},
+   (...args)=>writes.push(args),()=>{});
+  return writes;
+ }
+ assert.deepEqual(run(),[['reference',uid,pending]]);
+ assert.deepEqual(run({restoring:true}),[['reference',uid,null]]);
+ assert.deepEqual(run({tempOnly:true}),[['reference',uid,null]]);
+ assert.deepEqual(run({tempOnly:true,valid:false}),[['reference',uid,null]]);
+ assert.deepEqual(run({outputOnly:true}),[]);
+ assert.deepEqual(run({alarmOnly:true}),[]);
+ assert.deepEqual(run({valid:false}),[]);
+ assert.deepEqual(run({valid:false,order:1}),[['reference',uid,null]]);
 });
 
 
