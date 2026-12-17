@@ -1,5 +1,7 @@
 # ELMOS E703.11 – Web-Kalibrierassistent
 
+**UI v0.7.545 (17.12.2026)** – «Fehlerbericht herunterladen» bündelt die Diagnose für den Support. Die separate Logger-Ansicht und der Protokollexport in der geführten Diagnose sind über die Expertenparameter zugänglich.
+
 **UI v0.7.544 (17.12.2026)** – Unter «Neue Features · DEV / Beta» führt ein einziger Link zur DEV-Version. CTS-Diagnose und Mehrsensor-Labor bleiben über ihre bisherigen Direktadressen erreichbar.
 
 **UI v0.7.543 (17.12.2026)** – Diagnose vereinfacht. Bei fehlender Sensorantwort zuerst erneut verbinden. Auf kompatiblen ESP32-C3 über USB steht die automatische Fehlerbehebung (Beta) zur Verfügung. Manuelle Wiederherstellung unter «Verbindung & Diagnose» → «Erweiterte Diagnose» → «Sensor wiederherstellen». Fehlerlogger und Debug-Paket unter «Einstellungen» → «Fehlerbericht». Das Mehrsensor-Labor liegt unter «Neue Features · DEV / Beta».

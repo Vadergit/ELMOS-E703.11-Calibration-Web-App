@@ -443,6 +443,13 @@ if(typeof document!=='undefined') (function UI(){
  }
  function sessionProtocolFailure(addr,error,command,reply){sessionValidationFailure(command||('Register 0x'+h(addr)+' · Antwortprüfung'),error,reply)}
  function sessionSnapshot(){const active=sessionCaptureActive();return {schema:'ELMOS-SESSION-LOG-v2',version:SESSION_LOG_VERSION,exportedAt:new Date().toISOString(),enabled:sessionLogEnabled,active,limits:{commands:SESSION_LOG_LIMIT,faults:SESSION_ERROR_LIMIT,followUpPerFault:SESSION_CAPTURE_COMMANDS,captureMs:SESSION_CAPTURE_MS},dropped:sessionDropped,faultsDropped:sessionFaultDropped,entries:sessionLog.slice(),faults:sessionFaults.slice(),limitations:['Nur Fehler und begrenzte Folgekommunikation werden gespeichert; keine Historie erfolgreicher Befehle im Normalbetrieb.','Folgebefehle sind zeitlich zugeordnet, nicht zwingend Wiederholungen.','Browser-Programmer-Kommunikation; GPIO4-Flanken sind nur bei ausdrücklich angeforderten Einzel-Lesetraces mit kompatibler USB-Firmware enthalten. Der ursprüngliche Fehler wurde nicht auf GPIO4 aufgezeichnet.','Antwort erhalten bedeutet nicht automatisch CRC oder Registerinhalt verifiziert.','Bis zu zwei Wiederholungen bestätigter normaler Lesebefehle nach CRC-/Format-/No-Frame-Fehlern; ESP32-Timeouts erst nach eindeutiger BRIDGE_INFO-Synchronisierung. Keine automatische Wiederholung von Schreibbefehlen oder unbestätigten Sitzungen.','SSP3-Sonderbursts und exklusive GPIO4-Diagnosen sind separat protokolliert.','Nur RAM im Browser; Reload löscht den Verlauf. BLE-Kommandos und Antworten sind geschützt.']}}
+ function updateFaultCaptureHint(){
+  const hint=$('faultCaptureHint');
+  if(!hint||demoEnabled)return;
+  hint.textContent=sessionLogEnabled?'Fehler werden automatisch aufgezeichnet.':'Die automatische Fehleraufzeichnung ist deaktiviert.';
+  hint.hidden=false;
+ }
+ updateFaultCaptureHint();
  function openSessionLogger(){
   let d=$('sessionLoggerDialog');
   if(!d){
@@ -470,7 +477,7 @@ if(typeof document!=='undefined') (function UI(){
     }
    };
    $('sessionLogRefresh').onclick=render;$('sessionLogPhase').onchange=render;$('sessionLogSearch').oninput=render;$('sessionLogOnlyFaults').onchange=render;
-   $('sessionLogEnabled').onchange=()=>{sessionLogEnabled=$('sessionLogEnabled').checked;if(!sessionLogEnabled)sessionStopCapture('Manuell deaktiviert');render()};
+   $('sessionLogEnabled').onchange=()=>{sessionLogEnabled=$('sessionLogEnabled').checked;updateFaultCaptureHint();if(!sessionLogEnabled)sessionStopCapture('Manuell deaktiviert');render()};
    $('sessionLogExport').onclick=()=>download('ELMOS_SESSION_LOG_'+Date.now()+'.json',JSON.stringify(sessionSnapshot(),null,2));
    $('sessionLogClear').onclick=()=>{if(!window.confirm('Sitzungsverlauf und Fehlerkontexte löschen?'))return;sessionStopCapture('Gelöscht');sessionLog=[];sessionFaults=[];sessionDropped=0;sessionFaultDropped=0;render()};
    $('sessionLogTraceExport').onclick=()=>{const t=getTrace();if(t)download('ELMOS_GPIO4_READ_RETRY_'+Date.now()+'.json',JSON.stringify(traceReport(t),null,2))};
@@ -595,10 +602,10 @@ if(typeof document!=='undefined') (function UI(){
    };
    const json=JSON.stringify(debugValue(packageData),null,2);
    download('ELMOS_E70311_FULL_DEBUG_v'+packageData.appVersion+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',json);
-   if(status)status.textContent='Debug-Paket erstellt · '+Math.round(json.length/1024)+' KiB · keine Sensorbefehle ausgeführt.';
+   if(status)status.textContent='Fehlerbericht erstellt · '+Math.round(json.length/1024)+' KiB · keine Sensorbefehle ausgeführt.';
   }catch(error){
    debugAppend('errors',{kind:'export',message:String(error.message||error),stack:error.stack});
-   if(status)status.textContent='Debug-Export fehlgeschlagen: '+error.message;
+   if(status)status.textContent='Fehlerbericht konnte nicht erstellt werden: '+error.message;
   }
  }
  window.addEventListener('error',e=>debugAppend('errors',{kind:'javascript',message:e.message,filename:e.filename,line:e.lineno,column:e.colno,stack:e.error?.stack}));

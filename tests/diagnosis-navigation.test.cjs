@@ -30,3 +30,11 @@ test('SSP3, ESP32 and USB port diagnostics are context dependent',()=>{
   for(const id of ['gwConnectionPlcTools','gwSsp3Tools','gwPortTools'])assert.equal(get(id).hidden,id!==expected,id);
  }
 });
+test('normal users get a full report with the automatic log, extra controls require expert mode',()=>{
+ const report=html.slice(html.indexOf('<h3>Fehlerbericht</h3>'),html.indexOf('</section>',html.indexOf('<h3>Fehlerbericht</h3>')));
+ assert.match(report,/id="fullDebugExport">Fehlerbericht herunterladen/);
+ assert.doesNotMatch(report,/V0\.42\.1/);
+ for(const source of [html,guided])assert.deepEqual(source.match(/data-session-logger[^>]*>/g)?.filter(x=>x.startsWith('data-session-logger ')),['data-session-logger data-expert-area hidden>']);
+ assert.match(app,/sessionCommandLog:sessionSnapshot\(\)/);
+ assert.match(app,/sessionLogEnabled=true/);
+});

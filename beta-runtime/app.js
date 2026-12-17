@@ -438,10 +438,10 @@ if(typeof document!=='undefined') (function UI(){
    packageData.climateAutomation=window.ELMOS_CLIMATE?.snapshot?.()??null;
    const json=JSON.stringify(debugValue(packageData),null,2);
    download('ELMOS_E70311_FULL_DEBUG_v'+packageData.appVersion+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',json);
-   if(status)status.textContent='Debug-Paket erstellt · '+Math.round(json.length/1024)+' KiB · keine Sensorbefehle ausgeführt.';
+   if(status)status.textContent='Fehlerbericht erstellt · '+Math.round(json.length/1024)+' KiB · keine Sensorbefehle ausgeführt.';
   }catch(error){
    debugAppend('errors',{kind:'export',message:String(error.message||error),stack:error.stack});
-   if(status)status.textContent='Debug-Export fehlgeschlagen: '+error.message;
+   if(status)status.textContent='Fehlerbericht konnte nicht erstellt werden: '+error.message;
   }
  }
  window.addEventListener('error',e=>debugAppend('errors',{kind:'javascript',message:e.message,filename:e.filename,line:e.lineno,column:e.colno,stack:e.error?.stack}));
@@ -8008,6 +8008,10 @@ if(typeof document!=='undefined') (function UI(){
   await applySeriesConfig(profile,groups);
  }
 
+ // This runtime has a debug export but no session logger.
+ const hideUnsupportedLogger=()=>document.querySelectorAll('[data-session-logger]').forEach(button=>button.remove());
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',hideUnsupportedLogger);
+ else hideUnsupportedLogger();
  $('fullDebugExport')?.addEventListener('click',exportFullDebug);
  function logProgrammerToken(p){if(p?.demo)return 'DEMO';if(!p?.confirmed)return 'UNKNOWN';if(p.adapter==='ssp3')return 'SSP3';if(p.adapter==='bridge'&&p.board==='ESP32-C3 SuperMini')return 'ESP32-C3';if(p.adapter==='bridge'&&p.board==='Arduino Pro Micro')return 'PRO-MICRO';return 'UNKNOWN';}
  $('plcStartupLogExport').addEventListener('click',()=>{

@@ -1,3 +1,7 @@
+## v0.7.545 – 17.12.2026
+
+- Fehlerbericht in den Einstellungen und der geführten Diagnose vereinfacht. Die automatische Fehleraufzeichnung im Standardbetrieb bleibt unabhängig von den Expertenparametern aktiv.
+
 ## v0.7.544 – 17.12.2026
 
 - In den Einstellungen die separaten Links zur CTS-Diagnose und zum Mehrsensor-Labor entfernt. Der DEV-Einstieg bleibt erhalten.

@@ -228,10 +228,10 @@ const ELMOS_GUIDED=(()=>{
     "<article class=\"gw-diag-item\"><strong>Antwort nur kurz nach Einschalten?</strong><p>12 Sekunden lesend nach einer Antwort suchen. Keine Power-Cycle- oder NVM-Befehle.</p><button id=\"gwConnectionStartup\" type=\"button\">1-Wire-Lesetest (12 s)</button></article>"+
     "<article class=\"gw-diag-item\"><strong>Unterstützte SSP3-Befehle unklar?</strong><p>Firmwarehilfe lesen, um die vom Adapter angebotenen Befehle zu prüfen.</p><button id=\"gwConnectionSsp3Help\" type=\"button\">SSP3-Firmwarehilfe lesen</button></article>"+
     "</div><details id=\"gwConnectionAdvanced\" class=\"gw-connection-advanced\"><summary>Erweitert · 1-Wire-Magic-Cookie (nur RAM)</summary><p>Nur bei nicht erkanntem Sensor am SSP3 und ausschliesslich am Prüfplatz: Die zwei dokumentierten PLC-Frames schalten 1-Wire eventuell vorübergehend im RAM frei. Dadurch kann der Analogausgang AODO bis zum Sensor-Neustart überlagert werden. Keine NVM-Programmierung.</p><label class=\"gw-connection-consent\"><input type=\"checkbox\" id=\"gwConnectionMagicConfirm\"> Ich akzeptiere die temporäre Umschaltung von AODO/1-Wire am Testchip.</label><div class=\"gw-panel-actions\"><button type=\"button\" id=\"gwConnectionMagic\" disabled>Magic Cookie testen (nur RAM)</button></div></details></details></div>"+
-    "<div class=\"gw-diag-group\"><h3>Fehlerbericht</h3><div class=\"gw-diag-grid\">"+
-    "<article class=\"gw-diag-item\"><strong>Fehler während Abgleich, AFE, NVM oder Bluetooth</strong><p>Fehlerlogger: bleibt im Normalbetrieb im Bereitschaftsmodus. Bei einem Kommunikations- oder Prüfungsfehler erfasst er den Auslöser und die folgenden Befehle inklusive vorhandener Wiederholungen. Kein Sensor-Neustart. Normale PLC-Lesungen dürfen bei bestätigtem CRC-/No-Frame-Fehler einmal wiederholt werden; keine automatische Schreibwiederholung.</p><button type=\"button\" data-session-logger>Fehlerlogger öffnen</button><small>USB / Bluetooth · keine GPIO-Flanken</small></article>"+
-    "<article class=\"gw-diag-item\"><strong>Kommunikationsverlauf sichern</strong><p>Vorhandenes USB-/Kommunikationsprotokoll exportieren, ohne zusätzliche Sensorbefehle. Nützlich bei Fehlern während des Verbindens.</p><button id=\"gwConnectionLog\" type=\"button\">USB-Protokoll herunterladen</button></article>"+
-    "<article class=\"gw-diag-item\"><strong>Vollständige Fehleranalyse / Support</strong><p>Umfangreiches Debug-Paket mit vorhandenen Verbindungs-, Kalibrierungs- und Gerätedaten. Enthält Chip-ID und Messdaten; nur gezielt weitergeben.</p><button type=\"button\" id=\"gwConnectionDebug\">Vollständiges Debug-Paket</button></article>"+
+    "<div class=\"gw-diag-group\"><h3>Fehlerbericht</h3><p class=\"gw-connection-hint\">Enthält Chip-ID und Messdaten. Nur gezielt weitergeben.</p><div class=\"gw-panel-actions\">"+
+    "<button type=\"button\" class=\"primary\" id=\"gwConnectionDebug\">Fehlerbericht herunterladen</button>"+
+    "<button type=\"button\" data-session-logger data-expert-area hidden>Fehlerlogger öffnen</button>"+
+    "<button type=\"button\" id=\"gwConnectionLog\" data-expert-area hidden>USB-Protokoll herunterladen</button>"+
     "</div></div></details>"+
     '</div></section>'+
    '<div id="gwLogPage" class="gw-page gw-logger-page" hidden></div>'+
@@ -1134,6 +1134,9 @@ const ELMOS_GUIDED=(()=>{
   for(const button of $('gwConnectionPlcTools').querySelectorAll('button'))button.disabled=!!working;
   $('gwConnectionSsp3Help').disabled=working||!ssp3;
   $('gwConnectionDebug').disabled=false;
+  $('gwConnectionLog').hidden=!$('expertMode').checked;
+  const logger=$('gwConnectionDiagnostics').querySelector('[data-session-logger]');
+  if(logger)logger.hidden=!$('expertMode').checked;
   const current=s.iface==='plc'?'1-Wire':s.iface==='i2c'?'I²C':s.iface==='spi'?'SPI':'unbekannt';
   const info=s.programmerInfo||{};
   $('gwDetectedProgrammer').textContent=info.status==='demo'?'Demo / Simulation':!usb?'Nicht verbunden':info.status==='confirmed'?(info.name||'Unbekannt'):(bleActive?'Bluetooth':'USB')+' verbunden · nicht bestätigt';
