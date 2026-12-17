@@ -1,3 +1,8 @@
+## Desktop-Beta v0.7.545 und Wiki v4.28 – 17.12.2026
+
+- Desktop-Paket und Startprüfung berücksichtigen die empfohlene Firmware v0.42.11 und beide Wiki-Sprachen.
+- Anleitungen für Fehlerbericht, Diagnose, DEV, SDA und Nachmessung auf den Stand der Web-App gebracht.
+
 ## v0.7.545 – 17.12.2026
 
 - Fehlerbericht in den Einstellungen und der geführten Diagnose vereinfacht. Die automatische Fehleraufzeichnung im Standardbetrieb bleibt unabhängig von den Expertenparametern aktiv.

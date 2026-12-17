@@ -270,7 +270,7 @@ async function runSmoke(win){
   const archive=!document.getElementById('archiveWorkspace').hidden;
   window.ELMOS_ARCHIVE.close();
   const assets=await Promise.all([
-   'firmware/releases/esp32-c3/v0.41-ble-test/manifest.json',
+   'firmware/releases/esp32-c3/v0.42.11-smart-recovery-rc2/manifest.json',
    'ble-transport.js',
    'firmware/releases/pro-micro/v0.29/pro-micro-16mhz.hex',
    'desktop-vendor/esptool.js','wiki.html','wiki-en.html','theme.css'
