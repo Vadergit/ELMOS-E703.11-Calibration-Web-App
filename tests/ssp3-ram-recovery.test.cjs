@@ -3,7 +3,14 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const C=require('../calibration.js');
 const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
 const from=app.indexOf(' async function startRamMeasurementOperation('),to=app.indexOf(' // Confirm the PLC address',from);
-const code=app.slice(from,to)+'\nreturn startRamMeasurementOperation;';
+// Include the actual session feature predicate and backup proof helpers, not
+// a constant bypass. This fixture represents the standard runtime without
+// the optional NVM-session module, and the conservative original-read path.
+const betaFrom=app.indexOf(' function nvmSessionBetaSupported(){');
+const betaTo=app.indexOf(' function nvmSessionBetaReason(',betaFrom);
+assert.ok(betaFrom>=0&&betaTo>betaFrom);
+const sessionHelpers=app.slice(betaFrom,betaTo);
+const code=sessionHelpers+app.slice(from,to)+'\nreturn startRamMeasurementOperation;';
 function simulate({newChip=false,corrupt=false,invalidAfe=false,wrongCoeff=false,uidChanges=false,failWrite=false,noFresh=false,transient=false,changedProfile=false,nonblank=false,esp32=false}={}){
  const words=Array(64).fill(0);
  words[0]=0x44BC;words[1]=0x00FC;words[16]=newChip?0x1214:0x1216;words[17]=4;words[18]=2<<12;words[19]=(1<<11)|(1<<8)|(1<<7);
@@ -18,7 +25,7 @@ function simulate({newChip=false,corrupt=false,invalidAfe=false,wrongCoeff=false
  if(changedProfile)regs[0x1A]^=1;
  const uid='002000FC44BC',port={},st={port,plcAddress:0x6c,plcAddressVerified:true,plcHostFormat:'legacy',sessionIndex:1,readOnlySensor:uid,chip:false,adapterKind:esp32?'bridge':'ssp3',bridgeBoard:esp32?'ESP32-C3 SuperMini':null,bridgeGenericRam:esp32,iface:'plc',calpoints:[]};
  let selected=0,uidReads=0,failed=false,clock=0,idle=true;const writes=[],messages=[];
- const deps={st,CAL:C,P:{plcWrite:(addr,value)=>[addr,value],plcHostCommand:x=>x},R_AFE:0x1c,h:(n,b=1)=>n.toString(16).toUpperCase().padStart(b*2,'0'),
+ const deps={st,CAL:C,window:{},demoEnabled:false,debugTrace:{bridgeInfo:{capabilities:[]}},renderLiveUserId:()=>{},P:{plcWrite:(addr,value)=>[addr,value],plcHostCommand:x=>x},R_AFE:0x1c,h:(n,b=1)=>n.toString(16).toUpperCase().padStart(b*2,'0'),
   readCalibrationUid:async()=>{uidReads++;if(transient&&uidReads===1)throw Error('PLC nothing received');return uidChanges&&uidReads>1?'002000000001':uid},
   exchange:async([addr,value])=>{if(addr===0x4e){assert.equal(value&0xff80,0x4c00);selected=(value&0x7f)/2;return}
    writes.push([addr,value]);if(addr===0x22){assert.ok([0x7bba,0x8b93].includes(value));idle=value===0x7bba;return}
@@ -173,10 +180,12 @@ test('verified recovery reuses immutable original CM only for matching USB sessi
  const x=simulate({newChip:true,invalidAfe:true});
  assert.equal(await x.run(),true,x.messages.at(-1)?.[1]);
  const section=app.slice(app.indexOf(' function hasCurrentNvmBackup(){'),app.indexOf(' // Read-only early warning',app.indexOf(' function hasCurrentNvmBackup(){')));
- const valid=new Function('st',section+';return hasCurrentNvmBackup;')(x.st);
+ const valid=new Function('st','window','demoEnabled','debugTrace',sessionHelpers+section+';return hasCurrentNvmBackup;')(x.st,{},false,{bridgeInfo:{capabilities:[]}});
  assert.equal(valid(),true);assert.equal(Object.isFrozen(x.st.nvmBackup),true);
  assert.deepEqual(x.st.nvmBackup,x.words);assert.equal(x.st.nvmBackup[16],0x1214);
  assert.equal(x.st.nvmBackupProof.source,'ram-initialization');
+ assert.equal(x.st.nvmSessionOriginal,undefined,'Standard recovery grants no beta session authorization');
+ assert.deepEqual(x.st.liveUserIdProof,{port:x.st.port,session:x.st.sessionIndex,uid:x.st.uid.hex,value:x.words[30]});
  const port=x.st.port,uid=x.st.uid;
  x.st.port={};assert.equal(valid(),false);x.st.port=port;
  x.st.sessionIndex++;assert.equal(valid(),false);x.st.sessionIndex--;
