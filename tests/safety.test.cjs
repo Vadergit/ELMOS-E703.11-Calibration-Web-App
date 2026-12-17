@@ -698,8 +698,49 @@ test('Guided finish distinguishes measured DSP from requested output-voltage set
  assert.ok(guide.includes('function updateFinishTelemetry()'));
  assert.ok(guide.includes("scaled?t.sensorValue:t.dspRaw"));
  assert.ok(guide.includes('t.dspRaw===null'));
- assert.ok(guide.includes('Diese Spannungen wurden nicht am Pin gemessen.'));
- assert.ok(guide.includes('Kaltstart und Ausgangsmessung stehen noch aus.'));
+ // The finish view uses the shared presentation model instead of fixed warning strings.
+ const plan=require('../guided-plan.js'),elements=new Map();
+ const $=id=>{if(!elements.has(id))elements.set(id,{style:{}});return elements.get(id)};
+ const formatter=guide.match(/^ const measurementNumber=\(value,decimals=0\)=>\{[\s\S]*?^ \};/m);
+ assert.ok(formatter,'measurement formatter exists');
+ let s={adapter:'bridge',nvmDone:true,postBootVerified:false,chip:true};
+ let t={online:true,live:true,sensorValue:23.4,dspRaw:1234,adcS:456,adcT:22,
+  range:{min:0,max:100,kind:'confirmed'},unit:'%',voltageTargets:{s0:0.5,s1:4.5,vdd:5}};
+ const render=new Function('window','state','$','ELMOS_GUIDED_PLAN',
+  formatter[0]+'\nconst setText=(id,v)=>$(id).textContent=String(v);\n'+routine(guide,'updateFinishTelemetry')+'\nreturn updateFinishTelemetry;'
+ )({ELMOS_GUIDED_API:{telemetry:()=>t}},()=>s,$,plan);
+ render();
+ assert.equal($('gwFinishSignalValue').textContent,(23.4).toLocaleString('de-CH',{minimumFractionDigits:2,maximumFractionDigits:2}));
+ assert.equal($('gwFinishSignalUnit').textContent,'%');
+ assert.equal($('gwFinishDsp').textContent,(1234).toLocaleString('de-CH'));
+ assert.match($('gwFinishConfig').textContent,/^Sollwerte: S0 .* V · S1 .* V · VDD .* V$/);
+ assert.equal($('gwFinishConfig').hidden,false);
+ const originalDsp=$('gwFinishDsp').textContent,originalTarget=$('gwFinishConfig').textContent;
+ t={...t,voltageTargets:{s0:1,s1:4,vdd:5}};render();
+ assert.equal($('gwFinishDsp').textContent,originalDsp);
+ assert.notEqual($('gwFinishConfig').textContent,originalTarget);
+ assert.match($('gwFinishCompletion').textContent,/Kaltstartprüfung ausstehend/);
+ assert.match($('gwFinishWarning').textContent,/Kaltstart.*extern messen/);
+ assert.equal($('gwPostBoot').hidden,false);
+ assert.match($('gwFinishCompletion').className,/warn/);
+ s={...s,postBootVerified:true};render();
+ assert.match($('gwFinishCompletion').textContent,/Kaltstartprüfung erfolgreich/);
+ assert.match($('gwFinishWarning').textContent,/vor Freigabe extern messen/);
+ assert.equal($('gwPostBoot').hidden,true);
+ assert.match($('gwFinishCompletion').className,/success/);
+ s={...s,nvmDone:false};render();
+ assert.match($('gwFinishCompletion').textContent,/Keine Hardwarefreigabe/);
+ assert.match($('gwFinishCompletion').className,/warn/);
+ s={adapter:'ssp3',nvmDone:true,chip:true};render();
+ assert.equal($('gwPostBoot').hidden,true);
+ assert.match($('gwFinishWarning').textContent,/vor Freigabe extern messen/);
+ t={...t,sensorValue:null,dspRaw:null,online:false,live:false};render();
+ assert.equal($('gwFinishDsp').textContent,'—');
+ assert.equal($('gwFinishSignalValue').textContent,'—');
+ assert.equal($('gwFinishStatus').textContent,'Nicht verbunden');
+ assert.match($('gwFinishConfig').textContent,/^Sollwerte:/);
+ t={...t,voltageTargets:null};render();
+ assert.equal($('gwFinishConfig').hidden,true);
  assert.ok(app.includes('telemetry:()=>guidedTelemetry()'));
  assert.ok(app.includes("const adc=online&&st.adc&&nowMs-st.adc.time<5000"));
  assert.ok(app.includes("const dsp=online&&st.dsp&&nowMs-st.dsp.time<5000&&!st.dspError"));
