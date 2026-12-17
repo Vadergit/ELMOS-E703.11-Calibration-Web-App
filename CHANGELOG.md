@@ -1,3 +1,7 @@
+## v0.7.544 – 17.12.2026
+
+- In den Einstellungen die separaten Links zur CTS-Diagnose und zum Mehrsensor-Labor entfernt. Der DEV-Einstieg bleibt erhalten.
+
 ## v0.7.543 – 17.12.2026
 
 - Alte PLC-, Kaltstart-, Leistungs- und NVM-Labortests aus der Navigation entfernt. Der Laborcode bleibt erhalten.

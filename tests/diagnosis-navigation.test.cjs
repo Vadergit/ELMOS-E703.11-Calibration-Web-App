@@ -2,12 +2,11 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
 const html=read('index.html'),guided=read('guided.js'),app=read('app.js');
-test('settings keep one DEV entry and one multi-sensor lab, both in the central list',()=>{
+test('settings keep only the DEV entry in the central list',()=>{
  const links=html.slice(html.indexOf('id="newFeaturesLinks"'),html.indexOf('id="settingsMsg"'));
- for(const href of ['plc-multisensor-lab.html','./dev/']){
-  assert.ok(links.includes('href="'+href+'"'));
-  assert.equal(html.split('href="'+href+'"').length,2);
- }
+ assert.equal(links.split('<a ').length,2);
+ assert.ok(links.includes('id="devVersionLink" href="./dev/"'));
+ assert.doesNotMatch(links,/cts-fast-diagnostic|plc-multisensor-lab/);
  assert.doesNotMatch(html+guided,/plc-diagnostic-lab(?:-advanced)?\.html|data-plc-stability|dev\/(?:plc-handshake-stress|plc-signal-logger|nvm-matrix|performance\/)|gwConnectionLab|id="owLabOpen"/);
 });
 test('one recovery action under advanced diagnostics, one assisted path in the banner',()=>{
