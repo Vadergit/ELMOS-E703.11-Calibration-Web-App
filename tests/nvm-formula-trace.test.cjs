@@ -112,7 +112,11 @@ test('Compact calculator exposes accessible info buttons, closable dialog and co
  assert.match(css,/nvmrecon-formula-trigger/);
  assert.match(css,/nvmrecon-formula-dialog::backdrop/);
  assert.match(css,/focus-visible/);
- assert.match(guide,/25DS0170E\.04/);
- assert.match(guide,/AN0203/);
+ // Main 9d50361 intentionally generalised public manufacturer references.
+ assert.match(guide,/Offizielles Elmos-Datenblatt/);
+ assert.match(guide,/Die dargestellten Berechnungsmodelle sind separat zu validieren/);
+ assert.match(guide,/linearen Temperaturmodell abgeglichenes System/);
+ assert.match(guide,/45 Datenblattprofile/);
+ assert.doesNotMatch(guide,/25DS0170E\.04|AN0203/,'Do not restore internal document references to the public guide');
  assert.match(guide,/index\.html#nvm-rechner/);
 });
