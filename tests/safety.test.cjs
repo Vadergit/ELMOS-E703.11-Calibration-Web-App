@@ -1040,11 +1040,42 @@ test('Cookie-only NVM requires startup proof outside verified live SSP3 calibrat
  assert.ok(html.includes('id="plcStartupTools"'));
 });
 test('Troubleshooting tools hidden by default; recoverable in expert mode',()=>{
- const app=read('app.js'),html=read('index.html');
- assert.ok(app.includes("startupTools.hidden=demoEnabled||st.adapterKind!=='ssp3'||st.iface!=='plc'||!$('expertMode').checked"));
- assert.ok(app.includes("$('expertMode').addEventListener('change',renderStatus)"));
- for(const id of ['chipDiagDetails','usbAdvancedDetails','wiringStartDetails'])assert.ok(html.includes('id="'+id+'"'));
- assert.ok(html.includes('id="plcStartupTools"'));
+ const html=read('index.html');
+ // All advanced controls start hidden; expert mode is opt-in.
+ for(const id of ['chipDiagDetails','usbAdvancedDetails','wiringStartDetails','plcStartupTools'])
+  assert.match(html,new RegExp('<(?:details|div)\\b[^>]*\\bid="'+id+'"[^>]*\\bhidden\\b[^>]*>'));
+ const toggle=html.match(/<input\b[^>]*\bid="expertMode"[^>]*>/)?.[0];
+ assert.ok(toggle);
+ assert.doesNotMatch(toggle,/\bchecked\b/);
+ for(const file of ['app.js','beta-runtime/app.js']){
+  const app=read(file),render=routine(app,'renderStatus');
+  assert.ok(app.includes("$('expertMode').addEventListener('change',renderStatus)"));
+  // Run the actual visibility assignments, not an outdated exact string.
+  // The USB failure exception is read-only diagnosis, not SSP3 access.
+  const expression=render.match(/startupTools\.hidden=([^;]+);/)?.[1];
+  assert.ok(expression,file+' startup visibility assignment');
+  const hidden=new Function('connected','st','demoEnabled','$','return ('+expression+');');
+  for(const connected of [false,true])
+   for(const confirmed of [false,true])
+    for(const transport of ['usb','ble'])
+     for(const demo of [false,true])
+      for(const adapterKind of ['ssp3','bridge'])
+       for(const iface of ['plc','i2c','spi'])
+        for(const expert of [false,true]){
+         const st={programmerConfirmed:confirmed,port:connected?{transport}:null,adapterKind,iface};
+         const expected=!(connected&&confirmed&&transport==='usb'&&!demo&&adapterKind==='ssp3'&&iface==='plc'&&expert);
+         assert.equal(hidden(connected,st,demo,()=>({checked:expert})),expected,
+          file+' '+JSON.stringify({connected,confirmed,transport,demo,adapterKind,iface,expert}));
+        }
+  for(const id of ['chipDiagDetails','usbAdvancedDetails','wiringStartDetails']){
+   const expr=render.match(new RegExp("\\$\\('"+id+"'\\)\\.hidden=([^;]+);"))?.[1];
+   assert.ok(expr,file+' '+id+' visibility assignment');
+   const hide=new Function('portFailed','$','return ('+expr+');');
+   for(const portFailed of [false,true])for(const expert of [false,true])
+    assert.equal(hide(portFailed,()=>({checked:expert})),!expert&&!(id==='usbAdvancedDetails'&&portFailed),file+' '+id);
+  }
+  assert.ok(render.includes("const portFailed=!connected&&document.documentElement.dataset.usbOpenFailed==='1';"));
+ }
 });
 
 
