@@ -1345,31 +1345,59 @@ test('ESP32-C3 output-only NVM is capability-gated and scope-limited',()=>{
 
 test('Clipping activation enters real VDD defaults but never overwrites edited limits',()=>{
  const expert=read('expert.js');
- const begin=expert.indexOf('  function renderOutputMode(){');
- const end=expert.indexOf("  $('expertOutputMode').addEventListener",begin);
- assert.ok(begin>0&&end>begin);
+ // Main commit 1b560a26 intentionally changed default clipping to 5–95% VDD.
+ // Extract only the actual render and validation helpers, not adjacent listeners.
+ const helper=name=>{
+  const match=new RegExp('^ {2,3}function '+name+'\\(','m').exec(expert);
+  assert.ok(match,'missing '+name);
+  const end=expert.indexOf('\n  }',match.index);
+  assert.ok(end>match.index,'boundary '+name);
+  return expert.slice(match.index,end+4);
+ };
  const ids=['expertOutputMode','outputClippingFields','outputClipLow','outputClipHigh','outputClippingMode',
-  'psscVdd','expertPwmPeriodField','psscAnalogFields','psscScalingSection','expertOutputPreset','outputModeHint'];
- const fields=Object.fromEntries(ids.map(id=>[id,{value:'',valueAsNumber:5,hidden:false,disabled:false,textContent:''}]));
+  'psscVdd','psscS0','psscS1','expertPwmPeriodField','psscAnalogFields','psscScalingSection',
+  'expertScaleEnable','expertMode','expertOutputPreset','outputModeHint','outputClippingWarning'];
+ const fields=Object.fromEntries(ids.map(id=>[id,{value:'',hidden:false,disabled:false,checked:false,textContent:'',
+  get valueAsNumber(){return this.value.trim()===''?NaN:Number(this.value)},
+  setCustomValidity(message){this.validationMessage=message},
+  setAttribute(name,value){this[name]=value},
+  closest(){return this.label??=( {hidden:false} )}}]));
  fields.expertOutputMode.value='1';fields.outputClippingMode.value='keep';
- const render=new Function('$','isAnalog','refreshOutputReadOnly','renderOutputPreview',
-  expert.slice(begin,end)+'return renderOutputMode;')(
-   id=>fields[id],mode=>['1','2','3'].includes(String(mode)),()=>{},()=>{});
+ fields.psscVdd.value='5';fields.psscS0.value='0.5';fields.psscS1.value='4.5';
+ const render=new Function('$','isAnalog','refreshOutputReadOnly','renderOutputPreview','renderAodoSdaPreview',
+  "let lastClippingMode='keep';"+['fillClippingDefaults','clippingInputError','syncClippingValidity','renderOutputMode'].map(helper).join('\n')+'\nreturn renderOutputMode;')(
+   id=>fields[id],mode=>['1','2','3'].includes(String(mode)),()=>{},()=>{},()=>{});
  render();
  assert.equal(fields.outputClipLow.value,'');
  assert.equal(fields.outputClipLow.disabled,true);
  fields.outputClippingMode.value='on';render();
- assert.equal(fields.outputClipLow.value,'0.5');
- assert.equal(fields.outputClipHigh.value,'4.5');
+ assert.equal(fields.outputClipLow.value,'0.25');
+ assert.equal(fields.outputClipHigh.value,'4.75');
  assert.equal(fields.outputClipLow.disabled,false);
- fields.outputClipLow.value='0.6';render();
- assert.equal(fields.outputClipLow.value,'0.6');
+ assert.equal(fields.outputClippingWarning.hidden,true);
+ fields.outputClipLow.value='0.3';render();
+ assert.equal(fields.outputClipLow.value,'0.3');
  fields.outputClippingMode.value='keep';render();
  fields.outputClippingMode.value='on';render();
- assert.equal(fields.outputClipLow.value,'0.6');
- fields.outputClipLow.value='';fields.outputClipHigh.value='';fields.psscVdd.valueAsNumber=3.3;render();
- assert.equal(fields.outputClipLow.value,'0.33');
- assert.equal(fields.outputClipHigh.value,'2.97');
+ assert.equal(fields.outputClipLow.value,'0.3');
+ // Narrowing either limit inside the intended 10–90% output span is invalid.
+ fields.outputClipLow.value='0.6';render();
+ assert.equal(fields.outputClipLow['aria-invalid'],'true');
+ assert.ok(fields.outputClipLow.validationMessage);
+ assert.equal(fields.outputClippingWarning.hidden,false);
+ fields.outputClipLow.value='0.25';fields.outputClipHigh.value='4.4';render();
+ assert.equal(fields.outputClipHigh['aria-invalid'],'true');
+ assert.ok(fields.outputClipHigh.validationMessage);
+ fields.outputClipLow.value='';fields.outputClipHigh.value='';
+ fields.psscVdd.value='3.3';fields.psscS0.value='0.33';fields.psscS1.value='2.97';render();
+ assert.equal(fields.outputClipLow.value,'0.165');
+ assert.equal(fields.outputClipHigh.value,'3.135');
+ assert.equal(fields.outputClippingWarning.hidden,true);
+ assert.equal(fields.outputClipLow.validationMessage,'');
+ assert.equal(fields.outputClipHigh.validationMessage,'');
+ fields.expertOutputMode.value='i2c';render();
+ assert.equal(fields.outputClippingFields.hidden,true);
+ assert.equal(fields.outputClipLow.disabled,true);
 });
 
 test('Output-only NVM action displays persistent stages and preserves verified plan during archive capture',()=>{
