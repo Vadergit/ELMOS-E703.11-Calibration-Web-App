@@ -6,6 +6,11 @@ const path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
 const app=read('app.js'),guided=read('guided.js'),css=read('guided.css'),html=read('index.html');
 
+// The guarded beta exception already exists on the original Main baseline.
+function assertRecoveryPolicy(source){
+ assert.match(source,/const recoveryAllowed=!autoProbe\|\|\(nvmSessionBetaSupported\(\)&&power&&!shouldConfirmPageLeave\(st\)\);/);
+ assert.match(source,/if\(!labVariant&&recoveryAllowed&&!earlyRecoveryTried&&power&&st\.bridgePsscRam&&st\.bridgeBoard==='ESP32-C3 SuperMini'&&noEdges&&last\.error\?\.includes\('PLC_NO_VALID_FRAME'\)\)/);
+}
 function makeGuidedConnect(overrides={}){
  const first=app.indexOf(' async function connectGuided(');
  const last=app.indexOf(' async function guidedDiagnostic(',first);
@@ -208,9 +213,10 @@ test('automatic ESP32-C3 access honours selected VDD control without implicit RA
  assert.ok(from>0&&to>from);
  const implementation=app.slice(from,to);
  assert.match(implementation,/power=!!st\.sensorPowerEnabled&&\(!autoProbe\|\|st\.iface==='plc'\)/);
- assert.match(implementation,/if\(!found&&!autoProbe&&st\.bridgePsscRam&&/);
+ assertRecoveryPolicy(implementation);
+ assert.match(implementation,/if\(!labVariant&&!found&&recoveryAllowed&&power&&st\.bridgePsscRam&&st\.bridgePlcAttempts\.some\(a=>a\.error\?\.includes\('PLC_NO_VALID_FRAME'\)\)\)/);
  assert.match(implementation,/detect\(\{requireUid:autoProbe\|\|st\.bridgeBoard==='ESP32-C3 SuperMini'\}\)/);
- assert.match(app,/if\(st\.port===port&&!st\.closing&&\(!st\.chip\|\|!st\.uid\?\.hex\)\)scheduleAutoReconnect\(2800\)/);
+ assert.match(app,/if\(st\.port===port&&!st\.closing&&\(!st\.chip\|\|!st\.uid\?\.hex\)\)\{\s*if\(port\.transport==='ble'&&\(st\.adapterNoReply\|\|!st\.readerAlive\|\|!st\.programmerConfirmed\)\)\{if\(!bleRetryBusy&&bleRetrySafe\(\)\)scheduleBleRetry\(port\);\}\s*else scheduleAutoReconnect\(2800\);/);
 });
 
 test('failed bridge auto-connect remains retryable without triggering write operations',async()=>{
@@ -240,7 +246,9 @@ test('auto PLC reconnect honours configured VDD switch to reopen short startup w
  const snippet=app.slice(first,end);
  assert.match(snippet,/power=!!st\.sensorPowerEnabled&&\(!autoProbe\|\|st\.iface==='plc'\)/);
  assert.match(app,/await attemptAccess\(rate,false\)/);
- assert.match(app,/if\(!found&&!autoProbe&&st\.bridgePsscRam&&/);
+ const bridge=app.slice(first,app.indexOf(' // CRC8 verification follows DS',first));
+ assertRecoveryPolicy(bridge);
+ assert.match(bridge,/if\(!labVariant&&!found&&recoveryAllowed&&power&&st\.bridgePsscRam&&st\.bridgePlcAttempts\.some\(a=>a\.error\?\.includes\('PLC_NO_VALID_FRAME'\)\)\)/);
 });
 test('sensor banner shows a stable auto-connect state while detailed retries stay in the log',()=>{
  assert.match(html,/id="sensorAutoReconnectStatus"/);
@@ -255,17 +263,18 @@ test('sensor banner shows a stable auto-connect state while detailed retries sta
 });
 
 test('manual reinitialization retains bridge recovery and is independent of auto-probe',()=>{
- const start=app.indexOf(' async function reinitializeSensorOperation(){');
+ const start=app.indexOf(' async function reinitializeSensorOperation(');
  const end=app.indexOf(' // Reopen the SAME previously authorised Web Serial port',start);
  assert.ok(start>0&&end>start);
  const manual=app.slice(start,end);
  assert.match(manual,/await bridgeHello\(\)/);
- assert.match(manual,/await connectBridgeChip\(\)/);
+ assert.match(manual,/await connectBridgeChip\(\{directI2c:newCalibrationStart==='bridge-v2-i2c-power',forceCold:!!newCalibrationStart,ramOnlyRecovery\}\)/);
  assert.doesNotMatch(manual,/connectBridgeChip\(\{autoProbe:true\}\)/);
  const bridgeStart=app.indexOf(' async function connectBridgeChip(');
  const bridgeEnd=app.indexOf(' // CRC8 verification follows DS',bridgeStart);
  const bridge=app.slice(bridgeStart,bridgeEnd);
- assert.match(bridge,/if\(!found&&!autoProbe&&st\.bridgePsscRam&&/);
+ assertRecoveryPolicy(bridge);
+ assert.match(bridge,/if\(!labVariant&&!found&&recoveryAllowed&&power&&st\.bridgePsscRam&&st\.bridgePlcAttempts\.some\(a=>a\.error\?\.includes\('PLC_NO_VALID_FRAME'\)\)\)/);
  assert.match(bridge,/await attemptAccess\(rate,true\)/);
  assert.match(html,/data-app-version="0\.7\.\d+"/);
 });
@@ -306,7 +315,8 @@ test('auto bridge path now uses manual PLC RECOVER fallback and never calls auto
  const bridgeEnd=app.indexOf(' // CRC8 verification follows DS',bridgeStart);
  const bridge=app.slice(bridgeStart,bridgeEnd);
  assert.match(bridge,/await attemptAccess\(rate,true\)/);
- assert.match(bridge,/if\(!found&&!autoProbe&&st\.bridgePsscRam&&/);
+ assertRecoveryPolicy(bridge);
+ assert.match(bridge,/if\(!labVariant&&!found&&recoveryAllowed&&power&&st\.bridgePsscRam&&st\.bridgePlcAttempts\.some\(a=>a\.error\?\.includes\('PLC_NO_VALID_FRAME'\)\)\)/);
  assert.match(html,/temporäre RAM-Freigabe/);
  assert.doesNotMatch(attempt,/writeReg\(|nvmProgram\(|nvmWrite\(/);
 });
@@ -375,14 +385,14 @@ test('dual baud access before recovery, explicit auto-probe never recovers RAM',
   return app.slice(start,end+3);
  };
  const source=['sensorSearchStopped','checkSensorSearchStop','nvmSessionBetaSupported','shouldConfirmPageLeave','blankFirmwareHandoff','startRecoveredPlcMonitor','aodoSdaRecoveryActive'].map(extract).join('\n')+'\n'+app.slice(start,end);
- const simulate=(autoProbe,succeedAt,{power=true,blank=false,beta=false,dirty=false,cancel=false}={})=>{
+ const simulate=(autoProbe,succeedAt,{power=true,blank=false,beta=false,dirty=false,cancel=false,supported=true,ram=true}={})=>{
   const calls=[],port={},st={port,sessionIndex:1,iface:'plc',sensorPowerEnabled:power,
-    adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',bridgePsscRam:true,plcAddress:0x6c,
+    adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',bridgePsscRam:ram,plcAddress:0x6c,
     bridgePlcIo:beta?'GPIO4':null,bridgeSinglePin:beta,calpoints:dirty?[{pressure:1}]:[]};
   let rate,setStopSession;
   const deps={st,$:id=>({checked:id==='plcGpio4Mode'&&beta,value:id==='plcBaud'?'25000':''}),logging:()=>{},h:n=>n.toString(16),
    window:{ELMOS_NVM_SESSION:beta?{}:null},demoEnabled:false,owLabBusy:false,owLabVariant:null,
-   debugTrace:{versionReply:{raw:beta?'v0.41.4':'v0.42.11'}},hasUnresolvedNvmJournal:()=>false,performanceBlankAccess:null,
+   debugTrace:{versionReply:{raw:beta&&supported?'v0.41.4':'v0.42.11'}},hasUnresolvedNvmJournal:()=>false,performanceBlankAccess:null,
    debugAppend:()=>{},aodoSdaTrialRecord:()=>null,
    exchange:async cmd=>{if(cmd.startsWith('PLC IO ')){calls.push(['io',cmd]);return ''}rate=Number(cmd.split(' ')[1]);calls.push(['baud',rate]);return ''},
    bridgeAccess:async opts=>{
@@ -430,12 +440,16 @@ test('dual baud access before recovery, explicit auto-probe never recovers RAM',
  await betaAuto.run();
  assert.deepEqual(access(betaAuto),[['access',25000,true,false],['access',100000,true,false],['access',25000,true,true]]);
  assert.equal(betaAuto.st.psscRamRecovery,true);
- for(const opts of [{beta:true,dirty:true},{beta:true,power:false}]){
+ for(const opts of [{beta:true,dirty:true},{beta:true,power:false},{beta:true,supported:false},{beta:true,ram:false}]){
   const blocked=simulate(true,(_rate,recover)=>recover,opts);
   await assert.rejects(blocked.run(),/PLC-Erkennung fehlgeschlagen/);
   assert.deepEqual(access(blocked),[['access',25000,opts.power!==false,false],['access',100000,opts.power!==false,false]]);
   assert.equal(blocked.st.psscRamRecovery,false);
  }
+ const unsupportedManual=simulate(false,(_rate,recover)=>recover,{ram:false});
+ await assert.rejects(unsupportedManual.run(),/PLC-Erkennung fehlgeschlagen/);
+ assert.deepEqual(access(unsupportedManual),[['access',25000,true,false],['access',100000,true,false]]);
+ assert.equal(unsupportedManual.st.psscRamRecovery,false);
  const cancelled=simulate(false,()=>false,{cancel:true});
  await assert.rejects(cancelled.run(),/Sensor-Suche abgebrochen/);
  assert.deepEqual(access(cancelled),[['access',25000,true,false]]);
