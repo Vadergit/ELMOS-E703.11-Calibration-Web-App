@@ -128,7 +128,6 @@ const ELMOS_GUIDED=(()=>{
      '<button type="button" class="gw-choice" data-gw-task="nvm"><span class="gw-choice-icon">▣</span><strong>Sensorbrücken-Rechner</strong><small>Impedanz, Nullpunkt, Hub und Temperaturkoeffizienten.</small></button>'+
      '<button type="button" class="gw-choice" data-gw-task="inspect"><span class="gw-choice-icon">▤</span><strong>EEPROM / Diagnose</strong><small>Register und NVM-Daten analysieren.</small></button>'+
      '<button type="button" class="gw-choice" data-sensor-compare><span class="gw-choice-icon">⇄</span><strong>Sensoren vergleichen</strong><small>Sensoren und gespeicherte Datensätze vergleichen.</small></button>'+
-     '<button type="button" class="gw-choice" data-ssc-recovery><span class="gw-choice-icon">↻</span><strong>SSC Recovery</strong><small>One-Wire-Kommunikation wiederherstellen · ESP32-C3.</small></button>'+
     '</div></section>'+
     '</div>'+
     '<div class="gw-alert">Für den Sensorbrücken-Rechner und das Archiv ist keine Sensorverbindung erforderlich. Für den geführten Sensorabgleich muss zuerst der Chip über USB erkannt werden.</div></div>'+
@@ -214,33 +213,25 @@ const ELMOS_GUIDED=(()=>{
     '<section class="gw-tile gw-connection-firmware"><h3>Programmer &amp; Firmware</h3><p>Firmware für ESP32-C3 SuperMini und Arduino Pro Micro direkt im Kalibrierassistenten verwalten.</p>'+
     '<div class="gw-fields" aria-label="Erkannter Programmer"><div><small class="muted">Angeschlossener Programmer</small><div><strong id="gwDetectedProgrammer">—</strong></div></div><div><small class="muted">Installierte Firmware</small><div><strong id="gwDetectedFirmware">—</strong></div></div></div>'+
     '<div class="gw-panel-actions"><button type="button" id="gwConnectionFirmwareOpen">Firmware aktualisieren</button></div><p id="gwConnectionFirmwareHint" class="gw-connection-hint">Der passende Programmer wird im Installer vorausgewählt. Abgleichdaten vor der Installation sichern.</p><details id="gwBleConfig"><summary>Bluetooth-Einstellungen</summary><p class="gw-connection-hint">Über USB oder Bluetooth (ab ESP32-Firmware V0.36). Änderungen werden nach ESP32-Neustart aktiv.</p><div class="gw-fields"><label>Gerätename (1–16 Zeichen)<input id="gwBleAlias" maxlength="16" value="ESP32_Elmos" placeholder="ESP32_Elmos" autocomplete="off"></label><label>Hardware-ID<input id="gwBleId" readonly disabled value="—" style="background:var(--surface-2,#e2e8f0);opacity:.72;cursor:default"></label><label>PIN-Schutz<select id="gwBleSecurity"><option value="off" selected>Ohne PIN</option><option value="on">Eigene PIN</option></select></label><label>Neue PIN (6 Ziffern)<input id="gwBleNewPin" disabled type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label></div><p id="gwBleName" class="gw-connection-hint"></p><div class="gw-panel-actions"><button id="gwBleLoadConfig" type="button">Einstellungen lesen</button><button id="gwBleSaveConfig" type="button">Speichern</button><button id="gwConnectionBlePin" type="button">PIN anzeigen</button></div><p id="gwBlePinFeedback" role="status" class="gw-connection-hint" hidden></p><p id="gwBleConfigStatus" role="status" class="gw-connection-hint"></p><p id="gwBleConfigAvailability" class="gw-connection-hint" role="status"></p></details></section>'+
-    "<details id=\"gwConnectionDiagnostics\" class=\"gw-tile gw-connection-diagnostics\"><summary>Verbindungsdiagnose &amp; PLC-Prüfung <span id=\"gwConnectionDiagnosticState\" class=\"muted\"></span></summary>"+
-    "<p class=\"gw-diag-intro\">Wähle den Test passend zum Fehlerbild. Bei stabiler Verbindung und normalem Abgleich sind keine zusätzlichen Tests nötig.</p>"+
+    "<details id=\"gwConnectionDiagnostics\" class=\"gw-tile gw-connection-diagnostics\"><summary>Erweiterte Diagnose <span id=\"gwConnectionDiagnosticState\" class=\"muted\"></span></summary>"+
     "<p id=\"gwDiagRecommendation\" class=\"gw-diag-recommendation\" role=\"status\">Zuerst Verbindung und Sensorerkennung prüfen.</p>"+
-    "<div class=\"gw-diag-group\"><h3>1 · Schnelle Fehlersuche</h3><div class=\"gw-diag-grid\">"+
-    "<article class=\"gw-diag-item\"><strong>Sensor wird nicht erkannt</strong><p>Erneute Initialisierung und Adresserkennung. Erster Schritt, wenn der Programmer verbunden ist, aber der Chip fehlt. Ein Sensor-Neustart ist möglich; Abgleichdaten vorher sichern.</p><button id=\"gwConnectionReinit\" type=\"button\">Sensor erneut erkennen</button></article>"+
-    "<article class=\"gw-diag-item\"><strong>Sensor antwortet nicht korrekt</strong><p>Registerwerte und Antworten prüfen, ohne RAM oder NVM zu schreiben. Sinnvoll bei unplausiblen Werten oder fehlgeschlagener Chiperkennung.</p><button id=\"gwConnectionDiagnose\" type=\"button\">Registerdiagnose (nur lesen)</button></article>"+
-    "<article class=\"gw-diag-item\"><strong>USB-Port lässt sich nicht öffnen</strong><p>Isolierter SSP3-/FTDI-Porttest. Prüft den Browserzugriff, nicht den Sensor. Vorher den Port in anderen Programmen freigeben.</p><a class=\"button\" href=\"usb-diagnose.html\" target=\"_blank\" rel=\"noopener noreferrer\">Separater USB-Test ↗</a></article>"+
+    "<div class=\"gw-diag-group\"><h3>Verbindung prüfen</h3><div class=\"gw-diag-grid\">"+
+    "<article class=\"gw-diag-item\" id=\"gwRetryTools\" hidden><strong>Sensor nicht erkannt</strong><p>Abgleichdaten vor einem möglichen Neustart sichern.</p><button id=\"gwConnectionReinit\" type=\"button\">Sensor erneut erkennen</button></article>"+
+    "<article class=\"gw-diag-item\"><strong>Register prüfen</strong><p>Registerwerte und Antworten prüfen, ohne RAM oder NVM zu schreiben. Sinnvoll bei unplausiblen Werten oder fehlgeschlagener Chiperkennung.</p><button id=\"gwConnectionDiagnose\" type=\"button\">Registerdiagnose (nur lesen)</button></article>"+
+    "<article class=\"gw-diag-item\" id=\"gwPortTools\" hidden><strong>USB-Port lässt sich nicht öffnen</strong><p>Isolierter SSP3-/FTDI-Porttest. Prüft den Browserzugriff, nicht den Sensor. Vorher den Port in anderen Programmen freigeben.</p><a class=\"button\" href=\"usb-diagnose.html\" target=\"_blank\" rel=\"noopener noreferrer\">Separater USB-Test ↗</a></article>"+
     "</div></div>"+
     "<pre id=\"gwConnectionDiagnosticResult\" class=\"gw-connection-diagnostic\" role=\"status\" hidden></pre>"+
-    "<section id=\"gwConnectionPlcTools\" class=\"gw-connection-plc-tools gw-diag-group\"><h3>2 · PLC-Fehlersuche mit ESP32-C3</h3><div class=\"gw-diag-grid\">"+
-    "<article class=\"gw-diag-item gw-diag-feature\"><strong>Handshake scheitert oder CRC-Fehler treten auf</strong><p>Der Kommunikationslogger zeigt die digitalen GPIO4-Flanken, TX-/RX-Telegramme und Registerbedeutungen. Damit lässt sich der fehlerhafte Schritt eingrenzen. Keine zusätzliche Verdrahtung.</p><small>USB · Firmware V0.41.3 · Sensor-Neustarts möglich · kein NVM-Schreiben</small><button type=\"button\" data-plc-signal-logger>Kommunikationslogger öffnen</button><small>Integriert · bestehende USB-Verbindung wird übernommen.</small></article>"+
-    "<article class=\"gw-diag-item\"><strong>Verbindung bricht sporadisch ab</strong><p>Wiederholte PLC-Prüfungen auf unterstützter Diagnose-Firmware. Für die Untersuchung reproduzierbarer oder sporadischer Kommunikationsfehler.</p><button type=\"button\" id=\"gwConnectionPlcStability\" data-plc-stability>PLC-Stabilitätsanalyse</button><small id=\"gwDiagStabilityHint\">Verfügbarkeit abhängig von Firmware und Verbindung.</small></article>"+
-    "</div><p class=\"gw-connection-hint\">Kommunikationslogger: USB bleibt verbunden. Für die separaten Spezial-Labs dagegen vorher USB freigeben und Bluetooth trennen. Abgleichdaten sichern; Kaltstarts können RAM-Daten verwerfen.</p>"+
-    "<details class=\"gw-connection-advanced gw-diag-extra\"><summary>Spezialtests am Prüfplatz · Kaltstart, Timing und Wiederverbindung</summary><div class=\"gw-diag-grid\">"+
-    "<article class=\"gw-diag-item\"><strong>Startfenster oder Timing untersuchen</strong><p>Erweiterte Testmatrix für Baudrate, Startzeit, Gap und Kaltstartprofile. Ältere Diagnose-Firmware gemäss Lab-Anleitung; gegebenenfalls zusätzlicher GPIO3-Tap.</p><a class=\"button\" href=\"plc-diagnostic-lab-advanced.html\" target=\"_blank\" rel=\"noopener noreferrer\">PLC Diagnostic Lab V3 ↗</a></article>"+
-    "<article class=\"gw-diag-item\"><strong>Problem speziell bei 100 % Druck</strong><p>Automatisierte Kaltstart-Testreihe bei stabil gehaltenem 100-%-Druck. Für ältere Firmware v0.27/v0.28; Hinweise zum Messaufbau im Lab beachten.</p><a class=\"button\" href=\"plc-diagnostic-lab.html\" target=\"_blank\" rel=\"noopener noreferrer\">100-%-Kaltstarttest ↗</a></article>"+
-    "<article class=\"gw-diag-item\"><strong>Wiederverbindung nach Analog-NVM-Abgleich</strong><p>Reproduziert Wiederverbindungsprobleme nach einer Analog-NVM-Programmierung. Lesetests ohne Expertenmodus; NVM-Testvarianten nur mit Expertenparametern und ausdrücklicher Freigabe.</p><button id=\"gwConnectionLab\" type=\"button\">Wiederverbindungstest öffnen</button></article>"+
-    "</div></details></section>"+
-    "<div class=\"gw-diag-group\"><details class=\"gw-connection-advanced gw-diag-extra\"><summary>SSP3-Spezialdiagnose · Startfenster und Magic Cookie</summary>"+
+    "<section id=\"gwConnectionPlcTools\" class=\"gw-connection-plc-tools gw-diag-group\" hidden><h3>ESP32-C3 · 1-Wire</h3><div class=\"gw-diag-grid\">"+
+    "<article class=\"gw-diag-item\"><strong>Kommunikation aufzeichnen</strong><p>USB bleibt verbunden. Vor möglichen Neustarts Abgleichdaten sichern.</p><button type=\"button\" data-plc-signal-logger>Kommunikationslogger öffnen</button></article><article class=\"gw-diag-item\"><strong>Sensor antwortet nicht</strong><p>Nur am Prüfplatz verwenden. Die Wiederherstellung kann den Analogausgang verändern.</p><button type=\"button\" data-ssc-recovery>Sensor wiederherstellen</button></article></div></section>"+
+    "<div class=\"gw-diag-group\" id=\"gwSsp3Tools\" hidden><details class=\"gw-connection-advanced gw-diag-extra\"><summary>SSP3-Diagnose</summary>"+
     "<p id=\"gwConnectionSsp3Hint\" class=\"gw-connection-hint\">SSP3 im 1-Wire-Modus: Lesetest und Magic Cookie nur bei nicht erkanntem Sensor verfügbar. Für ein abgelaufenes 1-Wire-Startfenster zuerst die normale Neuinitialisierung verwenden.</p><div class=\"gw-diag-grid\">"+
     "<article class=\"gw-diag-item\"><strong>Antwort nur kurz nach Einschalten?</strong><p>12 Sekunden lesend nach einer Antwort suchen. Keine Power-Cycle- oder NVM-Befehle.</p><button id=\"gwConnectionStartup\" type=\"button\">1-Wire-Lesetest (12 s)</button></article>"+
     "<article class=\"gw-diag-item\"><strong>Unterstützte SSP3-Befehle unklar?</strong><p>Firmwarehilfe lesen, um die vom Adapter angebotenen Befehle zu prüfen.</p><button id=\"gwConnectionSsp3Help\" type=\"button\">SSP3-Firmwarehilfe lesen</button></article>"+
     "</div><details id=\"gwConnectionAdvanced\" class=\"gw-connection-advanced\"><summary>Erweitert · 1-Wire-Magic-Cookie (nur RAM)</summary><p>Nur bei nicht erkanntem Sensor am SSP3 und ausschliesslich am Prüfplatz: Die zwei dokumentierten PLC-Frames schalten 1-Wire eventuell vorübergehend im RAM frei. Dadurch kann der Analogausgang AODO bis zum Sensor-Neustart überlagert werden. Keine NVM-Programmierung.</p><label class=\"gw-connection-consent\"><input type=\"checkbox\" id=\"gwConnectionMagicConfirm\"> Ich akzeptiere die temporäre Umschaltung von AODO/1-Wire am Testchip.</label><div class=\"gw-panel-actions\"><button type=\"button\" id=\"gwConnectionMagic\" disabled>Magic Cookie testen (nur RAM)</button></div></details></details></div>"+
-    "<div class=\"gw-diag-group\"><h3>3 · Fehler dokumentieren und weitergeben</h3><div class=\"gw-diag-grid\">"+
-    "<article class=\"gw-diag-item\"><strong>Fehler während Abgleich, AFE, NVM oder Bluetooth</strong><p>Fehlerlogger: bleibt im Normalbetrieb im Bereitschaftsmodus. Bei einem Kommunikations- oder Prüfungsfehler erfasst er den Auslöser und die folgenden Befehle inklusive vorhandener Wiederholungen. Kein Sensor-Neustart. Normale PLC-Lesungen dürfen bei bestätigtem CRC-/No-Frame-Fehler einmal wiederholt werden; keine automatische Schreibwiederholung.</p><button type=\"button\" data-session-logger>Fehlerlogger öffnen</button><small>USB / Bluetooth · keine GPIO-Flanken</small></article>"+
-    "<article class=\"gw-diag-item\"><strong>Kommunikationsverlauf sichern</strong><p>Vorhandenes USB-/Kommunikationsprotokoll exportieren, ohne zusätzliche Sensorbefehle. Nützlich bei Fehlern während des Verbindens.</p><button id=\"gwConnectionLog\" type=\"button\">USB-Protokoll herunterladen</button></article>"+
-    "<article class=\"gw-diag-item\"><strong>Vollständige Fehleranalyse / Support</strong><p>Umfangreiches Debug-Paket mit vorhandenen Verbindungs-, Kalibrierungs- und Gerätedaten. Enthält Chip-ID und Messdaten; nur gezielt weitergeben.</p><button type=\"button\" id=\"gwConnectionDebug\">Vollständiges Debug-Paket</button></article>"+
+    "<div class=\"gw-diag-group\"><h3>Fehlerbericht</h3><p class=\"gw-connection-hint\">Enthält Chip-ID und Messdaten. Nur gezielt weitergeben.</p><div class=\"gw-panel-actions\">"+
+    "<button type=\"button\" class=\"primary\" id=\"gwConnectionDebug\">Fehlerbericht herunterladen</button>"+
+    "<button type=\"button\" data-session-logger data-expert-area hidden>Fehlerlogger öffnen</button>"+
+    "<button type=\"button\" id=\"gwConnectionLog\" data-expert-area hidden>USB-Protokoll herunterladen</button>"+
     "</div></div></details>"+
     '</div></section>'+
    '<div id="gwLogPage" class="gw-page gw-logger-page" hidden></div>'+
@@ -427,7 +418,6 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionDiagnose').addEventListener('click',()=>guidedConnectionDiagnostic('diagnose'));
   $('gwConnectionStartup').addEventListener('click',()=>guidedConnectionDiagnostic('startup'));
   $('gwConnectionSsp3Help').addEventListener('click',()=>guidedConnectionDiagnostic('ssp3help'));
-  $('gwConnectionLab').addEventListener('click',()=>$('owLabOpen').click());
   $('gwConnectionDebug').addEventListener('click',()=>$('fullDebugExport').click());
   $('gwConnectionLog').addEventListener('click',()=>guidedConnectionDiagnostic('export'));
   $('gwConnectionMagicConfirm').addEventListener('change',renderConnectionStatus);
@@ -1126,24 +1116,27 @@ const ELMOS_GUIDED=(()=>{
   $('gwConnectionBleScan').disabled=!!working||!bleSupported;
   $('gwConnectionChoose').hidden=bleSelected||!usb||bleActive;
   $('gwConnectionChoose').textContent='Anderen USB-Port wählen';
-  const ssp3=usb&&s.adapter==='ssp3'&&s.iface==='plc';
+  const ssp3=programmerReady&&!bleActive&&s.adapter==='ssp3'&&s.iface==='plc';
   const diagnostic=$('gwConnectionDiagnostics'),fault=usb&&!connected;
    diagnostic.dataset.fault=String(fault);
   $('gwConnectionDiagnosticState').textContent=fault?(programmerReady?'Sensor nicht erkannt':'Programmer antwortet nicht oder ist nicht bestätigt'):connected?(bleActive?'Sensor verbunden · Bluetooth':'Sensor verbunden'):'Bei Bedarf öffnen';
-  $('gwDiagRecommendation').textContent=working?'Verbindungsoperation läuft. Weitere Tests erst nach Abschluss starten.':connected?'Sensor verbunden. Bei sporadischen Fehlern zuerst das Kommunikationsprotokoll sichern; bei ESP32-PLC-Problemen den Kommunikationslogger verwenden.':fault?(!programmerReady?'Schnittstelle offen, aber keine bestätigte Programmer-Verbindung. Zuerst Verbindung neu öffnen; noch kein Sensorfehler nachgewiesen.':ssp3?'Programmer verbunden, Sensor fehlt. Zuerst erneut erkennen, danach Registerdiagnose oder SSP3-Lesetest.':bleActive?'Bluetooth verbunden, Sensor fehlt. Zuerst erneut erkennen; separate USB-Tests nur nach Trennung von Bluetooth.':'Programmer verbunden, Sensor fehlt. Zuerst erneut erkennen, danach Registerdiagnose; bei ESP32-PLC den Kommunikationslogger nutzen.'):'Noch keine Verbindung. Zuerst Programmer verbinden; bei SSP3-USB-Portproblemen den separaten USB-Test verwenden.';
+  $('gwRetryTools').hidden=!fault||!programmerReady;
+  $('gwSsp3Tools').hidden=!ssp3;
+  const portFailed=!bleSelected&&!usb&&document.documentElement.dataset.usbOpenFailed==='1';
+  $('gwPortTools').hidden=!portFailed;
+  $('gwDiagRecommendation').textContent=working?'Verbindung wird geprüft.':connected?'Bei sporadischen Fehlern zuerst den Fehlerbericht sichern.':fault?(programmerReady?'Anschluss prüfen und Sensor erneut erkennen.':'Programmer antwortet nicht. Verbindung erneut öffnen.'):portFailed?'USB-Port konnte nicht geöffnet werden. Andere Programme mit Zugriff auf den Port schliessen.':'Zuerst den Programmer verbinden.';
   if(!ssp3){
    $('gwConnectionAdvanced').open=false;
    $('gwConnectionMagicConfirm').checked=false;
   }
-  const esp=usb&&s.adapter==='bridge'&&s.iface==='plc'&&s.programmerInfo?.name==='ESP32-C3 SuperMini';
-  $('gwConnectionPlcStability').disabled=!esp;
-  const stabilityReason=esp?window.ELMOS_PLC_STABILITY?.eligibility?.():'';
-  $('gwConnectionPlcStability').disabled=bleActive||!esp||!!working||!!stabilityReason;
-  $('gwConnectionPlcStability').title=stabilityReason||(!esp?'ESP32-C3 im 1-Wire-Modus verbinden.':'');
-  $('gwDiagStabilityHint').textContent=bleActive?'Nur über USB verfügbar.':working?'Laufende Operation zuerst abschliessen.':stabilityReason||(!esp?'ESP32-C3 im 1-Wire-Modus über USB verbinden.':'Für diese Verbindung verfügbar.');
+  const esp=programmerReady&&!bleActive&&s.adapter==='bridge'&&s.iface==='plc'&&s.programmerInfo?.name==='ESP32-C3 SuperMini';
+  $('gwConnectionPlcTools').hidden=!esp||!window.ELMOS_SSC_RECOVERY;
+  for(const button of $('gwConnectionPlcTools').querySelectorAll('button'))button.disabled=!!working;
   $('gwConnectionSsp3Help').disabled=working||!ssp3;
-  $('gwConnectionLab').disabled=working||bleActive;
   $('gwConnectionDebug').disabled=false;
+  $('gwConnectionLog').hidden=!$('expertMode').checked;
+  const logger=$('gwConnectionDiagnostics').querySelector('[data-session-logger]');
+  if(logger)logger.hidden=!$('expertMode').checked;
   const current=s.iface==='plc'?'1-Wire':s.iface==='i2c'?'I²C':s.iface==='spi'?'SPI':'unbekannt';
   const info=s.programmerInfo||{};
   $('gwDetectedProgrammer').textContent=info.status==='demo'?'Demo / Simulation':!usb?'Nicht verbunden':info.status==='confirmed'?(info.name||'Unbekannt'):(bleActive?'Bluetooth':'USB')+' verbunden · nicht bestätigt';

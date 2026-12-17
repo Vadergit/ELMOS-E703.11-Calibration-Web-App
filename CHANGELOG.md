@@ -1,3 +1,18 @@
+## v0.7.545 – 17.12.2026
+
+- Fehlerbericht in den Einstellungen und der geführten Diagnose vereinfacht. Die automatische Fehleraufzeichnung im Standardbetrieb bleibt unabhängig von den Expertenparametern aktiv.
+
+## v0.7.544 – 17.12.2026
+
+- In den Einstellungen die separaten Links zur CTS-Diagnose und zum Mehrsensor-Labor entfernt. Der DEV-Einstieg bleibt erhalten.
+
+## v0.7.543 – 17.12.2026
+
+- Alte PLC-, Kaltstart-, Leistungs- und NVM-Labortests aus der Navigation entfernt. Der Laborcode bleibt erhalten.
+- Diagnose nach Programmer und Schnittstelle gefiltert. Den separaten USB-Test erst nach einem Fehler beim Öffnen des Ports anbieten.
+- Geführte Fehlerbehebung und manuelle Wiederherstellung zusammengeführt. Der Fehlerbericht enthält nun das vollständige Debug-Paket mit Chip-ID und Messdaten.
+- Mehrsensor-Labor und DEV-Einstieg nur noch unter «Neue Features · DEV / Beta».
+
 ## v0.7.542 – 16.12.2026
 
 - Temporäre SDA-NVM-Messpause nach bestätigtem Kaltstart auflösen; manuelle Pause, UID-/Sitzungsbindung und Sicherheitsblockaden erhalten.
