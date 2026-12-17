@@ -1757,9 +1757,12 @@ test('DSP limit and saturation display a prominent, deduplicated accessible dial
  let opens=0;
  ui.dspRiskDialog.showModal=()=>{ui.dspRiskDialog.open=true;opens++};
  ui.calDspLimit.value='32000';
- const factory=new Function('$','window','fmt',
+ // Proposed reductions are tied to the current calibration session.
+ const st={port:{},sessionIndex:1,uid:{hex:'SENSOR-A'},chip:true,calpoints:[{p:0}]};
+ let reference={pmin:0,pmax:10};
+ const factory=new Function('$','window','fmt','st','calibrationReferenceSnapshot',
   app.slice(begin,end)+'return showDspRiskPopup;');
- const popup=factory(id=>ui[id],{setTimeout:fn=>fn()},n=>String(n));
+ const popup=factory(id=>ui[id],{setTimeout:fn=>fn()},n=>String(n),st,()=>reference);
  const first={key:'high-limit:32000',type:'DSP-Reserve',title:'Wenig Reserve',
   description:'Nur 767 Digits verbleiben',advice:'DSP-Wert reduzieren',suggestedLimit:30000};
  popup(first);
@@ -1774,7 +1777,33 @@ test('DSP limit and saturation display a prominent, deduplicated accessible dial
  ui.dspRiskDialog.open=false;
  popup({...first,key:'info-only',suggestedLimit:32000});
  assert.equal(ui.dspRiskApplyLimit.hidden,true,'must not offer a non-reducing limit');
- assert.equal(opens,2,'a new actionable warning may appear once');
+ assert.equal(opens,2,'a new warning may appear once');
+ // Delayed warnings must not surface a proposal from a different sensor context.
+ for(const change of [
+  ()=>{st.sessionIndex++},()=>{st.uid={hex:'SENSOR-B'}},
+  ()=>{st.port={}},()=>{st.calpoints=[{p:5}]},
+  ()=>{reference={pmin:0,pmax:20}},()=>{ui.calDspLimit.value='31000'},
+  ()=>{st.chip=false},()=>{st.port=null}
+ ]){
+  Object.assign(st,{port:{},sessionIndex:1,uid:{hex:'SENSOR-A'},chip:true,calpoints:[{p:0}]});
+  reference={pmin:0,pmax:10};ui.calDspLimit.value='32000';
+  ui.dspRiskDialog.open=false;ui.operationProgressDialog.open=true;
+  const queue=[];
+  const delayed=factory(id=>ui[id],{setTimeout:fn=>queue.push(fn)},n=>String(n),st,()=>reference);
+  delayed(first);assert.equal(queue.length,1);queue.shift()();
+  assert.equal(queue.length,1,'waits for operation dialog');
+  change();ui.operationProgressDialog.open=false;queue.shift()();
+  assert.equal(ui.dspRiskDialog.open,false,'stale proposal cannot open a modal');
+  assert.equal(queue.length,0);
+ }
+ // Unchanged context: open after the blocking operation finishes.
+ Object.assign(st,{port:{},sessionIndex:1,uid:{hex:'SENSOR-A'},chip:true,calpoints:[{p:0}]});
+ reference={pmin:0,pmax:10};ui.calDspLimit.value='32000';
+ ui.operationProgressDialog.open=true;const queue=[];
+ const delayed=factory(id=>ui[id],{setTimeout:fn=>queue.push(fn)},n=>String(n),st,()=>reference);
+ delayed(first);queue.shift()();ui.operationProgressDialog.open=false;queue.shift()();
+ assert.equal(ui.dspRiskDialog.open,true);
+ assert.equal(opens,3);
 });
 
 
