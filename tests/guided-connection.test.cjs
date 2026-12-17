@@ -364,39 +364,84 @@ test('background reconnect probes keep the disconnected UI stable until the UID 
 
 test('dual baud access before recovery, explicit auto-probe never recovers RAM',async()=>{
  const start=app.indexOf(' async function connectBridgeChip('),end=app.indexOf(' // CRC8 verification follows DS',start);
- const source=app.slice(start,end);
- const simulate=(autoProbe,succeedAt,power=true,blank=false)=>{
+ assert.ok(start>=0&&end>start);
+ const extract=name=>{
+  const start=app.indexOf(' function '+name+'(');
+  assert.ok(start>=0,name);
+  const lineEnd=app.indexOf('\n',start);
+  if(app.slice(start,lineEnd).trimEnd().endsWith('}'))return app.slice(start,lineEnd);
+  const end=app.indexOf('\n }',start);
+  assert.ok(end>start,name);
+  return app.slice(start,end+3);
+ };
+ const source=['sensorSearchStopped','checkSensorSearchStop','nvmSessionBetaSupported','shouldConfirmPageLeave','blankFirmwareHandoff','startRecoveredPlcMonitor','aodoSdaRecoveryActive'].map(extract).join('\n')+'\n'+app.slice(start,end);
+ const simulate=(autoProbe,succeedAt,{power=true,blank=false,beta=false,dirty=false,cancel=false}={})=>{
   const calls=[],port={},st={port,sessionIndex:1,iface:'plc',sensorPowerEnabled:power,
-    bridgeBoard:'ESP32-C3 SuperMini',bridgePsscRam:true,plcAddress:0x6c};
-  let rate;
-  const deps={st,$:id=>({checked:false,value:id==='plcBaud'?'25000':''}),logging:()=>{},h:n=>n.toString(16),
-   exchange:async cmd=>{rate=Number(cmd.split(' ')[1]);calls.push(['baud',rate]);return ''},
-   bridgeAccess:async opts=>{calls.push(['access',rate,opts.power,opts.recover]);if(!succeedAt(rate,opts.recover))throw Error('PLC_NO_VALID_FRAME')},
+    adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',bridgePsscRam:true,plcAddress:0x6c,
+    bridgePlcIo:beta?'GPIO4':null,bridgeSinglePin:beta,calpoints:dirty?[{pressure:1}]:[]};
+  let rate,setStopSession;
+  const deps={st,$:id=>({checked:id==='plcGpio4Mode'&&beta,value:id==='plcBaud'?'25000':''}),logging:()=>{},h:n=>n.toString(16),
+   window:{ELMOS_NVM_SESSION:beta?{}:null},demoEnabled:false,owLabBusy:false,owLabVariant:null,
+   debugTrace:{versionReply:{raw:beta?'v0.41.4':'v0.42.11'}},hasUnresolvedNvmJournal:()=>false,performanceBlankAccess:null,
+   debugAppend:()=>{},aodoSdaTrialRecord:()=>null,
+   exchange:async cmd=>{if(cmd.startsWith('PLC IO ')){calls.push(['io',cmd]);return ''}rate=Number(cmd.split(' ')[1]);calls.push(['baud',rate]);return ''},
+   bridgeAccess:async opts=>{
+    calls.push(['access',rate,opts.power,opts.recover]);
+    if(cancel)setStopSession(st.sessionIndex);
+    if(!succeedAt(rate,opts.recover)){
+     const e=Error('PLC_NO_VALID_FRAME');
+     if(blank)e.adapterReply='!BRIDGE PLC_NO_VALID_FRAME\n# PLC_BLANK_AFE CRC_OK UID=002001004044 BAUD='+rate+' HOST_RAM_INIT_REQUIRED=1 NVM_ARMED=0 NVM_WRITES=0';
+     throw e;
+    }
+    return opts.recover;
+   },
    noteBridgeRx:async()=>{},startEsp32BlankSensor:async attempt=>{
     if(!blank)return false;
+    assert.equal(attempt.result,'blank-handoff');
     calls.push(['blank',attempt.requestedBaud]);
     st.chip=true;st.uid={hex:'002001004044'};
     return true;
    },readReg:async()=>1,detect:async opts=>{calls.push(['detect',opts.requireUid]);st.chip=true;st.uid={hex:'002000010002'}},
    bridgeColdStartVerified:()=>false,show:()=>{},renderStatus:()=>{}};
-  const fn=new Function(...Object.keys(deps),source+';return connectBridgeChip;')(...Object.values(deps));
-  return {calls,st,run:()=>fn({autoProbe})};
+  const fixture=new Function(...Object.keys(deps),'let sensorSearchStopSession=null;\n'+source+';return {connectBridgeChip,setStopSession:value=>{sensorSearchStopSession=value}};')(...Object.values(deps));
+  setStopSession=fixture.setStopSession;
+  return {calls,st,run:()=>fixture.connectBridgeChip({autoProbe})};
  };
+ const access=x=>x.calls.filter(y=>y[0]==='access');
  const ordinary=simulate(false,(rate,recover)=>rate===100000&&!recover);
  await ordinary.run();
- assert.deepEqual(ordinary.calls.filter(x=>x[0]==='access'),[['access',25000,true,false],['access',100000,true,false]]);
- assert.equal(ordinary.st.psscRamRecovery,undefined);
- const recovered=simulate(false,(_rate,recover)=>recover,false);
+ assert.deepEqual(access(ordinary),[['access',25000,true,false],['access',100000,true,false]]);
+ assert.equal(ordinary.st.psscRamRecovery,false);
+ const recovered=simulate(false,(_rate,recover)=>recover);
  await recovered.run();
- assert.deepEqual(recovered.calls.filter(x=>x[0]==='access'),[['access',25000,false,false],['access',100000,false,false],['access',25000,false,true]]);
+ assert.deepEqual(access(recovered),[['access',25000,true,false],['access',100000,true,false],['access',25000,true,true]]);
  assert.equal(recovered.st.psscRamRecovery,true);
+ const unpowered=simulate(false,(_rate,recover)=>recover,{power:false});
+ await assert.rejects(unpowered.run(),/PLC-Erkennung fehlgeschlagen/);
+ assert.deepEqual(access(unpowered),[['access',25000,false,false],['access',100000,false,false]]);
+ assert.equal(unpowered.st.psscRamRecovery,false);
  const auto=simulate(true,(_rate,recover)=>recover);
  await assert.rejects(auto.run(),/PLC-Erkennung fehlgeschlagen/);
- assert.deepEqual(auto.calls.filter(x=>x[0]==='access'),[['access',25000,true,false],['access',100000,true,false]]);
- assert.equal(auto.st.psscRamRecovery,undefined);
- const blank=simulate(false,()=>false,true,true);
+ assert.deepEqual(access(auto),[['access',25000,true,false],['access',100000,true,false]]);
+ assert.equal(auto.st.psscRamRecovery,false);
+ // Only the explicitly supported legacy beta with power control and no
+ // unsaved calibration may run the guarded volatile recovery.
+ const betaAuto=simulate(true,(_rate,recover)=>recover,{beta:true});
+ await betaAuto.run();
+ assert.deepEqual(access(betaAuto),[['access',25000,true,false],['access',100000,true,false],['access',25000,true,true]]);
+ assert.equal(betaAuto.st.psscRamRecovery,true);
+ for(const opts of [{beta:true,dirty:true},{beta:true,power:false}]){
+  const blocked=simulate(true,(_rate,recover)=>recover,opts);
+  await assert.rejects(blocked.run(),/PLC-Erkennung fehlgeschlagen/);
+  assert.deepEqual(access(blocked),[['access',25000,opts.power!==false,false],['access',100000,opts.power!==false,false]]);
+  assert.equal(blocked.st.psscRamRecovery,false);
+ }
+ const cancelled=simulate(false,()=>false,{cancel:true});
+ await assert.rejects(cancelled.run(),/Sensor-Suche abgebrochen/);
+ assert.deepEqual(access(cancelled),[['access',25000,true,false]]);
+ assert.equal(cancelled.st.psscRamRecovery,false);
+ const blank=simulate(false,()=>false,{blank:true});
  await blank.run();
  assert.deepEqual(blank.calls,[['baud',25000],['access',25000,true,false],['blank',25000]]);
  assert.equal(blank.st.bridgeColdStart,null);
-
 });
