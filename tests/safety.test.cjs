@@ -1208,7 +1208,30 @@ test('SSP3 02.08.02.04 uses hardware-proven legacy PLC host frame; split format 
  assert.ok(fw.includes("$('plcHostFormat').value='legacy'"));
  assert.ok(!fw.includes("st.plcHostFormat='separate'"));
  assert.ok(html.includes('<option value="separate" disabled>'));
- assert.match(html,/<script src="app\.js\?v=0\.7\.\d+/);
+ // The runtime loader emits the versioned script dynamically. Exercise the
+ // actual inline script, including the fallback and both beta selections.
+ const loaders=Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),m=>m[1])
+  .filter(source=>source.includes('window.ELMOS_BETA.script("app.js?'));
+ assert.equal(loaders.length,1,'one Main application loader');
+ const load=new Function('window','document',loaders[0]);
+ const writes=[],calls=[];
+ load({}, {write:markup=>writes.push(markup)});
+ assert.equal(writes.length,1);
+ assert.match(writes[0],/^<script src="app\.js\?v=0\.7\.\d+[^"]*"><\/script>$/);
+ for(const active of [false,true]){
+  load({ELMOS_BETA:{active,script:(...args)=>calls.push(args)}},
+   {write:markup=>writes.push(markup)});
+ }
+ assert.equal(writes.length,1,'no duplicate fallback when beta loader is present');
+ assert.equal(calls.length,2);
+ for(const [index,[main,beta,active]] of calls.entries()){
+  assert.match(main,/^app\.js\?v=0\.7\.\d+/);
+  assert.match(beta,/^beta-runtime\/app\.js\?v=0\.7\.\d+/);
+  assert.equal(active,index===1);
+  assert.equal(main.match(/v=(0\.7\.\d+)/)[1],beta.match(/v=(0\.7\.\d+)/)[1]);
+  assert.equal(main.match(/v=(0\.7\.\d+)/)[1],writes[0].match(/v=(0\.7\.\d+)/)[1]);
+  for(const url of [main,beta])assert.ok(fs.existsSync(path.join(__dirname,'..',url.split('?')[0])));
+ }
  assert.match(html,/guided\.css\?v=0\.7\.\d+/);
  const p=routine(app,'testSsp3PowerStartup');
  assert.ok(p.includes("if(st.firmware==='02.08.02.04')"));
