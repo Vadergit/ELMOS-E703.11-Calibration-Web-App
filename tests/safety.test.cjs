@@ -1001,18 +1001,59 @@ test('V2 importer rejects extra groups, undeclared fields and unsafe partial val
  const mix=CFG.createSelective(input,['measurement','dsp'],CAL);
  assert.throws(()=>CFG.validate({...mix,measurement:{pointCount:2,samples:12},dsp:{...mix.dsp,sOrder:3}},CAL),/Polynomordnung fehlen/);
 });
-test('AFE RAM commit returns explicit success or failure without NVM bypass',()=>{
- const app=read('app.js');
- const region=app.split(' async function commitGain(target){')[1].split(' async function sample(){')[0];
- assert.ok(region.includes('return false'));
- assert.ok(region.includes('return true'));
- assert.ok(region.includes('await bootSnapshot()'));
- assert.ok(region.includes('const actual=await readReg(R_AFE)'));
- assert.ok(region.includes("if(actual!==next)throw Error('AFE-Rücklesefehler"));
- assert.ok(region.includes('st.afeWriteActive=true'));
- assert.ok(region.includes('st.afeWriteActive=false'));
- assert.ok(!region.includes('nvmProgram('));
- assert.ok(!region.includes('nvmScan('));
+// Test the actual operation, including individual and batched RAM readback.
+async function checkAfeRamCommit(app,P,mainRuntime){
+ const region=routine(app,'commitGainOperation');
+ assert.match(routine(app,'commitGain'),/commitGainOperation\(target\)/);
+ for(const name of ['nvmProgram','nvmScan','nvmWrite'])assert.doesNotMatch(region,new RegExp('\\b'+name+'\\s*\\('));
+ const run=new Function('env','with(env){'+region+';return commitGainOperation(env.target);}');
+ for(const fast of [false,true]){
+  for(const scenario of ['success','mismatch','bootChanged','bootAlreadyChanged','writeFailed','unchanged','busy','offline','invalid','crcBlocked','paused']){
+   const calls=[],initial=0x0800,R_AFE=0x1c,LOCKED=[4,6,8,10,12,16],
+    boot={4:2,6:scenario==='crcBlocked'?0x8000:0,8:0x1234,10:0,12:0,16:0};
+   const target={pga1:1,pga2:2,offset:0};
+   if(scenario==='unchanged')Object.assign(target,P.decAFE(initial));
+   if(scenario==='invalid')target.pga1=9;
+   const st={port:scenario==='offline'?null:{},chip:true,mode:'usb',iface:scenario==='crcBlocked'?'spi':'plc',
+    measurementPeriod:1,regs:{4:2},boot:{...boot},live:true,manualLivePause:scenario==='paused',
+    calTask:scenario==='busy',writing:false,afeWriteActive:false,nvmWorking:false,trend:[1]};
+   let word=initial,written=false;
+   const snapshot=()=>({...boot,8:scenario==='bootAlreadyChanged'||(scenario==='bootChanged'&&written)?0x4321:boot[8]});
+   const env={st,target,P,R_AFE,LOCKED,demoEnabled:false,fastBleRamAvailable:()=>fast,
+    sameBoot:(a,b)=>LOCKED.every(k=>a[k]===b[k]),bootSnapshot:async()=>snapshot(),
+    readReg:async addr=>addr===R_AFE?word:0,
+    readRegisterList:async addrs=>addrs.map(addr=>addr===R_AFE?word:snapshot()[addr]),
+    decodeSafeAFE:P.decAFE,unlockRAM:async()=>calls.push('unlock'),
+    lowLevelWrite:async(addr,value)=>{assert.equal(addr,R_AFE);calls.push('write');written=true;
+     if(scenario==='writeFailed')throw Error('simulated write failure');
+     if(scenario!=='mismatch')word=value;},
+    stopLive:()=>calls.push('stop'),startLive:()=>calls.push('start'),
+    renderStatus:()=>{},show:(id,msg,kind)=>calls.push(kind),logging:msg=>calls.push(msg),gainSummary:()=>{},
+    erasePoints:()=>calls.push('erase'),window:{},readADC:async()=>0,fmt:String,h:v=>v.toString(16),
+    sessionValidationFailure:()=>calls.push('validationFailure')};
+   const ok=await run(env);
+   const success=['success','unchanged','paused'].includes(scenario);
+   assert.equal(ok,success,scenario+' fast='+fast);
+   assert.equal(st.afeWriteActive,false,scenario);
+   assert.equal(st.writing,false,scenario);
+   const shouldWrite=['success','paused','mismatch','bootChanged','writeFailed'].includes(scenario);
+   assert.equal(calls.filter(c=>c==='write').length,Number(shouldWrite),scenario);
+   assert.equal(calls.filter(c=>c==='unlock').length,Number(shouldWrite),scenario);
+   assert.equal(calls.includes('erase'),shouldWrite,scenario);
+   assert.equal(calls.some(c=>c.includes('AFE-RAM-Schreibfehler: AFE-Rücklesefehler')),scenario==='mismatch',scenario);
+   // Main has the additional session report; the isolated beta logs the error.
+   if(mainRuntime)assert.equal(calls.includes('validationFailure'),scenario==='mismatch',scenario);
+   const enters=!['busy','offline','invalid'].includes(scenario);
+   assert.equal(calls.includes('stop'),enters,scenario);
+   assert.equal(calls.includes('start'),enters&&scenario!=='paused',scenario);
+   if(success)assert.equal(st.afe,P.encAFE(initial,target),scenario);
+   if(enters&&!success)assert.equal(st.boot,null,scenario);
+  }
+ }
+}
+test('AFE RAM commit returns explicit success or failure without NVM bypass',async()=>{
+ const P=require('../app.js');
+ for(const runtime of ['app.js','beta-runtime/app.js'])await checkAfeRamCommit(read(runtime),P,runtime==='app.js');
 });
 
 test('Read-only AFE1 diagnostics captures three reads, other AFE registers and raw CRC byte',()=>{
