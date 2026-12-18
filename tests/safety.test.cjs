@@ -2006,8 +2006,13 @@ test('ESP32-C3 combined DSP/AODO recovery requires generic user NVM and cold-sta
  const start=app.indexOf(' function bridgeColdStartVerified(){');
  const end=app.indexOf(' function hasCurrentNvmBackup(){',start);
  assert.ok(start>0&&end>start);
- const build=new Function('st','CAL','$','hasCurrentNvmBackup',
-  app.slice(start,end)+'return {ready:bridgeCombinedRecoveryReady,block:psscNvmBlock};');
+ // Execute the production guard and recovery-diff wrapper, in normal (non-DEV, non-demo) mode.
+ const wrapper=app.match(/^ function validateDevRecoveryDiff[^\n]+/m);
+ const profileStart=app.indexOf(' function activePreflight(){');
+ const profileEnd=app.indexOf(' // Measurement readiness',profileStart);
+ assert.ok(wrapper&&profileStart>=0&&profileEnd>profileStart);
+ const build=new Function('st','CAL','$','hasCurrentNvmBackup','demoEnabled','debugTrace','devPtcFit',
+  app.slice(start,end)+wrapper[0]+'\n'+app.slice(profileStart,profileEnd)+'return {ready:bridgeCombinedRecoveryReady,block:psscNvmBlock};');
  const port={},uid='0020018A487B';
  const base={adapterKind:'bridge',bridgeBoard:'ESP32-C3 SuperMini',
   bridgeGenericRam:true,bridgeUserNvm:true,bridgeOutputNvm:true,
@@ -2021,7 +2026,7 @@ test('ESP32-C3 combined DSP/AODO recovery requires generic user NVM and cold-sta
  after[33]=0x0200;after[34]=0x4000;after[58]=0x10A3;
  after[63]=CAL.crc16(after);
  const testCase=(model,planned=after,backup=true)=>{
-  const api=build(model,CAL,()=>({checked:true}),()=>backup);
+  const api=build({...model,nvmBackup:before},CAL,()=>({checked:true}),()=>backup,false,{bridgeInfo:{capabilities:[]}},()=>false);
   return api.block(before,planned,false,false,false,true);
  };
  assert.equal(testCase(base),'','valid generic ESP32 combined recovery');
@@ -2051,7 +2056,18 @@ test('ESP32-C3 combined DSP/AODO recovery requires generic user NVM and cold-sta
  assert.ok(firmware.includes('BRIDGE_USER_NVM_V1'));
  assert.ok(firmware.includes('strcmp(command, "NVM ARM HOST") == 0'));
  assert.ok(firmware.includes('if (!coldStartMatches() || probe(activeSlave))'));
- assert.ok(app.includes("i2cNvmSupported()?'I2C ARM HOST':st.bridgeUserNvm?'NVM ARM HOST'"));
+ // The additional FIRST arm is an explicit verified cold-start path, not a fallback.
+ const armStart=app.indexOf('const armCommand='),armEnd=app.indexOf(';',armStart);
+ assert.ok(armStart>=0&&armEnd>armStart);
+ const arm=new Function('st','i2cNvmSupported','bridgeColdStartVerified','outputOnly',
+  app.slice(armStart,armEnd+1)+'return armCommand;');
+ assert.equal(arm(base,()=>true,()=>false,false),'I2C ARM HOST');
+ assert.equal(arm(base,()=>false,()=>false,false),'NVM ARM HOST');
+ const first={...base,bridgeColdStart:{...base.bridgeColdStart,first:true}};
+ assert.equal(arm(first,()=>false,()=>true,false),'NVM ARM FIRST');
+ assert.equal(arm(first,()=>false,()=>false,false),'NVM ARM HOST');
+ assert.equal(arm({...base,bridgeUserNvm:false},()=>false,()=>false,true),'NVM ARM OUTPUT');
+ assert.equal(arm({...base,bridgeUserNvm:false},()=>false,()=>false,false),'NVM ARM CALIBRATION');
  assert.ok(app.includes('if(!bridgeCombinedRecoveryReady())'));
  assert.ok(app.includes('const finalRecoveryBlock=psscNvmBlock('));
 });
@@ -2191,7 +2207,8 @@ test('I²C NVM requires an I²C cold-start proof for the same port, UID and sess
  const app=read('app.js');
  const start=app.indexOf(' function bridgeColdStartVerified(){');
  const end=app.indexOf(' function hasCurrentNvmBackup(){',start);
- const block=new Function('st','CAL','$','hasCurrentNvmBackup',
+ // Hardware-mode fixture: include the actual runtime dependencies of the guard.
+ const block=new Function('st','CAL','$','hasCurrentNvmBackup','demoEnabled','debugTrace',
   app.slice(start,end)+'return psscNvmBlock;');
  const port={},uid='0020018A487B';
  const base={adapterKind:'bridge',bridgeUserNvm:true,bridgeCalibrationNvm:true,
@@ -2200,7 +2217,7 @@ test('I²C NVM requires an I²C cold-start proof for the same port, UID and sess
  const before=Array(64).fill(0);
  before[17]=0x7C03;before[18]=1<<14;
  const after=before.slice();after[33]=0x0200;
- const check=(state,backup=true,checked=true)=>block(state,CAL,()=>({checked}),()=>backup)(before,after);
+ const check=(state,backup=true,checked=true,capabilities=[])=>block(state,CAL,()=>({checked}),()=>backup,false,{bridgeInfo:{capabilities}})(before,after);
  assert.equal(check(base),'');
  assert.match(check({...base,bridgeI2cNvm:false}),/unterstützte Verbindung/);
  assert.match(check({...base,bridgeColdStart:{...base.bridgeColdStart,iface:'plc'}}),/direkt per I²C starten/);
@@ -2209,6 +2226,11 @@ test('I²C NVM requires an I²C cold-start proof for the same port, UID and sess
  assert.match(check({...base,regs:{0x06:0x6C01}}),/passt nicht zum Original-NVM/);
  assert.match(check(base,false),/64-Wort-EEPROM/);
  assert.match(check(base,true,false),/automatisch sichern/);
+ assert.match(check({...base,bridgeColdStart:{...base.bridgeColdStart,port:{}}}),/direkt per I²C starten/);
+ assert.match(check({...base,bridgeColdStart:null}),/direkt per I²C starten/);
+ assert.match(check({...base,bridgeReadOnly:true}),/unterstützte Verbindung/);
+ assert.match(check({...base,calibrationPreflight:{blankRamOnly:true}}),/Nur RAM-Funktionstest/);
+ assert.match(check(base,true,true,['PLC_NATIVE_READ_LAB_V1']),/unterstützte Verbindung/);
 });
 
 test('DSP display restores arbitrary endpoints only for the matching live calibration',async()=>{
