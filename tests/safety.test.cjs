@@ -128,6 +128,50 @@ test('Seven calibration steps plus independent EEPROM viewer and test logger',()
  assert.ok(viewer.includes('id="eepromRead"'));
  assert.ok(viewer.includes('id="eepromRows"'));
 });
+// The normal write path delegates to protectDevPtc in both runtimes.
+// Keep the pre-write and final guards, and exercise the real CAL protection.
+function assertNvmStartupProtection(src,CALModule=CAL){
+ const program=routine(src,'nvmProgramOperation');
+ const calls=[...program.matchAll(/protectDevPtc\(initial,modified,\{allowSvdd,allowAlarmMask:alarmOnly\|\|alarmIntegrated,allowPressureCorrection,operatingProfile,interfaceMode:st\.iface,allowTimedOneWire:timedOneWire\}\)/g)];
+ const final=program.indexOf('if(finalRecoveryBlock)throw Error(finalRecoveryBlock)');
+ const write=program.indexOf('for(const x of [0x98BD');
+ assert.equal(calls.length,2,'initial and final startup protection');
+ assert.ok(final>calls[0].index&&calls[1].index>final&&write>calls[1].index,'both guards precede NVM unlock');
+ const create=new Function('CAL','devPtcFit','devTemperatureWords','selectedTemperatureSource','validateDevTemperatureConfiguration','st',
+  routine(src,'normalizeDevTemperature')+'\n'+routine(src,'protectDevPtc')+'\nreturn protectDevPtc;');
+ const before=safeNvm();
+ const options={allowSvdd:false,allowAlarmMask:false,allowPressureCorrection:false,operatingProfile:null,interfaceMode:'plc',allowTimedOneWire:false};
+ const normal=create(CALModule,()=>false,()=>{throw Error('unexpected temperature path')},()=>{},()=>{}, {});
+ const valid=before.slice();valid[16]|=1<<6;valid[22]=16384;
+ assert.equal(normal(before,valid,options),true);
+ for(const index of [0,1,15,17,18,19,20,21,23,27]){
+  const bad=valid.slice();bad[index]^=1;
+  assert.throws(()=>normal(before,bad,options),/1-Wire-Startschutz/);
+ }
+ // Mock only the independent temperature-profile evidence. The actual
+ // normalization and CAL startup protection still execute.
+ let validated=0;
+ const ptc=create(CALModule,()=>true,()=>({afe0:0x20,afe2:0x123}),()=> 'bridge',
+  (profile,registers)=>{
+   validated++;
+   assert.deepEqual(profile,{source:'bridge',afe0:0x20,afe2:0x123,cfgEn:valid[16]|0x1008});
+   assert.deepEqual(registers,{6:before[17],8:before[18],10:before[19],12:before[20]});
+  },{});
+ const planned=valid.slice();planned[16]|=0x1008;planned[27]=0x20;planned[29]=0x123;
+ const original=planned.slice();
+ assert.equal(ptc(before,planned,{...options,allowSvdd:true}),true);
+ assert.equal(validated,1);
+ assert.deepEqual(planned,original,'normalization must not mutate target');
+ assert.throws(()=>ptc(before,planned,options),/1-Wire-Startschutz/);
+ assert.equal(validated,1,'output-only path cannot normalize temperature');
+ const unexpected=planned.slice();unexpected[29]^=1;
+ assert.throws(()=>ptc(before,unexpected,{...options,allowSvdd:true}),/unerwartetes Temperaturprofil/);
+ assert.equal(validated,1,'unconfirmed profile rejected before normalization');
+ const corrupt=planned.slice();corrupt[17]^=1;
+ const rejectPtc=create(CALModule,()=>true,()=>({afe0:0x20,afe2:0x123}),()=> 'bridge',()=>{}, {});
+ assert.throws(()=>rejectPtc(before,corrupt,{...options,allowSvdd:true}),/1-Wire-Startschutz/);
+}
+
 test('NVM write path requires one-wire + preservation check',()=>{
  const src=read('app.js');
  const transport=routine(src,'nvmTransportSupported');
@@ -138,8 +182,8 @@ test('NVM write path requires one-wire + preservation check',()=>{
  assert.equal(supported({iface:'spi'},()=>false),false);
  const program=routine(src,'nvmProgramOperation');
  assert.match(program,/if\(!nvmTransportSupported\(\)\)throw Error/);
- assert.match(program,/CAL\.protectStartupCommunication\(initial,modified,\{allowSvdd,allowAlarmMask:.*operatingProfile,interfaceMode:st\.iface,allowTimedOneWire:timedOneWire\}\)/);
- assert.ok(program.indexOf('CAL.protectStartupCommunication(initial,modified')<program.indexOf('for(const x of [0x98BD'));
+ assertNvmStartupProtection(src);
+ assertNvmStartupProtection(read('beta-runtime/app.js'));
 });
 
 test('PSSC S0/S1 quantization stays inside analog range',()=>{
@@ -742,7 +786,7 @@ test('Guided app uses read-only status, and the original NVM protections remain'
  assert.ok(app.includes("window.ELMOS_GUIDED?.onConnected?.()"));
  assert.ok(app.includes("const approvalGranted=nvmReason===''"));
  assert.ok(app.includes("$('nvmProgram').disabled=!approvalGranted"));
- assert.match(routine(app,'nvmProgramOperation'),/CAL\.protectStartupCommunication\(initial,modified,\{allowSvdd,allowAlarmMask:.*operatingProfile,interfaceMode:st\.iface,allowTimedOneWire:timedOneWire\}\)/);
+ assertNvmStartupProtection(app);
 });
 // Run the real handshake and connection guard before any chip access.
 // The guard now also suppresses reconnects on an incompatible bridge.
@@ -1371,7 +1415,7 @@ test('Cookie-only NVM requires startup proof outside verified live SSP3 calibrat
  assert.ok(app.includes('startup.requiresCookie&&!psscRecoveryProven()&&!bridgeColdStartVerified()&&!liveSsp3Calibration'));
  assert.ok(app.includes('proof.verifiedUid===uid'));
  assert.ok(app.includes('const cookieVerified=psscRecoveryProven()||bridgeColdStartVerified();'));
- assert.ok(app.includes('CAL.protectStartupCommunication(initial,modified,{allowSvdd,allowAlarmMask:'));
+ assertNvmStartupProtection(app);
  assert.ok(html.includes('id="plcStartupTools"'));
 });
 test('Troubleshooting tools hidden by default; recoverable in expert mode',()=>{
@@ -1469,7 +1513,7 @@ test('SSP3+PLC always power-starts before register reads without user checkbox',
  // Remains conditional: I2C/SPI/bridge must not power-cycle.
  assert.ok(connect.includes("st.adapterKind==='ssp3'&&st.iface==='plc'"));
  assert.ok(app.includes('powerCycle:st.powerCycleResult'));
- assert.match(routine(app,'nvmProgramOperation'),/CAL\.protectStartupCommunication\(initial,modified,\{allowSvdd,allowAlarmMask:.*operatingProfile,interfaceMode:st\.iface,allowTimedOneWire:timedOneWire\}\)/);
+ assertNvmStartupProtection(app);
 });
 
 test('SSP3 prompt counter correctly counts independent command acknowledgements',()=>{
@@ -1560,7 +1604,7 @@ test('Magic-Cookie auto startup retains protected NVM and does not touch other i
  assert.ok(connect.includes("await startSsp3WithBoundedRetry()"));
  assert.ok(!connect.includes('P.plcWrite(0xAC'));
  assert.ok(cal.includes('for(const index of [17,...(allowAlarmMask?[]:[18]),19])'));
- assert.match(routine(app,'nvmProgramOperation'),/CAL\.protectStartupCommunication\(initial,modified,\{allowSvdd,allowAlarmMask:.*operatingProfile,interfaceMode:st\.iface,allowTimedOneWire:timedOneWire\}\)/);
+ assertNvmStartupProtection(app);
  assert.ok(app.includes('proof.verifiedUid===uid'));
 });
 
@@ -1735,7 +1779,7 @@ test('After SSP3 detection read-only live polling starts even if full NVM boot p
  assert.ok(power.includes("startLive();"));
  assert.ok(!power.includes("if(st.powerCycleResult?.readVerified&&st.port===port"));
  assert.ok(power.includes("st.powerCycleResult.readVerified=true;"));
- assert.match(routine(app,'nvmProgramOperation'),/CAL\.protectStartupCommunication\(initial,modified,\{allowSvdd,allowAlarmMask:.*operatingProfile,interfaceMode:st\.iface,allowTimedOneWire:timedOneWire\}\)/);
+ assertNvmStartupProtection(app);
 });
 test('Live ADC attempts and successes visible and exported without new chip writes',()=>{
  const app=read('app.js'),html=read('index.html');
@@ -1845,7 +1889,7 @@ test('ESP32-C3 output-only NVM is capability-gated and scope-limited',()=>{
  assert.ok(app.includes("outputOnly?'NVM ARM OUTPUT':'NVM ARM CALIBRATION'"));
  assert.ok(app.includes("if(st.adapterKind==='bridge'&&!st.bridgeOutputNvm)"));
  assert.ok(app.includes('const outputWords=new Set([16,57,58,59,60,63]);'));
- assert.match(routine(app,'nvmProgramOperation'),/CAL\.protectStartupCommunication\(initial,modified,\{allowSvdd,allowAlarmMask:.*operatingProfile,interfaceMode:st\.iface,allowTimedOneWire:timedOneWire\}\)/);
+ assertNvmStartupProtection(app);
  assert.ok(app.includes('if(finalRecoveryBlock)throw Error(finalRecoveryBlock)'));
  assert.ok(app.includes('if(after.some((x,i)=>x!==modified[i]))'));
  assert.ok(!proMicro.includes('BRIDGE_AODO_OUTPUT_NVM_TEST'));
