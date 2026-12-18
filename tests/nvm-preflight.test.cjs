@@ -64,7 +64,7 @@ test('unsafe starting states fail before calibration',()=>{
 });
 
 const preflightApp=require('node:fs').readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
-function simulatePreflight({cookie=false,cold=false,first=false,temperature=false,confirm=true,esp32=false}={}){
+function simulatePreflight({cookie=false,cold=false,first=false,temperature=false,confirm=true,esp32=false,beta=false,pending=false}={}){
  const words=first?firstCalibrationImage():w();
  if(temperature){words[16]|=4;words[36]=42;words[63]=C.crc16(words);}
  if(cookie){words[17]=0;words[19]&=~(1<<7);words[63]=C.crc16(words);}
@@ -74,18 +74,23 @@ function simulatePreflight({cookie=false,cold=false,first=false,temperature=fals
   st.adapterKind='bridge';st.psscRamRecovery=true;st.bridgeUserNvm=true;
   words[C.SVDD_INDEX]=0x0D02;words[63]=C.crc16(words);active[0x1a]=0x0D00;
  }
+ if(beta){st.adapterKind='bridge';st.bridgeBoard='ESP32-C3 SuperMini';st.bridgeSinglePin=true;st.bridgeUserNvm=true;}
  if(first){active[4]=0x1216;active[14]=1;active[28]=0x0900;st.coldStartAfeRestored=true;}
  let confirmations=0,scans=0,confirmationText='';
  const statuses=[];
  const $=id=>({value:fields[id]??'',checked:true});
  const section=(a,b)=>preflightApp.slice(preflightApp.indexOf(a),preflightApp.indexOf(b,preflightApp.indexOf(a)));
- const code=section('function verifiedBlankRamStart(','function bridgeCombinedRecoveryReady(')+section('function selectedTemperatureSource(','function hardwareTemperature(')+
+ const debugTrace={versionReply:{raw:beta?'v0.41.4':'v0.42.11'}};
+ const localStorage={getItem:key=>pending&&key==='elmos-dev-nvm-pending-v1:'+st.uid.hex?'{}':null};
+ const code=section('function nvmSessionBetaSupported(','function nvmSessionOriginalCurrent(')+
+  section('function nvmPendingKey(','function persistNvmPending(')+
+  section('function verifiedBlankRamStart(','function bridgeCombinedRecoveryReady(')+section('function selectedTemperatureSource(','function hardwareTemperature(')+
   section('function capturedReferenceMatches(','function calEndpointsReady(')+
   section('function retainedCalibrationReferencesMatch(','const checkpointKey=')+
   section('function activePreflight(','function confirmedOperatingProfile(')+
   section('async function calibrationPreflight(','async function restoreCalibrationCheckpoint(')+'\nreturn calibrationPreflight;';
- const run=new Function('st','CAL','$','demoEnabled','nvmTransportSupported','hasCurrentNvmBackup','psscRecoveryProven','refreshPsscRecoveryProofReadOnly','bridgeColdStartVerified','bridgeCombinedRecoveryReady','BRIDGE_VOLTAGES','bridgeSupplyCode','stopLive','startLive','readCalibrationUid','readCalibrationProfile','filterProfiles','storedCalibrationCheckpoint','show','renderStatus','pressureUnit','window','h','nvmScan',code)(
-  st,C,$,false,()=>true,()=>true,()=>cold&&!esp32,async()=>{},()=>esp32&&cold,()=>esp32&&cold,[2.4,1.6,2.0],word=>word&3,()=>{},()=>{},async()=>st.uid.hex,async()=>({...active}),cat.map(p=>['test',p]),()=>null,(...args)=>statuses.push(args),()=>{},()=>fields.calUnit,{confirm:message=>{confirmationText=message;confirmations++;return confirm}},v=>v.toString(16),async()=>{scans++});
+ const run=new Function('st','CAL','$','demoEnabled','nvmTransportSupported','hasCurrentNvmBackup','psscRecoveryProven','refreshPsscRecoveryProofReadOnly','bridgeColdStartVerified','bridgeCombinedRecoveryReady','BRIDGE_VOLTAGES','bridgeSupplyCode','stopLive','startLive','readCalibrationUid','readCalibrationProfile','filterProfiles','storedCalibrationCheckpoint','show','renderStatus','pressureUnit','window','h','nvmScan','debugTrace','localStorage',code)(
+  st,C,$,false,()=>true,()=>true,()=>cold&&!esp32,async()=>{},()=>esp32&&cold,()=>esp32&&cold,[2.4,1.6,2.0],word=>word&3,()=>{},()=>{},async()=>st.uid.hex,async()=>({...active}),cat.map(p=>['test',p]),()=>null,(...args)=>statuses.push(args),()=>{},()=>fields.calUnit,{ELMOS_NVM_SESSION:{},confirm:message=>{confirmationText=message;confirmations++;return confirm}},v=>v.toString(16),async()=>{scans++},debugTrace,localStorage);
  return {run,st,active,fields,statuses,confirmationText:()=>confirmationText,counts:()=>({confirmations,scans})};
 }
 test('preflight keeps valid points when only an uncaptured or removed reference is corrected',async()=>{
@@ -207,4 +212,13 @@ test('replacing an existing temperature compensation still requires confirmation
  const x=simulatePreflight({temperature:true,confirm:false});
  await assert.rejects(x.run(),/Änderungen nicht bestätigt/);
  assert.equal(x.counts().confirmations,1);
+});
+
+test('eligible NVM-session beta preflight fails closed on pending write or absent archive',async()=>{
+ const pending=simulatePreflight({beta:true,pending:true});
+ await assert.rejects(pending.run(),/Ungeklärter NVM-Schreibzustand/);
+ assert.equal(pending.st.calibrationPreflight,undefined);
+ const missingArchive=simulatePreflight({beta:true});
+ await assert.rejects(missingArchive.run(),/Archivmodul fehlt/);
+ assert.equal(missingArchive.st.calibrationPreflight,undefined);
 });

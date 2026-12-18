@@ -7,7 +7,13 @@ test('DEV entry opens current Main in real hardware mode',()=>{
  assert.doesNotMatch(html,/demo=1|<script[^>]+src=/);
  assert.match(root,/dev-main-preview\.js\?v=2/);
  assert.match(root,/assets\/design\/chat-dark\.css/);
- assert.match(root,/href="dev\/cts-fast-diagnostic\.html"/);
+ const start=root.indexOf('id="newFeaturesLinks"'),end=root.indexOf('id="settingsMsg"',start);
+ assert.ok(start>=0&&end>start,'central DEV registry exists');
+ const links=root.slice(start,end);
+ assert.equal((links.match(/<a\s/g)||[]).length,1,'one central DEV entry');
+ assert.match(links,/id="devVersionLink" href="\.\/dev\/"/);
+ assert.doesNotMatch(links,/cts-fast-diagnostic|plc-multisensor-lab/);
+ assert.match(read('dev/cts-fast-diagnostic.html'),/href="\.\.\/\?dev=1"/);
  assert.match(read('dev/legacy-index.html'),/modular-calibration\.js/);
 });
 test('DEV is explicit and its initial hardware connection requires a manual action',()=>{

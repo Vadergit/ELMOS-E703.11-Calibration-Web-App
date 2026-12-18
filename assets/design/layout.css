@@ -96,7 +96,7 @@
   #guidedWorkspace {min-height:0}
   #guidedWorkspace #gwPage0 .gw-choice .gw-choice-icon {grid-row:1 / span 2}
   #guidedWorkspace #gwQuickHint {color:var(--ink)}
-  #guidedWorkspace .gw-task-group .gw-choice {grid-template-columns:32px 1fr;align-content:center}
+  #guidedWorkspace #gwPage0 .gw-task-group .gw-task-grid .gw-choice {grid-template-columns:32px minmax(0,1fr);align-content:center}
   #guidedWorkspace .gw-choice small {margin-top:0}
   #guidedWorkspace .gw-heading-actions #gwWorkspaceHome {display:none}
   .top {background:var(--bg)}

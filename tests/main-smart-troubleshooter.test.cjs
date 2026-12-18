@@ -43,7 +43,8 @@ test('reference frames and independent reply CRC match production protocol',asyn
 });
 test('main and dev enforce the reference lease and display beta banner',()=>{
  const fs=require('node:fs'),path=require('node:path');
- for(const prefix of ['','dev/']){const a=fs.readFileSync(path.join(__dirname,'../'+prefix+'app.js'),'utf8'),h=fs.readFileSync(path.join(__dirname,'../'+prefix+'index.html'),'utf8'),u=fs.readFileSync(path.join(__dirname,'../'+prefix+'smart-troubleshooter.js'),'utf8');assert.match(h,/Geführte Problemlösung starten \(Beta\)/);assert.match(a,/lease\.referenceOnly&&!\(referenceFrame/);assert.match(a,/beginTarget\(\)/);assert.match(u,/C\.checkReference/);assert.match(u,/if\(b\.skipped\|\|b\.cancelled\|\|stop\)/);assert.ok(a.includes("PROTOCOL.plcRead(reg,1,slave)"));assert.ok(!u.includes("report.reference=await C.diagnose"));}
+ const redirect=fs.readFileSync(path.join(__dirname,'../dev/index.html'),'utf8');assert.match(redirect,/url=\.\.\/\?dev=1/);assert.match(redirect,/href="\.\.\/\?dev=1"/);
+ for(const prefix of ['','dev/']){const a=fs.readFileSync(path.join(__dirname,'../'+prefix+'app.js'),'utf8'),h=fs.readFileSync(path.join(__dirname,'../'+prefix+(prefix?'legacy-index.html':'index.html')),'utf8'),u=fs.readFileSync(path.join(__dirname,'../'+prefix+'smart-troubleshooter.js'),'utf8');assert.match(h,prefix?/id="sensorReconnectTroubleshooter"[^>]*data-smart-troubleshooter[^>]*hidden>Geführte Problemlösung starten \(Beta\)<\/button>/:/id="sensorReconnectTroubleshooter"[^>]*data-smart-troubleshooter[^>]*hidden>Automatische Fehlerbehebung starten \(Beta\)<\/button>/);assert.match(a,/lease\.referenceOnly&&!\(referenceFrame/);assert.match(a,/beginTarget\(\)/);assert.match(u,/C\.checkReference/);assert.match(u,/if\(b\.skipped\|\|b\.cancelled\|\|stop\)/);assert.ok(a.includes("PROTOCOL.plcRead(reg,1,slave)"));assert.ok(!u.includes("report.reference=await C.diagnose"));}
 });
 
 test('optional trace uses only v0.41.3, target sensor and safe cleanup',()=>{
@@ -108,7 +109,7 @@ test('Main Smart USB hands off to exclusive R5 only after current safety gates, 
 });
 
 
-test('explicit failed manual click offers Smart USB even after early return, and auto probes cannot create or erase it',async()=>{
+test('Smart USB offer is compatibility-gated; only manual failures retain it during work',async()=>{
  const fs=require('node:fs'),p=require('node:path'),app=fs.readFileSync(p.join(__dirname,'../app.js'),'utf8');
  const render=app.slice(app.indexOf(' let manualSensorReinitFailedSession='),app.indexOf(' const runningOperations=[];'));
  const wrapper=app.slice(app.indexOf(' async function reinitializeSensorFromBanner(){'),app.indexOf(' async function reinitializeSensorOperation('));
@@ -120,25 +121,33 @@ test('explicit failed manual click offers Smart USB even after early return, and
  let autoReconnectBusy=false,attempt=async()=>{};
  const plcNoEdgeHoldActive=()=>false,programmerAwaitingFirmware=()=>false,recoveryBlocked=()=>false,smartBannerSupported=()=>firmwareOK,activeTransportLabel=()=>'USB',confirmedSensorForUi=()=>!!st.chip&&(!autoReconnectBusy||!!st.uid?.hex);
  const cancelAutoReconnect=()=>{},scheduleAutoReconnect=()=>{},reinitializeSensor=()=>attempt(),reopenSsp3Port=async()=>{};
+ const renderStatus=()=>renderSensorReconnect();
  ${render}
  ${wrapper}
- return {st,nodes,render:renderSensorReconnect,click:reinitializeSensorFromBanner,setAttempt:f=>attempt=f,setAuto:v=>autoReconnectBusy=v};
+ return {st,nodes,render:renderSensorReconnect,click:reinitializeSensorFromBanner,setAttempt:f=>attempt=f,setAuto:v=>autoReconnectBusy=v,failedSession:()=>manualSensorReinitFailedSession,stop:()=>{sensorSearchStopSession=st.sessionIndex;}};
  `);
  for(const supported of [true,false]){
   const x=fixture(supported),button=x.nodes.sensorReconnectTroubleshooter;
-  x.render();assert.equal(button.hidden,true);
-  x.setAuto(true);x.render();assert.equal(button.hidden,true);
-  x.setAttempt(async()=>{x.render();assert.equal(button.hidden,true);});
-  await x.click();assert.equal(button.hidden,false);assert.equal(Boolean(button.disabled),false);
-  x.st.chip=true;x.st.uid=null;x.render();assert.equal(button.hidden,false);
-  x.st.chip=false;x.setAuto(false);x.render();assert.equal(button.hidden,false);
-  x.st.chip=true;x.st.uid={hex:'002112345678'};x.render();
-  x.st.chip=false;x.st.uid=null;x.render();assert.equal(button.hidden,true);
-  x.setAttempt(async()=>{});await x.click();assert.equal(button.hidden,false);
-  x.st.sessionIndex++;x.render();assert.equal(button.hidden,true);
+  x.render();assert.equal(button.hidden,!supported);assert.equal(x.failedSession(),null);
+  x.setAuto(true);x.render();assert.equal(button.hidden,!supported);assert.equal(x.failedSession(),null);
+  x.setAttempt(async()=>{x.render();assert.equal(button.hidden,true);assert.equal(Boolean(button.disabled),true);});
+  await x.click();assert.equal(button.hidden,!supported);assert.equal(Boolean(button.disabled),!supported);assert.equal(x.failedSession(),1);
+  x.st.chip=true;x.st.uid=null;x.render();assert.equal(button.hidden,!supported);assert.equal(x.failedSession(),1);
+  x.st.chip=false;x.setAuto(false);x.st.reinitRunning=true;x.render();
+  assert.equal(button.hidden,!supported);assert.equal(Boolean(button.disabled),true);
+  x.st.reinitRunning=false;x.st.chip=true;x.st.uid={hex:'002112345678'};x.render();assert.equal(x.failedSession(),null);
+  x.st.chip=false;x.st.uid=null;x.st.reinitRunning=true;x.render();assert.equal(button.hidden,true);
+  x.st.reinitRunning=false;x.setAttempt(async()=>{});await x.click();assert.equal(button.hidden,!supported);assert.equal(x.failedSession(),1);
+  x.st.sessionIndex++;x.st.reinitRunning=true;x.render();assert.equal(button.hidden,true);assert.equal(x.failedSession(),null);
+  x.st.reinitRunning=false;x.render();assert.equal(button.hidden,!supported);
+  x.stop();x.render();assert.equal(button.hidden,true);
+  await x.click();assert.equal(button.hidden,!supported);
+  x.st.port={transport:'ble'};x.render();assert.equal(button.hidden,true);
  }
  const x=fixture(true);x.setAttempt(async()=>{x.st.chip=true;x.st.uid={hex:'002112345678'};});await x.click();
- x.st.chip=false;x.st.uid=null;x.render();assert.equal(x.nodes.sensorReconnectTroubleshooter.hidden,true);
+ x.st.chip=false;x.st.uid=null;x.st.reinitRunning=true;x.render();assert.equal(x.nodes.sensorReconnectTroubleshooter.hidden,true);assert.equal(x.failedSession(),null);
+ const cancelled=fixture(true);cancelled.setAttempt(async()=>{cancelled.stop();});await cancelled.click();
+ assert.equal(cancelled.failedSession(),null);assert.equal(cancelled.nodes.sensorReconnectTroubleshooter.hidden,true);
 });
 
 test('Main Smart USB handshake accepts real V41.4 reply only with paced capability',async()=>{

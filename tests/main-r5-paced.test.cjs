@@ -35,7 +35,8 @@ test('firmware waits outside PLC timing and terminates on missing host ACK',()=>
 });
 test('V41.4 is opt-in, checks availability and is not the standard',()=>{
  assert.match(installer,/'0\.41\.4':'v0\.41\.4-r5-paced'/);
- assert.match(installer,/paced\.disabled=!r5PacedReady/);assert.match(installer,/const standard=stableReady\?'0\.42':ble41Ready\?'0\.41'/);
+ assert.match(installer,/paced\.disabled=!r5PacedReady/);assert.match(installer,/const standard=smart2Ready\?'0\.42\.11':stableReady\?'0\.42':ble41Ready\?'0\.41'/);
+ assert.match(installer,/smart2Check=espReleaseAvailable\('0\.42\.11'\)/);
 });
 
 function queueFixture(p){

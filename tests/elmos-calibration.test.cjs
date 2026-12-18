@@ -231,7 +231,32 @@ test('NVM workflow requires explicitly staged AODO and validates SSP3 authorizat
  assert.match(src,/const autoStageAnalog=!recovery/);
  assert.match(src,/st\.adapterKind!=='ssp3'\|\|\(!psscRecoveryProven\(\)&&!liveCalibration\)/);
  assert.match(src,/image\.recoveryCombined=recoveryCombined/);
- assert.match(src,/CAL\.validateRecoveryCalibrationDiff\(initial,modified/);
+ // Both recovery guards delegate to the DEV-aware validator; the old
+ // direct CAL call is no longer the production path. Exercise the real
+ // numerical validator through that wrapper, not a stubbed approval.
+ for(const runtime of ['app.js','beta-runtime/app.js']){
+  const code=fs.readFileSync(require('node:path').join(__dirname,'../'+runtime),'utf8');
+  const guard=code.slice(code.indexOf(' function psscNvmBlock('),code.indexOf('\n }',code.indexOf(' function psscNvmBlock('))+3);
+  assert.match(guard,/validateDevRecoveryDiff\(initial,modified,\{allowAnalogScaling:allowCombinedRecovery,/);
+  const wrapper=code.match(/^ function validateDevRecoveryDiff[^\n]+/m);
+  assert.ok(wrapper,'missing recovery validator: '+runtime);
+  const validate=new Function('CAL','devPtcFit','normalizeDevTemperature',wrapper[0]+';return validateDevRecoveryDiff;')(
+   C,()=>false,()=>{throw Error('normal recovery must not normalize DEV temperature');});
+  const before=recoveryNvm(),fit=C.fit(firstTwo,{pmin:0,pmax:100,outputLimit:32000,orderS:1,orderT:0});
+  const plain=C.configFrom(before,fit,0x800).after;
+  const combined=C.configFrom(before,fit,0x800,{output:plan()}).after;
+  const original=before.slice(),target=combined.slice();
+  assert.equal(validate(before,plain,{}).outputChanged,false);
+  assert.equal(validate(before,combined,{allowAnalogScaling:true}).outputChanged,true);
+  assert.throws(()=>validate(before,combined,{}),/AODO nur mit NVM-Freigabe/);
+  for(const [index,mask] of [[0,1],[16,1<<9],[17,4],[22,1]]){
+   const changed=combined.slice();changed[index]^=mask;changed[63]=C.crc16(changed);
+   assert.throws(()=>validate(before,changed,{allowAnalogScaling:true}),/AODO-Modus|CFG_AODO|nur Kalibrierdaten/);
+  }
+  assert.throws(()=>validate(before,combined.slice(0,63),{allowAnalogScaling:true}),/64-Wort/);
+  assert.deepEqual(before,original);
+  assert.deepEqual(combined,target);
+ }
  assert.match(src,/!!st\.calImage\?\.recoveryCombined/);
  assert.match(src,/Original-NVM-Backup|automatisches Original-NVM-Backup/);
 });
@@ -379,7 +404,31 @@ test('live temperature: internal nominal curve, per-UID single-point reference a
  assert.equal(h.validInternalReference(ref,uid,afe2+4),false);
  assert.notEqual(h.temperatureStorageKey('profile',uid),h.temperatureStorageKey('profile',other));
  assert.match(app,/writeTemperatureRecord\('profile',id,temperatureRecord\)/);
- assert.match(app,/writeTemperatureRecord\('reference',id,reference\)/);
+ // Temperature-only NVM calibration replaces the old single-point reference
+ // (48bcf189); output/alarm-only writes must not alter that reference.
+ const referenceStart=app.indexOf("   if(restoring)writeTemperatureRecord('reference',id,null);");
+ const referenceEnd=app.indexOf("   ca('nvmMsg',",referenceStart);
+ assert.ok(referenceStart>=0&&referenceEnd>referenceStart);
+ const updateReference=new Function('restoring','outputOnly','alarmOnly','tempOnly','temperatureFitOrder',
+  'pendingTemperatureReference','id','after','validInternalReference','writeTemperatureRecord','logging',
+  app.slice(referenceStart,referenceEnd));
+ const pending={temperature:25,channel:'ADC_T',adc:4483};
+ const after=Array(64).fill(0);after[29]=afe2;after[16]=0x1234;
+ function run({restoring=false,outputOnly=false,alarmOnly=false,tempOnly=false,order=0,valid=true}={}){
+  const writes=[];
+  updateReference(restoring,outputOnly,alarmOnly,tempOnly,order,pending,uid,after,
+   (...args)=>{assert.deepEqual(args,[pending,uid,afe2,0x1234]);return valid;},
+   (...args)=>writes.push(args),()=>{});
+  return writes;
+ }
+ assert.deepEqual(run(),[['reference',uid,pending]]);
+ assert.deepEqual(run({restoring:true}),[['reference',uid,null]]);
+ assert.deepEqual(run({tempOnly:true}),[['reference',uid,null]]);
+ assert.deepEqual(run({tempOnly:true,valid:false}),[['reference',uid,null]]);
+ assert.deepEqual(run({outputOnly:true}),[]);
+ assert.deepEqual(run({alarmOnly:true}),[]);
+ assert.deepEqual(run({valid:false}),[]);
+ assert.deepEqual(run({valid:false,order:1}),[['reference',uid,null]]);
 });
 
 

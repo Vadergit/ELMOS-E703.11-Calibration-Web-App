@@ -17,7 +17,9 @@ for(const prefix of ['', 'dev/']){
   const start=app.slice(app.indexOf(' async function prepareNewCalibration('),app.indexOf(' async function prepareNextSensor('));
   assert.equal((start.match(/resetNewCalibrationReference\(\)/g)||[]).length,2);
   assert.match(start,/await readADC\(\);resetNewCalibrationReference\(\);calibrationReady=true/);
-  assert.match(start,/retireCalibrationRecovery\(priorUid,'new-calibration',true\);\s*localStorage.removeItem\(checkpointKey\(priorUid\)\);\s*resetNewCalibrationReference\(\);\s*calibrationReady=true/);
+  // Main refreshes the existing output before marking the new calibration ready.
+  const finalPreparation=prefix?/retireCalibrationRecovery\(priorUid,'new-calibration',true\);\s*localStorage.removeItem\(checkpointKey\(priorUid\)\);\s*resetNewCalibrationReference\(\);\s*calibrationReady=true/:/retireCalibrationRecovery\(priorUid,'new-calibration',true\);\s*localStorage.removeItem\(checkpointKey\(priorUid\)\);\s*resetNewCalibrationReference\(\);\s*\/\/[^\n]*\n\s*await expert\.identify\(\{calibrationStart:true\}\);\s*calibrationReady=true/;
+  assert.match(start,finalPreparation);
   const next=guide.slice(guide.indexOf(' async function next('));
   assert.ok(next.indexOf('if(await offerCalibrationRecovery())return;')>=0);
   assert.ok(next.indexOf('if(await offerCalibrationRecovery())return;')<next.indexOf('prepareNewCalibration('));

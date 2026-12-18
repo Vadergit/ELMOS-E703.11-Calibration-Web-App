@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const root=path.resolve(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const app=read('app.js'),html=read('index.html'),fw=read('firmware/esp32c3_performance_v0419/esp32c3_performance_v0419.ino');
 test('performance module loads before app and correct version is selected',()=>{const v=html.match(/data-app-version="(0\.7\.\d+)"/)?.[1];assert.ok(v);assert.ok(html.includes('E703.11 · PSSC · v'+v));const core=html.indexOf('performance-core.js'),app=html.indexOf('app.js?v='+v);assert.ok(core>=0&&app>core);});
-test('cache is limited to display and manual refresh uses live reads',()=>{assert.match(app,/displayOnly&&read===readReg/);assert.match(app,/perf\.generation\(\)!==epoch/);assert.match(app,/readBridgeCalculationRam\(true\)/);assert.match(read('expert.js'),/readOverviewRam\(true,true\)/);assert.match(app,/perf\.invalidate\(\);cancelIdleProfile\(\);st\.reinitRunning/);});
+test('cache is limited to display and manual refresh uses live reads',()=>{assert.match(app,/displayOnly&&read===readReg/);assert.match(app,/perf\.generation\(\)!==epoch/);const openBridge=app.slice(app.indexOf(' async function openBridgeCalculatorRam('),app.indexOf(' async function readBridgeCalculationRam('));assert.match(openBridge,/await readBridgeCalculationRam\(false\)/);assert.match(app,/async function readBridgeCalculationRam\(allowCache=false\)/);const expert=read('expert.js'),openOverview=expert.slice(expert.indexOf(' async function openOverviewRam('),expert.indexOf(' const expandedEEPROM='));assert.match(openOverview,/return readOverviewRam\(true,false\)/);assert.match(expert,/async function readOverviewRam\(internal=false,allowCache=false\)/);assert.match(app,/perf\.invalidate\(\);cancelIdleProfile\(\);st\.reinitRunning/);});
 test('USB fast paths have separate advertised capabilities and do not change program readback',()=>{assert.match(app,/perfUsbFeature\('RAM_READ_BATCH_USB_V1'/);assert.match(app,/perfUsbFeature\('AFE_SAMPLE_SERIES_USB_V1'/);assert.match(fw,/RAM_READ_BATCH_USB_V1/);assert.match(fw,/AFE_SAMPLE_SERIES_USB_V1/);assert.match(fw,/nvmReadTransportCurrent\(peer\)\|\|nvmArmed/);assert.match(app,/const readOriginal=\(\)=>readProgramNvmImage/);assert.match(app,/originalRead\.some\(\(v,i\)=>v!==initial\[i\]\)/);});
 test('NVM cache reuse has nine physical checks and subsequent full RAM comparison',()=>{assert.match(app,/for\(const i of \[0,1,15,16,17,18,19,20,63\]\)/);assert.match(app,/if\(!freshCalibrationRamMatches\(words,ram,pairs/);assert.match(app,/NVM DISARM/);assert.match(app,/CAL\.crc16\(words\)/);});
 
@@ -116,7 +116,11 @@ test('v0.41.10 guided diagnosis admits the actual capability set and R5 uses CRC
  const state={port:{transport:'usb'},readerAlive:true,programmerConfirmed:true,bridgeBoard:'ESP32-C3 SuperMini',iface:'plc',bridgeSinglePin:true};
  assert.equal(eligibility(state,false,{versionReply:{raw:'# bridge v0.41.10'}},()=>false,false,()=>false,false,()=>false,()=>false),'');
  assert.match(app,/recordMode:debugTrace\.bridgeInfo\?\.capabilities\?\.includes\('R5_RECORDS_CRC_V1'\)===true/);
- assert.match(recovery,/\['0.41.6','0.41.7','0.41.8','0.41.9','0.41.10','0.41.11'\]\.includes\(adapterVersion\)/);
+ assert.match(app,/context:\{smartRecovery:lease\.smart,recordMode:lease\.recordMode,paced:lease\.paced/);
+ assert.match(recovery,/recordMode=p\.context\?\.recordMode===true/);
+ assert.match(recovery,/recordVerifier=createR5RecordVerifier\(smartRecovery\?79:71\)/);
+ assert.match(recovery,/if\(!embedded\|\|!hostBridge\?\.eligibility\)return \{allowed:false/);
+ assert.match(recovery,/if\(recordMode\|\|phase!=='search'/);
 });
 
 test('electrical diagnosis distinguishes missing TX high, receiver silence and decoder mismatch',()=>{

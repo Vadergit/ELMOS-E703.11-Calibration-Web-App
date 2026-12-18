@@ -86,7 +86,7 @@ test('A successful guided opening and explicit classic switch update the saved v
  let busy=false;
  const root={hidden:true,replaceChildren(){}};
  const context={
-  mode:false,nextSensorPending:null,fixedFitBusy:false,
+  mode:false,autoPresentation:false,nextSensorPending:null,fixedFitBusy:false,
   stage:0,task:'calibration',visited:new Set([0]),plan:null,signature:null,
   seriesPointFields:null,selectedPoint:0,latestCapture:null,lastCaptureRenderKey:null,
   subscriptions:[],poll:null,pendingCapture:null,root,
@@ -110,6 +110,11 @@ test('A successful guided opening and explicit classic switch update the saved v
  assert.equal(root.hidden,false);
  assert.ok(classes.has('guided-active'));
  assert.deepEqual(saved,['guided']);
+ context.autoPresentation=true;
+ run.close(); // An active automatic presentation owns the view.
+ assert.equal(context.mode,true);
+ assert.deepEqual(saved,['guided']);
+ context.autoPresentation=false;
  run.close();
  assert.equal(context.mode,false);
  assert.equal(root.hidden,true);
@@ -137,9 +142,9 @@ test('HTML suppresses first-paint classic flash and uses the same persisted key'
 
 test('sensor reconnect never changes the visible tool or opens another view',()=>{
  const src=section(' function onConnected(){',' function init(){');
- function simulate({mode=false,reset=false,connectionOpen=false}={}){
+ function simulate({mode=false,reset=false,connectionOpen=false,autoPresentation=false}={}){
   const events=[],ctx={
-   mode,chipResetPending:reset,connectionOpen,window:{},taskOpening:false,captureHighFirst:false,updateUI:()=>{},msg:()=>{},
+   mode,autoPresentation,chipResetPending:reset,connectionOpen,window:{},taskOpening:false,captureHighFirst:false,updateUI:()=>{},msg:()=>{},
    render:()=>events.push('render'),
    renderConnectionStatus:()=>events.push('connection'),
    stage:7,plan:null,signature:null,seriesPointFields:null,selectedPoint:0,
@@ -153,6 +158,9 @@ test('sensor reconnect never changes the visible tool or opens another view',()=
  assert.deepEqual(simulate({reset:true}).events,[]);
  assert.deepEqual(simulate({mode:true}).events,[]);
  // An actually interrupted guided calibration may reset its invalid points.
+ const duringAuto=simulate({mode:true,reset:true,autoPresentation:true});
+ assert.deepEqual(duringAuto.events,[]);
+ assert.equal(duringAuto.stage,7);
  const interrupted=simulate({mode:true,reset:true});
  assert.deepEqual(interrupted.events,['render']);
  assert.equal(interrupted.stage,0);

@@ -5,7 +5,41 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  for(const flags of combos){const page=await browser.newPage();const errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>requests.push(r.url()));await page.addInitScript(f=>{if(window.top!==window||location.origin!=='http://127.0.0.1:8765')return;localStorage.setItem('elmos.beta.flags.v1',JSON.stringify({master:Object.keys(f).length>0,flags:f}))},flags);
   await page.goto('http://127.0.0.1:8765/',{waitUntil:'load'});await page.waitForFunction(()=>window.ELMOS_GUIDED_API?.state&&document.querySelector('#betaFeatureSettings'));await page.waitForTimeout(150);
   const got=await page.evaluate(()=>({afe:!!window.ELMOS_GUIDED_AUTO_AFE,cal:!!document.querySelector('#acDialog'),test:!!document.querySelector('#atDialog'),climate:!!document.querySelector('#clDialog'),chooser:!!document.querySelector('#autoTaskChooser'),active:window.ELMOS_BETA.active}));
-  const expected={afe:true,cal:!!flags.autoCalibration,test:!!(flags.pressureVerify||flags.pressureLog),climate:!!(flags.climateCal||flags.climateVerify||flags.climateLog),chooser:!!(flags.pressureVerify||flags.pressureLog||flags.climateVerify||flags.climateLog),active:Object.keys(flags).some(k=>k!=='autoAfe')};assert.deepEqual(got,expected);const checkpointApi=await page.evaluate(()=>['saveGuidedAfeCheckpoint','saveGuidedProgress','hasRecoveryCheckpoint','recoveryCheckpointInfo','recoverySettings','prepareStandaloneOutput','saveCompletedSensorPreset'].map(k=>[k,typeof window.ELMOS_GUIDED_API[k]]));for(const [name,type] of checkpointApi)assert.equal(type,'function',name+' missing for '+JSON.stringify(flags));assert.deepEqual(errors,[],JSON.stringify(flags));const geometry=await page.evaluate(()=>Array.from(document.querySelectorAll('#gwPage0 .gw-task-grid .gw-choice:not([hidden])')).filter(el=>el.getClientRects().length&&el.querySelector(':scope > .gw-choice-icon')&&el.querySelector(':scope > strong')).map(el=>({id:el.id||el.dataset.gwTask,offset:Math.abs(el.querySelector(':scope > .gw-choice-icon').getBoundingClientRect().top-el.querySelector(':scope > strong').getBoundingClientRect().top),iconHeight:el.querySelector(':scope > .gw-choice-icon').getBoundingClientRect().height})));assert.ok(geometry.length>0);for(const card of geometry){assert.ok(card.offset<=2,JSON.stringify(card));assert.ok(card.iconHeight<=22,JSON.stringify(card))}if(flags.autoCalibration||flags.pressureVerify||flags.pressureLog){const cards=await page.evaluate(()=>Array.from(document.querySelectorAll('#gwPage0 .gw-task-grid .automation-marked:not([hidden])')).map(el=>({display:getComputedStyle(el).display,tag:el.querySelector('strong .automation-tag')?.textContent,icon:!!el.querySelector('.gw-choice-icon')})));assert.ok(cards.length>0);for(const c of cards)assert.deepEqual(c,{display:'grid',tag:'BETA',icon:true})}if(!expected.active)assert.ok(!requests.some(x=>x.includes('/beta-runtime/')));await page.close();
+  const expected={afe:true,cal:!!flags.autoCalibration,test:!!(flags.pressureVerify||flags.pressureLog),climate:!!(flags.climateCal||flags.climateVerify||flags.climateLog),chooser:!!(flags.pressureVerify||flags.pressureLog||flags.climateVerify||flags.climateLog),active:Object.keys(flags).some(k=>k!=='autoAfe')};assert.deepEqual(got,expected);const checkpointApi=await page.evaluate(()=>['saveGuidedAfeCheckpoint','saveGuidedProgress','hasRecoveryCheckpoint','recoveryCheckpointInfo','recoverySettings','prepareStandaloneOutput','saveCompletedSensorPreset'].map(k=>[k,typeof window.ELMOS_GUIDED_API[k]]));for(const [name,type] of checkpointApi)assert.equal(type,'function',name+' missing for '+JSON.stringify(flags));assert.deepEqual(errors,[],JSON.stringify(flags));// The compact layout intentionally centers a 32 px icon over both text rows.
+  // Check actual alignment, separation and containment instead of the old 20 px title-row design.
+  const geometry=await page.evaluate(()=>Array.from(document.querySelectorAll('#gwPage0 .gw-task-grid .gw-choice:not([hidden])')).filter(el=>el.getClientRects().length&&el.querySelector(':scope > .gw-choice-icon')&&el.querySelector(':scope > strong')).map(el=>{
+   const rect=sel=>el.querySelector(sel)?.getBoundingClientRect(),icon=rect(':scope > .gw-choice-icon'),title=rect(':scope > strong'),detail=rect(':scope > small'),card=el.getBoundingClientRect();
+   const textTop=Math.min(title.top,detail?.top??title.top),textBottom=Math.max(title.bottom,detail?.bottom??title.bottom),textLeft=Math.min(title.left,detail?.left??title.left),textRight=Math.max(title.right,detail?.right??title.right);
+   return {id:el.id||el.dataset.gwTask||title.textContent,centerOffset:Math.abs((icon.top+icon.bottom-textTop-textBottom)/2),iconWidth:icon.width,iconHeight:icon.height,gap:textLeft-icon.right,textRowGap:detail?detail.top-title.bottom:0,inside:Math.min(icon.left-card.left,icon.top-card.top,card.bottom-icon.bottom,textTop-card.top,card.bottom-textBottom,card.right-textRight)};
+  }));assert.ok(geometry.length>0);
+  for(const card of geometry){
+   assert.ok(card.centerOffset<=2,JSON.stringify(card));
+   assert.equal(card.iconWidth,32,JSON.stringify(card));assert.equal(card.iconHeight,32,JSON.stringify(card));
+   assert.ok(card.gap>=4&&card.textRowGap>=-0.5&&card.inside>=-0.5,JSON.stringify(card));
+  }
+  // Calibration and logging retain separate marked home cards. Verification now
+  // uses the normal verification workspace and its gated automatic-mode toggle.
+  const cards=await page.evaluate(()=>Array.from(document.querySelectorAll('#gwPage0 .gw-task-grid .automation-marked:not([hidden])')).map(el=>({id:el.id,display:getComputedStyle(el).display,tag:el.querySelector('strong .automation-tag')?.textContent,icon:!!el.querySelector('.gw-choice-icon')})));
+  if(flags.autoCalibration)assert.ok(cards.some(c=>c.id==='acTile'),JSON.stringify(flags));
+  if(flags.pressureLog||flags.climateLog)assert.ok(cards.some(c=>c.id==='autoLoggingHome'),JSON.stringify(flags));
+  for(const {id,...c} of cards)assert.deepEqual(c,{display:'grid',tag:'BETA',icon:true},id);
+  assert.equal(await page.locator('#autoVerifyHome').count(),0,'Verification uses the shared workspace');
+  if(flags.pressureVerify||flags.climateVerify){
+   await page.locator('#gwPage0 [data-gw-task="verification"]').click();
+   await page.locator('#archiveWorkspace').waitFor({state:'visible'});
+   const toggle=page.locator('#arAutoToggle');
+   await toggle.waitFor({state:'visible'});
+   assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+   await toggle.click();
+   assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+   assert.equal(await page.locator('#arAutoSetup').isVisible(),true);
+   assert.equal(await page.locator('#arAutoSafe').isChecked(),false);
+   await toggle.click();
+   assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+   assert.equal(await page.locator('#arAutoSetup').isVisible(),false);
+   assert.deepEqual(errors,[],JSON.stringify(flags));
+  }else assert.equal(await page.locator('#arAutoToggle').count(),0);
+  if(!expected.active)assert.ok(!requests.some(x=>x.includes('/beta-runtime/')));await page.close();
  }
  // Exercise the actual auto-calibration tile, including moving existing fields
  // into the new nested measurement editor. No physical equipment is required.
@@ -80,7 +114,13 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await home.waitFor({state:'visible'});
  for(const n of [7,8,10]){await navPage.evaluate(n=>window.ELMOS_GUIDED_API.navigate(n),n);const local=navPage.locator('[data-panel="'+n+'"] [data-workspace-home]');await local.waitFor({state:'visible'});await local.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());}
  await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
- await navPage.locator('#gwConnectionToggle').click();await navPage.locator('#gwWorkspaceHome').waitFor({state:'visible'});await navPage.locator('#gwWorkspaceHome').click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ await navPage.locator('#gwConnectionToggle').click();await navPage.locator('#gwConnectionPage').waitFor({state:'visible'});
+ // Compact layout deliberately hides the duplicate workspace Home button.
+ // The permanent header control must remain reachable and leave diagnosis safely.
+ assert.equal(await navPage.locator('#gwWorkspaceHome').isVisible(),false);
+ await home.waitFor({state:'visible'});await home.click();await navPage.locator('#gwPage0').waitFor({state:'visible'});
+ assert.equal(await navPage.locator('#gwConnectionPage').isVisible(),false);
+ assert.equal(await navPage.locator('#guidedHomeConfirm').isVisible(),false);
  await navPage.evaluate(()=>window.ELMOS_HOME_NAVIGATION.requestClassic());await navPage.goto(origin+'index.html#aufgabenauswahl');await navPage.locator('#gwPage0').waitFor({state:'visible'});
  await navContext.close();
  await restarted.close();
