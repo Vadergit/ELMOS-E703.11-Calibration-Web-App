@@ -457,18 +457,65 @@ test('Expert mode shows contextual settings and no modal',()=>{
  }
 });
 
-test('Failed E703.11 probe keeps SSP3 open for explicit, bounded startup test',()=>{
- const src=read('app.js');
- const connect=src.split('async function connect(port){')[1]?.split('async function disconnect()')[0];
- assert.ok(connect);
- assert.ok(connect.includes('await firmware();'));
- assert.ok(connect.includes('await selectChipInterface();'));
- assert.ok(connect.includes('await detect();'));
- assert.ok(connect.includes('Der automatische SSP3-Power-Start ist für One Wire standardmässig aktiv'));
- assert.ok(!connect.includes('await connect(port,false)'));
- assert.ok(!connect.includes('if(!await disconnect())'));
- assert.ok(!connect.includes('writeReg('));
- assert.ok(!connect.includes('nvmWrite('));
+async function checkSsp3ConnectionFailure(src){
+ const run=new Function('env','port','with(env){'+routine(src,'connect')+'\n'+routine(src,'connectOperation')+'\nreturn connect(port); }');
+ for(const scenario of ['failed','warm','cold','cancelled','wrongFirmware','i2c','spi','forced']){
+  const calls=[],messages=[],fields=new Map(),st={adapterAuto:false,sessionIndex:0};
+  const field=id=>{if(!fields.has(id))fields.set(id,{value:({baud:'115200',adapterType:'ssp3',iface:['i2c','spi'].includes(scenario)?scenario:'plc',plcHostFormat:'legacy'})[id]||'',checked:false,textContent:''});return fields.get(id);};
+  const port={transport:'usb',open:async()=>calls.push('open'),getInfo:()=>({})};
+  let cancelled=false;
+  const detected=()=>{st.chip=true;st.uid={hex:'0020018A487B'};};
+  const env={st,$:field,usbConnectBusy:false,uiReady:true,demoEnabled:false,owLabBusy:false,
+   resolveProgrammer:()=>({adapter:'ssp3',family:'manual'}),lsGet:()=>null,lsSet:()=>{},logging:()=>{},
+   initialProfilePort:null,beginOperation:()=>({update:()=>{},finish:()=>calls.push('finish')}),
+   activeTransportLabel:()=> 'USB',renderStatus:()=>{},sensorSearchStopped:()=>cancelled,
+   programmerBusy:false,programmerViewOpen:false,autoReconnectSuppressed:false,programmerAwaitingFirmware:()=>false,
+   cancelAutoReconnect:()=>{},disconnect:async()=>{calls.push('disconnect');return true;},
+   perf:{set:()=>{}},startLive:()=>calls.push('live'),navigator:{serial:{}},window:{isSecureContext:true},
+   document:{documentElement:{dataset:{}}},liveSecondaryIndex:0,reconnectSsp3OnUsb:false,
+   stabilityReconnectHold:false,autoPortInfo:null,resetNvmUserId:()=>{},clearNvmWriteFeedback:()=>{},
+   debugTrace:{},newDebugTrace:()=>({}),debugAppend:()=>{},currentStep:0,
+   readerLoop:()=>{},show:(id,msg,kind)=>messages.push({id,msg,kind}),
+   firmware:async()=>calls.push('firmware'),programmerHandshakeMatches:()=>scenario!=='wrongFirmware',
+   transportPreferenceKey:'transport',bleRememberKey:'ble',
+   selectChipInterface:async()=>calls.push('interface'),
+   checkSensorSearchStop:()=>{if(cancelled)throw Error('cancelled');},
+   hasUnresolvedNvmJournal:()=>false,
+   owLabForceSsp3Start:scenario==='forced',owLabVariant:false,
+   probePlcAddresses:async()=>{calls.push('warmProbe');if(scenario==='warm'){detected();return true;}return false;},
+   startSsp3WithBoundedRetry:async()=>{calls.push('boundedStart');if(scenario==='cancelled'){cancelled=true;throw Error('cancelled');}if(scenario==='failed')throw Error('no sensor response');detected();},
+   detect:async()=>{calls.push('detect');detected();},scheduleAutoReconnect:()=>calls.push('scheduleRetry'),
+   programmerUsbFamily:()=>'',R_AFE:0x1c};
+  await run(env,port);
+  assert.equal(calls.filter(x=>x==='open').length,1,scenario);
+  assert.equal(calls.includes('disconnect'),false,scenario);
+  assert.equal(st.port,port,scenario);
+  assert.equal(calls.filter(x=>x==='finish').length,1,scenario);
+  assert.equal(st.programmerConfirmed,scenario!=='wrongFirmware',scenario);
+  assert.equal(st.chip,['warm','cold','i2c','spi','forced'].includes(scenario),scenario);
+  const expected={
+   failed:['firmware','interface','warmProbe','boundedStart'],
+   warm:['firmware','interface','warmProbe'],
+   cold:['firmware','interface','warmProbe','boundedStart'],
+   cancelled:['firmware','interface','warmProbe','boundedStart'],
+   wrongFirmware:['firmware'],i2c:['firmware','interface','detect'],spi:['firmware','interface','detect'],
+   forced:['firmware','interface','boundedStart']
+  }[scenario];
+  assert.deepEqual(calls.filter(x=>!['open','finish','live','scheduleRetry'].includes(x)),expected,scenario);
+  assert.equal(field('plcPowerConfirm').checked,['failed','warm','cold','cancelled','forced'].includes(scenario),scenario);
+  if(scenario==='failed'){
+   assert.equal(st.adapterNoReply,false);
+   assert.ok(messages.some(m=>m.kind==='warn'&&m.msg.includes('Der automatische SSP3-Power-Start ist für One Wire standardmässig aktiv')));
+   assert.ok(field('plcStartupState').textContent.includes('no sensor response'));
+   assert.equal(calls.includes('live'),false);
+  }
+  if(scenario==='cancelled')assert.ok(messages.some(m=>m.msg.includes('Programmer bleibt verbunden')));
+  if(scenario==='wrongFirmware')assert.ok(messages.some(m=>m.msg.includes('Sensorzugriff gesperrt')));
+  if(!st.chip)assert.equal(calls.includes('live'),false,scenario);
+ }
+}
+test('Failed E703.11 probe keeps SSP3 open for explicit, bounded startup test',async()=>{
+ for(const file of ['app.js','beta-runtime/app.js'])await checkSsp3ConnectionFailure(read(file));
 });
 
 test('EEPROM viewer reads only via the established CRC-tested NVM path',()=>{
