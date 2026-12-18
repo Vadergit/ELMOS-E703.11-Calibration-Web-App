@@ -1386,8 +1386,8 @@ test('AN0204 SSP3 power test is opt-in, ordered, recoverable and never programs 
  const commands=["PWR_OFF 03E8","PLC P"];
  for(const cmd of commands)assert.ok(code.includes("await send('"+cmd+"'"));
  assert.ok(code.indexOf("await send('PWR_OFF 03E8'")<code.indexOf("await send('PLC P'"));
- assert.ok(code.indexOf("await send('PLC P'")<code.indexOf("await exchangeSsp3StartupBurst(burstMode)"));
- assert.ok(code.includes("await exchangeSsp3StartupBurst(burstMode)"));
+ assert.ok(code.indexOf("await send('PLC P'")<code.indexOf("await exchangeSsp3StartupBurst(burstMode,false,earlyCookieAddress)"));
+ assert.ok(code.includes("await exchangeSsp3StartupBurst(burstMode,false,earlyCookieAddress)"));
  assert.ok(!code.includes("await send('PWR_ON 0C80 00C8 0'"));
  assert.ok(!code.includes("await send('PLC T'"));
  assert.ok(code.includes("await send('PWR_ON 0 0 0',4000)"));
@@ -1628,7 +1628,7 @@ test('SSP3 prompt counter correctly counts independent command acknowledgements'
  assert.equal(P.ssp3PromptCount('!ERROR: unknown command'),0);
  assert.equal(P.ssp3PromptCount('#PWR_ON 0c80 00c8 0000\r:\r'),1);
 });
-test('Short-window power-on and PLC transmit are distinct serial writes without waiting for response',()=>{
+test('Short-window power-on and PLC transmit use ordered USB writes and complete acknowledgements',async()=>{
  const app=read('app.js');
  const code=routine(app,'exchangeSsp3StartupBurst');
  assert.ok(code);
@@ -1638,17 +1638,65 @@ test('Short-window power-on and PLC transmit are distinct serial writes without 
  assert.ok(code.includes("writer.write(new TextEncoder().encode(commands[0]+'\\r'))"));
  assert.ok(code.includes("writer.write(new TextEncoder().encode(commands[1]+'\\r'))"));
  assert.ok(code.indexOf("commands[0]+'\\r'")<code.indexOf("commands[1]+'\\r'"));
- assert.ok(code.includes("prompts:2"));
- assert.ok(code.includes("P.ssp3PromptCount(response)<2"));
+ assert.ok(code.includes("prompts:commands.length"));
+ assert.ok(code.includes("P.ssp3PromptCount(response)<commands.length"));
  assert.ok(code.includes("P.ssp3StartupAcks(response)"));
  assert.ok(code.includes("if(!acks.power||!acks.plc)"));
  assert.ok(!code.includes('await exchange('));
  assert.ok(!code.includes('nvm'));
  const power=routine(app,'testSsp3PowerStartup');
- assert.ok(power.indexOf("await send('PLC P'")<power.indexOf('await exchangeSsp3StartupBurst(burstMode)'));
+ assert.ok(power.indexOf("await send('PLC P'")<power.indexOf('await exchangeSsp3StartupBurst(burstMode,false,earlyCookieAddress)'));
  assert.ok(power.includes("powerOnAcknowledged=true"));
  assert.ok(power.includes("await send('PWR_ON 0 0 0',4000)"));
  assert.ok(power.includes('await probePlcAddresses('));
+ // Simulate USB transport and receiver, not the startup implementation.
+ // Normal start requires two prompts; isolated early-cookie start four.
+ for(const file of ['app.js','beta-runtime/app.js']){
+  const src=read(file),P=require('../'+file);
+  const run=new Function('env','args','with(env){'+routine(src,'exchangeSsp3StartupBurst')+';return exchangeSsp3StartupBurst(...args); }');
+  async function scenario({mode='combined',pssc=false,cookie=null,lab=false,confirmed=true,iface='plc',replyKind='ok'}={}){
+   const commands=[pssc?'PWR_ON FFFF 0 0':'PWR_ON 0C80 00C8 0','PLC T'];
+   if(cookie!==null)commands.push(P.plcWrite(0xAC,0x2B42,cookie),P.plcWrite(0x0E,0x5CFD,cookie));
+   const expected=mode==='combined'?[commands.join('\r')+'\r']:commands.map(c=>c+'\r');
+   const writes=[],counts=[];let releases=0,timer;
+   const st={adapterKind:'ssp3',iface,programmerConfirmed:confirmed,plcHostFormat:'legacy',powerCycleResult:{}};
+   st.port={writable:{getWriter:()=>({write:async bytes=>{
+    writes.push(new TextDecoder().decode(bytes));counts.push(st.responseWait.prompts);
+    // No acknowledgement after the first split write.
+    if(writes.length===expected.length){
+     const ticket=st.responseWait;
+     const echoed=replyKind==='missing-echo'?commands.map((c,i)=>i===1?'OTHER':c):
+      replyKind==='partial'?commands.slice(0,-1):commands;
+     const reply=echoed.map(c=>'#'+c+'\r:').join('\r');
+     st.replyBuffer=reply;
+     if(replyKind==='timeout'){timer();return;}
+     st.responseWait=null;
+     ticket.resolve(replyKind==='error'?reply+'\r!ERROR':reply);
+    }
+   },releaseLock:()=>releases++})}};
+   const env={st,P,TextEncoder,demoEnabled:false,owLabBusy:lab,serialize:fn=>fn(),sensorSearchActive:()=>false,
+    logging:()=>{},setTimeout:fn=>{timer=fn;return 1},clearTimeout:()=>{}};
+   const blocked=!confirmed||iface!=='plc'||(cookie!==null&&(!lab||mode!=='combined'||pssc||![0x6C,0x7C].includes(cookie)));
+   if(blocked){
+    await assert.rejects(run(env,[mode,pssc,cookie]));
+    assert.deepEqual(writes,[]);assert.equal(releases,0);return;
+   }
+   if(replyKind==='ok'){
+    const reply=await run(env,[mode,pssc,cookie]);
+    assert.equal(P.ssp3PromptCount(reply),commands.length);
+   }else await assert.rejects(run(env,[mode,pssc,cookie]),/SSP3/);
+   assert.deepEqual(writes,expected,file+' '+mode);
+   assert.deepEqual(counts,expected.map(()=>commands.length));
+   assert.equal(releases,1);
+   assert.equal(st.responseWait,null);
+  }
+  for(const mode of ['combined','split'])for(const pssc of [false,true])
+   for(const replyKind of ['ok','partial','missing-echo','error','timeout'])await scenario({mode,pssc,replyKind});
+  for(const cookie of [0x6C,0x7C])for(const replyKind of ['ok','partial','missing-echo','error','timeout'])
+   await scenario({cookie,lab:true,replyKind});
+  for(const options of [{cookie:0x6C},{cookie:0x6C,lab:true,mode:'split'},{cookie:0x6C,lab:true,pssc:true},
+   {cookie:0x40,lab:true},{confirmed:false},{iface:'i2c'},{iface:'spi'}])await scenario(options);
+ }
 });
 
 test('Partial SSP3 startup response retained for diagnosing one-command firmware parser',()=>{
@@ -1681,7 +1729,9 @@ test('SSP3 PWR_ON and PLC T echoes recognised when concatenated without CR',()=>
 
 test('SSP3 auto startup retries documented Magic Cookie once only for missing PLC RX',()=>{
  const app=read('app.js'),startup=routine(app,'testSsp3PowerStartup');
- assert.ok(startup.includes("if(!await probePlcAddresses('Nach SSP3 PLC P/T'))"));
+ assert.ok(startup.includes("if(!await probePlcAddresses(earlyCookieAddress!==null?'Nach frühem Cookie-Burst':'Nach SSP3 PLC P/T'))"));
+ assert.ok(startup.includes("if(earlyCookieAddress!==null){st.magicResult.stage='failed';st.magicResult.error=String(firstReadError.message||firstReadError);throw firstReadError;}"));
+ assert.ok(startup.includes("earlyCookieAddress!==null&&(!owLabBusy||burstMode!=='combined'||![0x6C,0x7C].includes(earlyCookieAddress))"));
  assert.ok(startup.includes('if(!missingReply&&!zeroAFE)throw firstReadError;'));
  assert.ok(startup.includes("firstReadError?.code==='AFE_ZERO_READBACK'"));
  assert.ok(startup.includes('for(const address of P.plcProbeOrder(st.plcAddress))'));
@@ -1691,7 +1741,7 @@ test('SSP3 auto startup retries documented Magic Cookie once only for missing PL
  assert.ok(startup.includes("await probePlcAddresses('Nach Magic Cookie '+trial.address)"));
  for(const proof of ['st.magicResult.readVerified=true;','st.magicResult.verifiedUid=st.uid?.hex||null;','st.powerCycleResult.magicCookieUsed=true;','st.powerCycleResult.readVerified=true;','st.powerCycleResult.verifiedUid=st.uid?.hex||null;'])assert.ok(startup.includes(proof),proof);
  assert.ok(startup.includes("if(st.closing||st.port!==port)"));
- assert.ok(startup.indexOf('await exchangeSsp3StartupBurst(burstMode)')<startup.indexOf("st.powerCycleResult.stage='magic-cookie-fallback'"));
+ assert.ok(startup.indexOf('await exchangeSsp3StartupBurst(burstMode,false,earlyCookieAddress)')<startup.indexOf("st.powerCycleResult.stage='magic-cookie-fallback'"));
  for(const forbidden of ['nvmWrite(', 'nvmProgram(', 'maintWrite(', 'port.open(', 'port.close('])assert.ok(!startup.includes(forbidden));
 });
 
