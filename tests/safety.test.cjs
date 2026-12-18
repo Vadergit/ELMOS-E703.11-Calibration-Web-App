@@ -623,17 +623,66 @@ test('Guided matrix: 3 pressure x 2 temperature, and supported 10-point maximum'
  const max=GUIDED_PLAN.create({pCount:5,tCount:2,temperatures:[10,60]});
  assert.equal(max.total,10);assert.equal(max.orderS,3);assert.equal(max.orderT,1);
 });
-test('NVM write always releases maintenance flags and resumes live ADC/DSP unless manually paused',()=>{
- const app=read('app.js');
- const nvm=app.split(' async function nvmProgram(){')[1].split(' async function postBootCheck(')[0];
+test('NVM write always releases maintenance flags and resumes live ADC/DSP unless manually paused',async()=>{
+ const nvm=routine(read('app.js'),'nvmProgramOperation');
  assert.ok(nvm.includes("st.nvmWorking=true;st.calTask=true;st.writing=true;st.ramWriteScope='nvm';stopLive()"));
  assert.ok(nvm.includes("if(st.liveReadPromise)await st.liveReadPromise.catch(()=>{});"));
- assert.ok(nvm.includes("if(st.calTask){"));
- assert.ok(nvm.includes("await ramLock()"));
- assert.ok(nvm.includes("}finally{\n    st.ramWriteScope=null;st.nvmWorking=false;st.calTask=false;st.writing=false;"));
- assert.ok(nvm.includes("if(!st.manualLivePause&&st.port&&st.chip&&!st.closing){\n     startLive();"));
- assert.ok(nvm.lastIndexOf("st.nvmWorking=false;st.calTask=false;st.writing=false")<nvm.lastIndexOf("startLive();"));
- assert.ok(nvm.includes("Live-Messung nach NVM-Vorgang automatisch wieder gestartet"));
+ // Main already binds maintenance writes to the original sensor session.
+ // Exercise the real finally block, including failure and session-change paths.
+ const snapshot=nvm.match(/^  const writePort=.*;\n  const writeCurrent=.*;$/m);
+ assert.ok(snapshot,'NVM session snapshot and guard');
+ const start=nvm.lastIndexOf('\n  finally{'),end=nvm.lastIndexOf('\n }');
+ assert.ok(start>0&&end>start,'NVM cleanup boundary');
+ const cleanup=nvm.slice(start,end);
+ const run=new Function('env','with(env){return (async()=>{'+snapshot[0]+';try{changeSession();}'+cleanup+'})();}');
+ const scenarios=[
+  {},{pause:true},{change:'port'},{change:'uid'},{change:'session'},{change:'closing'},
+  {change:'lost'},{change:'noPort'},{change:'noChip'},{inactive:true},
+  {maintFail:true},{ramFail:true},{bridge:true},{bridge:true,disarm:'invalid',beta:true},
+  {bridge:true,disarm:'throw',beta:true},{bridge:true,disarm:'invalid',tempOnly:true},
+  {bridge:true,disarm:'invalid'},{bridge:true,change:'session'}
+ ];
+ for(const opts of scenarios){
+  const calls=[],port={},st={port,chip:true,uid:{hex:'1234'},sessionIndex:7,
+   closing:false,sensorLost:false,manualLivePause:!!opts.pause,calTask:!opts.inactive,
+   nvmWorking:true,writing:true,ramWriteScope:'nvm',nvmPendingActive:{},
+   adapterKind:opts.bridge?'bridge':'ssp3',bridgeCalibrationNvm:!!opts.bridge,
+   programmerConfirmed:true,bridgeColdStart:{},nvmArmUnsafePort:null};
+  const label=JSON.stringify(opts),lockExpected=!opts.change&&!opts.inactive;
+  const disarmExpected=lockExpected&&!!opts.bridge;
+  const hold=disarmExpected&&!!opts.disarm&&!!(opts.beta||opts.tempOnly);
+  const flagsCleared=()=>!st.nvmWorking&&!st.calTask&&!st.writing&&st.ramWriteScope===null&&st.nvmPendingActive===null;
+  const env={st,tempOnly:!!opts.tempOnly,stabilityReconnectHold:false,
+   changeSession:()=>{switch(opts.change){
+    case 'port':st.port={};break;case 'uid':st.uid={hex:'other'};break;
+    case 'session':st.sessionIndex++;break;case 'closing':st.closing=true;break;
+    case 'lost':st.sensorLost=true;break;case 'noPort':st.port=null;break;
+    case 'noChip':st.chip=false;break;
+   }},
+   maintWrite:async(a,v)=>{calls.push(['maint',a,v]);if(opts.maintFail)throw Error('maint fail');},
+   exchange:async(cmd)=>{calls.push(['exchange',cmd]);if(opts.disarm==='throw')throw Error('disarm fail');return opts.disarm==='invalid'?'invalid':'# NVM DISARMED';},
+   ramLock:async()=>{calls.push(['lock']);if(opts.ramFail)throw Error('ram fail');},
+   nvmSessionBetaSupported:()=>!!opts.beta,cancelAutoReconnect:()=>calls.push(['cancel']),
+   show:()=>calls.push(['show']),logging:msg=>calls.push(['log',msg]),
+   renderStatus:()=>{assert.ok(flagsCleared(),label+' flags at render');calls.push(['render']);},
+   startLive:()=>{assert.ok(flagsCleared(),label+' flags at live restart');calls.push(['live']);}
+  };
+  if(opts.ramFail)await assert.rejects(run(env),/ram fail/);else await run(env);
+  assert.ok(flagsCleared(),label+' final flags');
+  assert.deepEqual(calls.filter(c=>c[0]==='maint'),lockExpected?[['maint',0x4E,0x0000]]:[],label+' maintenance write');
+  assert.deepEqual(calls.filter(c=>c[0]==='exchange'),disarmExpected?[['exchange','NVM DISARM']]:[],label+' disarm');
+  assert.equal(calls.filter(c=>c[0]==='lock').length,lockExpected?1:0,label+' RAM lock');
+  assert.equal(calls.filter(c=>c[0]==='render').length,1,label+' render');
+  const live=!opts.pause&&!hold&&!!st.port&&st.chip&&!st.closing;
+  assert.equal(calls.filter(c=>c[0]==='live').length,live?1:0,label+' live restart');
+  assert.equal(calls.some(c=>c[0]==='log'&&c[1].includes('Live-Messung nach NVM-Vorgang automatisch wieder gestartet')),live,label+' live log');
+  assert.equal(st.manualLivePause,!!opts.pause||hold,label+' pause');
+  if(hold){
+   assert.equal(st.nvmArmUnsafePort,port,label+' unsafe port');
+   assert.equal(st.bridgeColdStart,null);assert.equal(st.programmerConfirmed,false);
+   assert.equal(env.stabilityReconnectHold,true);assert.ok(calls.some(c=>c[0]==='cancel'));
+  }
+ }
  // Sensor NVM write protection, UID checks and CRC must stay intact.
  assert.ok(nvm.includes("if(!nvmTransportSupported())throw Error"));
  assert.ok(nvm.includes("st.uid.ser0!==st.nvmBackup[0]"));
