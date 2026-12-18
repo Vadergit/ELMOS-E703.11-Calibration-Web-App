@@ -18,6 +18,56 @@ const routine=(src,name)=>{
  return src.slice(start,end+3);
 };
 
+
+// Exercise the actual import orchestration with simulated UI and hardware
+// boundaries. Output-only imports retain the current calibration, whereas a
+// combined import must defer analog scaling until the new calibration exists.
+async function checkConfigImport(src){
+ const run=new Function('env','with(env){'+routine(src,'applySelectedConfig')+';return applySelectedConfig({rememberForSeries:false});}');
+ const groups=['afe','reference','measurement','dsp','output','alarm'];
+ const values={include:groups,afe:{pga1:1,pga2:2,offset:0},reference:{unit:'bar',customUnit:'',min:0,max:10},
+  measurement:{pointCount:2,samples:4,matrix:[]},dsp:{sOrder:1,tOrder:0,dspLimit:25000},output:{mode:'1'},alarm:{}};
+ async function scenario(included,{busy='',offline=false,afeOk=true,available=groups}={}){
+  const calls=[],fields=new Map(),st={port:offline?null:{},chip:!offline,mode:'usb',staged:{},[busy]:true};
+  const field=id=>{if(!fields.has(id))fields.set(id,{value:'',disabled:false,dataset:{}});return fields.get(id)};
+  const env={st,$:field,selectedConfig:{label:'Test',version:1},presetSelect:field('preset'),
+   CONFIG_GROUP_CONTROLS:Object.fromEntries(groups.map(g=>[g,g])),
+   configGroupValues:()=>({...values,include:available}),configSelectedGroups:()=>included,configIncluded:()=>available,
+   beginOperation:()=>({finish:()=>calls.push(['finish'])}),show:(id,msg,kind)=>calls.push(['show',kind,msg]),
+   commitGain:async gains=>{calls.push(['afe',gains]);if(afeOk)Object.assign(st.staged,gains);return afeOk;},
+   profileSummary:()=>{},erasePoints:()=>calls.push(['erase']),invalidateCalculation:()=>calls.push(['invalidate']),
+   lsSet:()=>{},alignTk0Ui:()=>{},shownDspRiskWarnings:new Set(),dspRiskProposalContext:null,
+   fillIntermediateReferences:()=>{},refreshUnitLabels:()=>{},updateDSPOutputLimit:()=>{},renderDSPLive:()=>{},
+   expert:{applyOutputProfile:(profile,options)=>calls.push(['output',profile,options])},
+   ELMOS_ALARM_EDITOR:{applyProfile:profile=>calls.push(['alarm',profile])},
+   ELMOS_NVM_PROFILE:{fromFile:obj=>obj},renderFlowState:()=>{},window:{},
+   CustomEvent:class{constructor(type,{detail}){this.type=type;this.detail=detail}},
+   document:{dispatchEvent:e=>calls.push(['event',e])}};
+  const ok=await run(env);
+  assert.equal(field('configFile').disabled,false);
+  assert.equal(calls.filter(c=>c[0]==='finish').length,1);
+  assert.equal(field('configApply').disabled,!included.length);
+  return {ok,calls,st};
+ }
+ for(let mask=1;mask<1<<groups.length;mask++){
+  const selected=groups.filter((g,i)=>mask&(1<<i)),result=await scenario(selected);
+  const affected=selected.some(g=>['afe','reference','measurement','dsp'].includes(g));
+  assert.equal(result.ok,true,JSON.stringify(result.calls));
+  for(const [tag,expected] of [['afe',selected.includes('afe')],['alarm',selected.includes('alarm')],['output',selected.includes('output')],['erase',affected],['invalidate',affected]]){
+   assert.equal(result.calls.filter(c=>c[0]===tag).length,Number(expected),tag+' '+selected);
+  }
+  if(selected.includes('output'))assert.deepEqual(result.calls.find(c=>c[0]==='output'),['output',values.output,{deferAnalogScaling:affected}]);
+  assert.deepEqual(result.calls.find(c=>c[0]==='event')[1].detail.included,selected);
+ }
+ for(const [included,options] of [[[],{}],[['output'],{available:['afe']}],[['afe','output'],{offline:true}],[['afe','output'],{afeOk:false}],
+  ...['writing','nvmWorking','calTask','afeWriteActive'].map(busy=>[['afe','output'],{busy}])]){
+  const result=await scenario(included,options);
+  assert.equal(result.ok,false);
+  assert.ok(!result.calls.some(c=>['output','alarm','erase','invalidate','event'].includes(c[0])));
+  assert.equal(result.calls.filter(c=>c[0]==='afe').length,Number(options.afeOk===false));
+ }
+}
+
 const safeNvm=()=>{
  const words=Array(64).fill(0);
  words[16]=1<<9;                         // AODO analog; valid 1-Wire mode
@@ -531,7 +581,7 @@ test('Selective config includes only requested groups and AFE imports auto-apply
  assert.ok(app.includes('const ok=await commitGain(gains)'));
  assert.ok(app.includes("if(!ok||!st.chip||!['pga1','pga2','offset'].every"));
  assert.ok(app.includes("throw Error('AFE-RAM-Übernahme nicht bestätigt."));
- assert.ok(app.includes("if(has('output'))expert.applyOutputProfile(values.output)"));
+ assert.ok(app.includes("if(has('output'))expert.applyOutputProfile(values.output,{deferAnalogScaling:affectsCalibration});"));
  assert.ok(app.includes("document.dispatchEvent(new CustomEvent('elmos-config-applied'"));
  assert.ok(guide.includes("subscribe(document,'elmos-config-applied',syncImportedConfig)"));
  assert.ok(guide.includes("moveId('configGroups','gwConfigGroups')"));
@@ -858,7 +908,7 @@ test('Saving config now always exports all five groups regardless of import chec
  assert.ok(html.includes('.config-group-select label[hidden]'));
  assert.ok(!html.includes('Was soll in der Config-Datei gespeichert werden?'));
 });
-test('Import checkbox selection controls which groups are applied and gates AFE writes',()=>{
+test('Import checkbox selection controls which groups are applied and gates AFE writes',async()=>{
  const app=read('app.js'),html=read('index.html');
  assert.ok(app.includes('function resetConfigImportSelection(profile,editing=false){'));
  assert.ok(app.includes('const available=new Set(profile?configIncluded(profile):[]);'));
@@ -873,11 +923,12 @@ test('Import checkbox selection controls which groups are applied and gates AFE 
  assert.ok(app.includes("if(target&&(!st.port||!st.chip||st.mode!=='usb'))"));
  assert.ok(app.includes('if(target){'));
  assert.ok(app.includes('const ok=await commitGain(gains);'));
- assert.ok(app.includes("if(has('output'))expert.applyOutputProfile(values.output);"));
+ assert.ok(app.includes("if(has('output'))expert.applyOutputProfile(values.output,{deferAnalogScaling:affectsCalibration});"));
  assert.ok(app.includes("document.dispatchEvent(new CustomEvent('elmos-config-applied'"));
  for(const id of ['configIncludeAfe','configIncludeReference','configIncludeMeasurement','configIncludeDsp','configIncludeOutput'])
   assert.equal(html.split('id="'+id+'"').length-1,1);
  assert.ok(app.includes('button.disabled=!selectedConfig||!configSelectedGroups().length;'));
+ for(const runtime of ['app.js','beta-runtime/app.js'])await checkConfigImport(read(runtime));
 });
 test('Config filenames include truthful pressure/temperature/range/output prefixes and user label',()=>{
  const data={label:'Prüfgerät Grün',afe:{pga1:1,pga2:2,offset:0},
