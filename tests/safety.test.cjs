@@ -1256,25 +1256,74 @@ test('Malformed and unexpected AFE1 values keep write gates while raw reply is r
  assert.ok(!safe.includes('st.chip=true'));
  assert.ok(src.includes('Chipdiagnose als JSON')===false); // label is in HTML only
 });
-test('Startfenster-Test is bounded, read-only, cancellable and does not re-open the serial port',()=>{
- const src=read('app.js'),html=read('index.html');
- const startup=src.split('async function recoverOneWireStartup(){')[1]?.split('async function connect(port){')[0];
- assert.ok(startup);
- assert.ok(startup.includes('maxDurationMs=12000,maxAttempts=75'));
- assert.ok(startup.includes('readReg(R_AFE,240)'));
- assert.ok(startup.includes('decodeSafeAFE(word)'));
- assert.ok(startup.includes('st.startupAbort'));
- assert.ok(startup.includes('await detect()'));
- assert.ok(!startup.includes('writeReg('));
- assert.ok(!startup.includes('nvmWrite('));
- assert.ok(!startup.includes('port.open('));
- assert.ok(!startup.includes('port.close('));
- assert.ok(html.includes('id="plcStartupProbe"'));
- assert.ok(html.includes('id="plcStartupStop"'));
- assert.ok(html.includes('id="plcStartupLogExport"'));
- assert.ok(src.includes("download('E70311_SSP3_Web_Log_'"));
+// Main now verifies AFE, UID and PLC address in detect(); Beta still
+// validates the AFE before detection. Keep both runtime policies covered.
+async function checkReadOnlyStartup(src,beta){
+ const startup=routine(src,'recoverOneWireStartup'),detect=routine(src,'detect');
+ for(const bad of ['writeReg(','nvmWrite(','nvmProgram(','maintWrite(','port.open(','port.close(','exchange('])assert.ok(!startup.includes(bad),bad);
+ assert.ok(detect.includes('decodeSafeAFE(w)'));
+ if(!beta){
+  for(const proof of ['window.ELMOS_NVM_SESSION.validUid(uid)','P.plcAddressFromConfig(cfg,pads)!==st.plcAddress','await readCalibrationUid()!==uid','if(verifyPlcAddress)await verifySsp3PlcAddress()'])assert.ok(detect.includes(proof),proof);
+ }
+ const run=new Function('env','with(env){'+startup+';return recoverOneWireStartup();}');
+ for(const kind of ['success','retry','abort','disconnect','exhaust','timeout','uidMissing','invalid','busy','wrongInterface','alreadyDetected','demo']){
+  let now=0,renders=0;const reads=[],detections=[],afe=[];
+  const port={},st={port,adapterKind:'ssp3',iface:'plc'},field={};
+  if(kind==='busy')st.nvmWorking=true;
+  if(kind==='wrongInterface')st.iface='i2c';
+  if(kind==='alreadyDetected')st.chip=true;
+  const env={st,demoEnabled:kind==='demo',R_AFE:0x1C,Date:{now:()=>now},
+   $:()=>field,show:()=>{},logging:()=>{},renderStatus:()=>renders++,sleep:async ms=>{now+=ms;},
+   readReg:async(addr,timeout)=>{
+    reads.push([addr,timeout,st.port===port]);
+    if(kind==='abort')st.startupAbort=true;
+    if(kind==='disconnect')st.port=null;
+    if(kind==='timeout'){now+=240;throw Error('timeout');}
+    if(kind==='exhaust'||(kind==='retry'&&reads.length===1))throw Error('no reply');
+    return kind==='invalid'?0:0x0800;
+   },
+   decodeSafeAFE:word=>{afe.push(word);if(!word)throw Error('invalid AFE');},
+   detect:async options=>{
+    detections.push(options);
+    if(kind==='uidMissing'||kind==='invalid')throw Error('no independently confirmed UID');
+    st.chip=true;
+   }};
+  if(['busy','wrongInterface','alreadyDetected','demo'].includes(kind)){
+   await assert.rejects(run(env));assert.equal(reads.length,0);assert.equal(detections.length,0);continue;
+  }
+  await run(env);
+  assert.equal(st.startupRunning,false);assert.equal(st.startupAbort,false);
+  assert.equal(renders,2);assert.equal(st.startupAttempts,reads.length);
+  assert.equal(st.port,kind==='disconnect'?null:port);
+  for(const read of reads)assert.deepEqual(read,[0x1C,240,true]);
+  for(const options of detections)assert.deepEqual(options,beta?undefined:{requireUid:true,verifyPlcAddress:true});
+  if(!beta)assert.equal(afe.length,0);
+  if(kind==='success'||kind==='retry'){
+   assert.equal(reads.length,kind==='retry'?2:1);assert.equal(detections.length,1);
+   assert.equal(afe.length,beta?1:0);assert.equal(st.chip,true);assert.match(field.textContent,/Chip erkannt/);
+  }else{
+   assert.ok(!st.chip);assert.doesNotMatch(field.textContent,/^Chip erkannt/);
+   if(kind==='abort'||kind==='disconnect'){assert.equal(reads.length,1);assert.equal(detections.length,0);}
+   if(kind==='exhaust'){assert.equal(reads.length,75);assert.equal(detections.length,0);}
+   if(kind==='timeout'){assert.equal(reads.length,47);assert.ok(now>=12000&&now<12260);assert.equal(detections.length,0);}
+   if(kind==='uidMissing'||kind==='invalid'){assert.equal(reads.length,75);assert.equal(detections.length,kind==='invalid'&&beta?0:75);assert.equal(afe.length,beta?75:0);}
+  }
+ }
+ assert.ok(src.includes("download('E70311_'+programmerToken+'_Web_Log_'"));
  assert.ok(src.includes("source:'Web-App (NICHT PSSC Originalsoftware)'"));
  assert.ok(src.includes("st.startupAbort=true;\n  st.closing=true;"));
+ const tokenLine=src.split('\n').find(line=>line.startsWith(' function logProgrammerToken('));
+ assert.ok(tokenLine);
+ const token=new Function(tokenLine+';return logProgrammerToken;')();
+ assert.equal(token({confirmed:true,adapter:'ssp3'}),'SSP3');
+ assert.equal(token({confirmed:false,adapter:'ssp3'}),'UNKNOWN');
+ assert.equal(token({demo:true}),'DEMO');
+}
+test('Startfenster-Test is bounded, read-only, cancellable and does not re-open the serial port',async()=>{
+ await checkReadOnlyStartup(read('app.js'),false);
+ await checkReadOnlyStartup(read('beta-runtime/app.js'),true);
+ const html=read('index.html');
+ for(const id of ['plcStartupProbe','plcStartupStop','plcStartupLogExport'])assert.ok(html.includes('id="'+id+'"'));
 });
 test('Chip diagnostics export is available for failed chip detection without unlocking access',()=>{
  const src=read('app.js'),html=read('index.html');
