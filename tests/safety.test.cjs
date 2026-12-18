@@ -744,11 +744,38 @@ test('Guided app uses read-only status, and the original NVM protections remain'
  assert.ok(app.includes("$('nvmProgram').disabled=!approvalGranted"));
  assert.match(routine(app,'nvmProgramOperation'),/CAL\.protectStartupCommunication\(initial,modified,\{allowSvdd,allowAlarmMask:.*operatingProfile,interfaceMode:st\.iface,allowTimedOneWire:timedOneWire\}\)/);
 });
-test('USB bridge fails closed until a truly compatible PLC firmware is available',()=>{
- const app=read('app.js'),fw=read('firmware/usb_bridge_cdc/usb_bridge_cdc.ino');
- assert.ok(app.includes("exchange('BRIDGE_INFO',1600)"));
- assert.ok(app.includes("'PLC_READ','PLC_WRITE','NVM'"));
- assert.ok(app.includes("if(!bridgeReady)return;"));
+// Run the real handshake and connection guard before any chip access.
+// The guard now also suppresses reconnects on an incompatible bridge.
+async function checkBridgeAdmission(app){
+ const conn=routine(app,'connectOperation'),hello=routine(app,'bridgeHello');
+ const start=conn.indexOf("if(st.adapterKind==='bridge'){"),end=conn.indexOf('await firmware();',start);
+ assert.ok(start>=0&&end>start,'bridge admission before firmware');
+ const guard=conn.slice(start,end);
+ const run=new Function('env','with(env){'+hello+';return (async()=>{'+guard+';return true;})();}');
+ const features=['PLC_READ','PLC_WRITE','NVM','PLC_READ_ONLY'];
+ const families=[[],['PLC_GPIO4_IO','POWER_GPIO_10'],['PLC_D4_IO','PRO_MICRO_NVM'],['PLC_GPIO4_IO','POWER_GPIO_10','PLC_D4_IO','PRO_MICRO_NVM']];
+ for(let family=0;family<families.length;family++){
+  for(let mask=0;mask<16;mask++){
+   const caps=[...families[family],...features.filter((_,i)=>mask&(1<<i))];
+   const calls=[],field={},env={st:{adapterKind:'bridge',iface:'plc'},port:{},autoReconnectSuppressed:false,debugTrace:{},
+    exchange:async(...args)=>{calls.push(args);return 'E70311-BRIDGE V1 CAPS='+(caps.join(',')||'CDC_ONLY');},
+    $:()=>field,renderStatus:()=>{},logging:()=>{},show:()=>{},programmerUsbFamily:()=>false};
+   const supported=family===1||family===2;
+   const ready=supported&&((mask&7)===7||(mask&9)===9);
+   if(!supported)await assert.rejects(run(env),/DIY-Programmer nicht unterstützt/);
+   else{
+    assert.equal(await run(env),ready?true:undefined);
+    assert.equal(env.autoReconnectSuppressed,!ready);
+    assert.equal(!!env.st.adapterNoReply,!ready);
+    assert.equal(env.st.bridgeReadOnly,(mask&9)===9);
+   }
+   assert.deepEqual(calls,[['BRIDGE_INFO',1600]],'no chip access during admission');
+  }
+ }
+}
+test('USB bridge fails closed until a truly compatible PLC firmware is available',async()=>{
+ for(const appPath of ['app.js','beta-runtime/app.js'])await checkBridgeAdmission(read(appPath));
+ const fw=read('firmware/usb_bridge_cdc/usb_bridge_cdc.ino');
  assert.ok(fw.includes('CAPS=CDC_ONLY'));
  assert.ok(fw.includes('PLC_NOT_IMPLEMENTED'));
  assert.ok(!fw.includes('pinMode('));
@@ -774,13 +801,16 @@ test('Guided and compact modes restore the original controls before switching',(
  assert.ok(guided.includes("el.removeEventListener(type,handler)"));
 });
 test('ESP32-C3 bridge verifies capabilities and establishes PLC access before detection',()=>{
- const app=read('app.js'),fw=read('firmware/esp32c3_supermini/esp32c3_supermini.ino');
- const conn=routine(app,'connectOperation'),bridge=routine(app,'connectBridgeChip'),hello=routine(app,'bridgeHello');
- assert.ok(conn.indexOf('if(!bridgeReady)return;')>conn.indexOf('await bridgeHello()'));
- assert.ok(conn.indexOf('if(!bridgeReady)return;')<conn.indexOf('await connectBridgeChip()'));
- assert.match(hello,/caps\.includes\('PLC_GPIO4_IO'\).*caps\.includes\('POWER_GPIO_10'\)/);
- assert.match(bridge,/await exchange\('PLC_BAUD '\+rate\)/);
- assert.ok(bridge.indexOf('await bridgeAccess({power,recover})')<bridge.lastIndexOf('await detect('));
+ const fw=read('firmware/esp32c3_supermini/esp32c3_supermini.ino');
+ for(const appPath of ['app.js','beta-runtime/app.js']){
+  const app=read(appPath),conn=routine(app,'connectOperation'),bridge=routine(app,'connectBridgeChip'),hello=routine(app,'bridgeHello');
+  const handshake=conn.indexOf('await bridgeHello()'),gate=conn.indexOf('if(!bridgeReady)'),chip=conn.indexOf('await connectBridgeChip()');
+  assert.ok(handshake>=0&&gate>handshake&&chip>gate);
+  assert.match(hello,/caps\.includes\('PLC_GPIO4_IO'\).*caps\.includes\('POWER_GPIO_10'\)/);
+  assert.match(bridge,/await exchange\('PLC_BAUD '\+rate\)/);
+  const access=bridge.indexOf('await bridgeAccess({power,recover})'),detect=bridge.lastIndexOf('await detect(');
+  assert.ok(access>=0&&detect>access);
+ }
  for(const token of ['CAPS=PLC_UID,PLC_READ,PLC_WRITE,NVM','CONFIG_IDF_TARGET_ESP32C3','ARDUINO_USB_CDC_ON_BOOT','GPIO18/19','PLC_WRITE_DENIED'])assert.ok(fw.includes(token),token);
 });
 
