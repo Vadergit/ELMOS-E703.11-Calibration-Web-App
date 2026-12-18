@@ -2324,12 +2324,16 @@ test('SSP3 prepares a combined calibration in the verified live session without 
  const app=read('app.js');
  const start=app.indexOf(' function bridgeColdStartVerified(){');
  const end=app.indexOf(' // Read-only early warning:',start);
- const profileHelpers=app.slice(app.indexOf(' function activePreflight(){'),app.indexOf(' async function calibrationPreflight('));
- const build=new Function('st','CAL','P','$','verificationComplete',
-  profileHelpers+app.slice(start,end)+'return {allowed:ssp3CalibrationWithoutRestart,block:psscNvmBlock};');
+ const profileHelpers=app.slice(app.indexOf(' function activePreflight(){'),app.indexOf(' // Measurement readiness',app.indexOf(' function activePreflight(){')));
+ const wrapper=app.match(/^ function validateDevRecoveryDiff[^\n]+/m);
+ assert.ok(wrapper);
+ const recoveryWrapper=wrapper[0]+'\n';
+ const build=new Function('st','CAL','P','$','verificationComplete','demoEnabled','window','devPtcFit',
+  profileHelpers+app.slice(start,end)+recoveryWrapper+'return {allowed:ssp3CalibrationWithoutRestart,block:psscNvmBlock};');
  const before=safeNvm();
  before[16]=0x1216;
  before[17]=0x6C00;
+ before[18]=0; // analog output requires the 4-ms startup window
  before[19]&=~(1<<8);
  before[21]=1;
  before[22]=0x0880;
@@ -2342,14 +2346,15 @@ test('SSP3 prepares a combined calibration in the verified live session without 
  after[58]=0x0DFA;
  after[63]=CAL.crc16(after);
  const uid={hex:'0020018A487B',ser0:before[0],ser1:before[1]};
+ const port={};
  const state={
-  adapterKind:'ssp3',iface:'plc',mode:'usb',port:{},chip:true,uid,sessionIndex:7,
+  adapterKind:'ssp3',iface:'plc',mode:'usb',port,chip:true,uid,sessionIndex:7,
   plcAddress:0x6C,plcAddressVerified:true,regs:{0x06:0x6C04},calStaged:true,
-  nvmBackup:before,nvmBackupVerified:true,nvmBackupProof:{session:7,uid:uid.hex,words:before},
+  nvmBackup:before,nvmBackupVerified:true,nvmBackupProof:{port,session:7,uid:uid.hex,words:before},
   expertOutputPlan:{mode:'1',scaleEnabled:true},startupTrials:[],powerCycleResult:null
  };
  const api=(overrides={},backup=true,verified=true)=>build({...state,...overrides},CAL,
-  require('../app.js'),()=>({checked:backup}),()=>verified);
+  require('../app.js'),()=>({checked:backup}),()=>verified,false,{},()=>false);
  assert.equal(api().allowed(before,after,true),true);
  assert.equal(api().block(before,after,false,false,false,true),'');
  const calibrationFit={outputLimit:30000,registers:{so:0xEC95,sf:0x4C07,coeffs:Array(16).fill(0)}};
@@ -2366,17 +2371,23 @@ test('SSP3 prepares a combined calibration in the verified live session without 
   [0x16,25],[0x18,26],[0x1A,27],[0x1C,28],[0x1E,29]].map(([addr,index])=>[addr,before[index]]));
  const prepare=new Function('st','CAL','P','$','verificationComplete','coefficientSettingsCurrent',
   'requestedNvmUserId','readNvmBridgeSupply','ELMOS_ALARM_EDITOR','h','ca','renderFlowState',
-  'verificationRequiredCount','stopLive','startLive','logging','readReg','demoEnabled','assertPreflightForFit',
-  profileHelpers+app.slice(start,end)+app.slice(prepareStart,prepareEnd)+'return prepareNvmOperation;')(
+  'verificationRequiredCount','stopLive','startLive','logging','readReg','demoEnabled','assertPreflightForFit','window','devPtcFit',
+  profileHelpers+app.slice(start,end)+recoveryWrapper+app.slice(prepareStart,prepareEnd)+'return prepareNvmOperation;')(
   liveState,CAL,require('../app.js'),id=>fields[id],()=>true,()=>true,
   ()=>undefined,async()=>0,{pendingForCalibration:()=>false},v=>v.toString(16),
-  (...args)=>messages.push(args),()=>{},()=>1,()=>{},()=>{},()=>{},async address=>ram.get(address),false,()=>{assert.ok(liveState.calibrationPreflight);return liveState.calibrationPreflight;});
- liveState.calibrationPreflight={uid:uid.hex,session:7,port:state.port,words:before,allowOperatingChanges:false};
+  (...args)=>messages.push(args),()=>{},()=>1,()=>{},()=>{},()=>{},async address=>ram.get(address),false,()=>{assert.ok(liveState.calibrationPreflight);return liveState.calibrationPreflight;},{},()=>false);
+ liveState.calibrationPreflight={uid:uid.hex,session:7,port:state.port,words:before,allowOperatingChanges:false,plan:{internalConversion:false}};
  await prepare();
  assert.equal(messages.at(-1)?.[2],'warn',messages.at(-1)?.[1]);
  assert.equal(liveState.calImage.recoveryCombined,true);
  assert.equal(CAL.analogOutputStatus(liveState.calImage.after,0.5,4.5,5,30000).ok,true);
  assert.deepEqual(liveState.calImage.after.slice(17,28),before.slice(17,28));
+ // An otherwise identical 200-ms image must be rejected, not silently converted.
+ before[18]=2<<12;before[63]=CAL.crc16(before);
+ await prepare();
+ assert.equal(liveState.calImage,null);
+ assert.match(messages.at(-1)?.[1],/4-ms-One-Wire-Startfenster/);
+ before[18]=0;before[63]=CAL.crc16(before);
  liveState.coldStartAfeRestored=true;
  await prepare();
  assert.equal(messages.at(-1)?.[2],'warn',messages.at(-1)?.[1]);
@@ -2412,7 +2423,7 @@ test('SSP3 prepares a combined calibration in the verified live session without 
   assert.notEqual(api().block(before,changed,false,false,false,true),'');
  }
  for(const overrides of [
-  {sessionIndex:8},{uid:{...uid,hex:'other'}},{plcAddress:0x7C},
+  {sessionIndex:8},{port:{}},{nvmBackupProof:{...state.nvmBackupProof,port:undefined}},{uid:{...uid,hex:'other'}},{plcAddress:0x7C},
   {plcAddressVerified:false},{adapterKind:'bridge'},
   {calStaged:false},{expertOutputPlan:null},{sensorLost:true},
  ]){
@@ -2424,12 +2435,27 @@ test('SSP3 prepares a combined calibration in the verified live session without 
   assert.notEqual(api().block(before,after,...operation,true),'');
  assert.equal(api().allowed(before,after,false),false);
  const write=app.slice(app.indexOf(' async function nvmProgramOperation('));
- assert.ok(write.includes('const verifyWords=Array.from({length:64},(_,i)=>i)'));
- const fullRead=write.indexOf('const verifyWords=');
+ assert.ok(write.includes('const readOriginal=()=>readProgramNvmImage('));
+ const fullRead=write.indexOf('originalRead=await readOriginal()');
+ const comparison=write.indexOf('if(originalRead.some((v,i)=>v!==initial[i]))',fullRead);
+ const finalGate=write.indexOf('const finalRecoveryBlock=psscNvmBlock(',comparison);
  const ramCheck=write.indexOf('of activeCalibrationRamWords()',fullRead);
  const enable=write.indexOf('for(const x of [0x98BD',fullRead);
  const profileCheck=write.indexOf('await verifyRecoveredCalibrationProfile(modified)',fullRead);
- assert.ok(fullRead<profileCheck&&profileCheck<ramCheck&&ramCheck<enable,'verify 64 words and active DSP before enabling writes');
+ assert.ok(fullRead>=0&&fullRead<comparison&&comparison<finalGate&&finalGate<profileCheck&&profileCheck<ramCheck&&ramCheck<enable,'verify original NVM, recovery gate and active DSP before enabling writes');
+ // Verify the actual delegated 64-word SSP3 reader and its session guard.
+ const readerState={...state,readerAlive:true,ramWriteScope:'nvm',calTask:true,writing:true,nvmWorking:true};
+ const reads=[],reported=[];
+ const makeReader=(readWord)=>new Function('st','fastBleNvmAvailable','nvmReadWord',
+  routine(app,'readProgramNvmImage')+';return readProgramNvmImage;')(readerState,()=>false,readWord);
+ const reader=makeReader(async addr=>{reads.push(addr);return before[addr/2]});
+ assert.deepEqual(await reader((i,w)=>reported.push([i,w])),before);
+ assert.deepEqual(reads,Array.from({length:64},(_,i)=>i*2));
+ assert.deepEqual(reported,before.map((word,i)=>[i,word]));
+ let interrupted=0;
+ const staleReader=makeReader(async addr=>{interrupted++;readerState.sessionIndex++;return before[addr/2]});
+ await assert.rejects(staleReader(),/Programmiersitzung geändert/);
+ assert.equal(interrupted,1);
 });
 
 test('ESP32-C3 combined DSP/AODO recovery requires generic user NVM and cold-start UID proof',()=>{
