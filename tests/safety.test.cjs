@@ -1252,20 +1252,65 @@ test('New SSP3 firmware PLC separate slave-id formatting leaves chip bytes uncha
  assert.equal(P.plcHostCommand(P.plcWrite(0x0E,0x5CFD),'separate'),'PLC 02 6C0E095CFDCA');
  assert.throws(()=>P.plcHostCommand('PLC P','separate'));
 });
-test('PLC host format can only be manually selected and applies to post-power register check',()=>{
- const src=read('app.js'),html=read('index.html');
+test('PLC host format can only be manually selected and applies to post-power register check',async()=>{
+ const html=read('index.html');
  assert.ok(html.includes('id="plcHostFormat"'));
  assert.ok(html.includes('<option value="legacy">'));
  assert.ok(html.includes('<option value="separate" disabled>'));
- assert.ok(src.includes("st.plcHostFormat=$('plcHostFormat').value;"));
- assert.ok(src.includes("P.plcHostCommand(P.plcRead(addr,1,st.plcAddress),st.plcHostFormat)"));
- assert.ok(src.includes("P.plcHostCommand(P.plcWrite(addr,word,st.plcAddress),st.plcHostFormat)"));
- const power=routine(src,'testSsp3PowerStartup');
- assert.ok(power?.includes("plcHostFormat:st.plcHostFormat,steps:[],readVerified:false,powerRestored:false"));
- assert.ok(power?.includes("await exchangeSsp3StartupBurst(burstMode)"));
- assert.ok(power?.includes('await probePlcAddresses('));
- assert.ok(!power.includes("plcHostFormat='separate'"));
+ for(const file of ['app.js','beta-runtime/app.js']){
+  const src=read(file);
+  assert.ok(src.includes("st.plcHostFormat=$('plcHostFormat').value;"));
+  assert.ok(src.includes("P.plcHostCommand(P.plcRead(addr,1,st.plcAddress),st.plcHostFormat)"));
+  assert.ok(src.includes("P.plcHostCommand(P.plcWrite(addr,word,st.plcAddress),st.plcHostFormat)"));
+  const power=routine(src,'testSsp3PowerStartup');
+  assert.ok(!power.includes("plcHostFormat='separate'"));
+  await checkHostFormat(power);
+ }
 });
+
+// Verify the actual startup orchestration with hardware boundaries mocked.
+// The optional lab-cookie argument must remain null in the normal start path.
+async function checkHostFormat(power){
+ const run=new Function('env','mode','with(env){'+power+';return testSsp3PowerStartup(mode); }');
+ for(const firmware of ['02.08.02.04','other']){
+  for(const selected of ['legacy','separate','invalid']){
+   for(const mode of ['combined','split']){
+    for(const confirmed of [true,false]){
+     const fields={plcPowerConfirm:{checked:confirmed},plcHostFormat:{value:selected},plcPowerState:{}};
+     const calls=[],port={};
+     const st={port,adapterKind:'ssp3',iface:'plc',firmware,plcAddress:0x6C,sessionIndex:1,adc:{s:1},plcHostFormat:'legacy'};
+     const env={st,demoEnabled:false,owLabBusy:false,$:id=>fields[id],logging:()=>{},renderStatus:()=>{},show:()=>{},
+      readSsp3PowerHelp:async()=>{calls.push(['help']);return {reply:'PWR_OFF',pwrOffListed:true}},
+      exchange:async(command)=>{calls.push(['exchange',command]);return 'OK'},
+      sleep:async()=>{},exchangeSsp3StartupBurst:async(...args)=>{calls.push(['burst',...args,st.plcHostFormat]);return 'OK'},
+      probePlcAddresses:async()=>{calls.push(['probe',st.plcHostFormat]);st.chip=true;st.uid={hex:'ABC'};return true},
+      h:n=>n.toString(16),readReg:async addr=>{calls.push(['read',addr]);return addr===6?4:1},
+      P:{periodMode:()=>''},startLive:()=>calls.push(['live'])};
+     const format=firmware==='02.08.02.04'?'legacy':selected;
+     if(!confirmed||format==='invalid'){
+      await assert.rejects(run(env,mode),!confirmed?/zuerst bestätigen/:/Ungültiger SSP3-PLC-Hostformatwert/);
+      assert.deepEqual(calls,[]);
+      assert.ok(!st.powerCycleRunning);
+      continue;
+     }
+     await run(env,mode);
+     assert.equal(st.plcHostFormat,format);
+     assert.equal(fields.plcHostFormat.value,format);
+     assert.equal(st.powerCycleResult.plcHostFormat,format);
+     assert.equal(st.powerCycleResult.port,port);
+     assert.equal(st.powerCycleResult.session,1);
+     assert.equal(st.powerCycleResult.readVerified,true);
+     assert.equal(st.powerCycleResult.verifiedUid,'ABC');
+     assert.equal(st.powerCycleResult.powerRestored,true);
+     assert.equal(st.powerCycleResult.stage,'verified');
+     assert.equal(st.powerCycleRunning,false);
+     assert.deepEqual(calls,[['help'],['exchange','PWR_OFF 03E8'],['exchange','PLC P'],
+      ['burst',mode,false,null,format],['probe',format],['read',6],['read',14],['read',54],['live']]);
+    }
+   }
+  }
+ }
+}
 
 test('Cookie-only analog startup remains enabled 4/10/200ms in NVM',()=>{
  for(const window of [0,1,2]){
