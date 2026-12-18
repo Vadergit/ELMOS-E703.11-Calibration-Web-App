@@ -1594,13 +1594,15 @@ test('SSP3 02.08.02.04 uses hardware-proven legacy PLC host frame; split format 
  assert.ok(p.includes("st.plcHostFormat='legacy'"));
  assert.ok(p.includes('await probePlcAddresses('));
 });
-test('SSP3+PLC always power-starts before register reads without user checkbox',()=>{
+test('SSP3+PLC uses a live probe before bounded power-start without user checkbox',()=>{
  const app=read('app.js'),html=read('index.html');
- const connect=app.split('async function connect(port){')[1]?.split('async function disconnect()')[0];
+ const connect=routine(app,'connectOperation');
  assert.ok(connect.includes("if(!demoEnabled&&st.adapterKind==='ssp3'&&st.iface==='plc')"));
  assert.ok(connect.includes('await startSsp3WithBoundedRetry();'));
  assert.ok(connect.includes("$('plcPowerConfirm').checked=true;"));
- assert.match(connect,/if\(!await probePlcAddresses\('Erstverbindung ohne Power-Cycle',true\)\)\s*await startSsp3WithBoundedRetry\(\)/);
+ assert.match(connect,/if\(owLabForceSsp3Start\|\|!await probePlcAddresses\('Erstverbindung ohne Power-Cycle',true\)\)\s*\{[^}]*await startSsp3WithBoundedRetry\(\);/);
+ assert.ok(connect.indexOf('await firmware()')<connect.indexOf('await selectChipInterface()'));
+ assert.ok(connect.indexOf('await selectChipInterface()')<connect.indexOf("await probePlcAddresses('Erstverbindung ohne Power-Cycle',true)"));
  assert.ok(!connect.includes("ssp3AutoStart"));
  assert.ok(!html.includes('id="ssp3AutoStart"'));
  assert.ok(!app.includes("elmos-ssp3-auto-start-v1"));
@@ -1695,7 +1697,7 @@ test('SSP3 auto startup retries documented Magic Cookie once only for missing PL
 
 test('Magic-Cookie auto startup retains protected NVM and does not touch other interfaces',()=>{
  const app=read('app.js'),cal=read('calibration.js');
- const connect=app.split('async function connect(port){')[1]?.split('async function disconnect()')[0];
+ const connect=routine(app,'connectOperation');
  assert.ok(connect.includes("st.adapterKind==='ssp3'&&st.iface==='plc'"));
  assert.ok(connect.includes("await startSsp3WithBoundedRetry()"));
  assert.ok(!connect.includes('P.plcWrite(0xAC'));
