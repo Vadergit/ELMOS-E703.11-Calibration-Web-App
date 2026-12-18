@@ -178,14 +178,78 @@ test('connection navigation is always available, including during USB recovery',
  assert.match(guided,/connectionOpen\?'← Zurück zum Assistenten'/);
  assert.doesNotMatch(guided,/gwConnectionLog','gwConnectionMagic','gwConnectionClose'\]/);
 });
-test('expert-only diagnostics and SPI are hidden and guarded without enabling expert settings',()=>{
- for(const id of ['gwConnectionAdvanced','gwConnectionDiagnose','gwConnectionStartup'])
-  assert.match(guided,new RegExp('id="'+id+'"[^>]*data-gw-expert hidden'));
- assert.match(guided,/spi\.disabled=adapter==='bridge'\|\|!\$\('expertMode'\)\.checked/);
- assert.match(guided,/\$\('gwConnectionMagic'\)\.disabled=!expert\|\|working/);
- assert.match(guided,/\$\('gwConnectionAdvanced'\)\.open=false/);
- assert.match(app,/if\(action!=='export'&&!\$\('expertMode'\)\.checked\)/);
+// The original Main 0.7.516 already exposes advanced connection diagnostics
+// without expert mode. Keep their per-operation guards and explicit RAM consent;
+// SPI and ESP32 power settings remain expert-only. v0.7.545 additionally hides
+// the session logger and protocol export behind expert mode.
+function checkConnectionExpertPolicy(guided,app,loggerRestricted){
+ const extract=(source,first,last)=>{
+  const begin=source.indexOf(first),end=source.indexOf(last,begin);
+  assert.ok(begin>=0&&end>begin,first);
+  return source.slice(begin,end);
+ };
+ const choices=extract(guided,' function updateConnectionChoices(){',' function openConnectionPanel(){');
+ const status=extract(guided,' function renderConnectionStatus(){',' async function reinitializeExistingGuidedSensor(){');
+ let count=0;
+ for(const expert of [false,true])for(const transport of ['usb','ble'])for(const adapter of ['auto','ssp3','bridge']){
+  const spi={disabled:false},fields=new Map();
+  const $=id=>{if(!fields.has(id))fields.set(id,{value:'',setAttribute(){},querySelector(){return spi}});return fields.get(id)};
+  $('expertMode').checked=expert;
+  $('plcPowerCycle').checked=true;
+  $('gwConnectionTransport').value=transport;
+  $('gwConnectionAdapter').value=adapter;
+  $('gwConnectionInterface').value='spi';
+  new Function('$',choices+';updateConnectionChoices();')($);
+  const disabled=transport==='ble'||adapter==='bridge'||!expert;
+  assert.equal(spi.disabled,disabled);
+  assert.equal($('gwConnectionInterface').value,disabled?'plc':'spi');
+  assert.equal($('gwConnectionPowerWrap').hidden,!(transport==='usb'&&adapter==='bridge'&&expert));
+  assert.equal($('gwConnectionPowerHint').hidden,$('gwConnectionPowerWrap').hidden);
+  assert.equal($('gwConnectionPowerCycle').checked,true);
+  count++;
+ }
+ // Exercise the real render routine without any hardware operations.
+ for(const expert of [false,true])for(const usb of [false,true])for(const chip of [false,true])
+ for(const busy of [false,true])for(const adapter of ['ssp3','bridge'])for(const iface of ['plc','i2c'])for(const consent of [false,true]){
+  const fields=new Map(),logger={hidden:false};
+  const $=id=>{if(!fields.has(id))fields.set(id,{value:'',dataset:{},disabled:false,hidden:false,open:true,querySelector:()=>logger,querySelectorAll:()=>[]});return fields.get(id)};
+  $('expertMode').checked=expert;
+  $('gwConnectionTransport').value='usb';
+  $('gwConnectionMagicConfirm').checked=consent;
+  const s={usbConnected:usb,chip,connectionBusy:busy,usbReady:true,programmerConfirmed:true,programmerInfo:{status:'confirmed'},transport:'usb',adapter,iface};
+  const deps={$,state:()=>s,updateConnectionChoices:()=>{},connectionOpen:true,connectionBusy:false,stage:1,
+   bleConfigSession:null,bleConfigLoaded:false,bleLoadAttempt:null,bleConfigBusy:false,
+   window:{},document:{documentElement:{dataset:{}}}};
+  new Function(...Object.keys(deps),status+';renderConnectionStatus();')(...Object.values(deps));
+  const ssp3=usb&&adapter==='ssp3'&&iface==='plc';
+  assert.equal($('gwConnectionDiagnose').disabled,busy||!usb);
+  assert.equal($('gwConnectionStartup').disabled,busy||!usb||chip||!ssp3);
+  assert.equal($('gwConnectionMagic').disabled,busy||!usb||chip||!ssp3||!consent);
+  if(!ssp3){
+   assert.equal($('gwConnectionAdvanced').open,false);
+   assert.equal($('gwConnectionMagicConfirm').checked,false);
+  }
+  assert.equal($('gwConnectionLog').disabled,false,'Buffered export remains available during a blocked operation');
+  if(loggerRestricted){
+   assert.equal($('gwConnectionLog').hidden,!expert);
+   assert.equal(logger.hidden,!expert);
+  }
+  count++;
+ }
  assert.match(app,/if\(iface==='spi'&&!\$\('expertMode'\)\.checked\)/);
+ const connect=extract(app,' async function connectGuided(',' async function guidedDiagnostic(');
+ const events=[];
+ const deps={setPreferredTransport:()=>{},cancelBleRetry:()=>{},bleRetryBusy:false,demoEnabled:false,
+  $:id=>{assert.equal(id,'expertMode');return {checked:false}},st:{port:{}},
+  disconnect:()=>{events.push('disconnect')},connect:()=>{events.push('connect')},navigator:{serial:{requestPort:()=>{events.push('picker')}}}};
+ const fn=new Function(...Object.keys(deps),connect+';return connectGuided;')(...Object.values(deps));
+ return {count,spiRejection:fn({adapter:'ssp3',iface:'spi'}),events};
+}
+test('diagnostics retain guarded access while SPI and logger respect expert settings',async()=>{
+ const result=checkConnectionExpertPolicy(guided,app,true);
+ assert.equal(result.count,140);
+ await assert.rejects(result.spiRejection,/SPI-Testmodus benötigt aktivierte Expertenparameter/);
+ assert.deepEqual(result.events,[]);
 });
 
 test('chip loss preserves the active guided page; physical COM loss opens connection diagnostics',()=>{
