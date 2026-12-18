@@ -231,7 +231,32 @@ test('NVM workflow requires explicitly staged AODO and validates SSP3 authorizat
  assert.match(src,/const autoStageAnalog=!recovery/);
  assert.match(src,/st\.adapterKind!=='ssp3'\|\|\(!psscRecoveryProven\(\)&&!liveCalibration\)/);
  assert.match(src,/image\.recoveryCombined=recoveryCombined/);
- assert.match(src,/CAL\.validateRecoveryCalibrationDiff\(initial,modified/);
+ // Both recovery guards delegate to the DEV-aware validator; the old
+ // direct CAL call is no longer the production path. Exercise the real
+ // numerical validator through that wrapper, not a stubbed approval.
+ for(const runtime of ['app.js','beta-runtime/app.js']){
+  const code=fs.readFileSync(require('node:path').join(__dirname,'../'+runtime),'utf8');
+  const guard=code.slice(code.indexOf(' function psscNvmBlock('),code.indexOf('\n }',code.indexOf(' function psscNvmBlock('))+3);
+  assert.match(guard,/validateDevRecoveryDiff\(initial,modified,\{allowAnalogScaling:allowCombinedRecovery,/);
+  const wrapper=code.match(/^ function validateDevRecoveryDiff[^\n]+/m);
+  assert.ok(wrapper,'missing recovery validator: '+runtime);
+  const validate=new Function('CAL','devPtcFit','normalizeDevTemperature',wrapper[0]+';return validateDevRecoveryDiff;')(
+   C,()=>false,()=>{throw Error('normal recovery must not normalize DEV temperature');});
+  const before=recoveryNvm(),fit=C.fit(firstTwo,{pmin:0,pmax:100,outputLimit:32000,orderS:1,orderT:0});
+  const plain=C.configFrom(before,fit,0x800).after;
+  const combined=C.configFrom(before,fit,0x800,{output:plan()}).after;
+  const original=before.slice(),target=combined.slice();
+  assert.equal(validate(before,plain,{}).outputChanged,false);
+  assert.equal(validate(before,combined,{allowAnalogScaling:true}).outputChanged,true);
+  assert.throws(()=>validate(before,combined,{}),/AODO nur mit NVM-Freigabe/);
+  for(const [index,mask] of [[0,1],[16,1<<9],[17,4],[22,1]]){
+   const changed=combined.slice();changed[index]^=mask;changed[63]=C.crc16(changed);
+   assert.throws(()=>validate(before,changed,{allowAnalogScaling:true}),/AODO-Modus|CFG_AODO|nur Kalibrierdaten/);
+  }
+  assert.throws(()=>validate(before,combined.slice(0,63),{allowAnalogScaling:true}),/64-Wort/);
+  assert.deepEqual(before,original);
+  assert.deepEqual(combined,target);
+ }
  assert.match(src,/!!st\.calImage\?\.recoveryCombined/);
  assert.match(src,/Original-NVM-Backup|automatisches Original-NVM-Backup/);
 });
