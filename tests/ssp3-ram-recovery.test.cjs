@@ -57,10 +57,36 @@ test('failed RAM write and missing fresh measurement restore original RAM',async
 test('no initialisation during an active calibration',async()=>{
  const x=simulate();x.st.calpoints=[{}];assert.equal(await x.run(),false);assert.deepEqual(x.writes,[]);
 });
-test('automatic recovery runs from both connection paths without a stored UID',()=>{
- assert.match(app,/if\(st\.readOnlySensor&&!st\.ramRecoveryAttempted\)\{\s*progress\?\.update\([^;\n]+\);\s*await startRamMeasurementOperation\(\)/);
- assert.match(app,/if\(st\.readOnlySensor\)\{\s*if\(!st\.ramRecoveryAttempted\)\{showReadOnlySensor\(\);await startRamMeasurementOperation\(\);\}/);
- assert.match(app,/if\(ready&&st\.readOnlySensor\)\{[\s\S]*?if\(await startRamMeasurementOperation\(\)\)break;\s*if\(!st\.ramRecoveryRetryable\|\|delay==='10'\)return true;/);
+test('automatic recovery runs from both connection paths without a stored UID',async()=>{
+ // Both guards predate the original v0.7.516 baseline. The lab path
+ // and explicitly read-only recovery must not auto-enable RAM measurement.
+ const connect=app.match(/if\(!owLabVariant&&st\.readOnlySensor&&!st\.ramRecoveryAttempted\)\{[\s\S]*?\n     \}/)?.[0];
+ const manual=app.match(/if\(st\.readOnlySensor\)\{\s*if\(ramOnlyRecovery\)throw Error\([^\n]+\);\s*if\(!st\.ramRecoveryAttempted\)\{showReadOnlySensor\(\);await startRamMeasurementOperation\(\);\}\s*return;\s*\}/)?.[0];
+ assert.ok(connect,'guarded initial connection recovery');
+ assert.ok(manual,'guarded manual reinitialization recovery');
+ const run=new Function('st','owLabVariant','ramOnlyRecovery','progress','showReadOnlySensor','startRamMeasurementOperation',
+  'return {connect:async()=>{'+connect+'},manual:async()=>{'+manual+'}}');
+ for(const uid of [null,'002000FC44BC','002000000001']){
+  for(const attempted of [false,true]){
+   for(const restricted of [false,true]){
+    for(const route of ['connect','manual']){
+     const st={readOnlySensor:uid,ramRecoveryAttempted:attempted},calls=[];
+     const fixture=run(st,restricted,restricted,{update:()=>calls.push('progress')},()=>calls.push('read-only'),async()=>calls.push('recover'));
+     if(route==='manual'&&uid&&restricted){
+      await assert.rejects(fixture.manual(),/kein automatischer RAM-Messstart/);
+      assert.deepEqual(calls,[]);
+     }else{
+      await fixture[route]();
+      assert.deepEqual(calls,uid&&!attempted&&!restricted?[route==='connect'?'progress':'read-only','recover']:[]);
+     }
+    }
+   }
+  }
+ }
+ // The bounded startup loop now records read verification before breaking
+ // and limits retries by the actual selected delay array, not a fixed delay.
+ // The production startup tests below exercise success, retry and failure.
+ assert.match(app,/if\(ready&&st\.readOnlySensor\)\{[\s\S]*?if\(await startRamMeasurementOperation\(\)\)\{delayResult\.readVerified=true;trial\.successfulDelay=delay;break;\}\s*if\(!st\.ramRecoveryRetryable\|\|index===delays\.length-1\)return true;/);
  assert.doesNotMatch(app,/st\.readOnlySensor(?:&&st\.readOnlySensor)?===lsGet\('ssp3-auto-ram-uid'\)/);
 });
 
